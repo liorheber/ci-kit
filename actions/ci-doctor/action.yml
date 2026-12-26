@@ -1,0 +1,76 @@
+name: CI doctor
+description: Diagnose GitHub Actions failures and optionally retry failed jobs or open a draft fix PR.
+author: Lior Heber
+branding:
+  icon: activity
+  color: blue
+inputs:
+  run-id:
+    description: Completed run to inspect. Defaults to the triggering workflow run or inline diagnosis in a regular job.
+    default: ${{ github.event.workflow_run.id }}
+  memory:
+    description: Off, read related CI history, or write completed outcomes to the ci-doctor-history branch.
+    default: "off"
+  apply:
+    description: Allow one rerun or a draft fix PR for eligible failures.
+    default: "false"
+  fix-branch:
+    description: Existing remote branch with a tested fix. Disables reruns.
+    default: ""
+  version:
+    description: Release tag. Leave empty to build the action source with Go.
+    default: ""
+  github-token:
+    description: Token for the repository containing the failed workflow.
+    default: ${{ github.token }}
+outputs:
+  decision:
+    description: rerun, fix, review, or none.
+    value: ${{ steps.doctor.outputs.decision }}
+  action:
+    description: none, rerun_requested, or fix_pr.
+    value: ${{ steps.doctor.outputs.action }}
+  pr-url:
+    description: Link to the fix pull request, if available.
+    value: ${{ steps.doctor.outputs.pr-url }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+      run: |
+        bin="$(bash "$GITHUB_ACTION_PATH/../../scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Diagnose workflow
+      id: doctor
+      shell: bash
+      env:
+        BIN: ${{ steps.install.outputs.bin }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        RUN_ID: ${{ inputs.run-id }}
+        CHECK_ID: ${{ job.check_run_id }}
+        MEMORY: ${{ inputs.memory }}
+        APPLY: ${{ inputs.apply }}
+        FIX_BRANCH: ${{ inputs.fix-branch }}
+      run: |
+        args=(ci-doctor --json --summary --repo "$GITHUB_REPOSITORY")
+        if [[ -n "$RUN_ID" ]]; then
+          args+=(--run "$RUN_ID")
+        else
+          args+=(--run "$GITHUB_RUN_ID" --inline "${CHECK_ID:?Missing current check run ID}")
+        fi
+        case "$MEMORY" in
+          off) ;;
+          read) args+=(--history) ;;
+          write) args+=(--remember) ;;
+          *) echo "memory must be off, read or write" >&2; exit 2 ;;
+        esac
+        if [[ "$APPLY" == true ]]; then args+=(--apply); fi
+        if [[ -n "$FIX_BRANCH" ]]; then args+=(--fix-branch "$FIX_BRANCH"); fi
+        # A diagnosis of a failed run is a successful investigation.
+        status=0
+        "$BIN" "${args[@]}" || status=$?
+        if (( status > 1 )); then exit "$status"; fi

@@ -135,6 +135,12 @@ func TestCompositeActionsPreventShellInjection(t *testing.T) {
 			expectedFlag: "",
 		},
 		{
+			actionPath:   filepath.Join("actions", "ci-doctor", "action.yml"),
+			stepName:     "Diagnose workflow",
+			injectedKey:  "inputs.fix-branch",
+			expectedFlag: "--fix-branch",
+		},
+		{
 			actionPath:   filepath.Join("actions", "pr-brief", "action.yml"),
 			stepName:     "Run pr-brief",
 			injectedKey:  "inputs.title",
