@@ -25,7 +25,7 @@ func For(command string) (any, error) {
 	}
 	schema, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use visual-diff, jev-lint, pr-brief, init, version, or schema", command)
+		return nil, fmt.Errorf("unknown command %q; use visual-diff, jev-lint, pr-brief, ci-doctor, init, version, or schema", command)
 	}
 	return schema, nil
 }
@@ -89,6 +89,31 @@ func All() map[string]CommandSchema {
 				{Name: "brief.markdown", Type: "string", Doc: "Why / How markdown"},
 			},
 		},
+		"ci-doctor": {
+			Command:   "ci-doctor",
+			ExitCodes: map[string]string{"0": "workflow succeeded or history listed", "1": "failure log or non-successful run, including after a requested action", "2": "invalid arguments or runtime error"},
+			Fields: []Field{
+				{Name: "ok", Type: "boolean", Doc: "true for a successful run or a history listing"},
+				{Name: "command", Type: "string", Doc: "ci-doctor"},
+				{Name: "repo", Type: "string", Doc: "GitHub owner/repository when online"},
+				{Name: "run_id", Type: "integer", Doc: "workflow run ID"},
+				{Name: "url", Type: "string", Doc: "GitHub run URL"},
+				{Name: "workflow", Type: "string", Doc: "workflow name"},
+				{Name: "attempt", Type: "integer", Doc: "inspected run attempt"},
+				{Name: "branch", Type: "string", Doc: "head branch"},
+				{Name: "sha", Type: "string", Doc: "head commit"},
+				{Name: "conclusion", Type: "string", Doc: "workflow conclusion or active status, failure for saved logs"},
+				{Name: "decision", Type: "string", Doc: "rerun, fix, review, or none"},
+				{Name: "reason", Type: "string", Doc: "why this response was selected"},
+				{Name: "findings", Type: "object[]", Doc: "job_id, job, step, url, category, decision, evidence, advice and optional files"},
+				{Name: "action", Type: "string", Doc: "none, rerun_requested, or fix_pr"},
+				{Name: "next", Type: "string", Doc: "optional follow-up for a human reviewer"},
+				{Name: "inline", Type: "boolean", Doc: "true for a read-only diagnosis scoped to the running job"},
+				{Name: "analysis", Type: "object", Doc: "with --ai, rules decision, optional llm and jev providers with model and error, scores (retry and fix), optional source location, diagnosis (cause, recommendation, suggested_fix, verification) or skipped reason"},
+				{Name: "memory", Type: "object", Doc: "history URL, recorded flag, pruned count, expiring records in previews, outcomes per attempt, recent notes and incidents with run, job, action and observed outcome"},
+				{Name: "pr_url", Type: "string", Doc: "draft or existing pull request URL, when available"},
+			},
+		},
 		"init": {
 			Command:   "init",
 			ExitCodes: exits,
@@ -97,7 +122,7 @@ func All() map[string]CommandSchema {
 				{Name: "wrote", Type: "string[]", Doc: "files created"},
 				{Name: "skipped", Type: "string[]", Doc: "files left in place"},
 				{Name: "presets", Type: "string[]", Doc: "presets selected from the repository layout"},
-				{Name: "detected", Type: "string[]", Doc: "stack signals that selected those presets"},
+				{Name: "detected", Type: "string[]", Doc: "stack signals or workflow names selected for ci-doctor"},
 			},
 		},
 		"version": {

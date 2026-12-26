@@ -1,75 +1,7 @@
 export const REPO = "https://github.com/liorheber/ci-kit";
-export const SITE = "https://ci-kit.com";
-export const SUPPORT = "https://buymeacoffee.com/liorheber";
-
-export const INSTALL = {
-  curl: `curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
-ci-kit version`,
-  action: `- uses: liorheber/ci-kit@v0
-  with:
-    command: jev-lint
-    github-token: \${{ github.token }}`,
-  skill: `Install: curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
-
-Always pass --json. Read ci-kit schema <command> before parsing.
-
-1. ci-kit pr-brief --json --base origin/main
-2. ci-kit jev-lint --json --base origin/main
-3. ci-kit visual-diff --json --dry-run --base origin/main
-
-Exit codes: 0 pass, 1 findings, 2 error.`,
-  go: `go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
-ci-kit init
-ci-kit jev-lint --base origin/main
-ci-kit pr-brief --base origin/main`,
-} as const;
-
-export const QUICKSTART = {
-  curl: `curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
-ci-kit init
-ci-kit jev-lint --base origin/main
-ci-kit pr-brief --markdown --base origin/main
-ci-kit visual-diff --json --dry-run --base origin/main`,
-  actions: `name: PR checks
-on:
-  pull_request:
-
-permissions:
-  contents: read
-  pull-requests: write
-
-jobs:
-  ci-kit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: liorheber/ci-kit@v0
-        with:
-          command: pr-brief
-          github-token: \${{ github.token }}
-      - uses: liorheber/ci-kit@v0
-        with:
-          command: jev-lint
-          github-token: \${{ github.token }}`,
-  skill: `# skills/ci-kit/SKILL.md
-name: ci-kit
-description: Run ci-kit visual-diff, jev-lint, and pr-brief with --json.
-
-Install: curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
-
-Always pass --json. Read ci-kit schema <command> before parsing.
-
-1. ci-kit pr-brief --json --base origin/main
-2. ci-kit jev-lint --json --base origin/main
-3. ci-kit visual-diff --json --dry-run --base origin/main`,
-  go: `go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
-ci-kit init
-ci-kit jev-lint --base origin/main
-ci-kit pr-brief --markdown --base origin/main
-ci-kit visual-diff --json --dry-run --base origin/main`,
-} as const;
+export const COFFEE = "https://buymeacoffee.com/liorheber";
+// The action version belongs to ci-kit. The PR checkout and base belong to the caller.
+export const ACTION_REF = "main";
 
 export const STORY_CATALOG = [
   "button--primary",
@@ -104,7 +36,7 @@ export const STORY_CATALOG = [
   "table--dense",
   "table--empty",
   "pagination--default",
-  "empty--inbox",
+  "cart--empty",
   "skeleton--card",
   "spinner--sm",
   "alert--warn",
@@ -213,8 +145,6 @@ export const STORY_CATALOG = [
   "wordmark--nav",
   "docs--sidebar",
 ] as const;
-
-export const SELECTED_STORIES = ["button--primary", "button--loading"] as const;
 
 export type JevQuestion = {
   id: string;
@@ -334,28 +264,59 @@ export const JEV_SCENARIOS: JevScenario[] = [
   },
 ];
 
-export const PR_BRIEF_MARKDOWN = `# PR brief
+export const PR_BRIEF = {
+  title: "Refresh checkout",
+  classification: "feature",
+  intent: "Change the checkout button from blue to green.",
+  issues: [],
+  author: "alex",
+  base_ref: "main",
+  head_ref: "refresh-checkout",
+  labels: [],
+  commits: [{ sha: "a725fe1", subject: "Refresh checkout", body: "", author: "Alex" }],
+  blast_radius: {
+    file_count: 2,
+    added: 0,
+    modified: 2,
+    deleted: 0,
+    renamed: 0,
+    groups: 2,
+    tags: { code: 1, ui: 1 },
+    importer_count: 1,
+    importers: ["src/Checkout.tsx"],
+  },
+  groups: [
+    { name: "src", files: [{ path: "src/cart.ts", status: "modified" }] },
+    { name: "src/ui", files: [{ path: "src/ui/Button.tsx", status: "modified" }] },
+  ],
+  risks: ["UI files changed without test files in the same pull request."],
+  checklist: [
+    "Does the title and description match the actual diff?",
+    "Are linked issues the right ones, and do they describe the user-facing problem?",
+    "Do visual or interaction changes match the intended states, including empty and error?",
+    "If behavior changed, where is the regression coverage?",
+    "Have the internal callers of the changed files been considered?",
+  ],
+};
+
+export const renderBriefMarkdown = (checked: string[]) => `# PR brief
 
 ## Why this happened
 
-Fixes #42
+${PR_BRIEF.intent}
 
-- Classification: bugfix
-- Author: unknown
-- Branch: \`HEAD\` into \`main\`
-- Linked issues: #42
-- Commits (1): fix: expire sessions
-- Blast radius: 3 file(s) across 3 group(s) (1 added, 2 modified, 0 deleted, 0 renamed); 2 internal importer(s)
+- Classification: ${PR_BRIEF.classification}
+- Author: ${PR_BRIEF.author}
+- Branch: \`${PR_BRIEF.head_ref}\` into \`${PR_BRIEF.base_ref}\`
+- Linked issues: none detected in the title, body, or commits
+- Commits (1): ${PR_BRIEF.commits[0].subject}
+- Blast radius: 2 file(s) across 2 group(s) (0 added, 2 modified, 0 deleted, 0 renamed); 1 internal importer(s)
 
 ## How it's happening
 
-### migrations
+### src
 
-- \`added\` \`migrations/001.sql\`
-
-### src/auth
-
-- \`modified\` \`src/auth/session.go\`
+- \`modified\` \`src/cart.ts\`
 
 ### src/ui
 
@@ -363,50 +324,13 @@ Fixes #42
 
 ### Internal callers
 
-- \`src/api/handler.go\`
-- \`src/ui/Button.stories.tsx\`
+- \`src/Checkout.tsx\`
 
 ### Key risk areas
 
-- Schema or migration files changed. Confirm rollout order and backward compatibility.
-- Auth or security-related paths changed. Review access control and secret handling.
-- UI files changed without test files in the same pull request.
+- ${PR_BRIEF.risks[0]}
 
 ### Review checklist
 
-- [ ] Does the title and description match the actual diff?
-- [ ] Are linked issues the right ones, and do they describe the user-facing problem?
-- [ ] Do visual or interaction changes match the intended states, including empty and error?
-- [ ] Are schema changes documented and safe to apply on existing data?
-- [ ] Are authz checks still enforced on every changed path?
-- [ ] If behavior changed, where is the regression coverage?
-- [ ] Have the internal callers of the changed files been considered?`;
-
-export const PR_BRIEF_JSON = `{
-  "ok": true,
-  "command": "pr-brief",
-  "brief": {
-    "title": "fix: expire sessions",
-    "classification": "bugfix",
-    "intent": "Fixes #42",
-    "issues": [42],
-    "blast_radius": {
-      "file_count": 3,
-      "added": 1,
-      "modified": 2,
-      "groups": 3,
-      "importer_count": 2,
-      "importers": ["src/api/handler.go", "src/ui/Button.stories.tsx"]
-    },
-    "groups": [
-      { "name": "migrations", "files": [{ "path": "migrations/001.sql", "status": "added" }] },
-      { "name": "src/auth", "files": [{ "path": "src/auth/session.go", "status": "modified" }] },
-      { "name": "src/ui", "files": [{ "path": "src/ui/Button.tsx", "status": "modified" }] }
-    ],
-    "risks": [
-      "Schema or migration files changed. Confirm rollout order and backward compatibility.",
-      "Auth or security-related paths changed. Review access control and secret handling.",
-      "UI files changed without test files in the same pull request."
-    ]
-  }
-}`;
+${PR_BRIEF.checklist.map((item) => `- [${checked.includes(item) ? "x" : " "}] ${item}`).join("\n")}
+`;

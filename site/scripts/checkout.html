@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="UTF-8">
+<title>Sample checkout</title>
+<style>
+  @font-face {font-family:Geist;src:url(font.woff2)}
+  body { margin:0; background:#e3efff; display:grid; place-items:center; height:100vh; font:500 33px Geist; color:#101d37 }
+  main { width:656px; padding:42px 48px; background:white; border-radius:26px; border:2px solid #c7d9ed; box-shadow:0 8px #cfdef3 }
+  article { display:flex; gap:26px; align-items:center; line-height:1.5 }
+  strong { display:block; font-size:40px; font-weight:690; letter-spacing:-1.4px }
+  span {color:#506581}
+  b {margin-left:auto;align-self:start;font-size:36px}
+  svg {background:#dcf4f8; width:128px; border-radius:18px}
+  button { margin-top:36px; width:100%; height:98px; border:0; border-radius:15px; font:650 38px Geist; background:#2356ce; color:white }
+  .green { background:#047a54 }
+  .loading { background:#627796 }
+  .compact svg { background:#ffdd9e; }
+  .compact main { border:4px solid #ffad4c; }
+</style>
+<main>
+  <article>
+    <svg viewBox="0 0 32 32" shape-rendering="crispEdges">
+      <path fill="#15233b" d="M12 4h8v3h3v2h2v5h2v11h-2v2H7v-2H5V14h2V9h2V7h3zm2 2v1h4V6z"/>
+      <path fill="#fb8023" d="M8 10h2V8h12v2h2v14H8z"/>
+      <path fill="#ffbd44" d="M9 10h2V9h9v2H10v12H9z"/>
+      <path fill="#873722" d="M9 14h14v2H9zM7 24h18v2H7z"/>
+      <path fill="#142440" d="M11 17h10v6H11zM13 11h6v2h-6z"/>
+      <path fill="#ffc552" d="M12 18h8v4h-8zm4-6h1v5h-1z"/>
+      <path fill="#0caeb7" d="M6 16h2v7H6zm18 0h2v7h-2z"/>
+    </svg>
+    <div><strong>Trail pack</strong><span>Sunset orange</span></div>
+    <b>$48</b>
+  </article>
+  <button>Checkout</button>
+</main>
+<script src="version.js"></script>
+<script>
+  const id = new URLSearchParams(location.search).get("id");
+  const button = document.querySelector("button");
+  if (id === "button--primary" && updated) button.className = "green";
+  if (id === "button--loading") {
+    button.textContent = "Processing…";
+    button.className = "loading";
+  }
+  if (id === "card--default" && updated) document.body.className = "compact";
+  if (id === "cart--empty") {
+    document.querySelector("article").innerHTML = "<strong>Your cart is empty</strong>";
+    button.textContent = "Keep shopping";
+  }
+</script>
