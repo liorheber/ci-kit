@@ -3,6 +3,7 @@ package chrome
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,19 +105,24 @@ func unwrap(path string) string {
 }
 
 type CaptureOptions struct {
-	ChromePath string
-	URL        string
-	OutPath    string
-	Width      int
-	Height     int
-	WaitMS     int
-	Timeout    time.Duration
+	ChromePath   string
+	ResolvedPath string
+	URL          string
+	OutPath      string
+	Width        int
+	Height       int
+	WaitMS       int
+	Timeout      time.Duration
 }
 
 func Capture(opt CaptureOptions) error {
-	bin, err := Find(opt.ChromePath)
-	if err != nil {
-		return err
+	bin := opt.ResolvedPath
+	if bin == "" {
+		var err error
+		bin, err = Find(opt.ChromePath)
+		if err != nil {
+			return err
+		}
 	}
 	if opt.Width <= 0 {
 		opt.Width = 1280
@@ -162,14 +168,14 @@ func Capture(opt CaptureOptions) error {
 	ctx, cancel := context.WithTimeout(context.Background(), opt.Timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir = filepath.Dir(abs)
+	cmd.Dir = profile
 	out, err := cmd.CombinedOutput()
 	if _, statErr := os.Stat(abs); statErr == nil {
 		return nil
 	}
-	fallback := filepath.Join(filepath.Dir(abs), "screenshot.png")
+	fallback := filepath.Join(profile, "screenshot.png")
 	if _, ferr := os.Stat(fallback); ferr == nil {
-		return os.Rename(fallback, abs)
+		return moveFile(fallback, abs)
 	}
 	if ctx.Err() == context.DeadlineExceeded {
 		return fmt.Errorf("chrome screenshot timed out after %s for %s", opt.Timeout, opt.URL)
@@ -178,6 +184,31 @@ func Capture(opt CaptureOptions) error {
 		return fmt.Errorf("chrome screenshot failed: %v: %s", err, truncate(string(out), 400))
 	}
 	return fmt.Errorf("chrome did not write %s: %s", abs, truncate(string(out), 400))
+}
+
+func moveFile(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	return os.Remove(src)
 }
 
 func truncate(s string, n int) string {

@@ -1,12 +1,18 @@
 package visualdiff
 
 import (
+	"errors"
+	"fmt"
 	"image/color"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/liorheber/ci-kit/internal/chrome"
 	"github.com/liorheber/ci-kit/internal/pngdiff"
 )
 
@@ -67,6 +73,186 @@ func TestPNGPairIdenticalPasses(t *testing.T) {
 	}
 	if !report.OK || report.Failures != 0 {
 		t.Fatalf("report=%#v", report)
+	}
+}
+
+func TestRunConcurrentOrderingConcurrencyAndErrors(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/App.tsx", "export const v = 1\n")
+	write(t, dir, "storybook-static/index.json", `{
+  "entries": {
+    "s0--default": {"type":"story","id":"s0--default","title":"S0","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s1--default": {"type":"story","id":"s1--default","title":"S1","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s2--default": {"type":"story","id":"s2--default","title":"S2","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s3--default": {"type":"story","id":"s3--default","title":"S3","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s4--default": {"type":"story","id":"s4--default","title":"S4","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s5--default": {"type":"story","id":"s5--default","title":"S5","name":"Default","importPath":"./src/ui/App.tsx"}
+  }
+}`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/App.tsx", "export const v = 2\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change")
+
+	origFind := findChromeFunc
+	origCapture := captureFunc
+	t.Cleanup(func() {
+		findChromeFunc = origFind
+		captureFunc = origCapture
+	})
+
+	const fakeBin = "/fake/resolved/chrome"
+	var findCalls atomic.Int32
+	findChromeFunc = func(explicit string) (string, error) {
+		findCalls.Add(1)
+		return fakeBin, nil
+	}
+
+	var inFlight atomic.Int32
+	var maxInFlight atomic.Int32
+	var badResolvedPath atomic.Int32
+
+	green := color.NRGBA{R: 10, G: 200, B: 20, A: 255}
+	red := color.NRGBA{R: 220, G: 10, B: 10, A: 255}
+	blue := color.NRGBA{R: 10, G: 20, B: 220, A: 255}
+
+	captureFunc = func(opt chrome.CaptureOptions) error {
+		if opt.ResolvedPath != fakeBin {
+			badResolvedPath.Add(1)
+		}
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		defer inFlight.Add(-1)
+
+		isBase := strings.HasPrefix(opt.URL, "http://base.test/")
+		switch {
+		case strings.Contains(opt.URL, "s0--default"):
+			// Finish slowest to prove output ordering does not depend on completion order.
+			time.Sleep(60 * time.Millisecond)
+			return pngdiff.WriteSolid(opt.OutPath, 8, 8, green)
+		case strings.Contains(opt.URL, "s1--default"):
+			time.Sleep(45 * time.Millisecond)
+			if isBase {
+				return pngdiff.WriteSolid(opt.OutPath, 8, 8, green)
+			}
+			return pngdiff.WriteSolid(opt.OutPath, 8, 8, red)
+		case strings.Contains(opt.URL, "s2--default"):
+			time.Sleep(35 * time.Millisecond)
+			if isBase {
+				return errors.New("base capture failed")
+			}
+			return pngdiff.WriteSolid(opt.OutPath, 8, 8, green)
+		case strings.Contains(opt.URL, "s3--default"):
+			time.Sleep(25 * time.Millisecond)
+			if isBase {
+				return pngdiff.WriteSolid(opt.OutPath, 8, 8, green)
+			}
+			return errors.New("head capture failed")
+		case strings.Contains(opt.URL, "s4--default"):
+			time.Sleep(15 * time.Millisecond)
+			if isBase {
+				return errors.New("base error preferred")
+			}
+			return errors.New("head error secondary")
+		case strings.Contains(opt.URL, "s5--default"):
+			time.Sleep(5 * time.Millisecond)
+			return pngdiff.WriteSolid(opt.OutPath, 8, 8, blue)
+		default:
+			return fmt.Errorf("unexpected URL: %s", opt.URL)
+		}
+	}
+
+	outDir := filepath.Join(dir, "out")
+	report, err := Run(Options{
+		Cwd:       dir,
+		Base:      "main",
+		Head:      "HEAD",
+		All:       true,
+		BaseURL:   "http://base.test",
+		HeadURL:   "http://head.test",
+		OutputDir: outDir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := findCalls.Load(); got != 1 {
+		t.Fatalf("findChromeFunc called %d times, want 1", got)
+	}
+	if bad := badResolvedPath.Load(); bad != 0 {
+		t.Fatalf("captureFunc received unexpected ResolvedPath %d times", bad)
+	}
+	limit := int32(captureConcurrency())
+	if got := maxInFlight.Load(); got > limit {
+		t.Fatalf("max in-flight captures = %d, exceeded limit %d", got, limit)
+	}
+	if limit > 1 && maxInFlight.Load() < 2 {
+		t.Fatalf("expected concurrent captures (>1), got max in-flight %d", maxInFlight.Load())
+	}
+
+	want := []struct {
+		id     string
+		status string
+		msg    string
+		hasDif bool
+	}{
+		{id: "s0--default", status: "pass", hasDif: true},
+		{id: "s1--default", status: "fail", hasDif: true},
+		{id: "s2--default", status: "error", msg: "base capture failed", hasDif: false},
+		{id: "s3--default", status: "error", msg: "head capture failed", hasDif: false},
+		{id: "s4--default", status: "error", msg: "base error preferred", hasDif: false},
+		{id: "s5--default", status: "pass", hasDif: true},
+	}
+
+	if len(report.Results) != len(want) {
+		t.Fatalf("len(Results)=%d, want %d", len(report.Results), len(want))
+	}
+	for i, w := range want {
+		got := report.Results[i]
+		if got.ID != w.id || got.ID != report.Selected[i].ID {
+			t.Fatalf("result[%d].ID = %q (selected=%q), want %q", i, got.ID, report.Selected[i].ID, w.id)
+		}
+		if got.Status != w.status {
+			t.Fatalf("result[%d] (%s) status = %q, want %q", i, w.id, got.Status, w.status)
+		}
+		if got.Message != w.msg {
+			t.Fatalf("result[%d] (%s) message = %q, want %q", i, w.id, got.Message, w.msg)
+		}
+		_, statErr := os.Stat(got.DiffPNG)
+		if w.hasDif && statErr != nil {
+			t.Fatalf("result[%d] (%s) expected diff PNG at %s: %v", i, w.id, got.DiffPNG, statErr)
+		}
+		if !w.hasDif && !os.IsNotExist(statErr) {
+			t.Fatalf("result[%d] (%s) expected diff PNG to be skipped, statErr=%v", i, w.id, statErr)
+		}
+	}
+	if report.Failures != 4 || report.OK {
+		t.Fatalf("unexpected summary: failures=%d ok=%v", report.Failures, report.OK)
+	}
+
+	md := Markdown(report)
+	lastIdx := -1
+	for _, w := range want {
+		rowPrefix := fmt.Sprintf("| `%s` | %s |", w.id, w.status)
+		idx := strings.Index(md, rowPrefix)
+		if idx < 0 {
+			t.Fatalf("markdown missing row %q:\n%s", rowPrefix, md)
+		}
+		if idx <= lastIdx {
+			t.Fatalf("markdown row %q out of order:\n%s", rowPrefix, md)
+		}
+		lastIdx = idx
 	}
 }
 

@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/liorheber/ci-kit/internal/chrome"
@@ -15,6 +17,11 @@ import (
 	"github.com/liorheber/ci-kit/internal/gitx"
 	"github.com/liorheber/ci-kit/internal/globx"
 	"github.com/liorheber/ci-kit/internal/pngdiff"
+)
+
+var (
+	findChromeFunc = chrome.Find
+	captureFunc    = chrome.Capture
 )
 
 type Options struct {
@@ -219,46 +226,27 @@ func Run(opt Options) (Report, error) {
 		return report, fmt.Errorf("provide --head-url and --base-url, --head-dir and --base-dir, or --base-png and --head-png")
 	}
 
+	chromeBin := ""
 	if len(targets) > 0 {
-		if _, err := chrome.Find(opt.ChromePath); err != nil {
+		chromeBin, err = findChromeFunc(opt.ChromePath)
+		if err != nil {
 			return report, err
 		}
 	}
 
-	for _, target := range targets {
-		safe := sanitize(target.ID)
-		baseShot := filepath.Join(opt.OutputDir, safe+".base.png")
-		headShot := filepath.Join(opt.OutputDir, safe+".head.png")
-		diffShot := filepath.Join(opt.OutputDir, safe+".diff.png")
-		result := TargetResult{ID: target.ID, Title: target.Title, BasePNG: baseShot, HeadPNG: headShot, DiffPNG: diffShot}
-		if err := chrome.Capture(chrome.CaptureOptions{ChromePath: opt.ChromePath, URL: joinURL(baseURL, target.URLPath), OutPath: baseShot, Width: opt.ViewportWidth, Height: opt.ViewportHeight, WaitMS: opt.WaitMS}); err != nil {
-			result.Status = "error"
-			result.Message = err.Error()
-			report.Results = append(report.Results, result)
-			continue
+	if len(targets) > 0 {
+		results := make([]TargetResult, len(targets))
+		sem := make(chan struct{}, captureConcurrency())
+		var wg sync.WaitGroup
+		for i, target := range targets {
+			wg.Add(1)
+			go func(idx int, target StoryTarget) {
+				defer wg.Done()
+				results[idx] = captureAndDiffTarget(target, opt, chromeBin, baseURL, headURL, sem)
+			}(i, target)
 		}
-		if err := chrome.Capture(chrome.CaptureOptions{ChromePath: opt.ChromePath, URL: joinURL(headURL, target.URLPath), OutPath: headShot, Width: opt.ViewportWidth, Height: opt.ViewportHeight, WaitMS: opt.WaitMS}); err != nil {
-			result.Status = "error"
-			result.Message = err.Error()
-			report.Results = append(report.Results, result)
-			continue
-		}
-		diff, err := pngdiff.DiffFiles(baseShot, headShot, diffShot, pngdiff.Options{Threshold: opt.Threshold, IncludeAA: opt.IncludeAA})
-		if err != nil {
-			result.Status = "error"
-			result.Message = err.Error()
-			report.Results = append(report.Results, result)
-			continue
-		}
-		result.DiffPixels = diff.DiffPixels
-		result.TotalPixels = diff.TotalPixels
-		result.MismatchRatio = diff.MismatchRatio
-		if exceeds(diff.DiffPixels, diff.MismatchRatio, opt.MaxDiffPixels, opt.MaxDiffRatio) {
-			result.Status = "fail"
-		} else {
-			result.Status = "pass"
-		}
-		report.Results = append(report.Results, result)
+		wg.Wait()
+		report.Results = results
 	}
 
 	failures := 0
@@ -274,6 +262,88 @@ func Run(opt Options) (Report, error) {
 		report.Comment = githubx.MaybeComment("visual-diff", md, opt.Token)
 	}
 	return report, nil
+}
+
+func captureConcurrency() int {
+	n := runtime.GOMAXPROCS(0)
+	if n < 1 {
+		return 1
+	}
+	if n > 4 {
+		return 4
+	}
+	return n
+}
+
+func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, headURL string, sem chan struct{}) TargetResult {
+	safe := sanitize(target.ID)
+	baseShot := filepath.Join(opt.OutputDir, safe+".base.png")
+	headShot := filepath.Join(opt.OutputDir, safe+".head.png")
+	diffShot := filepath.Join(opt.OutputDir, safe+".diff.png")
+	result := TargetResult{ID: target.ID, Title: target.Title, BasePNG: baseShot, HeadPNG: headShot, DiffPNG: diffShot}
+
+	var baseErr, headErr error
+	var captureWG sync.WaitGroup
+	captureWG.Add(2)
+
+	go func() {
+		defer captureWG.Done()
+		sem <- struct{}{}
+		defer func() { <-sem }()
+		baseErr = captureFunc(chrome.CaptureOptions{
+			ChromePath:   opt.ChromePath,
+			ResolvedPath: chromeBin,
+			URL:          joinURL(baseURL, target.URLPath),
+			OutPath:      baseShot,
+			Width:        opt.ViewportWidth,
+			Height:       opt.ViewportHeight,
+			WaitMS:       opt.WaitMS,
+		})
+	}()
+
+	go func() {
+		defer captureWG.Done()
+		sem <- struct{}{}
+		defer func() { <-sem }()
+		headErr = captureFunc(chrome.CaptureOptions{
+			ChromePath:   opt.ChromePath,
+			ResolvedPath: chromeBin,
+			URL:          joinURL(headURL, target.URLPath),
+			OutPath:      headShot,
+			Width:        opt.ViewportWidth,
+			Height:       opt.ViewportHeight,
+			WaitMS:       opt.WaitMS,
+		})
+	}()
+
+	captureWG.Wait()
+
+	if baseErr != nil {
+		result.Status = "error"
+		result.Message = baseErr.Error()
+		return result
+	}
+	if headErr != nil {
+		result.Status = "error"
+		result.Message = headErr.Error()
+		return result
+	}
+
+	diff, err := pngdiff.DiffFiles(baseShot, headShot, diffShot, pngdiff.Options{Threshold: opt.Threshold, IncludeAA: opt.IncludeAA})
+	if err != nil {
+		result.Status = "error"
+		result.Message = err.Error()
+		return result
+	}
+	result.DiffPixels = diff.DiffPixels
+	result.TotalPixels = diff.TotalPixels
+	result.MismatchRatio = diff.MismatchRatio
+	if exceeds(diff.DiffPixels, diff.MismatchRatio, opt.MaxDiffPixels, opt.MaxDiffRatio) {
+		result.Status = "fail"
+	} else {
+		result.Status = "pass"
+	}
+	return result
 }
 
 func runPNGPair(opt Options, report Report) (Report, error) {

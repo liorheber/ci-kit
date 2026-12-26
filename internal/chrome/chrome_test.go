@@ -1,8 +1,12 @@
 package chrome
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -41,5 +45,106 @@ func TestCaptureLocalHTML(t *testing.T) {
 	}
 	if info.Size() < 50 {
 		t.Fatalf("screenshot too small: %d", info.Size())
+	}
+}
+
+func TestCaptureResolvedPathAndIsolatedFallback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake browser test is unix-only")
+	}
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "out")
+	script := filepath.Join(dir, "fake-chrome.sh")
+	body := `#!/bin/sh
+for arg in "$@"; do
+  last="$arg"
+done
+printf '%s' "$last" > screenshot.png
+`
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	const n = 6
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			url := fmt.Sprintf("https://example.test/shot-%d", idx)
+			out := filepath.Join(outDir, fmt.Sprintf("shot-%d.png", idx))
+			errs[idx] = Capture(CaptureOptions{
+				ChromePath:   "/definitely/not/chrome",
+				ResolvedPath: script,
+				URL:          url,
+				OutPath:      out,
+				Width:        320,
+				Height:       200,
+			})
+		}(i)
+	}
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("capture %d failed: %v", i, err)
+		}
+		got, err := os.ReadFile(filepath.Join(outDir, fmt.Sprintf("shot-%d.png", i)))
+		if err != nil {
+			t.Fatalf("read shot %d: %v", i, err)
+		}
+		want := fmt.Sprintf("https://example.test/shot-%d", i)
+		if strings.TrimSpace(string(got)) != want {
+			t.Fatalf("shot %d got %q want %q", i, string(got), want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "screenshot.png")); !os.IsNotExist(err) {
+		t.Fatalf("expected no leaked screenshot.png in outDir, err=%v", err)
+	}
+}
+
+func TestCaptureConcurrentRealChrome(t *testing.T) {
+	bin, err := Find("")
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	html := filepath.Join(dir, "page.html")
+	if err := os.WriteFile(html, []byte("<html><body style='background:#234'>ok</body></html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "out")
+	const n = 4
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			out := filepath.Join(outDir, fmt.Sprintf("shot-%d.png", idx))
+			errs[idx] = Capture(CaptureOptions{
+				ResolvedPath: bin,
+				URL:          "file://" + html,
+				OutPath:      out,
+				Width:        320,
+				Height:       200,
+				WaitMS:       20,
+			})
+		}(i)
+	}
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("capture %d failed: %v", i, err)
+		}
+		info, err := os.Stat(filepath.Join(outDir, fmt.Sprintf("shot-%d.png", i)))
+		if err != nil {
+			t.Fatalf("stat shot %d: %v", i, err)
+		}
+		if info.Size() < 50 {
+			t.Fatalf("shot %d too small: %d", i, info.Size())
+		}
 	}
 }
