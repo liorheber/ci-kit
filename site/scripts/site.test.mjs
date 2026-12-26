@@ -1,3 +1,4 @@
+import { runnerImport } from "vite";
 import { strFromU8, unzipSync } from "fflate";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -66,7 +67,7 @@ test("the default ZIP contents match the documented two-file setup", () => {
   for (const [name, content] of downloads) assert.ok(docs.includes(content), name + " differs from docs");
 });
 
-test("the four demos and CI doctor setup are linked in prerendered HTML", () => {
+test("the four demos and CI Doctor setup are linked in prerendered HTML", () => {
   const home = pages.get("/");
   assert.match(home, /href="https:\/\/github.com\/liorheber\/ci-kit" aria-label="Star us on GitHub"/);
   for (const id of ["visual-diff", "jev-lint", "pr-brief", "ci-doctor"]) {
@@ -83,4 +84,103 @@ test("the four demos and CI doctor setup are linked in prerendered HTML", () => 
   assert.match(guide, /Inline mode is read-only/);
   assert.match(guide, /ci-doctor-history/);
   assert.match(guide, /Automatic edits cover Go formatting only/);
+});
+
+function pageText(url) {
+  return pages
+    .get(url)
+    .replace(/<[^>]*>/g, "")
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&quot;", '"');
+}
+
+test("CI Doctor's five investigations include both recovery paths and cases that need review", async () => {
+  const {
+    module: { cases },
+  } = await runnerImport("./src/components/doctor-cases.ts");
+  const home = pages.get("/");
+  assert.deepEqual(Object.fromEntries(cases.map((c) => [c.id, c.decision])), {
+    registry: "rerun",
+    test: "fix",
+    format: "fix",
+    deploy: "review",
+    recurring: "review",
+  });
+  for (const sample of cases) {
+    assert.ok(home.includes(sample.label), sample.label);
+    if (sample.decision === "rerun") assert.ok(sample.retry >= 80 && sample.fix <= 20);
+    if (sample.decision === "fix") assert.ok(sample.fix >= 80 && sample.retry <= 20);
+  }
+  for (const stage of [
+    "Failed job",
+    "Log evidence",
+    "Repository memory",
+    "LLM diagnosis",
+    "Jev scores",
+    "Recommendation",
+    "Outcome",
+  ]) {
+    assert.ok(home.includes('title="' + stage + '"'), stage);
+  }
+  for (const detail of ["AI-assisted", "Local rules", "96%", "4%", "4 of 5 previous retries passed"])
+    assert.ok(pageText("/").includes(detail), detail);
+});
+
+test("provider examples use secret references and only enable supported roles", async () => {
+  const { module: d } = await runnerImport("./src/doctor.ts");
+  const step = "- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@main";
+  assert.equal(d.DOCTOR_INLINE, step);
+  for (const [key, secret] of Object.entries({
+    vercel: "AI_GATEWAY_API_KEY",
+    openai: "OPENAI_API_KEY",
+    anthropic: "ANTHROPIC_API_KEY",
+    typesafe: "TYPESAFE_API_KEY",
+  })) {
+    const input = secret.toLowerCase().replaceAll("_", "-");
+    assert.equal(
+      d.doctorInline(key),
+      step + "\n  with:\n    ai: 'true'\n    " + input + ": ${{ secrets." + secret + " }}\n    memory: read",
+    );
+    const cmd = d.doctorInvestigation(key).split(" \\\n  ").join(" ");
+    assert.ok(cmd.startsWith("ci-kit ci-doctor --repo OWNER/REPO --run 123 --ai --history "));
+    assert.ok(cmd.endsWith("--json"));
+    if (key === "typesafe") {
+      assert.ok(cmd.includes("--llm off --jev typesafe"));
+      assert.ok(!cmd.includes("--source"));
+    } else {
+      assert.ok(cmd.includes("--source"));
+      if (key !== "vercel") assert.ok(cmd.includes("--llm " + key + " --jev off"));
+    }
+  }
+  assert.equal(d.DOCTOR_AI_WATCHDOG, "ci-kit init --ci-doctor --ai --remember --retention-days 90");
+  const guide = pageText("/docs/ci-doctor");
+  for (const command of [d.DOCTOR_AI, d.DOCTOR_AI_WATCHDOG]) assert.ok(guide.includes(command), command);
+  assert.ok(pageText("/docs/cli").includes(d.DOCTOR_INVESTIGATE));
+});
+
+test("the guides distinguish previewing, recording and acting on CI history", () => {
+  const guide = pageText("/docs/ci-doctor");
+  for (const term of [
+    "--ai",
+    "--llm",
+    "--jev",
+    "--model",
+    "--jev-model",
+    "--source",
+    "--history",
+    "--remember",
+    "--note",
+    "--retention-days",
+    "--apply",
+    "--fix-branch",
+    "100 failed steps",
+    "history.json",
+    "memory.expiring",
+    "--history --retention-days 90 --json",
+    "--history --retention-days 90 --remember --json",
+  ]) {
+    assert.ok(guide.includes(term), term);
+  }
+  const agents = pageText("/docs/agents");
+  assert.ok(agents.includes("analysis.diagnosis") && agents.includes("analysis.scores"));
 });
