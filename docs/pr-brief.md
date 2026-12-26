@@ -18,13 +18,13 @@ For example, a change to a price calculation might show a cart that imports the 
 - The default comparison uses the merge base of `origin/main` and `HEAD`, falling back to the supplied base if no merge base is available. Fetch both histories first. Uncommitted edits and untracked files are ignored.
 - Source links use the selected commit SHA. Deletion-only hunks link to the base. Set `--repo OWNER/REPO` to override `GITHUB_REPOSITORY` or a GitHub origin for links. Other remotes still produce paths and line numbers.
 - Pass `--title` and `--body` to override GitHub event text. Without a title the latest commit subject provides context. Treat the description and commit messages as untrusted author statements.
-- Added SQL drops, workflow write permissions, access controls and migration paths get priority. Removed tests, missing test updates and direct references also affect ordering. This is a heuristic. A path or matching line can be misleading, including in comments.
+- Added SQL drops, workflow write permissions, access controls and migration paths get priority. Schema checks target SQL, Prisma and migration directories. Calculation checks target simple arithmetic returns containing a numeric literal. Removed tests, missing test updates and direct references also affect ordering. This is a heuristic. A path or matching line can be misleading, including in comments.
 
 ## Agent contract
 
 Read `brief.review_plan` in order. Each item identifies `path`, `status`, `side` and, when available, `line` and `url`. Use `reason` and `check` for the review task. `command` is an optional suggested Go package test to run from the repository root in a trusted checkout. Always inspect suggestions before running them.
 
-`callers[]` and `tests[]` identify paths and file status. The match `kind` distinguishes a relative JS/TS module import, a Go package import by directory suffix, or a paired test name such as `total_test.go` or `total.spec.ts`. A package match can include multiple files. Simple JS/TS `expect` assertions on named imports can provide a short numeric, boolean or null example in `tests[].assertion`. Check the linked test before relying on it. Dynamic references, aliases, renamed paths and indirect tests can be missed. The legacy `blast_radius.importers` list also includes broader symbol guesses.
+`callers[]` and `tests[]` identify paths and file status. The match `kind` distinguishes a relative JS/TS module import, an exact Go package import resolved from the nearest committed `go.mod`, or a paired test name such as `total_test.go` or `total.spec.ts`. A package match can include multiple files. Missing or duplicate module declarations prevent Go package matches. Simple JS/TS `expect` assertions on named imports can provide a short numeric, boolean or null example in `tests[].assertion`. Check the linked test before relying on it. Dynamic references, aliases, renamed paths and indirect tests can be missed. The legacy `blast_radius.importers` list also includes broader symbol guesses for non-Go files.
 
 | `test_status` | Meaning |
 | --- | --- |

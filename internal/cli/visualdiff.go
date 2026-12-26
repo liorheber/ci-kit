@@ -14,9 +14,9 @@ import (
 	"github.com/liorheber/ci-kit/internal/visualdiff"
 )
 
-func runVisualDiff(args []string, global globalFlags, stdout, stderr io.Writer) int {
+func newVisualDiff(global globalFlags) commandSpec {
 	fs := flag.NewFlagSet("visual-diff", flag.ContinueOnError)
-	opt := visualdiff.Options{FailOnDiff: true, FailOnNoTargets: true, WaitMS: 150}
+	opt := visualdiff.Options{ThresholdSet: true, FailOnDiff: true, FailOnNoTargets: true, WaitMS: 150}
 	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
 	cwd := fs.String("cwd", global.cwd, "working directory")
 	fs.StringVar(&opt.Base, "base", "origin/main", "base git ref")
@@ -50,57 +50,56 @@ func runVisualDiff(args []string, global globalFlags, stdout, stderr io.Writer) 
 	markdown := fs.Bool("markdown", false, "print a Markdown report")
 	summary := fs.Bool("summary", false, "append Markdown to GITHUB_STEP_SUMMARY")
 	opt.Review.Flags(fs)
-	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
-		return code
-	}
-	if fs.NArg() != 0 || (*jsonOut && *markdown) {
-		return fail(stderr, *jsonOut, "visual-diff", errors.New("use named flags and select at most one of --json and --markdown"))
-	}
-	if *summary && os.Getenv("GITHUB_STEP_SUMMARY") == "" {
-		return fail(stderr, *jsonOut, "visual-diff", errors.New("--summary requires GITHUB_STEP_SUMMARY"))
-	}
-	opt.Cwd = *cwd
-	opt.JSON = *jsonOut
-	opt.FailOnDiff = *failOnDiff
-	opt.FailOnNoTargets = *failOnNoTargets
-	opt.UIGlobs = globx.ParseList(*uiGlobs, nil)
-	applyPRDefaults(&opt.Base, &opt.Head)
+	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		if *jsonOut && *markdown {
+			return fail(stderr, *jsonOut, "visual-diff", errors.New("use named flags and select at most one of --json and --markdown"))
+		}
+		if *summary && os.Getenv("GITHUB_STEP_SUMMARY") == "" {
+			return fail(stderr, *jsonOut, "visual-diff", errors.New("--summary requires GITHUB_STEP_SUMMARY"))
+		}
+		opt.Cwd = *cwd
+		opt.JSON = *jsonOut
+		opt.FailOnDiff = *failOnDiff
+		opt.FailOnNoTargets = *failOnNoTargets
+		opt.UIGlobs = globx.ParseList(*uiGlobs, nil)
+		applyPRDefaults(&opt.Base, &opt.Head)
 
-	report, err := visualdiff.Run(opt)
-	if err != nil {
-		return fail(stderr, *jsonOut, "visual-diff", err)
-	}
-	if *summary {
-		f, err := os.OpenFile(os.Getenv("GITHUB_STEP_SUMMARY"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		report, err := visualdiff.Run(opt)
 		if err != nil {
 			return fail(stderr, *jsonOut, "visual-diff", err)
 		}
-		_, err = io.WriteString(f, visualdiff.Markdown(report))
-		if err = errors.Join(err, f.Close()); err != nil {
+		if *summary {
+			f, err := os.OpenFile(os.Getenv("GITHUB_STEP_SUMMARY"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+			if err != nil {
+				return fail(stderr, *jsonOut, "visual-diff", err)
+			}
+			_, err = io.WriteString(f, visualdiff.Markdown(report))
+			if err = errors.Join(err, f.Close()); err != nil {
+				return fail(stderr, *jsonOut, "visual-diff", err)
+			}
+		}
+		githubx.WriteOutput("targets", fmt.Sprintf("%d", len(report.Results)))
+		githubx.WriteOutput("failures", fmt.Sprintf("%d", report.Failures))
+		githubx.WriteOutput("output-dir", report.OutputDir)
+		if *jsonOut {
+			err = jsonout.Write(stdout, report)
+		} else if *markdown {
+			_, err = io.WriteString(stdout, visualdiff.Markdown(report))
+		} else {
+			_, err = io.WriteString(stdout, visualdiff.Human(report))
+		}
+		if err != nil {
 			return fail(stderr, *jsonOut, "visual-diff", err)
 		}
-	}
-	githubx.WriteOutput("targets", fmt.Sprintf("%d", len(report.Results)))
-	githubx.WriteOutput("failures", fmt.Sprintf("%d", report.Failures))
-	githubx.WriteOutput("output-dir", report.OutputDir)
-	if *jsonOut {
-		err = jsonout.Write(stdout, report)
-	} else if *markdown {
-		_, err = io.WriteString(stdout, visualdiff.Markdown(report))
-	} else {
-		_, err = io.WriteString(stdout, visualdiff.Human(report))
-	}
-	if err != nil {
-		return fail(stderr, *jsonOut, "visual-diff", err)
-	}
-	if report.Errors > 0 {
-		return exitcode.Error
-	}
-	if report.Error != "" && len(report.Results) == 0 {
-		return exitcode.Findings
-	}
-	if opt.FailOnDiff && report.Failures > 0 {
-		return exitcode.Findings
-	}
-	return exitcode.OK
+		if report.Errors > 0 {
+			return exitcode.Error
+		}
+		if report.Error != "" && len(report.Results) == 0 {
+			return exitcode.Findings
+		}
+		if opt.FailOnDiff && report.Failures > 0 {
+			return exitcode.Findings
+		}
+		return exitcode.OK
+	}}
 }

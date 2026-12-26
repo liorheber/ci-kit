@@ -18,11 +18,12 @@ type Result struct {
 }
 
 type Options struct {
-	Spatial     *Spatial // optional output for spatial review
-	FocusPath   string   // optional base/head/diff crop, only written for changes
-	Threshold   float64  // 0..1 color distance threshold, default 0.1
-	IncludeAA   bool     // if false, anti-aliased pixels are ignored
-	AATolerance int      // extra neighbor slack, default 1
+	Spatial      *Spatial // optional output for spatial review
+	FocusPath    string   // optional base/head/diff crop, only written for changes
+	Threshold    float64  // 0..1 color distance threshold, default 0.1
+	ThresholdSet bool     // distinguishes an explicit zero from the default
+	IncludeAA    bool     // if false, anti-aliased pixels are ignored
+	AATolerance  int      // extra neighbor slack, default 1
 }
 
 func DefaultOptions() Options {
@@ -38,7 +39,7 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 	if err != nil {
 		return Result{}, fmt.Errorf("read head png: %w", err)
 	}
-	if opt.Threshold <= 0 {
+	if opt.Threshold == 0 && !opt.ThresholdSet {
 		opt.Threshold = 0.1
 	}
 	width := max(base.Bounds().Dx(), head.Bounds().Dx())
@@ -48,9 +49,6 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 	diff := image.NewNRGBA(image.Rect(0, 0, width, height))
 
 	maxDelta := opt.Threshold * 35215.0 * opt.Threshold // pixelmatch-style YIQ max
-	if maxDelta < 1 {
-		maxDelta = 35215.0 * 0.1 * 0.1
-	}
 
 	diffPixels, ignored := 0, 0
 	var changes grid

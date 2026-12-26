@@ -92,7 +92,25 @@ func render(r Report, md bool) string {
 		title = term.Bold(title)
 	}
 	fmt.Fprintln(&b, title)
-	fmt.Fprintf(&b, "%s · %s · %s\n", code(fmt.Sprintf("%.8s..%.8s", r.Base, r.Head)), count(r.ChangedFiles, "changed file"), count(r.DeterministicRules, "local rule"))
+	scope := count(r.DeterministicRules, "local rule")
+	if len(r.Trace) > 0 {
+		ran, skipped := 0, 0
+		for _, rule := range r.Trace {
+			if rule.Kind == "decision" {
+				continue
+			}
+			if rule.Status == "skipped" {
+				skipped++
+			} else {
+				ran++
+			}
+		}
+		scope = count(ran, "local rule") + " ran"
+		if skipped > 0 {
+			scope += fmt.Sprintf(" · %d skipped", skipped)
+		}
+	}
+	fmt.Fprintf(&b, "%s · %s · %s\n", code(fmt.Sprintf("%.8s..%.8s", r.Base, r.Head)), count(r.ChangedFiles, "changed file"), scope)
 	if md && (r.SkipReason != "no_rules" || r.DeterministicRules == 0) {
 		b.WriteString("\n")
 	}

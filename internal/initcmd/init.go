@@ -47,10 +47,9 @@ jobs:
       - uses: liorheber/ci-kit/actions/lint@main
         with:
           github-token: ${{ github.token }}
-        env:
-          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-          JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
-          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
+          offline: 'true'
+          explain: 'true'
+          # To share trusted diffs, remove offline and set provider and api-key.
 
   pr-brief:
     runs-on: ubuntu-latest

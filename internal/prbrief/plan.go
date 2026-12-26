@@ -29,11 +29,19 @@ type ReviewItem struct {
 	priority   int
 }
 
+// A complete return statement with one numeric operand keeps URLs, flags,
+// function calls and ordinary string concatenation out of calculation checks.
+const (
+	number   = `-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)`
+	operand  = `(?:[a-zA-Z_][a-zA-Z0-9_]*|` + number + `)`
+	operator = `\s*[-+*/%]\s*`
+)
+
 var (
 	repoRE     = regexp.MustCompile(`^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$`)
 	originRE   = regexp.MustCompile(`^(?:git@github\.com:|https://github\.com/|ssh://git@github\.com/)(.+)$`)
 	safePath   = regexp.MustCompile(`^[a-zA-Z0-9_./-]+$`)
-	arithmetic = regexp.MustCompile(`\breturn\s+[^;{}]+\s*[-+*/%]\s*[-a-zA-Z_0-9(]`)
+	arithmetic = regexp.MustCompile(`^\s*return\s+(?:` + operand + operator + number + `|` + number + operator + operand + `)\s*;?\s*$`)
 	dropSQL    = regexp.MustCompile(`(?i)\b(drop\s+(table|column|database|schema)|truncate\s+table)\b`)
 	writeCI    = regexp.MustCompile(`^\s*[a-zA-Z-]+:\s+write(-all)?\s*(?:#.*)?$`)
 )
@@ -161,6 +169,17 @@ func (item *ReviewItem) assessTests(limited bool) {
 			item.TestStatus = status
 		}
 	}
+	if item.TestStatus == "unchanged" {
+		for j, test := range item.Tests {
+			if test.Assertion != "" {
+				// Show the same test in the summary as in the verification step.
+				item.Tests[0], item.Tests[j] = test, item.Tests[0]
+				call, expected, _ := strings.Cut(test.Assertion, " → ")
+				item.Check = "Replay " + call + " from the unchanged test. Should it still return " + expected + "? " + item.Check
+				break
+			}
+		}
+	}
 	if item.TestStatus == "removed" {
 		item.priority += 4
 	}
@@ -214,7 +233,7 @@ func (item *ReviewItem) focus(hunks []diffparse.Hunk) {
 		item.priority, item.Reason, item.Check = 6, "File removed", "Check for imports of the removed path. Build each remaining consumer."
 	case calcLine > 0:
 		item.Line = calcLine
-		item.priority, item.Reason, item.Check = 6, "Calculation changed", "Replay existing cases, then try zero and fractional inputs. Check rounding and which callers should see the adjustment."
+		item.priority, item.Reason, item.Check = 6, "Calculation changed", "Check rounding and which callers should see the adjustment."
 	case contains(tags, "public_api"):
 		item.priority, item.Reason, item.Check = 6, "Public interface", "Run an existing consumer with its old arguments. Compare the return value and errors."
 	case contains(tags, "dependencies"):

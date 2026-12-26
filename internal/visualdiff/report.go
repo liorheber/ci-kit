@@ -59,9 +59,9 @@ func (r Report) headline() string {
 }
 
 func describe(region pngdiff.Region, total int) string {
-	line := fmt.Sprintf("%s · %d×%d at (%d, %d) · %d px (%.1f%% of changes)",
-		region.Position, region.Width, region.Height, region.X, region.Y, region.DiffPixels,
-		100*float64(region.DiffPixels)/float64(total))
+	details := fmt.Sprintf("%s · %d×%d at (%d, %d) · %d px",
+		region.Position, region.Width, region.Height, region.X, region.Y, region.DiffPixels)
+	share := fmt.Sprintf("%.1f%% of changes", 100*float64(region.DiffPixels)/float64(total))
 	if d := region.Shift; d != nil {
 		var moves []string
 		if d.DX != 0 {
@@ -70,9 +70,9 @@ func describe(region pngdiff.Region, total int) string {
 		if d.DY != 0 {
 			moves = append(moves, direction(d.DY, "down", "up"))
 		}
-		line += " · shifted " + strings.Join(moves, ", ")
+		return "Shifted " + strings.Join(moves, ", ") + " · " + share + " · " + details
 	}
-	return line
+	return details + " (" + share + ")"
 }
 
 func direction(n int, positive, negative string) string {
@@ -197,12 +197,16 @@ func Markdown(r Report) string {
 		b.WriteString("Check the run log for capture errors before reviewing the screenshots.\n\n")
 	}
 	for i, t := range r.Results {
-		if t.Status != "fail" || len(t.Regions) == 0 {
+		showRegions := t.Status == "fail" && len(t.Regions) > 0
+		if !showRegions && t.SizeChange == nil {
 			continue
 		}
 		fmt.Fprintf(&b, "### Target %d · %s\n\n", i+1, githubx.EscapeInlineCode(singleLine(t.ID)))
 		if t.SizeChange != nil {
 			fmt.Fprintf(&b, "%s\n\n", resizeNote(t.SizeChange))
+		}
+		if !showRegions {
+			continue
 		}
 		for _, region := range t.Regions[:min(3, len(t.Regions))] {
 			fmt.Fprintf(&b, "> %s  \n", describe(region, t.DiffPixels))

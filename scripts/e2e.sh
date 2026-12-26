@@ -2,6 +2,10 @@
 # End-to-end checks against the compiled ci-kit binary.
 set -euo pipefail
 
+# This suite uses local fixtures only, including its simulated decision server.
+unset JEV_API_KEY TYPESAFE_API_KEY AI_GATEWAY_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY
+unset JEV_BASE_URL CI_KIT_BASE_URL JEV_PROVIDER CI_KIT_PROVIDER
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="${CI_KIT_BIN:-$ROOT/ci-kit}"
 if [[ ! -x "$BIN" ]]; then
@@ -47,6 +51,7 @@ cd "$REPO"
 git init -q
 git config user.email dev@example.test
 git config user.name Dev
+echo "module example" > go.mod
 cat > src/ui/Button.tsx <<'EOF'
 export function Button() { return null }
 EOF
@@ -138,6 +143,20 @@ echo "$BRIEF_JSON" | grep -q "How it's happening"
 echo "$BRIEF_JSON" | grep -q '"classification":"bugfix"'
 echo "$BRIEF_JSON" | grep -q 'src/api/handler.go'
 echo "$BRIEF_JSON" | grep -vq $'\033'
+
+echo "== lint policy trace =="
+rc=0
+"$BIN" lint --cwd "$REPO" --base main --offline --explain --json > "$WORK/lint.json" || rc=$?
+[[ "$rc" == 1 ]] || fail "expected lint findings"
+python3 - "$WORK/lint.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as f:
+    report = json.load(f)
+assert report["command"] == "lint"
+assert report["decision"]["skip_reason"] == "offline"
+assert any(t["rule_id"] == "no-moment" and t["status"] == "matched" for t in report["trace"])
+assert any(f["evidence"] and f["remediation"] for f in report["findings"])
+PYTHON
 
 echo "== jev-lint deterministic =="
 START=$(ms)

@@ -155,3 +155,27 @@ func TestShiftRequiresIdenticalIsolatedForeground(t *testing.T) {
 		t.Fatalf("mixed content called a shift: %+v", shift)
 	}
 }
+
+func TestZeroThresholdDistinguishedFromUnset(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.png"), filepath.Join(dir, "b.png")
+	if err := WriteSolid(a, 1, 1, color.NRGBA{A: 255}); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSolid(b, 1, 1, color.NRGBA{R: 5, G: 5, B: 5, A: 255}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		opt  Options
+		want int
+	}{
+		{Options{}, 0},
+		{Options{ThresholdSet: true, IncludeAA: true}, 1},
+		{Options{Threshold: 0.001, IncludeAA: true}, 1},
+	} {
+		r, err := DiffFiles(a, b, "", tc.opt)
+		if err != nil || r.DiffPixels != tc.want {
+			t.Fatalf("options=%+v got=%+v err=%v", tc.opt, r, err)
+		}
+	}
+}

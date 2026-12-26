@@ -13,7 +13,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/term"
 )
 
-func runLint(command string, args []string, global globalFlags, stdout, stderr io.Writer) int {
+func newLint(command string, global globalFlags) commandSpec {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	opt := jevlint.Options{Command: command}
 	markdown := fs.Bool("markdown", false, "print the GitHub report without requiring a token")
@@ -34,50 +34,46 @@ func runLint(command string, args []string, global globalFlags, stdout, stderr i
 	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
 	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
 	annotate := fs.Bool("annotate", os.Getenv("GITHUB_ACTIONS") == "true", "emit GitHub Actions annotations")
-	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
-		return code
-	}
-	if fs.NArg() > 0 {
-		return fail(stderr, *jsonOut, command, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
-	}
-	if *markdown && *jsonOut {
-		return fail(stderr, true, command, fmt.Errorf("choose --markdown or --json"))
-	}
-	opt.Cwd = *cwd
-	opt.JSON = *jsonOut
-	opt.Annotate = *annotate && !*jsonOut
-	applyPRDefaults(&opt.Base, &opt.Head)
-
-	report, err := jevlint.Run(opt)
-	if err != nil {
-		return fail(stderr, *jsonOut, command, err)
-	}
-	githubx.WriteOutput("errors", fmt.Sprintf("%d", report.Errors))
-	githubx.WriteOutput("warnings", fmt.Sprintf("%d", report.Warnings))
-	githubx.WriteOutput("findings", fmt.Sprintf("%d", len(report.Findings)))
-	githubx.WriteOutput("decision-skipped", fmt.Sprint(report.JevSkipped))
-	githubx.WriteOutput("decision-skip-reason", report.SkipReason)
-	githubx.WriteOutput("decision-requests", fmt.Sprint(report.JevRequests))
-	githubx.WriteOutput("decision-provider", report.JevProvider)
-	if command == "jev-lint" {
-		githubx.WriteOutput("jev-skipped", fmt.Sprint(report.JevSkipped))
-	}
-	switch {
-	case *jsonOut:
-		if err := jsonout.Write(stdout, report); err != nil {
-			return fail(stderr, true, command, err)
+	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		if *markdown && *jsonOut {
+			return fail(stderr, true, command, fmt.Errorf("choose --markdown or --json"))
 		}
-	case *markdown:
-		fmt.Fprint(stdout, jevlint.Markdown(report))
-	case command == "jev-lint" && !opt.Explain:
-		printJev(stdout, report)
-	default:
-		fmt.Fprint(stdout, jevlint.Human(report))
-	}
-	if !report.OK {
-		return exitcode.Findings
-	}
-	return exitcode.OK
+		opt.Cwd = *cwd
+		opt.JSON = *jsonOut
+		opt.Annotate = *annotate && !*jsonOut
+		applyPRDefaults(&opt.Base, &opt.Head)
+
+		report, err := jevlint.Run(opt)
+		if err != nil {
+			return fail(stderr, *jsonOut, command, err)
+		}
+		githubx.WriteOutput("errors", fmt.Sprintf("%d", report.Errors))
+		githubx.WriteOutput("warnings", fmt.Sprintf("%d", report.Warnings))
+		githubx.WriteOutput("findings", fmt.Sprintf("%d", len(report.Findings)))
+		githubx.WriteOutput("decision-skipped", fmt.Sprint(report.JevSkipped))
+		githubx.WriteOutput("decision-skip-reason", report.SkipReason)
+		githubx.WriteOutput("decision-requests", fmt.Sprint(report.JevRequests))
+		githubx.WriteOutput("decision-provider", report.JevProvider)
+		if command == "jev-lint" {
+			githubx.WriteOutput("jev-skipped", fmt.Sprint(report.JevSkipped))
+		}
+		switch {
+		case *jsonOut:
+			if err := jsonout.Write(stdout, report); err != nil {
+				return fail(stderr, true, command, err)
+			}
+		case *markdown:
+			fmt.Fprint(stdout, jevlint.Markdown(report))
+		case command == "jev-lint" && !opt.Explain:
+			printJev(stdout, report)
+		default:
+			fmt.Fprint(stdout, jevlint.Human(report))
+		}
+		if !report.OK {
+			return exitcode.Findings
+		}
+		return exitcode.OK
+	}}
 }
 
 func printJev(w io.Writer, report jevlint.Report) {

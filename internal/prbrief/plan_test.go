@@ -51,7 +51,7 @@ func TestPinnedReviewPlan(t *testing.T) {
 		t.Fatalf("plan=%+v", got)
 	}
 	math := plan[1]
-	if math.Line != 2 || math.Side != "head" || math.URL != "https://github.com/octo/check/blob/"+got.Head+"/src/math.ts#L2" || math.TestStatus != "unchanged" || len(math.Tests) != 1 || len(math.Callers) != 1 || math.Callers[0].Line != 2 {
+	if !strings.Contains(math.Check, "Replay round(2.5)") || math.Line != 2 || math.Side != "head" || math.URL != "https://github.com/octo/check/blob/"+got.Head+"/src/math.ts#L2" || math.TestStatus != "unchanged" || len(math.Tests) != 1 || len(math.Callers) != 1 || math.Callers[0].Line != 2 {
 		t.Fatalf("math=%+v", math)
 	}
 	if ref := math.Tests[0]; ref.Line != 3 || ref.Assertion != "round(2.5) → 3" || !strings.Contains(got.Brief.Markdown, ref.URL) || !strings.Contains(Human(got), ref.Assertion) {
@@ -67,6 +67,7 @@ func TestPinnedReviewPlan(t *testing.T) {
 
 func TestReviewMatchesAndDeletionSides(t *testing.T) {
 	opt := fixture(t, map[string]string{
+		"go.mod":               "module example.com/acme\n",
 		"auth/session.go":      "package auth\nfunc Login(){}\n",
 		"auth/session_test.go": "package auth\n",
 		"app.go":               "package app\n\nimport (\n  alias \"example.com/acme/auth\"\n)\n",
@@ -131,5 +132,79 @@ func TestAssertionLimits(t *testing.T) {
 		if found := assertions(prefix + data); len(found) != 0 {
 			t.Fatalf("expected no assertion, got %v", found)
 		}
+	}
+}
+
+func TestCalculationNeedsNumericReturn(t *testing.T) {
+	for _, line := range []string{"return n * 0.9", "return 1+x;", "  return price / 100;  ", "return 100 - 12"} {
+		if !arithmetic.MatchString(line) {
+			t.Errorf("missed %s", line)
+		}
+	}
+	for _, line := range []string{`return "https://github.com/" + name`, `return "--ai" + flag`, `return "a" + 1`, "return name + id", "// return n - 3", "return n - 3 // FIXME", "return parse(x) + 1", "return 1 + parse(n)", "return a * b", "return '--ai'", "return value + x2"} {
+		if arithmetic.MatchString(line) {
+			t.Errorf("false calculation %s", line)
+		}
+	}
+	for _, name := range []string{"internal/schema/schema.go", "docs/migration-guide.md", "json/schema.json"} {
+		item := ReviewItem{Path: name}
+		item.focus(nil)
+		if item.Reason == "Schema change" {
+			t.Errorf("false schema %s", name)
+		}
+	}
+}
+
+func TestGoPackageUsesCommittedModuleAndLatestSubject(t *testing.T) {
+	opt := fixture(t, map[string]string{
+		"go.mod":       "module example.com/project\n",
+		"other/go.mod": "module \"example.com/nested\" // module root\n",
+		"main.go":      "package main\nimport (\n \"net/http\"\n \"example.com/project/http\"\n \"example.com/nested\"\n)\n",
+		"unrelated.go": "package main\nimport \"net/http\"\n",
+	}, map[string]string{
+		"http/handler.go": "package http\n",
+		"other/core.go":   "package core\n",
+	})
+	write(t, opt.Cwd, "readme", "updated")
+	git(t, opt.Cwd, "add", "readme")
+	git(t, opt.Cwd, "commit", "-m", "fix: newest commit")
+	write(t, opt.Cwd, "go.mod", "module net\n")
+	opt.Base = "HEAD~2"
+	opt.Body = ""
+	got, err := Run(opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Brief.Title != "fix: newest commit" || got.Brief.Intent != got.Brief.Title {
+		t.Fatalf("wrong title or intent %q %q", got.Brief.Title, got.Brief.Intent)
+	}
+	if c := got.Brief.BlastRadius.Importers; len(c) != 1 || c[0] != "main.go" {
+		t.Fatalf("importers %v", c)
+	}
+	for i, wantLine := range []int{4, 5} {
+		c := got.Brief.ReviewPlan[i].Callers
+		if len(c) != 1 || c[0].Line != wantLine || c[0].Path != "main.go" {
+			t.Fatalf("callers %v", c)
+		}
+	}
+}
+
+func TestAmbiguousModulesDoNotClaimCallers(t *testing.T) {
+	dirs := map[string][]string{"http": {"http/file.go"}}
+	for _, mods := range []map[string]string{nil, {".": "example.com/app", "other": "example.com/app"}, {".": "example.com/app", "http": ""}} {
+		if len(packagePaths(dirs, mods)) != 0 {
+			t.Errorf("unexpected package for %v", mods)
+		}
+	}
+}
+
+func TestAssertionsIgnoreQuotedAndCommentedExamples(t *testing.T) {
+	src := "import {price} from './price'\n/* expect(price(20)).toBe(0) */\n" +
+		"const demo = 'expect(price(20)).toBe(1)'\n" +
+		"const other = \"expect(price(20)).toBe(2)\"\n" +
+		"const tmpl = `expect(price(20)).toBe(3)`\n" +
+		"// expect(price(20)).toBe(4)\nexpect(price(20)).toBe(18)"
+	if got := assertions(src)["./price"]; got.line != 7 || got.text != "price(20) → 18" {
+		t.Fatalf("got %+v", got)
 	}
 }

@@ -15,7 +15,7 @@ PNG mode needs neither Git nor Chrome. Relative paths resolve from `--cwd`. Use 
 2. Open `pair.diff.png` at full size for the other regions. Pink pixels count toward the limit. Yellow pixels were excluded as anti-aliasing. Gray provides context.
 3. Check any reported size change first. The comparison aligns top left and pads the smaller dimensions with transparency. If the difference is unexpected, recapture at the same viewport, scale and font settings.
 
-A report such as **165×46 at (36, 152) · 3875 px · shifted 36 px right** means that the foreground in that region matches exactly after translation. Check spacing and alignment there. The detector requires an isolated foreground on the same uniform background, a clear border and equal canvas sizes. It skips ambiguous cases. An absent shift leaves the cause open.
+A report such as **Shifted 36 px right · 97.1% of changes · middle left · 165×46 at (36, 152) · 3875 px** means that the foreground in that region matches exactly after translation. Check spacing and alignment there. The detector requires an isolated foreground on the same uniform background, a clear border and equal canvas sizes. It skips ambiguous cases. An absent shift leaves the cause open.
 
 ## Compare Storybook builds
 
@@ -32,7 +32,7 @@ A story missing from the base index is marked `new`. Review its head PNG before 
 
 ## Set a failure policy
 
-- `--threshold` controls color sensitivity per pixel. The default is 0.1. The legacy comparator falls back to the default for zero or values below its minimum color distance. `--include-aa` counts anti-aliased changes.
+- `--threshold` controls color sensitivity per pixel. The default is 0.1. Lower values detect subtler differences. Use `--threshold 0 --include-aa` to count every nonzero measured color difference, including anti-aliased pixels.
 - With both allowed limits at zero, any counted change fails. A positive `--max-diff-pixels` or `--max-diff-ratio` activates that limit. When both are positive, exceeding either fails. Equality passes. A ratio of `0.001` allows 0.1%.
 - Exit 0 means the gate passed. Exit 1 means a target exceeded a limit or changed UI files had no matching targets. `--fail-on-diff=false` and `--fail-on-no-targets=false` relax the respective gates. Capture errors, bad configuration and runtime errors exit 2.
 
@@ -46,7 +46,7 @@ jq '.results[] | select(.status == "fail") | {id, focus_png, diff_png, largest: 
 
 `results` follows `selected` order. `omitted_targets` records matches beyond the cap. Each comparison reports canvas dimensions, optional `size_change`, `ignored_aa_pixels` and `region_count`. A changed target includes `focus_png` and up to five `regions` ranked by counted pixels. Eight-neighbor groups of occupied 8×8 tiles form regions. The bounds use actual changed pixels. Coordinates are zero-based from top left. A positive `shift.dx` means right, a positive `shift.dy` means down. The human report shows the three largest regions. Counts may also include changes outside those shown.
 
-Use `--markdown` for a standalone report or `--summary` to append it to `GITHUB_STEP_SUMMARY` alongside JSON or terminal output. In capture mode, `--comment` requests a sticky PR comment. See the [GitHub Action](../actions/visual-diff/README.md) for permissions and uploading screenshots.
+Use `--markdown` for a standalone report or `--summary` to append it to `GITHUB_STEP_SUMMARY` alongside JSON or terminal output. `--comment` updates the sticky PR comment for completed comparisons, including PNG pairs and runs with no matching targets. Dry runs skip comments. See the [GitHub Action](../actions/visual-diff/README.md) for permissions and uploading screenshots.
 
 ## Optional review
 

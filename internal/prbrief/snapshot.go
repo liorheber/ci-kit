@@ -28,7 +28,7 @@ func scanHead(cwd, head string, visit func(string, string)) (limited bool, err e
 	budget := 32 << 20
 	for _, record := range strings.Split(tree, "\x00") {
 		meta, name, ok := strings.Cut(record, "\t")
-		if !ok || !imports.IsCodeFile(name) || ignored(name) {
+		if !ok || (!imports.IsCodeFile(name) && path.Base(name) != "go.mod") || ignored(name) {
 			continue
 		}
 		fields := strings.Fields(meta)
@@ -122,17 +122,48 @@ func impact(cwd, head string, files []gitx.ChangedFile) (*impactIndex, error) {
 		return i, nil
 	}
 	idx := newImporterIndex(changed)
+	// A caller can sort before its go.mod in the tree. Save its imports until
+	// we have indexed all module roots at the selected commit.
+	modules := map[string]string{}
+	goRefs := map[string][]imports.Ref{}
 	limited, err := scanHead(cwd, head, func(name, src string) {
+		if path.Base(name) == "go.mod" {
+			modules[path.Dir(name)] = moduleName(src)
+			return
+		}
 		refs := extractRefs(name, src)
+		if path.Ext(name) == ".go" {
+			goRefs[name] = refs
+			return
+		}
 		if _, ok := changed[name]; !ok && idx.matchesRefs(name, refs, src) {
 			i.importers = append(i.importers, name)
 		}
 		var examples map[string]assertion
-		if isTest(name) && path.Ext(name) != ".go" {
+		if isTest(name) {
 			examples = assertions(src)
 		}
 		i.record(name, refs, examples)
 	})
+	i.packages = packagePaths(i.packages, modules)
+	goPaths := make([]string, 0, len(goRefs))
+	for name := range goRefs {
+		goPaths = append(goPaths, name)
+	}
+	sort.Strings(goPaths)
+	for _, name := range goPaths {
+		refs := goRefs[name]
+		i.record(name, refs, nil)
+		if _, ok := changed[name]; ok {
+			continue
+		}
+		for _, ref := range refs {
+			if len(i.packages[ref.Specifier]) > 0 {
+				i.importers = append(i.importers, name)
+				break
+			}
+		}
+	}
 	i.limited = i.limited || limited
 	for _, f := range files {
 		if isTest(f.Path) && f.Status == gitx.StatusDeleted {
@@ -141,6 +172,63 @@ func impact(cwd, head string, files []gitx.ChangedFile) (*impactIndex, error) {
 	}
 	sort.Strings(i.importers)
 	return i, err
+}
+
+func moduleName(src string) string {
+	var name string
+	for _, line := range strings.Split(src, "\n") {
+		line, _, _ = strings.Cut(line, "//")
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != "module" {
+			continue
+		}
+		if len(fields) != 2 || name != "" {
+			return ""
+		}
+		name = fields[1]
+		if strings.HasPrefix(name, "\"") || strings.HasPrefix(name, "`") {
+			var err error
+			if name, err = strconv.Unquote(name); err != nil {
+				return ""
+			}
+		}
+	}
+	return name
+}
+
+// packagePaths resolves a directory against its closest module boundary.
+// Missing or duplicate modules cannot establish a package edge.
+func packagePaths(dirs map[string][]string, modules map[string]string) map[string][]string {
+	count := map[string]int{}
+	for _, module := range modules {
+		count[module]++
+	}
+	out := map[string][]string{}
+	ambiguous := map[string]bool{}
+	for dir, files := range dirs {
+		for root := dir; ; root = path.Dir(root) {
+			if module, ok := modules[root]; ok {
+				if module != "" && count[module] == 1 {
+					spec := path.Join(module, strings.TrimPrefix(dir, root+"/"))
+					if dir == root {
+						spec = module
+					}
+					if _, exists := out[spec]; exists {
+						ambiguous[spec] = true
+					}
+					out[spec] = files
+				}
+				break
+			}
+			if root == "." {
+				break
+			}
+		}
+	}
+	for spec := range ambiguous {
+		delete(out, spec)
+	}
+	return out
 }
 
 func extractRefs(name, src string) []imports.Ref {
@@ -186,14 +274,7 @@ func (i *impactIndex) record(name string, refs []imports.Ref, examples map[strin
 	}
 	for _, ref := range refs {
 		if path.Ext(name) == ".go" {
-			spec := ref.Specifier
-			for spec != "" {
-				if targets := i.packages[spec]; len(targets) > 0 {
-					add(targets, "package", ref.Line, assertion{})
-					break
-				}
-				_, spec, _ = strings.Cut(spec, "/")
-			}
+			add(i.packages[ref.Specifier], "package", ref.Line, assertion{})
 		} else if strings.HasPrefix(ref.Specifier, ".") {
 			target := imports.Resolve(name, ref.Specifier)
 			if imports.IsCodeFile(target) {

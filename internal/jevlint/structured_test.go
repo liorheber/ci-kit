@@ -95,3 +95,23 @@ func TestNoAmbientLLMCalls(t *testing.T) {
 		t.Fatal("ambient credentials consumed")
 	}
 }
+
+func TestExplicitCredentialsDoNotFallBack(t *testing.T) {
+	t.Setenv("TYPESAFE_API_KEY", "typesafe-secret")
+	t.Setenv("JEV_API_KEY", "jev-secret")
+	t.Setenv("AI_GATEWAY_API_KEY", "")
+	t.Setenv("MISSING_TEST_KEY", "")
+	for _, opt := range []ResolveInput{
+		{Provider: "typesafe", APIKeyEnv: "MISSING_TEST_KEY"},
+		{Provider: "vercel"},
+		{Provider: "custom", BaseURL: "https://example.test"},
+	} {
+		ep, err := ResolveEndpoint(opt)
+		if err != nil || ep.APIKey != "" {
+			t.Fatalf("%s used a different credential: %v", opt.Provider, err)
+		}
+	}
+	if _, err := ResolveEndpoint(ResolveInput{APIKeyEnv: "TYPESAFE_API_KEY", Config: config.JevConfig{Provider: "anthropic"}}); err == nil {
+		t.Fatal("untrusted provider used with caller's credential")
+	}
+}

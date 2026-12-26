@@ -94,7 +94,7 @@ func Run(opt Options) (Report, error) {
 		labels = pr.Labels
 	}
 	if title == "" && len(commits) > 0 {
-		title = commits[len(commits)-1].Subject
+		title = commits[0].Subject
 	}
 
 	index, err := impact(opt.Cwd, headSHA, files)

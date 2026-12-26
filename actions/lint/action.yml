@@ -26,7 +26,7 @@ inputs:
     required: false
     default: ""
   api-key-env:
-    description: Environment variable that holds the API key. Supply this instead of api-key for a custom variable.
+    description: Environment variable that holds the API key. Set provider explicitly when using a custom variable.
     required: false
     default: ""
   base:
@@ -116,6 +116,12 @@ runs:
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
         args=(lint --annotate)
+        for value in "$INPUT_OFFLINE" "$INPUT_EXPLAIN" "$INPUT_COMMENT" "$INPUT_ZDR" "$INPUT_FAIL_ON_WARNING"; do
+          if [[ "$value" != true && "$value" != false ]]; then
+            echo "Boolean lint inputs must be true or false." >&2
+            exit 2
+          fi
+        done
         if [[ "$INPUT_OFFLINE" == "true" ]]; then args+=(--offline); fi
         if [[ "$INPUT_EXPLAIN" == "true" ]]; then args+=(--explain); fi
         if [[ "$INPUT_COMMENT" == "true" ]]; then args+=(--comment); fi
@@ -129,6 +135,7 @@ runs:
           fi
           args+=(--api-key-env INPUT_API_KEY)
         elif [[ -n "$INPUT_API_KEY_ENV" ]]; then
+          if [[ -z "$INPUT_PROVIDER" ]]; then echo "api-key-env requires provider." >&2; exit 2; fi
           args+=(--api-key-env "$INPUT_API_KEY_ENV")
         fi
         if [[ -n "$INPUT_BASE_URL" ]]; then args+=(--base-url "$INPUT_BASE_URL"); fi

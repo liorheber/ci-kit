@@ -66,7 +66,8 @@ var (
 	conventional     = regexp.MustCompile(`(?i)^(feat|fix|bug|refactor|docs|chore|ci|perf|test|build|revert)(\(.+\))?!?:`)
 	testDirRE        = regexp.MustCompile(`(^|/)(test|tests|__tests__)(/|$)`)
 	testFileRE       = regexp.MustCompile(`\.(test|spec)\.`)
-	schemaExtRE      = regexp.MustCompile(`\.(sql|prisma)$`)
+	schemaExtRE      = regexp.MustCompile(`(?i)\.(sql|prisma)$`)
+	migrationRE      = regexp.MustCompile(`(?i)(^|/)migrations?/`)
 	uiExtRE          = regexp.MustCompile(`\.(tsx|jsx|vue|svelte|css|scss)$`)
 	codeExtRE        = regexp.MustCompile(`\.(go|ts|js|mjs|cjs)$`)
 	securityPathRE   = regexp.MustCompile(`(?i)(auth|security|crypto|permission|oauth|jwt)`)
@@ -190,7 +191,7 @@ func classifyPath(filePath string) []string {
 	if base == "package.json" || base == "go.mod" || base == "go.sum" || strings.HasSuffix(base, ".lock") || base == "package-lock.json" {
 		tags = append(tags, "dependencies")
 	}
-	if schemaExtRE.MatchString(filePath) || strings.Contains(strings.ToLower(base), "schema") {
+	if schemaExtRE.MatchString(filePath) {
 		tags = append(tags, "schema")
 	}
 	if uiExtRE.MatchString(filePath) {
@@ -199,7 +200,7 @@ func classifyPath(filePath string) []string {
 	if codeExtRE.MatchString(filePath) && !contains(tags, "tests") {
 		tags = append(tags, "code")
 	}
-	if strings.Contains(strings.ToLower(filePath), "migration") {
+	if migrationRE.MatchString(filePath) {
 		tags = append(tags, "migration")
 	}
 	if securityPathRE.MatchString(filePath) {

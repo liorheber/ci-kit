@@ -147,6 +147,10 @@ func TestCompositeActionsPreventShellInjection(t *testing.T) {
 			expectedFlag: "--title",
 		},
 		{
+			actionPath: filepath.Join("actions", "lint", "action.yml"),
+			stepName:   "Run lint", injectedKey: "inputs.config", expectedFlag: "--config",
+		},
+		{
 			actionPath:   filepath.Join("actions", "jev-lint", "action.yml"),
 			stepName:     "Run jev-lint",
 			injectedKey:  "inputs.config",
@@ -195,11 +199,11 @@ func TestCompositeActionsPreventShellInjection(t *testing.T) {
 
 			marker := fmt.Sprintf("probe$(echo MARKER > %s)", canaryPath)
 			ctx := map[string]string{
-				"steps.install.outputs.bin":           stubBin,
-				"github.event.pull_request.base.sha":  marker,
-				"github.token":                        "test-token",
-				"env.TYPESAFE_API_KEY":                "",
-				"env.AI_GATEWAY_API_KEY":              "",
+				"steps.install.outputs.bin":          stubBin,
+				"github.event.pull_request.base.sha": marker,
+				"github.token":                       "test-token",
+				"env.TYPESAFE_API_KEY":               "",
+				"env.AI_GATEWAY_API_KEY":             "",
 			}
 			for inputName, spec := range action.Inputs {
 				ctx["inputs."+inputName] = spec.Default

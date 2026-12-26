@@ -125,3 +125,93 @@ func TestDryRunPNGPairDoesNotSendOrWrite(t *testing.T) {
 		t.Fatal("unexpected dry-run artifacts")
 	}
 }
+
+func TestExplicitLowThresholdAndPNGComment(t *testing.T) {
+	t.Setenv("GITHUB_EVENT_PATH", "")
+	dir := t.TempDir()
+	if err := pngdiff.WriteSolid(filepath.Join(dir, "dark.png"), 1, 1, color.NRGBA{A: 255}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pngdiff.WriteSolid(filepath.Join(dir, "gray.png"), 1, 1, color.NRGBA{R: 5, G: 5, B: 5, A: 255}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		threshold     float64
+		set           bool
+		wantThreshold float64
+		wantCount     int
+	}{
+		{0, false, 0.1, 0},
+		{0, true, 0, 1},
+		{0.001, true, 0.001, 1},
+	} {
+		opt := Options{Cwd: dir, BasePNG: "dark.png", HeadPNG: "gray.png", Threshold: tc.threshold, ThresholdSet: tc.set, IncludeAA: true, Comment: true}
+		r, err := Run(opt)
+		if err != nil || r.Threshold != tc.wantThreshold || r.Results[0].DiffPixels != tc.wantCount || r.Comment != "skipped" {
+			t.Fatalf("case %+v got %+v, err=%v", tc, r, err)
+		}
+		opt.DryRun = true
+		if dry, err := Run(opt); err != nil || dry.Comment != "" {
+			t.Fatalf("dry run %+v err=%v", dry, err)
+		}
+	}
+}
+
+func TestNoTargetsCommentAndEmptyChangedUIArray(t *testing.T) {
+	t.Setenv("GITHUB_EVENT_PATH", "")
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "Button.tsx", "export const x = 1")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	write(t, dir, "Button.tsx", "export const x = 2")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change")
+	opt := Options{Cwd: dir, Base: "HEAD~1", FailOnNoTargets: true, Comment: true}
+	r, err := Run(opt)
+	if err != nil || r.OK || r.Error == "" || r.Comment != "skipped" {
+		t.Fatalf("no match=%+v err=%v", r, err)
+	}
+	opt.Base = "HEAD"
+	r, err = Run(opt)
+	if err != nil || !r.OK || r.ChangedUIFiles == nil || len(r.ChangedUIFiles) != 0 || r.Comment != "skipped" {
+		t.Fatalf("no changes=%+v err=%v", r, err)
+	}
+}
+
+func TestMarkdownShowsTransparentSizeChange(t *testing.T) {
+	dir := t.TempDir()
+	if err := pngdiff.WriteSolid(filepath.Join(dir, "small.png"), 2, 3, color.NRGBA{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pngdiff.WriteSolid(filepath.Join(dir, "large.png"), 3, 4, color.NRGBA{}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Run(Options{Cwd: dir, BasePNG: "small.png", HeadPNG: "large.png"})
+	if err != nil || !r.OK || r.Results[0].DiffPixels != 0 || !strings.Contains(Markdown(r), "Base 2×3, head 3×4") {
+		t.Fatalf("report=%+v err=%v", r, err)
+	}
+}
+
+func TestShiftLeadsDescription(t *testing.T) {
+	region := pngdiff.Region{DiffPixels: 3, Shift: &pngdiff.Shift{DX: 4, DY: -1}}
+	if got := describe(region, 4); !strings.HasPrefix(got, "Shifted 4 px right, 1 px up · 75.0% of changes") {
+		t.Fatal(got)
+	}
+}
+
+func TestBeforeCaptureFailureDropsStaleArtifacts(t *testing.T) {
+	dir := t.TempDir()
+	for _, suffix := range []string{"base", "head", "diff", "focus"} {
+		write(t, dir, "card."+suffix+".png", "previous")
+	}
+	got := captureAndDiffTarget(StoryTarget{ID: "card", URLPath: "/card"}, Options{OutputDir: dir}, "card", "", "", "invalid", nil, nil, nil, make(chan struct{}, 1))
+	if got.Status != "error" || got.BasePNG != "" || got.HeadPNG != "" || got.DiffPNG != "" || got.FocusPNG != "" {
+		t.Fatalf("stale paths %+v", got)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("stale files=%v err=%v", files, err)
+	}
+}

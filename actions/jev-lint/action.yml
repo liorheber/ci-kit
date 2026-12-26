@@ -97,7 +97,11 @@ runs:
         args=(jev-lint --comment --annotate)
         if [[ -n "$INPUT_CONFIG" ]]; then args+=(--config "$INPUT_CONFIG"); fi
         if [[ -n "$INPUT_PROVIDER" ]]; then args+=(--provider "$INPUT_PROVIDER"); fi
-        if [[ -n "$INPUT_API_KEY_ENV" ]]; then args+=(--api-key-env "$INPUT_API_KEY_ENV"); fi
+        if [[ -n "$INPUT_API_KEY_ENV" ]]; then
+          args+=(--api-key-env "$INPUT_API_KEY_ENV")
+        elif [[ -n "$INPUT_PROVIDER" && -n "$JEV_API_KEY" ]]; then
+          args+=(--api-key-env JEV_API_KEY)
+        fi
         if [[ -n "$INPUT_BASE_URL" ]]; then args+=(--base-url "$INPUT_BASE_URL"); fi
         if [[ -n "$INPUT_MODEL" ]]; then args+=(--model "$INPUT_MODEL"); fi
         if [[ -n "$INPUT_BASE" ]]; then

@@ -40,26 +40,50 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage())
 		return exitcode.OK
-	case "version", "--version", "-v":
-		return runVersion(cmdArgs, global, stdout, stderr)
 	case "schema":
 		return runSchema(cmdArgs, global, stdout, stderr)
-	case "init":
-		return runInit(cmdArgs, global, stdout, stderr)
-	case "visual-diff":
-		return runVisualDiff(cmdArgs, global, stdout, stderr)
-	case "lint", "jev-lint":
-		return runLint(cmd, cmdArgs, global, stdout, stderr)
-	case "ci-doctor":
-		return runCIDoctor(cmdArgs, global, stdout, stderr)
-	case "pr-brief":
-		return runPRBrief(cmdArgs, global, stdout, stderr)
 	default:
+		if spec := newCommand(cmd, global); spec.flags != nil {
+			if code, ok := parseFlags(spec.flags, cmdArgs, stdout, stderr, spec.json); !ok {
+				return code
+			}
+			if spec.flags.NArg() > 0 {
+				return fail(stderr, wantsJSON(*spec.json, cmdArgs), spec.flags.Name(), fmt.Errorf("unexpected argument %q", spec.flags.Arg(0)))
+			}
+			return spec.execute(stdout, stderr)
+		}
 		if wantsJSON(global.jsonOut, rest) {
 			return fail(stderr, true, "ci-kit", fmt.Errorf("unknown command %q", cmd))
 		}
 		fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usage())
 		return exitcode.Error
+	}
+}
+
+// Register flags separately from execution. Agent discovery and normal
+// invocations use the same definitions, with no Git, file or network access.
+type commandSpec struct {
+	flags   *flag.FlagSet
+	json    *bool
+	execute func(stdout, stderr io.Writer) int
+}
+
+func newCommand(name string, global globalFlags) commandSpec {
+	switch name {
+	case "version", "--version", "-v":
+		return newVersion(global)
+	case "init":
+		return newInit(global)
+	case "visual-diff":
+		return newVisualDiff(global)
+	case "lint", "jev-lint":
+		return newLint(name, global)
+	case "pr-brief":
+		return newPRBrief(global)
+	case "ci-doctor":
+		return newCIDoctor(global)
+	default:
+		return commandSpec{}
 	}
 }
 
@@ -165,19 +189,18 @@ Run ci-kit <command> --help for command flags.
 `
 }
 
-func runVersion(args []string, global globalFlags, stdout, stderr io.Writer) int {
+func newVersion(global globalFlags) commandSpec {
 	fs := flag.NewFlagSet("version", flag.ContinueOnError)
 	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
-	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
-		return code
-	}
-	info := version.Current()
-	if *jsonOut {
-		_ = jsonout.Write(stdout, info)
+	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		info := version.Current()
+		if *jsonOut {
+			_ = jsonout.Write(stdout, info)
+			return exitcode.OK
+		}
+		fmt.Fprintf(stdout, "ci-kit %s (%s)\n", info.Version, info.Commit)
 		return exitcode.OK
-	}
-	fmt.Fprintf(stdout, "ci-kit %s (%s)\n", info.Version, info.Commit)
-	return exitcode.OK
+	}}
 }
 
 func runSchema(args []string, global globalFlags, stdout, stderr io.Writer) int {
@@ -194,15 +217,33 @@ func runSchema(args []string, global globalFlags, stdout, stderr io.Writer) int 
 	if fs.NArg() > 0 {
 		command = fs.Arg(0)
 	}
-	payload, err := schema.For(command)
-	if err != nil {
-		return fail(stderr, *jsonOut, "schema", err)
+	if fs.NArg() > 1 {
+		return fail(stderr, *jsonOut, "schema", errors.New("provide one command name"))
+	}
+	all := schema.All()
+	for name, desc := range all {
+		if command != "" && command != name {
+			continue
+		}
+		spec := newCommand(name, globalFlags{cwd: "."})
+		if spec.flags != nil {
+			desc.DescribeFlags(spec.flags)
+		}
+		all[name] = desc
+	}
+	var payload any = all
+	if command != "" {
+		desc, ok := all[command]
+		if !ok {
+			return fail(stderr, *jsonOut, "schema", fmt.Errorf("unknown command %q; use %s", command, strings.Join(schema.Commands(), ", ")))
+		}
+		payload = desc
 	}
 	fmt.Fprint(stdout, schema.MustJSON(payload))
 	return exitcode.OK
 }
 
-func runInit(args []string, global globalFlags, stdout, stderr io.Writer) int {
+func newInit(global globalFlags) commandSpec {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
 	cwd := fs.String("cwd", global.cwd, "working directory")
@@ -211,22 +252,21 @@ func runInit(args []string, global globalFlags, stdout, stderr io.Writer) int {
 	days := fs.Int("retention-days", 0, "remove old followed-up CI history records with --ci-doctor --remember")
 	doctor := fs.Bool("ci-doctor", false, "scaffold only a GitHub Actions failure watchdog")
 	remember := fs.Bool("remember", false, "allow the watchdog to record outcomes on a separate history branch")
-	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
-		return code
-	}
-	result, err := initcmd.Run(initcmd.Options{Cwd: *cwd, Force: *force, CIDoctor: *doctor, Remember: *remember, AI: *ai, RetentionDays: *days})
-	if err != nil {
-		return fail(stderr, *jsonOut, "init", err)
-	}
-	if *jsonOut {
-		_ = jsonout.Write(stdout, result)
-	} else {
-		fmt.Fprint(stdout, initcmd.Human(result))
-	}
-	if !result.OK {
-		return exitcode.Error
-	}
-	return exitcode.OK
+	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		result, err := initcmd.Run(initcmd.Options{Cwd: *cwd, Force: *force, CIDoctor: *doctor, Remember: *remember, AI: *ai, RetentionDays: *days})
+		if err != nil {
+			return fail(stderr, *jsonOut, "init", err)
+		}
+		if *jsonOut {
+			_ = jsonout.Write(stdout, result)
+		} else {
+			fmt.Fprint(stdout, initcmd.Human(result))
+		}
+		if !result.OK {
+			return exitcode.Error
+		}
+		return exitcode.OK
+	}}
 }
 
 func applyPRDefaults(base, head *string) {
