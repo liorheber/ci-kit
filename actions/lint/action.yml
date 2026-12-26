@@ -1,0 +1,143 @@
+name: Lint
+description: Check changed lines and files, trace rule coverage and optionally evaluate decision rules.
+author: Lior Heber
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  config:
+    description: Path to the rules YAML file. Defaults to .ci-kit.yml or .github/jev-lint.yml.
+    required: false
+    default: ""
+  api-key:
+    description: Optional secret for the selected provider. Set provider explicitly when using this input.
+    required: false
+    default: ""
+  provider:
+    description: typesafe, vercel, openai, anthropic or custom. Defaults to repository configuration or Jev key detection.
+    required: false
+    default: ""
+  base-url:
+    description: Provider base URL. TypeSafe defaults to https://api.typesafe.ai. Vercel defaults to https://ai-gateway.vercel.sh. Point at /typesafe for TypeSafe-compat mode.
+    required: false
+    default: ""
+  model:
+    description: Decision model id. TypeSafe defaults to jev-latest. Vercel defaults to typesafe-ai/jev-1.16.0.
+    required: false
+    default: ""
+  api-key-env:
+    description: Environment variable that holds the API key. Supply this instead of api-key for a custom variable.
+    required: false
+    default: ""
+  base:
+    description: Base git ref or SHA. Defaults to the pull request base SHA.
+    required: false
+    default: ""
+  head:
+    description: Head git ref or SHA. Defaults to HEAD.
+    required: false
+    default: ""
+  fail-on-warning:
+    description: Fail the job when only warnings are found.
+    required: false
+    default: "false"
+  offline:
+    description: Skip decision rules even when credentials are available.
+    default: "false"
+  explain:
+    description: Trace rule coverage, skipped rules and thresholds.
+    default: "false"
+  comment:
+    description: Try to update the sticky pull request comment.
+    default: "true"
+  zero-data-retention:
+    description: Request zero data retention for Vercel AI Gateway.
+    default: "false"
+  version:
+    description: ci-kit release tag to download. Empty builds from this repository.
+    required: false
+    default: ""
+  github-token:
+    description: Token used to post a sticky pull request comment.
+    required: false
+    default: ${{ github.token }}
+outputs:
+  errors:
+    description: Number of error findings.
+    value: ${{ steps.lint.outputs.errors }}
+  warnings:
+    description: Number of warning findings.
+    value: ${{ steps.lint.outputs.warnings }}
+  findings:
+    description: Total findings.
+    value: ${{ steps.lint.outputs.findings }}
+  decision-skipped:
+    description: Whether decision rules were skipped.
+    value: ${{ steps.lint.outputs.decision-skipped }}
+  decision-skip-reason:
+    description: One of no_rules, offline or missing_api_key, empty if evaluated.
+    value: ${{ steps.lint.outputs.decision-skip-reason }}
+  decision-requests:
+    description: Number of model requests.
+    value: ${{ steps.lint.outputs.decision-requests }}
+  decision-provider:
+    description: Provider selected for decision rules, empty when offline.
+    value: ${{ steps.lint.outputs.decision-provider }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+      run: |
+        bin="$(bash "${GITHUB_ACTION_PATH}/../../scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Run lint
+      id: lint
+      shell: bash
+      env:
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_OFFLINE: ${{ inputs.offline }}
+        INPUT_EXPLAIN: ${{ inputs.explain }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_ZDR: ${{ inputs.zero-data-retention }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_PROVIDER: ${{ inputs.provider }}
+        INPUT_API_KEY_ENV: ${{ inputs.api-key-env }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        CI_KIT_BIN: ${{ steps.install.outputs.bin }}
+      run: |
+        args=(lint --annotate)
+        if [[ "$INPUT_OFFLINE" == "true" ]]; then args+=(--offline); fi
+        if [[ "$INPUT_EXPLAIN" == "true" ]]; then args+=(--explain); fi
+        if [[ "$INPUT_COMMENT" == "true" ]]; then args+=(--comment); fi
+        if [[ "$INPUT_ZDR" == "true" ]]; then args+=(--zero-data-retention); fi
+        if [[ -n "$INPUT_CONFIG" ]]; then args+=(--config "$INPUT_CONFIG"); fi
+        if [[ -n "$INPUT_PROVIDER" ]]; then args+=(--provider "$INPUT_PROVIDER"); fi
+        if [[ -n "$INPUT_API_KEY" ]]; then
+          if [[ -z "$INPUT_PROVIDER" || -n "$INPUT_API_KEY_ENV" ]]; then
+            echo "Use api-key with an explicit provider and omit api-key-env." >&2
+            exit 2
+          fi
+          args+=(--api-key-env INPUT_API_KEY)
+        elif [[ -n "$INPUT_API_KEY_ENV" ]]; then
+          args+=(--api-key-env "$INPUT_API_KEY_ENV")
+        fi
+        if [[ -n "$INPUT_BASE_URL" ]]; then args+=(--base-url "$INPUT_BASE_URL"); fi
+        if [[ -n "$INPUT_MODEL" ]]; then args+=(--model "$INPUT_MODEL"); fi
+        if [[ -n "$INPUT_BASE" ]]; then
+          args+=(--base "$INPUT_BASE")
+        elif [[ -n "$PR_BASE_SHA" ]]; then
+          args+=(--base "$PR_BASE_SHA")
+        fi
+        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        if [[ "$INPUT_FAIL_ON_WARNING" == "true" ]]; then args+=(--fail-on-warning); fi
+        "$CI_KIT_BIN" "${args[@]}"

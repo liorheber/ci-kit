@@ -1,12 +1,12 @@
 name: ci-kit
-description: CI tools for visual diffs, Jev lint, PR briefs, and Actions diagnosis.
+description: CI tools for visual diffs, policy checks, PR briefs, and Actions diagnosis.
 author: Lior Heber
 branding:
   icon: check-circle
   color: blue
 inputs:
   command:
-    description: visual-diff, jev-lint, pr-brief, or ci-doctor.
+    description: visual-diff, lint (alias jev-lint), pr-brief, or ci-doctor.
     required: true
   version:
     description: ci-kit release tag to download. Empty builds from this repository.

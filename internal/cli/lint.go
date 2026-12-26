@@ -3,18 +3,22 @@ package cli
 import (
 	"flag"
 	"fmt"
+	"io"
+	"os"
+
 	"github.com/liorheber/ci-kit/internal/exitcode"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/jevlint"
 	"github.com/liorheber/ci-kit/internal/jsonout"
 	"github.com/liorheber/ci-kit/internal/term"
-	"io"
-	"os"
 )
 
-func runJevLint(args []string, global globalFlags, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("jev-lint", flag.ContinueOnError)
-	opt := jevlint.Options{}
+func runLint(command string, args []string, global globalFlags, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	opt := jevlint.Options{Command: command}
+	markdown := fs.Bool("markdown", false, "print the GitHub report without requiring a token")
+	fs.BoolVar(&opt.Offline, "offline", false, "skip decision models, even if credentials are available")
+	fs.BoolVar(&opt.Explain, "explain", false, "trace rule coverage, skips, companion files and decision thresholds")
 	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
 	cwd := fs.String("cwd", global.cwd, "working directory")
 	fs.StringVar(&opt.Base, "base", "origin/main", "base git ref")
@@ -24,7 +28,7 @@ func runJevLint(args []string, global globalFlags, stdout, stderr io.Writer) int
 	fs.StringVar(&opt.APIKeyEnv, "api-key-env", "", "environment variable that holds the API key")
 	fs.StringVar(&opt.BaseURL, "base-url", "", "provider base URL")
 	fs.StringVar(&opt.Model, "model", "", "decision model id")
-	fs.StringVar(&opt.Provider, "provider", "", "typesafe, vercel, or custom")
+	fs.StringVar(&opt.Provider, "provider", "", "typesafe, vercel, openai, anthropic or custom")
 	fs.BoolVar(&opt.ZeroDataRetention, "zero-data-retention", false, "request Vercel AI Gateway zero data retention")
 	fs.BoolVar(&opt.FailOnWarning, "fail-on-warning", false, "treat warnings as failures")
 	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
@@ -33,27 +37,42 @@ func runJevLint(args []string, global globalFlags, stdout, stderr io.Writer) int
 	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
 		return code
 	}
+	if fs.NArg() > 0 {
+		return fail(stderr, *jsonOut, command, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
+	}
+	if *markdown && *jsonOut {
+		return fail(stderr, true, command, fmt.Errorf("choose --markdown or --json"))
+	}
 	opt.Cwd = *cwd
 	opt.JSON = *jsonOut
-	opt.Annotate = *annotate
+	opt.Annotate = *annotate && !*jsonOut
 	applyPRDefaults(&opt.Base, &opt.Head)
 
 	report, err := jevlint.Run(opt)
 	if err != nil {
-		return fail(stderr, *jsonOut, "jev-lint", err)
+		return fail(stderr, *jsonOut, command, err)
 	}
 	githubx.WriteOutput("errors", fmt.Sprintf("%d", report.Errors))
 	githubx.WriteOutput("warnings", fmt.Sprintf("%d", report.Warnings))
 	githubx.WriteOutput("findings", fmt.Sprintf("%d", len(report.Findings)))
-	if report.JevSkipped {
-		githubx.WriteOutput("jev-skipped", "true")
-	} else {
-		githubx.WriteOutput("jev-skipped", "false")
+	githubx.WriteOutput("decision-skipped", fmt.Sprint(report.JevSkipped))
+	githubx.WriteOutput("decision-skip-reason", report.SkipReason)
+	githubx.WriteOutput("decision-requests", fmt.Sprint(report.JevRequests))
+	githubx.WriteOutput("decision-provider", report.JevProvider)
+	if command == "jev-lint" {
+		githubx.WriteOutput("jev-skipped", fmt.Sprint(report.JevSkipped))
 	}
-	if *jsonOut {
-		_ = jsonout.Write(stdout, report)
-	} else {
+	switch {
+	case *jsonOut:
+		if err := jsonout.Write(stdout, report); err != nil {
+			return fail(stderr, true, command, err)
+		}
+	case *markdown:
+		fmt.Fprint(stdout, jevlint.Markdown(report))
+	case command == "jev-lint" && !opt.Explain:
 		printJev(stdout, report)
+	default:
+		fmt.Fprint(stdout, jevlint.Human(report))
 	}
 	if !report.OK {
 		return exitcode.Findings
@@ -64,9 +83,9 @@ func runJevLint(args []string, global globalFlags, stdout, stderr io.Writer) int
 func printJev(w io.Writer, report jevlint.Report) {
 	fmt.Fprintf(w, "%s\n", term.Bold("jev-lint"))
 	if report.JevSkipped {
-		fmt.Fprintln(w, term.Dim("Jev skipped (no API key). Deterministic rules still ran."))
+		fmt.Fprintln(w, term.Dim("Decision rules skipped ("+report.SkipReason+")."))
 	} else if report.JevProvider != "" {
-		fmt.Fprintf(w, "%s\n", term.Dim("Jev provider "+report.JevProvider+" via "+report.JevWire))
+		fmt.Fprintf(w, "%s\n", term.Dim("Decision provider "+report.JevProvider+" via "+report.JevWire))
 	}
 	for _, result := range report.JevResults {
 		fmt.Fprintf(w, "  score  %s  %.3f", result.RuleID, result.Score)

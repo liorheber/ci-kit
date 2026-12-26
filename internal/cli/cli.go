@@ -48,8 +48,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runInit(cmdArgs, global, stdout, stderr)
 	case "visual-diff":
 		return runVisualDiff(cmdArgs, global, stdout, stderr)
-	case "jev-lint":
-		return runJevLint(cmdArgs, global, stdout, stderr)
+	case "lint", "jev-lint":
+		return runLint(cmd, cmdArgs, global, stdout, stderr)
 	case "ci-doctor":
 		return runCIDoctor(cmdArgs, global, stdout, stderr)
 	case "pr-brief":
@@ -138,15 +138,15 @@ func wantsJSON(defaultJSON bool, args []string) bool {
 }
 
 func usage() string {
-	return `ci-kit — CI tools for visual diffs, Jev lint, PR briefs, and GitHub Actions diagnosis
+	return `ci-kit — CI tools for visual diffs, policy checks, PR briefs, and GitHub Actions diagnosis
 
 Usage:
   ci-kit <command> [flags]
 
 Commands:
-  visual-diff   PR-scoped visual regression (story scoping + pixel diff)
-  jev-lint      Deterministic changed-line rules, then optional System One
-  pr-brief      Deterministic Why / How pull request brief
+  visual-diff   Locate changed regions in affected stories or a PNG pair
+  lint          Check changed lines and explain policy decisions (alias jev-lint)
+  pr-brief      Prioritize changed lines, affected callers and test gaps
   ci-doctor     Diagnose failed GitHub Actions jobs and propose a rerun or fix
   init          Scaffold .ci-kit.yml and a GitHub Actions workflow
   schema        Print the JSON output schema for a command
