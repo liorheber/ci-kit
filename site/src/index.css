@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
+  --color-ink: #12110e;
+  --color-panel: #1b1914;
+  --color-panel-2: #242118;
+  --color-line: #3a3428;
+  --color-line-strong: #5a5140;
+  --color-paper: #f4efe4;
+  --color-mute: #b7ad9a;
+  --color-signal: #ff5a1f;
+  --color-brass: #e2c48a;
+  --color-pass: #8fbf6a;
+  --color-warn: #e2b15a;
+  --color-fail: #ff6a4a;
+  --color-diff: #ff5a1f;
+}
+
+* { box-sizing: border-box; }
+
+html {
+  scroll-behavior: smooth;
+  background: var(--color-ink);
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background:
+    radial-gradient(1200px 500px at 80% -10%, #2a2218 0%, transparent 55%),
+    var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+::selection { background: var(--color-signal); color: #12110e; }
+
+:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 3px;
+}
+
+img, canvas, svg, pre, code { max-width: 100%; }
+pre { overflow-x: auto; }
+
+input[type="range"],
+input[type="checkbox"] { accent-color: var(--color-signal); }
+
+input[type="range"] { width: 100%; min-width: 0; }
+
+.mono { font-family: var(--font-mono); }
+
+.display {
+  font-family: var(--font-sans);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 0.96;
+}
+
+.hairline { border: 1px solid var(--color-line); }
+
+.panel {
+  background: color-mix(in srgb, var(--color-panel) 92%, black);
+  border: 1px solid var(--color-line);
+  max-width: 100%;
+}
+
+.rule {
+  height: 1px;
+  background: var(--color-line);
+}
+
+.tab-active {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.copy-btn:hover {
+  border-color: var(--color-signal);
+  color: var(--color-signal);
+}
+
+.instrument {
+  background:
+    linear-gradient(180deg, #221e17 0%, #16140f 100%);
+  border: 1px solid #4a4030;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+.code-scroll {
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
+}
+
+@media (min-width: 640px) {
+  .code-scroll { mask-image: none; }
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #3a3428; border: 2px solid #12110e; }
+::-webkit-scrollbar-track { background: #12110e; }

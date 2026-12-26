@@ -171,9 +171,9 @@ func Markdown(report Report) string {
 	if len(report.JevResults) > 0 {
 		b.WriteString("\n### Decision-model scores\n\n")
 		for _, result := range report.JevResults {
-			fmt.Fprintf(&b, "- `%s` score %.3f", result.RuleID, result.Score)
+			fmt.Fprintf(&b, "- %s score %.3f", githubx.EscapeInlineCode(result.RuleID), result.Score)
 			if result.Severity != "" {
-				fmt.Fprintf(&b, " (%s)", result.Severity)
+				fmt.Fprintf(&b, " (%s)", githubx.EscapeMarkdownInline(result.Severity))
 			}
 			b.WriteString("\n")
 			for _, q := range result.Questions {
@@ -181,7 +181,7 @@ func Markdown(report Report) string {
 				if q.Invert {
 					invert = ", invert"
 				}
-				fmt.Fprintf(&b, "  - %s (weight %.2f%s) → p=%.3f, value=%.3f\n", q.Question, q.Weight, invert, q.Probability, q.Value)
+				fmt.Fprintf(&b, "  - %s (weight %.2f%s) → p=%.3f, value=%.3f\n", githubx.EscapeMarkdownInline(q.Question), q.Weight, invert, q.Probability, q.Value)
 			}
 		}
 	}
@@ -192,7 +192,13 @@ func Markdown(report Report) string {
 			if f.Line > 0 {
 				line = fmt.Sprintf("%d", f.Line)
 			}
-			fmt.Fprintf(&b, "| %s | `%s` | `%s` | %s | %s |\n", f.Severity, f.RuleID, f.File, line, strings.ReplaceAll(f.Message, "|", "\\|"))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n",
+				githubx.EscapeTableCell(f.Severity),
+				githubx.EscapeInlineCodeTableCell(f.RuleID),
+				githubx.EscapeInlineCodeTableCell(f.File),
+				line,
+				githubx.EscapeTableCell(f.Message),
+			)
 		}
 	}
 	return b.String()

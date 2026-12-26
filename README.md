@@ -2,6 +2,10 @@
 
 Stateless CI tools by Lior Heber. One Go binary, three commands: changed-code visual diffs, deterministic plus Jev lint, and Why-then-How pull request briefs.
 
+Website: [https://ci-kit.com](https://ci-kit.com)
+
+Support: [Buy Me a Coffee](https://buymeacoffee.com/liorheber)
+
 Buy tools that need durable state: production error tracking, long-lived visual review history, identity, billing. Build the checks that are already a function of the pull request. Those checks belong next to the code, they fail the same way on every runner, and they do not create a second source of truth.
 
 `ci-kit` is that second category. Prefer git diff, import scanning, and pixel math over a hosted dashboard. `jev-lint` runs `$0` changed-line rules first, then optionally asks a System One decision model typed questions. `pr-brief` needs no API key.
