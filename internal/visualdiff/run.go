@@ -161,7 +161,7 @@ func Run(opt Options) (Report, error) {
 	}
 
 	var changedPaths []string
-	var changedUI []string
+	changedUI := []string{}
 	for _, f := range changed {
 		changedPaths = append(changedPaths, f.Path)
 		report.ChangedFiles = append(report.ChangedFiles, f.Path)

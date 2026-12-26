@@ -59,6 +59,8 @@ jobs:
 `
 
 func Detect(cwd string) (presets []string, detected []string) {
+	presets = []string{}
+	detected = []string{}
 	has := func(rel string) bool {
 		_, err := os.Stat(filepath.Join(cwd, rel))
 		return err == nil

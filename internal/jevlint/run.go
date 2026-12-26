@@ -58,7 +58,7 @@ func Run(opt Options) (Report, error) {
 	if opt.Head == "" {
 		opt.Head = "HEAD"
 	}
-	report := Report{Command: "jev-lint"}
+	report := Report{Command: "jev-lint", Findings: []Finding{}}
 
 	headSHA, err := gitx.ResolveSHA(opt.Cwd, opt.Head)
 	if err != nil {

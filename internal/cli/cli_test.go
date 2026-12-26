@@ -43,6 +43,58 @@ func TestSchemaVisualDiff(t *testing.T) {
 	}
 }
 
+func TestSchemaMetaAndErrorCommands(t *testing.T) {
+	for _, target := range []string{"schema", "error"} {
+		t.Run(target, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := Run([]string{"schema", target}, &stdout, &stderr)
+			if code != exitcode.OK {
+				t.Fatalf("schema %s: code=%d stderr=%s", target, code, stderr.String())
+			}
+			if stderr.Len() != 0 {
+				t.Fatalf("schema %s: unexpected stderr=%q", target, stderr.String())
+			}
+			var cs struct {
+				Command   string            `json:"command"`
+				ExitCodes map[string]string `json:"exit_codes"`
+				Fields    []struct {
+					Name string `json:"name"`
+					Type string `json:"type"`
+					Doc  string `json:"doc"`
+				} `json:"fields"`
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &cs); err != nil {
+				t.Fatalf("schema %s: invalid JSON: %v\n%s", target, err, stdout.String())
+			}
+			if cs.Command != target || len(cs.ExitCodes) == 0 || len(cs.Fields) == 0 {
+				t.Fatalf("schema %s: unexpected payload %+v", target, cs)
+			}
+		})
+	}
+}
+
+func TestVisualDiffDryRunBackendOnlyEmitsEmptyArray(t *testing.T) {
+	dir := t.TempDir()
+	initGitRepo(t, dir)
+	write(t, dir, "internal/api/server.go", "package api\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "internal/api/server.go", "package api\nfunc Run() {}\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "backend only")
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"visual-diff", "--cwd", dir, "--json", "--dry-run", "--base", "main", "--head", "HEAD"}, &stdout, &stderr)
+	if code != exitcode.OK {
+		t.Fatalf("expected exit 0, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"changed_ui_files":[]`) {
+		t.Fatalf("expected empty JSON array for changed_ui_files, got %s", stdout.String())
+	}
+}
+
 func TestInitAndJevLintAndPRBriefOnFixtureRepo(t *testing.T) {
 	dir := t.TempDir()
 	initGitRepo(t, dir)

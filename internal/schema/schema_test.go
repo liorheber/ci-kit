@@ -1,24 +1,540 @@
 package schema
 
-import "testing"
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/liorheber/ci-kit/internal/gitx"
+	"github.com/liorheber/ci-kit/internal/initcmd"
+	"github.com/liorheber/ci-kit/internal/jevlint"
+	"github.com/liorheber/ci-kit/internal/jsonout"
+	"github.com/liorheber/ci-kit/internal/prbrief"
+	"github.com/liorheber/ci-kit/internal/version"
+	"github.com/liorheber/ci-kit/internal/visualdiff"
+)
 
 func TestForKnownAndUnknown(t *testing.T) {
-	got, err := For("jev-lint")
-	if err != nil {
-		t.Fatal(err)
+	wantCommands := []string{"visual-diff", "jev-lint", "pr-brief", "init", "version", "schema", "error"}
+	for _, cmd := range wantCommands {
+		got, err := For(cmd)
+		if err != nil {
+			t.Fatalf("For(%q) unexpected error: %v", cmd, err)
+		}
+		cs, ok := got.(CommandSchema)
+		if !ok {
+			t.Fatalf("For(%q) returned %T, want CommandSchema", cmd, got)
+		}
+		if cs.Command != cmd {
+			t.Fatalf("For(%q).Command = %q", cmd, cs.Command)
+		}
+		if len(cs.ExitCodes) == 0 {
+			t.Fatalf("For(%q) has empty exit_codes", cmd)
+		}
+		if len(cs.Fields) == 0 {
+			t.Fatalf("For(%q) has no fields", cmd)
+		}
 	}
-	schema := got.(CommandSchema)
-	if schema.Command != "jev-lint" || len(schema.Fields) == 0 {
-		t.Fatalf("%#v", schema)
-	}
+
 	if _, err := For("no-such-command"); err == nil {
 		t.Fatal("expected unknown command error")
 	}
-	all, err := For("")
+
+	allRaw, err := For("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all.(map[string]CommandSchema)) < 5 {
-		t.Fatal("expected all command schemas")
+	all := allRaw.(map[string]CommandSchema)
+	if len(all) != len(wantCommands) {
+		t.Fatalf("len(For(\"\")) = %d, want %d", len(all), len(wantCommands))
+	}
+}
+
+func TestAllFieldsDocumentedAndNoStaleDocs(t *testing.T) {
+	all := All()
+	for cmd, cs := range all {
+		seen := make(map[string]bool, len(cs.Fields))
+		for _, f := range cs.Fields {
+			if f.Name == "" {
+				t.Errorf("%s: field has empty name", cmd)
+			}
+			if f.Type == "" {
+				t.Errorf("%s: field %q has empty type", cmd, f.Name)
+			}
+			if strings.TrimSpace(f.Doc) == "" {
+				t.Errorf("%s: field %q is missing documentation in fieldDocs", cmd, f.Name)
+			}
+			if seen[f.Name] {
+				t.Errorf("%s: duplicate field %q", cmd, f.Name)
+			}
+			seen[f.Name] = true
+		}
+		for docKey := range fieldDocs[cmd] {
+			if !seen[docKey] {
+				t.Errorf("%s: stale fieldDocs entry %q does not match any reflected struct field", cmd, docKey)
+			}
+		}
+	}
+}
+
+func TestSchemaMatchesMarshaledStructs(t *testing.T) {
+	populated := map[string]any{
+		"visual-diff": visualdiff.Report{
+			OK:             true,
+			Command:        "visual-diff",
+			Base:           "abc123",
+			Head:           "def456",
+			ChangedFiles:   []string{"src/ui/Button.tsx"},
+			ChangedUIFiles: []string{"src/ui/Button.tsx"},
+			Selected: []visualdiff.StoryTarget{{
+				ID:         "button--primary",
+				Title:      "Button",
+				Name:       "Primary",
+				ImportPath: "./src/ui/Button.stories.tsx",
+				URLPath:    "/iframe.html?id=button--primary&viewMode=story",
+			}},
+			Results: []visualdiff.TargetResult{{
+				ID:            "button--primary",
+				Title:         "Button",
+				Status:        "fail",
+				DiffPixels:    12,
+				TotalPixels:   100,
+				MismatchRatio: 0.12,
+				BasePNG:       "out/button.base.png",
+				HeadPNG:       "out/button.head.png",
+				DiffPNG:       "out/button.diff.png",
+				Message:       "mismatch",
+			}},
+			Failures:  1,
+			Errors:    1,
+			OutputDir: ".visual-diff",
+			Comment:   "updated",
+			Error:     "sample error",
+		},
+		"jev-lint": jevlint.Report{
+			OK:      false,
+			Command: "jev-lint",
+			Config:  ".ci-kit.yml",
+			Base:    "abc123",
+			Head:    "def456",
+			Findings: []jevlint.Finding{{
+				RuleID:   "no-moment",
+				Severity: "error",
+				File:     "src/date.ts",
+				Line:     3,
+				Message:  "avoid moment",
+			}},
+			Errors:      1,
+			Warnings:    2,
+			JevSkipped:  false,
+			JevRequests: 1,
+			JevProvider: "typesafe",
+			JevWire:     "systemone",
+			JevModel:    "jev-latest",
+			JevResults: []jevlint.RuleEval{{
+				RuleID:   "risky-migration",
+				Score:    0.82,
+				Severity: "error",
+				Questions: []jevlint.QuestionScore{{
+					Key:         "risky-migration__q0",
+					Question:    "Does this drop a column?",
+					Weight:      0.5,
+					Probability: 0.9,
+					Invert:      true,
+					Value:       0.1,
+				}},
+			}},
+			Comment: "created",
+			Error:   "sample error",
+		},
+		"pr-brief": prbrief.Report{
+			OK:      true,
+			Command: "pr-brief",
+			Base:    "abc123",
+			Head:    "def456",
+			Brief: prbrief.Brief{
+				Title:          "fix: expire sessions",
+				Classification: "bugfix",
+				Intent:         "Fixes #42",
+				Issues:         []int{42},
+				Author:         "dev",
+				BaseRef:        "main",
+				HeadRef:        "feature",
+				Labels:         []string{"bug"},
+				Commits: []prbrief.Commit{{
+					SHA:     "def456",
+					Subject: "fix: expire sessions",
+					Body:    "Fixes #42",
+					Author:  "Dev",
+				}},
+				BlastRadius: prbrief.BlastRadius{
+					FileCount:     1,
+					Added:         0,
+					Modified:      1,
+					Deleted:       0,
+					Renamed:       0,
+					Groups:        1,
+					Tags:          map[string]int{"code": 1},
+					ImporterCount: 1,
+					Importers:     []string{"src/api/handler.go"},
+				},
+				Groups: []prbrief.FileGroup{{
+					Name: "src/auth",
+					Files: []gitx.ChangedFile{{
+						Path:    "src/auth/session.go",
+						Status:  gitx.StatusRenamed,
+						OldPath: "src/auth/old.go",
+					}},
+				}},
+				Risks:     []string{"Auth or security-related paths changed."},
+				Checklist: []string{"Does the title and description match the actual diff?"},
+				Markdown:  "# PR brief\n",
+			},
+			Comment: "updated",
+			Error:   "sample error",
+		},
+		"init": initcmd.Result{
+			OK:       false,
+			Command:  "init",
+			Wrote:    []string{".ci-kit.yml"},
+			Skipped:  []string{".github/workflows/ci-kit.yml"},
+			Presets:  []string{"go", "security"},
+			Detected: []string{"go.mod"},
+			Error:    "files already exist",
+		},
+		"version": version.Info{
+			Name:    "ci-kit",
+			Version: "0.2.0",
+			Commit:  "abc123",
+		},
+		"schema": CommandSchema{
+			Command:   "version",
+			ExitCodes: map[string]string{"0": "pass"},
+			Fields: []Field{{
+				Name: "name",
+				Type: "string",
+				Doc:  "binary name",
+			}},
+		},
+		"error": jsonout.ErrorEnvelope{
+			OK:      false,
+			Command: "schema",
+			Error:   "unknown command",
+		},
+	}
+
+	all := All()
+	if len(populated) != len(all) {
+		t.Fatalf("test covers %d commands, schema.All() has %d", len(populated), len(all))
+	}
+
+	for cmd, sample := range populated {
+		t.Run(cmd, func(t *testing.T) {
+			got, err := For(cmd)
+			if err != nil {
+				t.Fatalf("For(%q): %v", cmd, err)
+			}
+			cs := got.(CommandSchema)
+
+			schemaTypes := make(map[string]string, len(cs.Fields))
+			hasChildren := make(map[string]bool)
+			for _, f := range cs.Fields {
+				schemaTypes[f.Name] = f.Type
+				if idx := strings.LastIndex(f.Name, "."); idx > 0 {
+					parent := strings.TrimSuffix(f.Name[:idx], "[]")
+					hasChildren[parent] = true
+				}
+			}
+
+			raw, err := json.Marshal(sample)
+			if err != nil {
+				t.Fatalf("marshal %s: %v", cmd, err)
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal(raw, &decoded); err != nil {
+				t.Fatalf("unmarshal %s: %v", cmd, err)
+			}
+
+			visited := make(map[string]bool, len(cs.Fields))
+			verifyJSONObject(t, cmd, "", decoded, schemaTypes, hasChildren, visited)
+
+			for _, f := range cs.Fields {
+				if !visited[f.Name] {
+					t.Errorf("%s: schema field %q (%s) was not emitted by populated struct", cmd, f.Name, f.Type)
+				}
+			}
+		})
+	}
+}
+
+func verifyJSONObject(
+	t *testing.T,
+	cmd, prefix string,
+	obj map[string]any,
+	schemaTypes map[string]string,
+	hasChildren map[string]bool,
+	visited map[string]bool,
+) {
+	t.Helper()
+	for k, v := range obj {
+		path := k
+		if prefix != "" {
+			path = prefix + k
+		}
+		wantType, ok := schemaTypes[path]
+		if !ok {
+			t.Errorf("%s: marshaled JSON key %q is missing from schema", cmd, path)
+			continue
+		}
+		visited[path] = true
+		verifyJSONValue(t, cmd, path, v, wantType, schemaTypes, hasChildren, visited)
+	}
+}
+
+func verifyJSONValue(
+	t *testing.T,
+	cmd, path string,
+	v any,
+	wantType string,
+	schemaTypes map[string]string,
+	hasChildren map[string]bool,
+	visited map[string]bool,
+) {
+	t.Helper()
+	if v == nil {
+		t.Errorf("%s: field %q marshaled as null, want %s", cmd, path, wantType)
+		return
+	}
+	if strings.HasSuffix(wantType, "[]") {
+		arr, ok := v.([]any)
+		if !ok {
+			t.Errorf("%s: field %q has JSON type %T, want array (%s)", cmd, path, v, wantType)
+			return
+		}
+		elemType := strings.TrimSuffix(wantType, "[]")
+		for i, elem := range arr {
+			if elemType == "object" {
+				m, ok := elem.(map[string]any)
+				if !ok {
+					t.Errorf("%s: %s[%d] has JSON type %T, want object", cmd, path, i, elem)
+					continue
+				}
+				if hasChildren[path] {
+					verifyJSONObject(t, cmd, path+"[].", m, schemaTypes, hasChildren, visited)
+				}
+			} else {
+				verifyJSONScalar(t, cmd, path+"[]", elem, elemType)
+			}
+		}
+		return
+	}
+	if wantType == "object" {
+		m, ok := v.(map[string]any)
+		if !ok {
+			t.Errorf("%s: field %q has JSON type %T, want object", cmd, path, v)
+			return
+		}
+		if hasChildren[path] {
+			verifyJSONObject(t, cmd, path+".", m, schemaTypes, hasChildren, visited)
+		}
+		return
+	}
+	verifyJSONScalar(t, cmd, path, v, wantType)
+}
+
+func verifyJSONScalar(t *testing.T, cmd, path string, v any, wantType string) {
+	t.Helper()
+	switch wantType {
+	case "boolean":
+		if _, ok := v.(bool); !ok {
+			t.Errorf("%s: field %q has JSON type %T, want boolean", cmd, path, v)
+		}
+	case "string":
+		if _, ok := v.(string); !ok {
+			t.Errorf("%s: field %q has JSON type %T, want string", cmd, path, v)
+		}
+	case "integer":
+		n, ok := v.(float64)
+		if !ok || math.Trunc(n) != n {
+			t.Errorf("%s: field %q has value %#v (%T), want integer", cmd, path, v, v)
+		}
+	case "number":
+		if _, ok := v.(float64); !ok {
+			t.Errorf("%s: field %q has JSON type %T, want number", cmd, path, v)
+		}
+	default:
+		t.Errorf("%s: unexpected schema type %q for field %q", cmd, wantType, path)
+	}
+}
+
+func TestEmptySlicesMarshalAsEmptyArraysNotNull(t *testing.T) {
+	repo := t.TempDir()
+	runGit(t, repo, "init")
+	runGit(t, repo, "config", "user.email", "dev@example.test")
+	runGit(t, repo, "config", "user.name", "Dev")
+	writeFile(t, repo, "backend/server.go", "package backend\n")
+	runGit(t, repo, "add", ".")
+	runGit(t, repo, "commit", "-m", "base")
+	runGit(t, repo, "branch", "-M", "main")
+	runGit(t, repo, "checkout", "-b", "backend-only")
+	writeFile(t, repo, "backend/server.go", "package backend\nfunc Serve() {}\n")
+	runGit(t, repo, "add", ".")
+	runGit(t, repo, "commit", "-m", "backend change")
+
+	// 1. visual-diff with backend-only change (0 UI files, 0 selected, 0 results)
+	vdBackend, err := visualdiff.Run(visualdiff.Options{
+		Cwd:    repo,
+		Base:   "main",
+		Head:   "HEAD",
+		DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("visualdiff.Run backend-only: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "visual-diff", vdBackend)
+
+	// 2. visual-diff with 0 changed files (HEAD..HEAD)
+	vdEmpty, err := visualdiff.Run(visualdiff.Options{
+		Cwd:    repo,
+		Base:   "HEAD",
+		Head:   "HEAD",
+		DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("visualdiff.Run empty diff: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "visual-diff", vdEmpty)
+
+	// 3. jev-lint with 0 findings
+	jlReport, err := jevlint.Run(jevlint.Options{
+		Cwd:  repo,
+		Base: "main",
+		Head: "HEAD",
+	})
+	if err != nil {
+		t.Fatalf("jevlint.Run: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "jev-lint", jlReport)
+
+	// 4. pr-brief with 0 changed files, 0 commits, 0 issues, 0 labels, 0 importers
+	pbReport, err := prbrief.Run(prbrief.Options{
+		Cwd:  repo,
+		Base: "HEAD",
+		Head: "HEAD",
+	})
+	if err != nil {
+		t.Fatalf("prbrief.Run: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "pr-brief", pbReport)
+
+	// 5. init (first run: skipped=[], second run: wrote=[])
+	initDir := t.TempDir()
+	initFirst, err := initcmd.Run(initcmd.Options{Cwd: initDir})
+	if err != nil {
+		t.Fatalf("initcmd.Run first: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "init", initFirst)
+
+	initSecond, err := initcmd.Run(initcmd.Options{Cwd: initDir})
+	if err != nil {
+		t.Fatalf("initcmd.Run second: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "init", initSecond)
+}
+
+func assertNoNullsAndValidArrays(t *testing.T, cmd string, payload any) {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("%s: marshal: %v", cmd, err)
+	}
+	var decoded any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("%s: unmarshal: %v", cmd, err)
+	}
+	assertNoNullRecursive(t, cmd, "", decoded)
+
+	cs := All()[cmd]
+	schemaTypes := make(map[string]string, len(cs.Fields))
+	for _, f := range cs.Fields {
+		schemaTypes[f.Name] = f.Type
+	}
+	if root, ok := decoded.(map[string]any); ok {
+		assertArraysMatchSchema(t, cmd, "", root, schemaTypes)
+	}
+}
+
+func assertNoNullRecursive(t *testing.T, cmd, path string, v any) {
+	t.Helper()
+	if v == nil {
+		t.Errorf("%s: JSON path %q marshaled as null", cmd, path)
+		return
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		for k, val := range x {
+			next := k
+			if path != "" {
+				next = path + "." + k
+			}
+			assertNoNullRecursive(t, cmd, next, val)
+		}
+	case []any:
+		for _, elem := range x {
+			assertNoNullRecursive(t, cmd, path+"[]", elem)
+		}
+	}
+}
+
+func assertArraysMatchSchema(t *testing.T, cmd, prefix string, obj map[string]any, schemaTypes map[string]string) {
+	t.Helper()
+	for k, v := range obj {
+		path := k
+		if prefix != "" {
+			path = prefix + k
+		}
+		typ := schemaTypes[path]
+		if strings.HasSuffix(typ, "[]") {
+			arr, ok := v.([]any)
+			if !ok {
+				t.Errorf("%s: field %q expected JSON array (%s), got %T (%v)", cmd, path, typ, v, v)
+				continue
+			}
+			for _, elem := range arr {
+				if m, ok := elem.(map[string]any); ok {
+					assertArraysMatchSchema(t, cmd, path+"[].", m, schemaTypes)
+				}
+			}
+		} else if typ == "object" {
+			if m, ok := v.(map[string]any); ok {
+				assertArraysMatchSchema(t, cmd, path+".", m, schemaTypes)
+			}
+		}
+	}
+}
+
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func writeFile(t *testing.T, dir, rel, body string) {
+	t.Helper()
+	p := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

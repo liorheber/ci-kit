@@ -398,7 +398,7 @@ func classifyChange(in Input) string {
 }
 
 func riskAreas(files []gitx.ChangedFile, radius BlastRadius) []string {
-	var risks []string
+	risks := []string{}
 	paths := make([]string, 0, len(files))
 	for _, f := range files {
 		paths = append(paths, f.Path)

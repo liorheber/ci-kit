@@ -466,11 +466,7 @@ func printJev(w io.Writer, report jevlint.Report) {
 
 func fail(stderr io.Writer, jsonOut bool, command string, err error) int {
 	if jsonOut {
-		_ = jsonout.Write(stderr, struct {
-			OK      bool   `json:"ok"`
-			Command string `json:"command"`
-			Error   string `json:"error"`
-		}{OK: false, Command: command, Error: err.Error()})
+		_ = jsonout.Write(stderr, jsonout.ErrorEnvelope{OK: false, Command: command, Error: err.Error()})
 	} else {
 		fmt.Fprintln(stderr, err.Error())
 	}
