@@ -174,7 +174,8 @@ ACTION_OK=$(CI_KIT_VERSION=v0.1.0 PATH="$FAKEBIN_MATCH:$PATH" \
 
 echo "== 5. action-install.sh rejects unpinned go install fallback and pins when CI_KIT_VERSION is set =="
 EMPTY_DIR="$RUN_DIR/no-gomod"
-mkdir -p "$EMPTY_DIR"
+mkdir -p "$EMPTY_DIR/scripts"
+cp "$ROOT/scripts/action-install.sh" "$EMPTY_DIR/scripts/action-install.sh"
 FAKEBIN_GO="$RUN_DIR/fakebin-go"
 make_curl_shim "$FAKEBIN_GO" "$GOOD_BIN" "fail_binary"
 GO_LOG="$RUN_DIR/go-calls.log"
@@ -190,14 +191,14 @@ chmod +x "$FAKEBIN_GO/go"
 
 # Without CI_KIT_VERSION and without go.mod, must fail and never call go install @latest
 if (cd "$EMPTY_DIR" && PATH="$FAKEBIN_GO:$PATH" \
-  bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-unpinned" >/dev/null 2>&1); then
+  bash "$EMPTY_DIR/scripts/action-install.sh" "$RUN_DIR/action-unpinned" >/dev/null 2>&1); then
   fail "action-install.sh unexpectedly succeeded without pinned version or go.mod"
 fi
 [[ ! -e "$GO_LOG" ]] || fail "action-install.sh invoked go without pinned version: $(cat "$GO_LOG")"
 
 # With pinned CI_KIT_VERSION and without go.mod, must use @v0.1.0
 ACTION_PINNED=$(cd "$EMPTY_DIR" && CI_KIT_VERSION=v0.1.0 PATH="$FAKEBIN_GO:$PATH" \
-  bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-pinned")
+  bash "$EMPTY_DIR/scripts/action-install.sh" "$RUN_DIR/action-pinned")
 [[ -x "$ACTION_PINNED" ]] || fail "action-install.sh did not install via pinned go install"
 grep -qx 'install github.com/liorheber/ci-kit/cmd/ci-kit@v0.1.0' "$GO_LOG" || \
   fail "unexpected go invocation: $(cat "$GO_LOG")"
