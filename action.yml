@@ -31,10 +31,12 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
-        cmd="${{ inputs.command }}"
-        args=("$cmd" --json --comment)
-        if [[ -n "${{ github.event.pull_request.base.sha }}" ]]; then
-          args+=(--base "${{ github.event.pull_request.base.sha }}")
+        args=("$INPUT_COMMAND" --json --comment)
+        if [[ -n "$PR_BASE_SHA" ]]; then
+          args+=(--base "$PR_BASE_SHA")
         fi
-        "${{ steps.install.outputs.bin }}" "${args[@]}"
+        "$CI_KIT_BIN" "${args[@]}"
