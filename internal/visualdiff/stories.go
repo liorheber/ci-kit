@@ -39,6 +39,10 @@ func LoadStorybookIndex(indexPath string) ([]StoryTarget, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseStorybookIndex(raw)
+}
+
+func ParseStorybookIndex(raw []byte) ([]StoryTarget, error) {
 	var idx storybookIndex
 	if err := json.Unmarshal(raw, &idx); err != nil {
 		return nil, err

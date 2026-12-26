@@ -43,6 +43,8 @@ ci-kit visual-diff --json --base origin/main --base-dir storybook-base --head-di
 
 Jev keys: `TYPESAFE_API_KEY` or `JEV_API_KEY` for TypeSafe; `AI_GATEWAY_API_KEY` for Vercel AI Gateway. No key skips model rules and still runs deterministic checks.
 
+`ci-doctor --ai` sends filtered evidence to available providers. Use `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` for diagnosis, a TypeSafe key for Jev, or `AI_GATEWAY_API_KEY` for both. Only include `--source` when authorized to share source. Preview age cleanup with `--history --retention-days 90` before adding `--remember` to write.
+
 Mine rules deterministic-first from `AGENTS.md` and review history. Use weighted `jev_rules` only for combined judgment calls.
 
 Skill file: [`skills/ci-kit/SKILL.md`](skills/ci-kit/SKILL.md).

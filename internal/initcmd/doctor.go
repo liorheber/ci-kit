@@ -57,6 +57,21 @@ func doctorWorkflow(opt Options) (string, []string, error) {
 		permissions, memory = "write", "write"
 		condition = "github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('[\"failure\",\"timed_out\",\"success\"]'), github.event.workflow_run.conclusion)"
 	}
+	var inputs string
+	if opt.RetentionDays > 0 {
+		inputs += fmt.Sprintf("          retention-days: '%d'\n", opt.RetentionDays)
+	}
+	if opt.AI {
+		if !opt.Remember {
+			condition = "github.event.workflow_run.head_repository.full_name == github.repository && (" + condition + ")"
+		}
+		inputs += `          ai: 'true'
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          typesafe-api-key: ${{ secrets.TYPESAFE_API_KEY || secrets.JEV_API_KEY }}
+          ai-gateway-api-key: ${{ secrets.AI_GATEWAY_API_KEY }}
+`
+	}
 	return fmt.Sprintf(`name: CI doctor
 
 on:
@@ -81,5 +96,5 @@ jobs:
       - uses: liorheber/ci-kit/actions/ci-doctor@main
         with:
           memory: %s
-`, header, encoded, permissions, condition, memory), names, nil
+%s`, header, encoded, permissions, condition, memory, inputs), names, nil
 }

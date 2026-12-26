@@ -1,179 +1,378 @@
-import { useState } from "react";
-import { INSTALL, QUICKSTART, REPO, SITE, SUPPORT } from "./data";
+import { useEffect, useRef, useState } from "react";
+import { COFFEE, REPO } from "./data";
 import { CodeBlock } from "./components/CodeBlock";
-import { CopyButton } from "./components/CopyButton";
+import { Landscape } from "./components/Landscape";
+import { Arrow, Coffee, GitHub, Heart, ToolIcon } from "./components/Icons";
 import { JevLintDemo } from "./components/JevLintDemo";
 import { PrBriefDemo } from "./components/PrBriefDemo";
 import { VisualDiffDemo } from "./components/VisualDiffDemo";
+import { Walkthrough } from "./components/Walkthrough";
+import { AskKit } from "./components/Guide";
+import { Docs, Help } from "./components/Docs";
+import { Setup } from "./components/Setup";
+import { DoctorDemo } from "./components/DoctorDemo";
+import { DOCTOR_OFFLINE } from "./doctor";
+import { terminal } from "./workflows";
 
-const INSTALL_TABS = [
-  { id: "curl", label: "curl | sh", code: INSTALL.curl },
-  { id: "action", label: "GitHub Action", code: INSTALL.action },
-  { id: "skill", label: "SKILL.md", code: INSTALL.skill },
-  { id: "go", label: "go install", code: INSTALL.go },
+const tools = [
+  { name: "visual-diff", summary: "Compare Storybook screenshots", Demo: VisualDiffDemo },
+  { name: "jev-lint", summary: "Check new lines against your rules", Demo: JevLintDemo },
+  { name: "pr-brief", summary: "Turn a diff into a review checklist", Demo: PrBriefDemo },
+  { name: "ci-doctor", summary: "Diagnose CI failures and remember fixes", Demo: DoctorDemo },
 ] as const;
 
-const START_TABS = [
-  { id: "curl", label: "curl | sh", code: QUICKSTART.curl, title: "terminal" },
-  { id: "actions", label: "GitHub Action", code: QUICKSTART.actions, title: ".github/workflows/pr-checks.yml" },
-  { id: "skill", label: "Agent SKILL.md", code: QUICKSTART.skill, title: "skills/ci-kit/SKILL.md" },
-  { id: "go", label: "From source", code: QUICKSTART.go, title: "terminal" },
-] as const;
+function Brand() {
+  return (
+    <a className="brand" href="/" aria-label="ci-kit home">
+      <img src="/favicon.svg" alt="" width="42" height="35" />
+      ci-kit
+    </a>
+  );
+}
 
-export default function App() {
-  const [install, setInstall] = useState<(typeof INSTALL_TABS)[number]["id"]>("curl");
-  const [bench, setBench] = useState<"visual" | "lint" | "brief">("visual");
-  const [start, setStart] = useState<(typeof START_TABS)[number]["id"]>("curl");
-  const installTab = INSTALL_TABS.find((t) => t.id === install) ?? INSTALL_TABS[0];
-  const startTab = START_TABS.find((t) => t.id === start) ?? START_TABS[0];
+function CoffeeLink() {
+  return (
+    <a className="button coffee" href={COFFEE} aria-label="Buy me a coffee" title="Buy me a coffee">
+      <Coffee /> Buy me a coffee
+    </a>
+  );
+}
+
+type Tool = (typeof tools)[number];
+
+function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool }) {
+  const docs = path.startsWith("/docs");
+  const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [current, setCurrent] = useState("");
+  const menu = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const sections = Array.from(document.querySelectorAll<HTMLElement>("#how-it-works, #examples, #start, #support"));
+    const update = () => {
+      setScrolled(scrollY > 20);
+      setCurrent(sections.filter((section) => section.getBoundingClientRect().top < 180).at(-1)?.id ?? "");
+    };
+    update();
+    window.addEventListener("scroll", update);
+    return () => window.removeEventListener("scroll", update);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (!menu.current?.parentElement?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  const diagnosing = current === "examples" && tool.name === "ci-doctor";
+  return (
+    <header className={docs || scrolled ? "site-nav solid" : "site-nav"}>
+      <div
+        className="wrap header"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && open) {
+            setOpen(false);
+            menu.current?.focus();
+          }
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        }}
+      >
+        <Brand />
+        <div className="nav-actions">
+          <a className="button star" href={REPO} aria-label="Star us on GitHub">
+            <GitHub /> Star us
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 16 16"
+              fill="currentColor"
+              aria-hidden="true"
+              shapeRendering="crispEdges"
+            >
+              <path d="M7 0h2v2h1v2h1v1h5v2h-1v1h-1v1h-1v1h-1v2h1v4h-2v-1H9v-1H7v1H5v1H3v-4h1v-2H3V9H2V8H1V7H0V5h5V4h1V2h1z" />
+              <path d="M7 4h2v2h5v1h-2v2h-2v2h1v3h-1v-1H9v-1H7v1H6v1H5v-3h1V9H4V7H2V6h5z" fill="#ffd23b" />
+            </svg>
+          </a>
+          <CoffeeLink />
+        </div>
+        <button
+          ref={menu}
+          className="menu"
+          type="button"
+          aria-label="Navigation menu"
+          aria-expanded={open}
+          aria-controls="navigation"
+          onClick={() => setOpen(!open)}
+        >
+          <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d={open ? "M5 5l14 14M19 5 5 19" : "M2 6h20M2 12h20M2 18h20"} />
+          </svg>
+        </button>
+        <nav id="navigation" aria-label="Main" className={open ? "open" : ""} onClick={() => setOpen(false)}>
+          <a href="/#how-it-works" aria-current={current === "how-it-works" ? "location" : undefined}>
+            How it works
+          </a>
+          <a href="/#examples" aria-current={current === "examples" && !diagnosing ? "location" : undefined}>
+            Examples
+          </a>
+          <a href="/#ci-doctor" aria-current={diagnosing ? "location" : undefined}>
+            CI doctor
+          </a>
+          <a
+            href={diagnosing || path === "/docs/ci-doctor" ? "/#start/ci-doctor" : "/#start"}
+            aria-current={current === "start" ? "location" : undefined}
+          >
+            Setup
+          </a>
+          <a href="/docs" aria-current={docs ? "page" : undefined}>
+            Docs
+          </a>
+          <button onClick={ask}>
+            Ask Kit
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.65"
+              aria-hidden="true"
+            >
+              <path d="M2 3h16v11h-7l-5 4v-4H2z" strokeLinejoin="round" />
+              <path d="M5 8.5h2m2 0h2m2 0h2" />
+            </svg>
+          </button>
+        </nav>
+      </div>
+    </header>
+  );
+}
+
+function Hero() {
+  return (
+    <section className="hero" aria-label="ci-kit">
+      <Landscape />
+      <div className="wrap hero-copy">
+        <h1>
+          Tiny toolkit.
+          <br />
+          Better CI.
+        </h1>
+        <p>
+          Four open-source tools to review pull requests
+          <br /> and diagnose failed GitHub Actions runs.
+        </p>
+        <div className="actions">
+          <a className="button primary" href="#how-it-works">
+            See it in action <Arrow direction="down" />
+          </a>
+          <a className="button" href="#start">
+            Get started <Arrow />
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Examples({ tool, setTool }: { tool: Tool; setTool: (item: Tool) => void }) {
+  useEffect(() => {
+    const update = () => {
+      const current = tools.find(({ name }) => location.hash === "#" + name);
+      if (current) setTool(current);
+      else if (location.hash === "#examples") setTool(tools[0]);
+    };
+    update();
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, [setTool]);
+  return (
+    <section className="playground">
+      <div className="wrap examples" id="examples">
+        <span className="anchor" id="tools" />
+        {tools.map(({ name }) => (
+          <span key={name} className="anchor" id={name} />
+        ))}
+        <h2>Try the tools</h2>
+        <nav className="toolkit" aria-label="Command examples">
+          {tools.map((item) => {
+            const { name, summary } = item;
+            return (
+              <a
+                className="tool"
+                key={name}
+                href={"#" + name}
+                aria-current={tool.name === name ? "true" : undefined}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  setTool(item);
+                  history.replaceState(null, "", "#" + name);
+                }}
+              >
+                <ToolIcon name={name} />
+                <span>
+                  <b className="mono">{name}</b>
+                  <small>{summary}</small>
+                </span>
+              </a>
+            );
+          })}
+        </nav>
+        <div className="demo">
+          {tools.map(({ name, Demo }) => (
+            <div key={name} hidden={name !== tool.name}>
+              <Demo />
+            </div>
+          ))}
+        </div>
+        <div className="demo-links">
+          <a className="text-link" href={"/docs/" + tool.name}>
+            Read the {tool.name} guide <Arrow />
+          </a>
+          <a className="text-link" href={"#start/" + tool.name}>
+            Set up {tool.name} <Arrow direction="down" />
+          </a>
+        </div>
+        <details className="local-run" key={tool.name}>
+          <summary>Run locally</summary>
+          <p>
+            <a href="/docs/cli">Install the CLI</a>, then{" "}
+            {tool.name === "ci-doctor"
+              ? "try this sample log offline. No token or repository required."
+              : "run this from your repo root with committed changes."}
+            {tool.name === "visual-diff" &&
+              " This dry run lists affected stories in an npm project with a build-storybook script."}
+            {tool.name === "jev-lint" && " Save the example rule in .ci-kit.yml first."}
+          </p>
+          <CodeBlock title="Terminal" code={tool.name === "ci-doctor" ? DOCTOR_OFFLINE : terminal([tool.name])} />
+        </details>
+      </div>
+    </section>
+  );
+}
+
+function Support() {
+  return (
+    <section className="support" id="support">
+      <div className="night" aria-hidden="true">
+        <img loading="lazy" src="/fox-night.webp" width="2243" height="701" alt="" />
+        <span className="lantern" />
+        <span className="sleep">z</span>
+        <span className="sleep second">z</span>
+      </div>
+      <div className="wrap">
+        <h2>
+          Support ci-kit <Heart />
+        </h2>
+        <p>
+          I’m <a href="https://liorheber.com">Lior Heber</a>, the developer behind ci-kit.
+          <br /> If the toolkit saves you time, you can buy me a coffee.
+        </p>
+        <CoffeeLink />
+      </div>
+    </section>
+  );
+}
+
+export default function App({ path = "/" }: { path?: string }) {
+  const isDocs = path.startsWith("/docs");
+  const [tool, setTool] = useState<Tool>(tools[0]);
+  const [animated, setAnimated] = useState(true);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [topic, setTopic] = useState<string>();
+  function ask(section?: string) {
+    setTopic(section || "overview");
+    dialog.current?.showModal();
+  }
+
+  useEffect(() => {
+    try {
+      setAnimated(localStorage.getItem("motion") !== "off");
+    } catch {
+      /* Storage is optional. */
+    }
+    const anchor = document.getElementById(location.hash.slice(1));
+    anchor?.scrollIntoView({ behavior: "instant" });
+    function shortcut(event: KeyboardEvent) {
+      if (
+        dialog.current?.open ||
+        (event.target instanceof HTMLElement && event.target.matches("input, textarea, [contenteditable]"))
+      )
+        return;
+      if (event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key === "k")) {
+        event.preventDefault();
+        ask();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
+
+  const control = (
+    <button
+      type="button"
+      className="motion-toggle"
+      onClick={() => {
+        setAnimated(!animated);
+        try {
+          localStorage.setItem("motion", animated ? "off" : "on");
+        } catch {
+          /* Session only. */
+        }
+      }}
+      aria-label={animated ? "Pause animations" : "Play animations"}
+      title={animated ? "Pause animations" : "Play animations"}
+    >
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
+        <path d={animated ? "M4 3h4v12H4zm6 0h4v12h-4z" : "M4 2h2v1h2v1h2v2h2v1h2v1h2v2h-2v1h-2v1h-2v2H8v1H6v1H4z"} />
+      </svg>
+      {isDocs && (animated ? "Pause motion" : "Play motion")}
+    </button>
+  );
 
   return (
-    <div className="min-h-screen overflow-x-hidden">
-      <header className="sticky top-0 z-20 border-b border-line bg-ink/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-5">
-          <a href="#top" className="display text-xl tracking-tight">
-            ci-kit
+    <div className={animated ? "animated" : undefined} id="top">
+      <a href="#main" className="skip">
+        Skip to content
+      </a>
+      <AskKit value={ask}>
+        <Header tool={tool} path={path} ask={() => ask(isDocs ? (path.split("/")[2] ?? "start") : undefined)} />
+        {isDocs ? (
+          <Docs path={path} ask={() => ask()} motion={control} />
+        ) : (
+          <main id="main">
+            <div className="scene">
+              <Hero />
+              {control}
+            </div>
+            <section className="wrap how" id="how-it-works">
+              <Walkthrough animated={animated} suspended={!!topic} />
+            </section>
+            <Examples tool={tool} setTool={setTool} />
+            <Setup />
+            <Support />
+          </main>
+        )}
+        <footer className="wrap footer-links">
+          <Brand />
+          <a href="https://liorheber.com">
+            liorheber.com <Arrow direction="out" />
           </a>
-          <nav className="hidden items-center gap-5 text-sm text-mute md:flex">
-            <a href="#visual-diff" className="hover:text-paper">visual-diff</a>
-            <a href="#jev-lint" className="hover:text-paper">jev-lint</a>
-            <a href="#pr-brief" className="hover:text-paper">pr-brief</a>
-            <a href="#start" className="hover:text-paper">install</a>
-          </nav>
-          <a href={REPO} className="rounded-sm bg-paper px-3 py-1.5 text-sm font-medium text-ink">
-            GitHub
+          <a href={REPO + "/blob/main/LICENSE"}>MIT License</a>
+          <a href={REPO}>
+            <GitHub /> GitHub
           </a>
-        </div>
-      </header>
-
-      <main id="top">
-        <section className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 py-10 sm:px-5 lg:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)] lg:py-14">
-          <div className="min-w-0">
-            <h1 className="display text-[3.1rem] sm:text-7xl lg:text-[5.4rem]">
-              Stateless CI
-              <br />
-              in 19 ms.
-            </h1>
-            <p className="mt-5 max-w-[38ch] text-base leading-7 text-mute md:text-lg">
-              Locally for coding agents. Natively in GitHub Actions. One Go binary. No dashboard.
-            </p>
-            <p className="mono mt-4 text-[12px] leading-6 text-paper">
-              19 ms jev-lint fixture · 0 databases · 66 race specs · 1 binary
-            </p>
-
-            <div className="mt-8 instrument rounded-sm p-3">
-              <div className="mb-3 flex flex-wrap gap-1.5">
-                {INSTALL_TABS.map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setInstall(tab.id)}
-                    className={`rounded-sm px-2.5 py-1.5 text-xs ${install === tab.id ? "tab-active" : "hairline text-mute"}`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <span className="mono text-[11px] text-mute">one command to start</span>
-                <CopyButton value={installTab.code} />
-              </div>
-              <pre className="mono overflow-x-auto rounded-sm bg-ink p-3 text-[12px] leading-6">{installTab.code}</pre>
-            </div>
-          </div>
-
-          <div className="min-w-0">
-            <div className="mb-2 flex items-baseline justify-between gap-3">
-              <span className="mono text-[11px] text-brass">Live fixture</span>
-              <span className="text-xs text-mute">Click a command. Drag the curtain.</span>
-            </div>
-            <div className="mb-3 flex flex-wrap gap-2">
-              {(
-                [
-                  ["visual", "visual-diff"],
-                  ["lint", "jev-lint"],
-                  ["brief", "pr-brief"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setBench(id)}
-                  className={`rounded-sm px-3 py-1.5 text-sm ${bench === id ? "bg-signal text-ink" : "hairline text-mute"}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {bench === "visual" ? <VisualDiffDemo compact /> : null}
-            {bench === "lint" ? <JevLintDemo compact /> : null}
-            {bench === "brief" ? <PrBriefDemo compact /> : null}
-          </div>
-        </section>
-
-        <VisualDiffDemo />
-        <JevLintDemo />
-        <PrBriefDemo />
-
-        <section id="buy-build" className="border-t border-line py-16 md:py-24">
-          <div className="mx-auto max-w-6xl px-4 sm:px-5">
-            <h2 className="display max-w-[14ch] text-4xl md:text-6xl">Buy state. Build the pull request.</h2>
-            <div className="mt-12 grid grid-cols-1 md:grid-cols-2">
-              <div className="border-t border-line py-6 md:border-r md:pr-10">
-                <p className="display text-3xl">Still buy</p>
-                <p className="mt-4 max-w-[36ch] text-lg leading-8 text-mute">
-                  Error tracking, release-long visual history, identity, billing, and queues. Those products earn their keep by remembering.
-                </p>
-              </div>
-              <div className="border-t border-line py-6 md:pl-10">
-                <p className="display text-3xl text-signal">Build here</p>
-                <p className="mt-4 max-w-[36ch] text-lg leading-8 text-mute">
-                  If the check is already a function of this diff, it belongs next to the code. ci-kit runs it on the runner and writes the result back to the pull request.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="start" className="border-t border-line py-16 md:py-24">
-          <div className="mx-auto max-w-6xl px-4 sm:px-5">
-            <h2 className="display text-4xl md:text-6xl">Install</h2>
-            <div className="mt-8 flex flex-wrap gap-2">
-              {START_TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStart(tab.id)}
-                  className={`rounded-sm px-3 py-1.5 text-sm ${start === tab.id ? "tab-active" : "hairline text-mute"}`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            <div className="mt-4">
-              <CodeBlock code={startTab.code} title={startTab.title} />
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <footer className="border-t border-line py-8">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 text-sm text-mute sm:px-5 md:flex-row md:items-center md:justify-between">
-          <div>ci-kit by Lior Heber. MIT.</div>
-          <div className="flex flex-wrap gap-4">
-            <a href={SITE} className="hover:text-paper">ci-kit.com</a>
-            <a href={REPO} className="hover:text-paper">github.com/liorheber/ci-kit</a>
-            <a
-              href={SUPPORT}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-paper"
-            >
-              Buy me a coffee
-            </a>
-          </div>
-        </div>
-      </footer>
+          <a href="#top" aria-label="Back to top">
+            <Arrow direction="up" />
+          </a>
+        </footer>
+      </AskKit>
+      <Help dialog={dialog} topic={topic} onClose={() => setTopic(undefined)} />
     </div>
   );
 }

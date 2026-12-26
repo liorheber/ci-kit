@@ -30,9 +30,11 @@ type Question struct {
 	Criteria     interface{} `json:"criteria,omitempty"`
 }
 
-type Request struct {
+type Request = evaluationRequest[PullRequestState]
+
+type evaluationRequest[T any] struct {
 	Model           string              `json:"model"`
-	State           PullRequestState    `json:"state"`
+	State           T                   `json:"state"`
 	Questions       map[string]Question `json:"questions"`
 	ProviderOptions *providerOptions    `json:"providerOptions,omitempty"`
 }
@@ -127,6 +129,76 @@ func SystemOneURL(baseURL string) string {
 	return trimmed + "/v1/systemone"
 }
 
+type stateHunk = struct {
+	Path    string   `json:"path"`
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+}
+
+func jsonEncodedLen(buf *bytes.Buffer, enc *json.Encoder, v any) int {
+	buf.Reset()
+	_ = enc.Encode(v)
+	if buf.Len() == 0 {
+		return 0
+	}
+	return buf.Len() - 1 // json.Encoder.Encode appends a trailing newline
+}
+
+func trimHunkToBudget(h stateHunk, budget int, buf *bytes.Buffer, enc *json.Encoder) (stateHunk, bool) {
+	trimmed := stateHunk{Path: h.Path}
+	used := jsonEncodedLen(buf, enc, trimmed)
+	if used > budget {
+		return stateHunk{}, false
+	}
+
+	hadLines := len(h.Added) > 0 || len(h.Removed) > 0
+	ai, ri := 0, 0
+	addedDone := len(h.Added) == 0
+	removedDone := len(h.Removed) == 0
+
+	appendLine := func(dst *[]string, line string) bool {
+		lineLen := jsonEncodedLen(buf, enc, line)
+		delta := 1 + lineLen // comma + serialized string
+		if len(*dst) == 0 {
+			delta = lineLen - 2 // "null" (4) -> "[" + line + "]" (2 + lineLen)
+		}
+		if used+delta > budget {
+			return false
+		}
+		*dst = append(*dst, line)
+		used += delta
+		return true
+	}
+
+	for !addedDone || !removedDone {
+		if !addedDone {
+			if appendLine(&trimmed.Added, h.Added[ai]) {
+				ai++
+				if ai >= len(h.Added) {
+					addedDone = true
+				}
+			} else {
+				addedDone = true
+			}
+		}
+		if !removedDone {
+			if appendLine(&trimmed.Removed, h.Removed[ri]) {
+				ri++
+				if ri >= len(h.Removed) {
+					removedDone = true
+				}
+			} else {
+				removedDone = true
+			}
+		}
+	}
+
+	if hadLines && len(trimmed.Added) == 0 && len(trimmed.Removed) == 0 {
+		return stateHunk{}, false
+	}
+	return trimmed, true
+}
+
 func BuildState(files []gitx.ChangedFile, diffs []diffparse.FileDiff) PullRequestState {
 	state := PullRequestState{Kind: "pull_request_diff"}
 	for _, f := range files {
@@ -135,12 +207,24 @@ func BuildState(files []gitx.ChangedFile, diffs []diffparse.FileDiff) PullReques
 			Status string `json:"status"`
 		}{Path: f.Path, Status: string(f.Status)})
 	}
+	if len(diffs) == 0 {
+		return state
+	}
+
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+
+	// Measure base state once with empty Hunks ("hunks":null).
+	// Converting "hunks":null (4 bytes) to "hunks":[...] (2 bytes) saves 2 bytes.
+	baseLen := jsonEncodedLen(&buf, enc, state)
+	currentLen := baseLen - 2
+	if currentLen > maxStateChars {
+		state.Truncated = true
+		return state
+	}
+
 	for _, d := range diffs {
-		h := struct {
-			Path    string   `json:"path"`
-			Added   []string `json:"added"`
-			Removed []string `json:"removed"`
-		}{Path: d.Path}
+		h := stateHunk{Path: d.Path}
 		for _, hunk := range d.Hunks {
 			for _, line := range hunk.Lines {
 				switch line.Kind {
@@ -151,23 +235,30 @@ func BuildState(files []gitx.ChangedFile, diffs []diffparse.FileDiff) PullReques
 				}
 			}
 		}
-		state.Hunks = append(state.Hunks, h)
+
+		comma := 0
+		if len(state.Hunks) > 0 {
+			comma = 1
+		}
+		hLen := jsonEncodedLen(&buf, enc, h)
+		if currentLen+comma+hLen <= maxStateChars {
+			state.Hunks = append(state.Hunks, h)
+			currentLen += comma + hLen
+			continue
+		}
+
+		state.Truncated = true
+		remaining := maxStateChars - (currentLen + comma)
+		if trimmed, ok := trimHunkToBudget(h, remaining, &buf, enc); ok {
+			state.Hunks = append(state.Hunks, trimmed)
+		}
+		break
 	}
-	encoded, _ := json.Marshal(state)
-	for len(encoded) > maxStateChars && len(state.Hunks) > 0 {
-		last := &state.Hunks[len(state.Hunks)-1]
-		if len(last.Added)+len(last.Removed) > 8 {
-			if len(last.Added) > 1 {
-				last.Added = last.Added[:max(1, len(last.Added)/2)]
-			}
-			if len(last.Removed) > 1 {
-				last.Removed = last.Removed[:max(1, len(last.Removed)/2)]
-			}
-		} else {
+
+	if state.Truncated && len(state.Hunks) > 0 {
+		if encoded, err := json.Marshal(state); err == nil && len(encoded) > maxStateChars {
 			state.Hunks = state.Hunks[:len(state.Hunks)-1]
 		}
-		state.Truncated = true
-		encoded, _ = json.Marshal(state)
 	}
 	return state
 }
@@ -190,12 +281,6 @@ func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint,
 	if apiKey == "" || len(cfg.Rules) == 0 {
 		return EvalResult{Skipped: true, Provider: ep.Provider, Wire: ep.Wire}, nil
 	}
-	if err := validateEndpointURL(ep.URL, client != nil); err != nil {
-		return EvalResult{}, err
-	}
-	if client == nil {
-		client = defaultHTTPClient()
-	}
 	pending := flattenQuestions(cfg.Rules, ep.Wire)
 	answers := map[string]Answer{}
 	requests := 0
@@ -205,46 +290,14 @@ func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint,
 		for _, item := range chunk {
 			questions[item.Key] = toWireQuestion(item, ep.Wire)
 		}
-		payload := Request{Model: ep.Model, State: state, Questions: questions}
-		if ep.ZeroDataRetention {
-			payload.ProviderOptions = &providerOptions{Gateway: gatewayOptions{ZeroDataRetention: true}}
-		}
-		body, err := json.Marshal(payload)
+		decoded, err := Ask(ep, state, questions, client)
 		if err != nil {
 			return EvalResult{}, err
-		}
-		req, err := http.NewRequest(http.MethodPost, ep.URL, bytes.NewReader(body))
-		if err != nil {
-			return EvalResult{}, err
-		}
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := client.Do(req)
-		if err != nil {
-			return EvalResult{}, err
-		}
-		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-		resp.Body.Close()
-		if readErr != nil {
-			return EvalResult{}, fmt.Errorf("read Jev response: %w", readErr)
 		}
 		requests++
-		if resp.StatusCode >= 300 {
-			if statusText := http.StatusText(resp.StatusCode); statusText != "" {
-				return EvalResult{}, fmt.Errorf("Jev request failed (HTTP %d %s)", resp.StatusCode, statusText)
-			}
-			return EvalResult{}, fmt.Errorf("Jev request failed (HTTP %d)", resp.StatusCode)
-		}
-		var decoded Response
-		if err := json.Unmarshal(raw, &decoded); err != nil {
-			return EvalResult{}, fmt.Errorf("Jev response: %w", err)
-		}
-		if decoded.Answers == nil {
-			return EvalResult{}, fmt.Errorf("Jev response did not include an answers object")
-		}
 		answeredModel = decoded.Model
 		for key, answer := range decoded.Answers {
-			answers[key] = normalizeAnswer(answer)
+			answers[key] = answer
 		}
 	}
 	findings, results := scoreRules(cfg.Rules, pending, answers)
@@ -256,6 +309,61 @@ func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint,
 		Provider: ep.Provider,
 		Wire:     ep.Wire,
 	}, nil
+}
+
+// Ask sends a single batch of wire-format questions for a typed state.
+// Normalize boolean responses so callers can use the same scores on both APIs.
+func Ask[T any](ep Endpoint, state T, questions map[string]Question, client HTTPDoer) (Response, error) {
+	if err := validateEndpointURL(ep.URL, client != nil); err != nil {
+		return Response{}, err
+	}
+	if client == nil {
+		client = defaultHTTPClient()
+	}
+	payload := evaluationRequest[T]{Model: ep.Model, State: state, Questions: questions}
+	if ep.ZeroDataRetention {
+		payload.ProviderOptions = &providerOptions{Gateway: gatewayOptions{ZeroDataRetention: true}}
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return Response{}, err
+	}
+	req, err := http.NewRequest(http.MethodPost, ep.URL, bytes.NewReader(body))
+	if err != nil {
+		return Response{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(ep.APIKey))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return Response{}, err
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	resp.Body.Close()
+	if readErr != nil {
+		return Response{}, fmt.Errorf("read Jev response: %w", readErr)
+	}
+	if resp.StatusCode >= 300 {
+		if statusText := http.StatusText(resp.StatusCode); statusText != "" {
+			return Response{}, fmt.Errorf("Jev request failed (HTTP %d %s)", resp.StatusCode, statusText)
+		}
+		return Response{}, fmt.Errorf("Jev request failed (HTTP %d)", resp.StatusCode)
+	}
+	if len(raw) > maxResponseBytes {
+		return Response{}, fmt.Errorf("oversized Jev response")
+	}
+	var decoded Response
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return Response{}, fmt.Errorf("Jev response: %w", err)
+	}
+	if decoded.Answers == nil {
+		return Response{}, fmt.Errorf("Jev response did not include an answers object")
+	}
+
+	for key, answer := range decoded.Answers {
+		decoded.Answers[key] = normalizeAnswer(answer)
+	}
+	return decoded, nil
 }
 
 func flattenQuestions(rules []config.JevRule, wire string) []pendingQuestion {
@@ -588,11 +696,4 @@ func isLoopbackHost(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

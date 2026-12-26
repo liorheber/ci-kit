@@ -361,3 +361,121 @@ done
 		t.Fatalf("expected missing-screenshot error, got %v", err)
 	}
 }
+
+func TestBuildCaptureArgsIncludesScaleFactor(t *testing.T) {
+	args := buildCaptureArgs(CaptureOptions{
+		URL:    "http://127.0.0.1:8080/iframe.html?id=button--primary",
+		Width:  1280,
+		Height: 720,
+		WaitMS: 100,
+	}, "/tmp/profile", "/tmp/profile/capture.png")
+
+	found := false
+	for _, arg := range args {
+		if arg == "--force-device-scale-factor=1" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected --force-device-scale-factor=1 in args: %v", args)
+	}
+}
+
+func TestCaptureStaleFilesDoNotMaskFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake browser test is unix-only")
+	}
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "out")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(outDir, "shot.png")
+	if err := os.WriteFile(out, []byte("stale-out-png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "screenshot.png"), []byte("stale-fallback-png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	script := filepath.Join(dir, "fail-chrome.sh")
+	body := `#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    --screenshot=*)
+      printf 'partial' > "${arg#--screenshot=}"
+      ;;
+  esac
+done
+printf 'partial-fallback' > screenshot.png
+echo "simulated crash" >&2
+exit 1
+`
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	err := Capture(CaptureOptions{
+		ResolvedPath: script,
+		URL:          "http://127.0.0.1:8080/fail",
+		OutPath:      out,
+		Width:        320,
+		Height:       200,
+	})
+	if err == nil {
+		t.Fatal("expected error on non-zero exit despite stale OutPath and screenshot.png")
+	}
+	if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
+		t.Fatalf("expected stale OutPath to be removed and not replaced on failure, statErr=%v", statErr)
+	}
+}
+
+func TestCaptureStaleFilesDoNotMaskTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake browser test is unix-only")
+	}
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "out")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(outDir, "shot.png")
+	if err := os.WriteFile(out, []byte("stale-out-png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "screenshot.png"), []byte("stale-fallback-png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	script := filepath.Join(dir, "slow-chrome.sh")
+	body := `#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    --screenshot=*)
+      printf 'partial' > "${arg#--screenshot=}"
+      ;;
+  esac
+done
+printf 'partial-fallback' > screenshot.png
+sleep 10
+`
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	err := Capture(CaptureOptions{
+		ResolvedPath: script,
+		URL:          "http://127.0.0.1:8080/timeout",
+		OutPath:      out,
+		Width:        320,
+		Height:       200,
+		Timeout:      200 * time.Millisecond,
+	})
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("expected timeout error despite stale files, got %v", err)
+	}
+	if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
+		t.Fatalf("expected stale OutPath to be removed and not replaced on timeout, statErr=%v", statErr)
+	}
+}

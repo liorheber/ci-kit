@@ -1,209 +1,300 @@
-import { useMemo, useState } from "react";
+import { PATTERN, MESSAGE, LINT_RULE } from "../workflows";
+import { Guide } from "./Guide";
+import { useState } from "react";
 import { JEV_SCENARIOS, type JevQuestion } from "../data";
 import { annotation, gate, weightedScore } from "../lib";
+import { CopyButton } from "./CopyButton";
 import { Gauge } from "./Gauge";
+import "./review.css";
 
-export function JevLintDemo({ compact = false }: { compact?: boolean }) {
-  const [scenarioId, setScenarioId] = useState(JEV_SCENARIOS[1].id);
-  const scenario = JEV_SCENARIOS.find((s) => s.id === scenarioId) ?? JEV_SCENARIOS[0];
-  const [questions, setQuestions] = useState<JevQuestion[]>(scenario.questions);
-  const [fail, setFail] = useState(0.8);
-  const [warn, setWarn] = useState(0.55);
-  const [provider, setProvider] = useState<"typesafe" | "vercel">("vercel");
-
-  function loadScenario(id: string) {
-    const next = JEV_SCENARIOS.find((s) => s.id === id) ?? JEV_SCENARIOS[0];
-    setScenarioId(next.id);
-    setQuestions(next.questions.map((q) => ({ ...q })));
-  }
-
-  const score = useMemo(() => weightedScore(questions), [questions]);
-  const verdict = gate(score, fail, warn);
-  const severity = verdict === "fail" ? "error" : "warning";
-  const note =
-    verdict === "pass"
-      ? "No annotation. Score stayed under the warn marker."
-      : annotation(
-          severity,
-          scenario.file,
-          scenario.line,
-          "[risky-migration] Flag unsafe schema changes without a safe rollout path",
-        );
-
-  const json = JSON.stringify(
-    {
-      ok: verdict !== "fail",
-      command: "jev-lint",
-      jev_requests: 1,
-      jev_provider: provider,
-      jev_wire: provider === "vercel" ? "evaluate" : "systemone",
-      jev_results: [
-        {
-          rule_id: "risky-migration",
-          score: Number(score.toFixed(3)),
-          questions: questions.map((q) => ({
-            question: q.question,
-            weight: q.weight,
-            probability: q.probability,
-            invert: q.invert,
-            value: Number((q.invert ? 1 - q.probability : q.probability).toFixed(3)),
-          })),
-        },
-      ],
-    },
-    null,
-    2,
+function RulePreview() {
+  return (
+    <>
+      <h3>Catch new debug logs</h3>
+      <p className="review-note">
+        This rule scans added lines in TypeScript files. It runs locally without an API key.
+      </p>
+      <div className="review-code">
+        <div className="review-bar">
+          <code>.ci-kit.yml</code>
+          <CopyButton value={LINT_RULE} />
+        </div>
+        <pre>{LINT_RULE.split(/([\w-]+:)/).map((part, i) => (i % 2 ? <span key={i}>{part}</span> : part))}</pre>
+      </div>
+    </>
   );
+}
+
+export function LintResult({ fixed, setFixed }: { fixed: boolean; setFixed: (value: boolean) => void }) {
+  const additions = fixed ? [] : ["console.log(cart)"];
+  const error = additions.findIndex((line) => PATTERN.test(line));
+  const failed = error !== -1;
 
   return (
-    <section id={compact ? undefined : "jev-lint"} className={compact ? "" : "border-t border-line py-16 md:py-24"}>
-      <div className={compact ? "" : "mx-auto max-w-6xl px-4 sm:px-5"}>
-        {!compact ? (
-          <div className="mb-10 grid gap-6 md:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] md:items-end">
-            <h2 className="display text-4xl md:text-6xl">Rules first. One batched decision after.</h2>
-            <p className="max-w-[52ch] text-[15px] leading-7 text-mute">
-              Stage 1 is a changed-line scan with no model call. Stage 2 sends the diff once
-              and fans every weighted question out in a single forward pass.
-            </p>
+    <>
+      <div className="review-heading">
+        <h3>src/cart.ts</h3>
+        <span className={failed ? "review-fail" : "review-pass"} role="status">
+          {failed ? "1 error" : "Passed"}
+        </span>
+      </div>
+      <div className="review-diff lint-diff mono" aria-label="Sample TypeScript diff">
+        <div>
+          <span>12</span>
+          <code>function price(cart: Cart) {"{"}</code>
+        </div>
+        <div>
+          <span>13</span>
+          <code> console.log(cart.id)</code>
+        </div>
+        {additions.map((line, i) => (
+          <div key={line} className="added">
+            <span>{14 + i}</span>
+            <code>+ {i === error ? <mark>{line}</mark> : line}</code>
           </div>
-        ) : null}
+        ))}
+        <div>
+          <span>{14 + additions.length}</span>
+          <code>{"  const { total, tax } = cart"}</code>
+        </div>
+        <div>
+          <span>{15 + additions.length}</span>
+          <code> return total + tax</code>
+        </div>
+        <div>
+          <span>{16 + additions.length}</span>
+          <code>{"}"}</code>
+        </div>
+      </div>
+      <div className="review-finding" aria-live="polite">
+        <strong>{failed ? `Line ${14 + error} · ${MESSAGE}` : "No new debug logs found."}</strong>
+        <p className="review-note">The log on line 13 stays because it was already there.</p>
+      </div>
+      <button className="review-fix" onClick={() => setFixed(!fixed)}>
+        {fixed ? "Restore log" : "Remove log"}
+        <svg
+          viewBox="0 0 16 16"
+          width="16"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+        >
+          <path d={fixed ? "M6 2 2 6l4 4M2 6h8a4 4 0 1 1 0 8H6" : "m2 8 4 4 8-8"} />
+        </svg>
+      </button>
+    </>
+  );
+}
 
-        <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-[1fr_auto_1fr] md:items-stretch">
-          <div className="instrument rounded-sm p-4">
-            <div className="mono text-[11px] text-brass">Stage 1</div>
-            <div className="mt-1 text-lg">Deterministic rules</div>
-            <p className="mt-2 text-sm leading-6 text-mute">
-              Forbidden patterns, layers, pairs, limits. Published fixture time: 19 ms.
-            </p>
+function Slider({
+  label,
+  value,
+  onChange,
+  min = 0,
+  max = 1,
+  step = 0.01,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+}) {
+  return (
+    <label>
+      {label} <span className="mono">{value.toFixed(2)}</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+    </label>
+  );
+}
+
+export function JevLintDemo() {
+  const [fixed, setFixed] = useState(false);
+  const [weighted, setWeighted] = useState(false);
+  const [scenario, setScenario] = useState(JEV_SCENARIOS[1]);
+  const [questions, setQuestions] = useState(scenario.questions);
+  const [fail, setFail] = useState(scenario.fail);
+  const [warn, setWarn] = useState(scenario.warn);
+  const [provider, setProvider] = useState<"typesafe" | "vercel">("vercel");
+
+  function edit(id: string, patch: Partial<JevQuestion>) {
+    setQuestions((items) => items.map((q) => (q.id === id ? { ...q, ...patch } : q)));
+  }
+
+  const score = weightedScore(questions);
+  const verdict = gate(score, fail, warn);
+  const severity = verdict === "fail" ? "error" : "warning";
+  const message = `Check the migration rollout plan. (score ${score.toFixed(3)})`;
+  const note =
+    verdict === "pass"
+      ? "No annotation. The score is below the warning threshold."
+      : annotation(severity, scenario.file, scenario.line, `[risky-migration] ${message}`);
+
+  const report = {
+    ok: verdict !== "fail",
+    command: "jev-lint",
+    base: "c186265",
+    head: "92e0013",
+    findings:
+      verdict === "pass"
+        ? []
+        : [
+            {
+              rule_id: "risky-migration",
+              severity,
+              file: scenario.file,
+              line: scenario.line,
+              message,
+            },
+          ],
+    errors: verdict === "fail" ? 1 : 0,
+    warnings: verdict === "warn" ? 1 : 0,
+    jev_skipped: false,
+    jev_requests: 1,
+    jev_provider: provider,
+    jev_wire: provider === "vercel" ? "evaluate" : "systemone",
+    jev_results: [
+      {
+        rule_id: "risky-migration",
+        score: Number(score.toFixed(3)),
+        severity: verdict === "pass" ? undefined : severity,
+        questions: questions.map(({ id, ...q }) => ({
+          key: `risky-migration__${id}`,
+          ...q,
+          invert: q.invert || undefined,
+          value: Number((q.invert ? 1 - q.probability : q.probability).toFixed(3)),
+        })),
+      },
+    ],
+  };
+
+  const feedback = weighted
+    ? {
+        pass: "The sample score is below both thresholds. This change passes without a warning.",
+        warn: "The score reached the warning threshold. Jev flags the migration for review and lets the check pass.",
+        fail: "The score reached the failure threshold. Try a safer migration or adjust the weights to see what changes.",
+      }[verdict]
+    : fixed
+      ? "That fixed it! Only the old log remains, so the rule passes. Push the fix to rerun the check on your PR."
+      : "I found a new log on line 14. Remove it to see the check pass, then try Weighted Jev for a rule that needs judgment.";
+
+  return (
+    <>
+      <div className="demo-grid review-demo">
+        <div className="demo-panel">
+          <div className="demo-options review-tabs" role="group" aria-label="Lint rule type">
+            <button aria-pressed={!weighted} onClick={() => setWeighted(false)}>
+              Local rule
+            </button>
+            <button aria-pressed={weighted} onClick={() => setWeighted(true)}>
+              Weighted Jev
+            </button>
           </div>
-          <div className="hidden items-center px-2 text-signal md:flex">→</div>
-          <div className="instrument rounded-sm p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="mono text-[11px] text-brass">Stage 2</div>
-              <div className="flex gap-1">
-                {(["vercel", "typesafe"] as const).map((id) => (
+          {!weighted ? (
+            <RulePreview />
+          ) : (
+            <>
+              <h3>Check migration risk</h3>
+              <p className="review-note">
+                Jev combines model answers by weight. Try these sample probabilities without sending code to a provider.
+              </p>
+              <div className="demo-options review-scenarios">
+                {JEV_SCENARIOS.map((item) => (
                   <button
-                    key={id}
-                    type="button"
-                    onClick={() => setProvider(id)}
-                    className={`rounded-sm px-2 py-1 text-[11px] ${provider === id ? "tab-active" : "hairline text-mute"}`}
+                    key={item.id}
+                    aria-pressed={item === scenario}
+                    onClick={() => {
+                      setScenario(item);
+                      setQuestions(item.questions);
+                    }}
                   >
-                    {id === "vercel" ? "AI Gateway" : "TypeSafe"}
+                    {item.name}
                   </button>
                 ))}
               </div>
-            </div>
-            <div className="mt-1 text-lg">One parallel forward pass</div>
-            <p className="mono mt-2 text-[12px] leading-6 text-mute">
-              {provider === "vercel" ? "POST /v1/evaluate" : "POST /v1/systemone"}
-              <br />
-              risky-migration__q0
-              <br />
-              risky-migration__q1
-              <br />
-              risky-migration__q2
-            </p>
-          </div>
+              <p className="review-note">{scenario.summary}</p>
+              <details className="review-details">
+                <summary>Adjust weights and probabilities</summary>
+                <p className="review-note">Invert a question when a “yes” reduces risk.</p>
+                {questions.map((q) => (
+                  <fieldset key={q.id} className="review-question">
+                    <legend>{q.question}</legend>
+                    <div className="review-sliders">
+                      <Slider
+                        label="Weight"
+                        value={q.weight}
+                        min={0.05}
+                        step={0.05}
+                        onChange={(weight) => edit(q.id, { weight })}
+                      />
+                      <Slider
+                        label="Probability"
+                        value={q.probability}
+                        onChange={(probability) => edit(q.id, { probability })}
+                      />
+                      <label className="invert">
+                        <input
+                          type="checkbox"
+                          checked={q.invert}
+                          onChange={(event) => edit(q.id, { invert: event.target.checked })}
+                        />
+                        Invert
+                      </label>
+                    </div>
+                  </fieldset>
+                ))}
+              </details>
+            </>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
-          <div className="instrument order-2 min-w-0 rounded-sm p-4 lg:order-1">
-            <div className="mb-4 flex flex-wrap gap-2">
-              {JEV_SCENARIOS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => loadScenario(item.id)}
-                  className={`rounded-sm px-2.5 py-1.5 text-xs ${scenarioId === item.id ? "tab-active" : "hairline text-mute"}`}
-                >
-                  {item.name}
-                </button>
-              ))}
-            </div>
-            <div className="space-y-3">
-              {questions.map((q, index) => (
-                <div key={q.id} className="min-w-0 rounded-sm border border-line p-3">
-                  <div className="text-sm leading-6 [overflow-wrap:anywhere]">{q.question}</div>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs text-paper">
-                      Weight {q.weight.toFixed(2)}
-                      <input
-                        type="range"
-                        min={0.05}
-                        max={0.9}
-                        step={0.05}
-                        value={q.weight}
-                        onChange={(e) => {
-                          const weight = Number(e.target.value);
-                          setQuestions((prev) => prev.map((item, i) => (i === index ? { ...item, weight } : item)));
-                        }}
-                        className="mt-1 w-full"
-                      />
-                    </label>
-                    <label className="text-xs text-paper">
-                      Probability {q.probability.toFixed(2)}
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={q.probability}
-                        onChange={(e) => {
-                          const probability = Number(e.target.value);
-                          setQuestions((prev) =>
-                            prev.map((item, i) => (i === index ? { ...item, probability } : item)),
-                          );
-                        }}
-                        className="mt-1 w-full"
-                      />
-                    </label>
-                  </div>
-                  <label className="mt-3 flex flex-wrap items-center gap-2 text-xs text-mute">
-                    <input
-                      type="checkbox"
-                      checked={q.invert}
-                      onChange={(e) => {
-                        const invert = e.target.checked;
-                        setQuestions((prev) => prev.map((item, i) => (i === index ? { ...item, invert } : item)));
-                      }}
-                    />
-                    invert: true
-                    <span className="mono ml-auto text-paper">
-                      value {(q.invert ? 1 - q.probability : q.probability).toFixed(2)}
-                    </span>
-                  </label>
-                </div>
-              ))}
-            </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <label className="text-xs text-mute">
-                Warn marker {warn.toFixed(2)}
-                <input type="range" min={0.2} max={0.9} step={0.01} value={warn} onChange={(e) => setWarn(Number(e.target.value))} className="mt-1 w-full" />
-              </label>
-              <label className="text-xs text-mute">
-                Fail marker {fail.toFixed(2)}
-                <input type="range" min={0.3} max={0.95} step={0.01} value={fail} onChange={(e) => setFail(Number(e.target.value))} className="mt-1 w-full" />
-              </label>
-            </div>
-          </div>
-
-          <div className="order-1 space-y-4 lg:order-2">
-            <div className="instrument rounded-sm p-4">
+        <div className="demo-panel">
+          {!weighted ? (
+            <LintResult fixed={fixed} setFixed={setFixed} />
+          ) : (
+            <>
               <Gauge score={score} warn={warn} fail={fail} />
-            </div>
-            <div className="panel overflow-hidden rounded-sm">
-              <div className="border-b border-line px-4 py-2 text-xs text-mute">GitHub annotation</div>
-              <pre className="mono overflow-x-auto p-4 text-[12px] leading-6">{note}</pre>
-            </div>
-            {!compact ? (
-              <div className="panel overflow-hidden rounded-sm">
-                <div className="border-b border-line px-4 py-2 text-xs text-mute">--json</div>
-                <pre className="mono max-h-[240px] overflow-auto p-4 text-[12px] leading-6">{json}</pre>
+              <div className="review-sliders">
+                <Slider
+                  label="Warn at"
+                  value={warn}
+                  min={0.01}
+                  max={Math.round(fail * 100 - 1) / 100}
+                  onChange={setWarn}
+                />
+                <Slider label="Fail at" value={fail} min={Math.round(warn * 100 + 1) / 100} onChange={setFail} />
               </div>
-            ) : null}
-          </div>
+              <h3>GitHub annotation</h3>
+              <pre className="review-output">{note}</pre>
+              <details className="review-details">
+                <summary>Provider and sample JSON</summary>
+                <div className="demo-options">
+                  {(["vercel", "typesafe"] as const).map((id) => (
+                    <button key={id} aria-pressed={provider === id} onClick={() => setProvider(id)}>
+                      {id === "vercel" ? "Vercel AI Gateway" : "TypeSafe"}
+                    </button>
+                  ))}
+                </div>
+                <p className="review-note mono">{provider === "vercel" ? "POST /v1/evaluate" : "POST /v1/systemone"}</p>
+                <pre className="review-output" tabIndex={0}>
+                  {JSON.stringify(report, null, 2)}
+                </pre>
+              </details>
+            </>
+          )}
         </div>
       </div>
-    </section>
+      <Guide topic="jev-lint" message={feedback} mood={(weighted ? verdict === "pass" : fixed) ? "happy" : "alert"} />
+    </>
   );
 }

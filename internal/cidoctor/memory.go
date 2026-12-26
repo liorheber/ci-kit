@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -16,9 +17,78 @@ const (
 )
 
 type Memory struct {
+	Expiring  []Incident `json:"expiring,omitempty"`
+	Outcomes  Outcomes   `json:"outcomes"`
+	Pruned    int        `json:"pruned,omitempty"`
 	URL       string     `json:"url,omitempty"`
 	Recorded  bool       `json:"recorded"`
 	Incidents []Incident `json:"incidents"`
+}
+
+// Outcomes counts each run attempt once, regardless of matrix size.
+type Outcomes struct {
+	RetryPassed int      `json:"retry_passed"`
+	RetryFailed int      `json:"retry_failed"`
+	LaterPassed int      `json:"later_commit_passed"`
+	Unresolved  int      `json:"unresolved"`
+	Notes       []Lesson `json:"notes,omitempty"`
+}
+
+type Lesson struct {
+	Outcome string `json:"outcome"`
+	Note    string `json:"note"`
+}
+
+func summarize(entries []Incident) Outcomes {
+	var o Outcomes
+	seen := map[[2]int64]bool{}
+	for _, entry := range entries {
+		if entry.Note != "" && len(o.Notes) < 3 {
+			lesson := Lesson{entry.Outcome, maskKeys(entry.Note)}
+			if !slices.Contains(o.Notes, lesson) {
+				o.Notes = append(o.Notes, lesson)
+			}
+		}
+		key := [2]int64{entry.Run, int64(entry.Attempt)}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		switch entry.Outcome {
+		case "retry_passed":
+			o.RetryPassed++
+		case "retry_failed":
+			o.RetryFailed++
+		case "later_commit_passed":
+			o.LaterPassed++
+		default:
+			o.Unresolved++
+		}
+	}
+	return o
+}
+
+// Retention applies to the active index only. Protect notes, unresolved
+// incidents and ambiguous dates. The independent 100-entry cap still applies.
+func (m *Memory) prune(entries []Incident, days int, now time.Time, preview bool) []Incident {
+	if days == 0 {
+		return entries
+	}
+	cutoff := now.UTC().AddDate(0, 0, -days)
+	return slices.DeleteFunc(entries, func(i Incident) bool {
+		if i.Note != "" || i.Outcome != "retry_passed" && i.Outcome != "later_commit_passed" && i.Outcome != "retry_failed" {
+			return false
+		}
+		date, err := time.Parse(time.RFC3339, i.Date)
+		if err != nil || !date.Before(cutoff) {
+			return false
+		}
+		if preview {
+			m.Expiring = append(m.Expiring, i)
+		}
+		m.Pruned++
+		return true
+	})
 }
 
 // Incident deliberately excludes log text. Only observed outcomes update the
@@ -161,16 +231,10 @@ func (c *client) loadHistory(repo string) (ledger, string, error) {
 	return book, head, nil
 }
 
-func (c *client) historyReport(repo string) (Report, error) {
-	book, head, err := c.loadHistory(repo)
-	if err != nil {
-		return Report{}, err
-	}
-	m := &Memory{Incidents: book.Incidents}
-	if head != "" {
-		m.URL = historyURL(repo)
-	}
-	return Report{OK: true, Command: "ci-doctor", Conclusion: "history", Decision: "none", Action: "none", Repo: repo, Findings: []Finding{}, Memory: m}, nil
+func (c *client) historyReport(repo string, opt Options) (Report, error) {
+	r := Report{OK: true, Command: "ci-doctor", Conclusion: "history", Decision: "none", Action: "none", Repo: repo, Findings: []Finding{}}
+	err := c.memory(&r, workflowRun{}, opt)
+	return r, err
 }
 
 func historyURL(repo string) string { return "https://github.com/" + repo + "/tree/" + historyBranch }
@@ -208,6 +272,7 @@ func (c *client) memory(r *Report, run workflowRun, opt Options) error {
 		}
 		r.Memory = m
 		before := slices.Clone(book.Incidents)
+		book.Incidents = m.prune(book.Incidents, opt.RetentionDays, time.Now(), r.Conclusion == "history" && !opt.Remember)
 		if opt.Remember && canRecord(run, r.Repo) {
 			book.Incidents = updateHistory(book.Incidents, *r, run)
 			if opt.Note != "" && !book.annotate(run, opt.Note) {
@@ -217,11 +282,12 @@ func (c *client) memory(r *Report, run workflowRun, opt Options) error {
 			return errors.New("--note requires a completed run from this repository")
 		}
 		for _, entry := range book.Incidents {
-			if entry.similar(*r, run) || entry.Followup == run.ID && entry.FollowupAttempt == run.Attempt {
+			if r.Conclusion == "history" || entry.similar(*r, run) || entry.Followup == run.ID && entry.FollowupAttempt == run.Attempt {
 				m.Incidents = append(m.Incidents, entry)
 			}
 		}
-		if slices.Equal(before, book.Incidents) {
+		m.Outcomes = summarize(m.Incidents)
+		if !opt.Remember || (r.Conclusion != "history" && !canRecord(run, r.Repo)) || slices.Equal(before, book.Incidents) {
 			return nil
 		}
 		err = c.saveHistory(book, head)

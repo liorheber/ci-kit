@@ -19,6 +19,44 @@ Use the [inline action](../actions/ci-doctor/README.md) as the final step with `
 
 For a complete view, run `ci-kit init --ci-doctor --json` to generate a watchdog for named workflows. Add `--remember` during setup to enable recording. Neither setup command enables automatic recovery. Review the generated trigger list and permissions before committing it to the default branch.
 
+## Model-assisted diagnosis
+
+Run `ci-kit init --ci-doctor --ai --remember --retention-days 90 --json` to generate a watchdog that consults the repository’s history, records new outcomes and cleans up old entries. Set a repository secret for each provider you want. The generated workflow limits model use to runs from this repository. It leaves automatic recovery disabled.
+
+For a single diagnosis, set the corresponding environment variables and run one of these commands.
+
+```bash
+# One Vercel AI Gateway key can cover both roles
+ci-kit ci-doctor --repo OWNER/REPO --run 123 --ai --history --json
+
+# Require a specific pair and include a short source excerpt
+ci-kit ci-doctor --repo OWNER/REPO --run 123 --ai --history --source \
+  --llm anthropic --jev typesafe --json
+
+# Send filtered diagnostics from a saved log to OpenAI alone
+ci-kit ci-doctor --log failed-step.log --ai --llm openai --jev off --json
+```
+
+| Role | Provider | Secret | Default model |
+| --- | --- | --- | --- |
+| Diagnosis | `openai` | `OPENAI_API_KEY` | `gpt-5.4-mini` |
+| Diagnosis | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-6` |
+| Diagnosis | `vercel` | `AI_GATEWAY_API_KEY` | `openai/gpt-5.4-mini` |
+| Jev scoring | `typesafe` | `TYPESAFE_API_KEY` or `JEV_API_KEY` | `jev-latest` |
+| Jev scoring | `vercel` | `AI_GATEWAY_API_KEY` | `typesafe-ai/jev-1.16.0` |
+
+With `--ai`, `--llm auto` and `--jev auto` select the first configured provider in each group above. A single direct key runs just that role. To require both checks, specify both providers. Set either role to `off` to disable it. Use `--model` and `--jev-model` to override model IDs. Each investigation makes at most one request per role. There is no provider switch after a failed request. Successful runs and history listings require no model calls.
+
+The LLM proposes a likely cause, a specific fix and a verification step. Jev independently scores whether a same-commit retry is safe and whether a repository change is needed. Inspect `analysis.diagnosis`, `analysis.scores` and provider errors in JSON. Model output is advice for review. The tool never executes the suggested commands or commits model-generated code.
+
+Local rules limit what `--apply` can do. Each selected check must support that action. The LLM must agree and Jev must score the proposed action at least 0.80 and the alternative at most 0.20. These are conservative policy thresholds. When a requested check is unavailable, both keys are absent, evidence is incomplete or the models disagree, review the findings manually. History can still record the outcome.
+
+### Data shared with providers
+
+Model requests require `--ai`. They can incur charges. Each provider receives the attempt and status, up to six failed job and step names, categories, a primary excerpt and up to five diagnostic lines per failure. With `--history` or `--remember`, requests include counts of related outcomes and up to three distinct maintainer notes with their observed outcomes. Diagnostics are limited to 200 characters per line. CI Doctor skips echoed GitHub script groups and masks known keys and common credential patterns. Redaction is best effort. Enable this only for workflows and data you can share with the selected providers.
+
+`--source` additionally sends the LLM up to nine lines around the first eligible file location in a build, test or lint diagnostic. It requires `contents: read`. The tool reads a regular source file up to 256 KiB through the Git tree at the failed SHA. It skips forks, hidden paths, symlinks and vendored dependencies. If a snippet is unavailable, diagnosis continues with log evidence. `analysis.source` identifies the location or explains that no excerpt was available. A log can influence which file is selected, so use this only for trusted workflows. The model may quote source in its response.
+
 ## Repository memory
 
 ```bash
@@ -40,7 +78,19 @@ Each entry links to the original attempt and tracks the workflow, branch, commit
 - A successful higher-numbered run on a different commit for the same workflow, event and branch adds a **Compare commits** link. This is evidence of recovery, without attribution to any one change.
 - A recommendation, a rerun request or a draft PR alone leaves the outcome unresolved. Recording starts when enabled. The watchdog does not backfill old runs or poll for results.
 
-`--history` with a run filters by workflow, job, step, category and recognized identifier. The summary shows up to four related entries. JSON includes all matching entries in `memory.incidents`, and `memory.recorded` indicates whether the command committed a change. The history informs the reader and cannot authorize an automated action.
+`--history` with a run filters by workflow, job, step, category and recognized identifier. The summary shows up to four related entries. JSON includes all matching entries in `memory.incidents`, and `memory.recorded` indicates whether the command committed a change. The tool checks this history before deciding what to do. With at least two observed failed retries and no passing retry among related attempts, it requests manual review. History alone cannot authorize an action. `memory.outcomes` counts attempts once across matrix failures. The branch stores observed results and maintainer notes. Model explanations and source excerpts stay out of the ledger.
+
+### Clean up old records
+
+```bash
+# Preview the entries that would expire and the history that would remain
+ci-kit ci-doctor --repo OWNER/REPO --history --retention-days 90 --json
+
+# Save the cleanup on ci-doctor-history
+ci-kit ci-doctor --repo OWNER/REPO --history --retention-days 90 --remember --json
+```
+
+Age cleanup is disabled by default. Set `--retention-days` to a positive number to expire records whose original failure is older than that many days and has an observed follow-up. The preview lists candidates in `memory.expiring`. Check `memory.pruned` for the count and `memory.recorded` for whether an update was committed. Age cleanup preserves unresolved incidents, notes and unparseable dates. The separate 100-entry limit still applies when recording new failures. Older Git commits remain accessible. For ongoing cleanup, pass the same retention period with `--run ... --remember` or set the watchdog’s `retention-days` input.
 
 ## Try it offline
 
@@ -50,7 +100,7 @@ printf '%s\n' '--- FAIL: TestInvoice (0.02s)' '    invoice_test.go:42: got 13, w
 ci-kit ci-doctor --log failed-step.log --markdown
 ```
 
-A saved log is treated as a single failed step. It never triggers a network request or changes GitHub. Use plain text up to 8 MiB. The first example returns `decision: fix` with the assertion and a focused Go test command.
+A saved log is treated as a single failed step. It stays offline unless you explicitly add `--ai`. It cannot change GitHub. Use plain text up to 8 MiB. The first example returns `decision: fix` with the assertion and a focused Go test command.
 
 ## Decisions and actions
 
@@ -82,4 +132,4 @@ Use `decision` for the recommendation and `action` for the actual outcome. `none
 
 The CLI exits 0 for a history listing or successful run, 1 for a failure log or any other run state (even after an action), and 2 for input or runtime errors. With `--json`, an error is a single object on stderr. Use `--markdown` for a report or `--summary` to append one to `GITHUB_STEP_SUMMARY`. The [composite action](../actions/ci-doctor/README.md) exposes the decision, action and PR URL as step outputs.
 
-Detection uses local rules, with no model or external analysis service. The command reads failed step logs and falls back to the job log when a single failed step’s log is missing. Expired or oversized logs require review. Excerpts are limited to 200 characters and common credential patterns are redacted on a best-effort basis. Check sensitive output before sharing it.
+Detection starts with local rules. Model review is opt-in. The command reads failed step logs and falls back to the job log when a single failed step’s log is missing. Expired or oversized logs require review. Excerpts are limited to 200 characters and common credential patterns are redacted on a best-effort basis. Check sensitive output before sharing it.

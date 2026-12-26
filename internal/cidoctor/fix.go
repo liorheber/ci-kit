@@ -122,61 +122,34 @@ func gofmtFiles(findings []Finding) ([]string, error) {
 	return files, nil
 }
 
-// Resolve exact entries in the failed commit's Git tree. The Contents API can
-// follow symlinks, and log-derived paths must never select a different target.
 func (c *client) createFormatBranch(sha, branch string, files []string, title string) error {
-	var parent struct{ Tree struct{ SHA string } }
-	if err := c.api("GET", "/git/commits/"+sha, nil, &parent); err != nil {
+	tree, err := c.sourceTree(sha)
+	if err != nil {
 		return err
 	}
-	if parent.Tree.SHA == "" {
-		return fmt.Errorf("missing base tree for the failed commit")
-	}
-	type entry struct {
-		Path, Type, Mode, SHA string
-		Size                  int
-	}
-	var tree struct{ Tree []entry }
-	if err := c.api("GET", "/git/trees/"+parent.Tree.SHA+"?recursive=1", nil, &tree); err != nil {
-		return err
-	}
-
 	var edits []map[string]string
 	for _, path := range files {
-		var file entry
-		for _, e := range tree.Tree {
-			if e.Path == path {
-				file = e
-				break
-			}
-		}
-		if file.Type != "blob" || file.Mode != "100644" || file.SHA == "" || file.Size > 256<<10 {
-			return fmt.Errorf("%s must be a regular Go source file up to 256 KiB at the failed commit", path)
-		}
-		var blob struct{ Content []byte }
-		if err := c.api("GET", "/git/blobs/"+file.SHA, nil, &blob); err != nil {
+		content, err := c.regularFile(tree, path)
+		if err != nil {
 			return err
 		}
-		if len(blob.Content) != file.Size {
-			return fmt.Errorf("unexpected blob size for %s", path)
-		}
 		// format.Source also accepts snippets. Require a complete Go file.
-		if _, err := parser.ParseFile(token.NewFileSet(), path, blob.Content, parser.PackageClauseOnly); err != nil {
+		if _, err := parser.ParseFile(token.NewFileSet(), path, content, parser.PackageClauseOnly); err != nil {
 			return fmt.Errorf("%s has no valid Go package clause", path)
 		}
-		formatted, err := format.Source(blob.Content)
+		formatted, err := format.Source(content)
 		if err != nil {
 			return fmt.Errorf("cannot format %s at the failed commit", path)
 		}
-		if !bytes.Equal(formatted, blob.Content) {
-			edits = append(edits, map[string]string{"path": path, "type": "blob", "mode": file.Mode, "content": string(formatted)})
+		if !bytes.Equal(formatted, content) {
+			edits = append(edits, map[string]string{"path": path, "type": "blob", "mode": "100644", "content": string(formatted)})
 		}
 	}
 	if len(edits) == 0 {
 		return fmt.Errorf("reported files are already formatted at the failed commit")
 	}
 
-	newTree, err := c.createObject("/git/trees", map[string]any{"base_tree": parent.Tree.SHA, "tree": edits})
+	newTree, err := c.createObject("/git/trees", map[string]any{"base_tree": tree.SHA, "tree": edits})
 	if err != nil {
 		return err
 	}
