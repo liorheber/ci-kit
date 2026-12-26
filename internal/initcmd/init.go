@@ -36,19 +36,20 @@ permissions:
   pull-requests: write
 
 jobs:
-  jev-lint:
+  # Pin the ci-kit actions to a reviewed commit before supplying secrets.
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/jev-lint@v0.2.0
+          persist-credentials: false
+      - uses: liorheber/ci-kit/actions/lint@v0.3.0
         with:
           github-token: ${{ github.token }}
-        env:
-          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-          JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
-          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
+          offline: 'true'
+          explain: 'true'
+          # To share trusted diffs, remove offline and set provider and api-key.
 
   pr-brief:
     runs-on: ubuntu-latest
@@ -56,7 +57,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/pr-brief@v0.2.0
+          persist-credentials: false
+      - uses: liorheber/ci-kit/actions/pr-brief@v0.3.0
         with:
           github-token: ${{ github.token }}
 `
@@ -207,7 +209,7 @@ func Human(result Result) string {
 	} else if len(result.Wrote) == 1 && result.Wrote[0] == doctorFile {
 		out += "  workflows " + strings.Join(result.Detected, ", ") + "\nReview the workflow names and permissions, then commit the file on the default branch.\n"
 	} else {
-		out += "Next: edit .ci-kit.yml, then run ci-kit jev-lint or ci-kit pr-brief.\n"
+		out += "Next: edit .ci-kit.yml, then run ci-kit lint or ci-kit pr-brief.\n"
 	}
 	return out
 }

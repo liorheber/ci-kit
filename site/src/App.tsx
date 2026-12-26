@@ -15,10 +15,10 @@ import { DOCTOR_OFFLINE } from "./doctor";
 import { terminal } from "./workflows";
 
 const tools = [
+  { name: "ci-doctor", summary: "Investigate failures and remember fixes", Demo: DoctorDemo },
   { name: "visual-diff", summary: "Compare Storybook screenshots", Demo: VisualDiffDemo },
   { name: "jev-lint", summary: "Check new lines against your rules", Demo: JevLintDemo },
   { name: "pr-brief", summary: "Turn a diff into a review checklist", Demo: PrBriefDemo },
-  { name: "ci-doctor", summary: "Diagnose CI failures and remember fixes", Demo: DoctorDemo },
 ] as const;
 
 function Brand() {
@@ -120,7 +120,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
             Examples
           </a>
           <a href="/#ci-doctor" aria-current={diagnosing ? "location" : undefined}>
-            CI doctor
+            CI Doctor
           </a>
           <a
             href={diagnosing || path === "/docs/ci-doctor" ? "/#start/ci-doctor" : "/#start"}
@@ -158,20 +158,21 @@ function Hero() {
       <Landscape />
       <div className="wrap hero-copy">
         <h1>
-          Tiny toolkit.
+          CI failed.
           <br />
-          Better CI.
+          Know why.
         </h1>
         <p>
-          Four open-source tools to review pull requests
-          <br /> and diagnose failed GitHub Actions runs.
+          CI Doctor reads logs and remembers past fixes.
+          <br /> See when to retry, fix code or ask for review.
+          <br /> Start without a key. Add AI for deeper analysis.
         </p>
         <div className="actions">
-          <a className="button primary" href="#how-it-works">
-            See it in action <Arrow direction="down" />
+          <a className="button primary" href="#ci-doctor">
+            Try CI Doctor <Arrow direction="down" />
           </a>
-          <a className="button" href="#start">
-            Get started <Arrow />
+          <a className="button" href="#how-it-works">
+            How it works <Arrow />
           </a>
         </div>
       </div>
@@ -182,9 +183,9 @@ function Hero() {
 function Examples({ tool, setTool }: { tool: Tool; setTool: (item: Tool) => void }) {
   useEffect(() => {
     const update = () => {
-      const current = tools.find(({ name }) => location.hash === "#" + name);
+      const hash = location.hash === "#examples" ? "#visual-diff" : location.hash;
+      const current = tools.find(({ name }) => hash === "#" + name);
       if (current) setTool(current);
-      else if (location.hash === "#examples") setTool(tools[0]);
     };
     update();
     window.addEventListener("hashchange", update);
@@ -197,7 +198,7 @@ function Examples({ tool, setTool }: { tool: Tool; setTool: (item: Tool) => void
         {tools.map(({ name }) => (
           <span key={name} className="anchor" id={name} />
         ))}
-        <h2>Try the tools</h2>
+        <h2>Try the four tools</h2>
         <nav className="toolkit" aria-label="Command examples">
           {tools.map((item) => {
             const { name, summary } = item;
@@ -301,7 +302,7 @@ export default function App({ path = "/" }: { path?: string }) {
     function shortcut(event: KeyboardEvent) {
       if (
         dialog.current?.open ||
-        (event.target instanceof HTMLElement && event.target.matches("input, textarea, [contenteditable]"))
+        (event.target instanceof HTMLElement && event.target.matches("input, select, textarea, [contenteditable]"))
       )
         return;
       if (event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key === "k")) {

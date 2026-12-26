@@ -48,10 +48,12 @@ func Find(explicit string) (string, error) {
 		}
 	}
 	if runtime.GOOS == "windows" {
-		for _, c := range []string{
-			os.Getenv("PROGRAMFILES") + `\Google\Chrome\Application\chrome.exe`,
-			os.Getenv("PROGRAMFILES(X86)") + `\Google\Chrome\Application\chrome.exe`,
-		} {
+		for _, key := range []string{"PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"} {
+			root := os.Getenv(key)
+			if root == "" {
+				continue
+			}
+			c := filepath.Join(root, "Google", "Chrome", "Application", "chrome.exe")
 			if resolved, err := resolveBinary(c); err == nil {
 				return resolved, nil
 			}

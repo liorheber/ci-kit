@@ -33,7 +33,7 @@ const narration = [
   "Line 14 now logs the whole cart. Your rule caught it without an API key.",
   "I checked two of 140 stories. Checkout turned green. The loading state still matches.",
   "Confirm the new color and remove the log. Next, let’s look at a separate CI failure.",
-  "npm returned a 503 on the first attempt. I’d retry once the registry recovers.",
+  "The registry was down. With AI on, the LLM and Jev agree on a retry. Local rules still decide whether it’s allowed.",
 ];
 const lastStep = narration.length - 1;
 const motionQuery = "(prefers-reduced-motion: reduce)";
@@ -224,9 +224,22 @@ function Failure() {
         </div>
       </div>
       <Routes step={lastStep} />
-      <a href="#ci-doctor" className="walk-doctor mono">
-        <ToolIcon name="ci-doctor" />
-        ci-doctor
+      <a href="#ci-doctor" className="walk-doctor">
+        <span className="mono">
+          <ToolIcon name="ci-doctor" />
+          ci-doctor
+        </span>
+        <span className="walk-layers">
+          <span>
+            <b>Rules</b> flag the 503
+          </span>
+          <span>
+            <b>LLM</b> explains why
+          </span>
+          <span>
+            <b>Jev</b> scores retry safety
+          </span>
+        </span>
       </a>
       <Routes step={lastStep} returning />
       <div className="walk-window walk-retry">
@@ -244,7 +257,7 @@ function Failure() {
           </svg>
           Retry failed jobs
         </h3>
-        <p>Likely temporary npm outage</p>
+        <p>Outage · Jev retry score 96%</p>
         <div className="walk-memory">
           <strong>Repository memory</strong>
           <div aria-hidden="true">
@@ -257,7 +270,7 @@ function Failure() {
           4 of 5 previous retries passed
         </div>
         <a className="text-link" href="#ci-doctor">
-          Explore CI failures <Arrow />
+          Follow the investigation <Arrow />
         </a>
       </div>
     </>
@@ -314,7 +327,7 @@ export function Walkthrough({ animated, suspended }: { animated: boolean; suspen
           </button>
         </div>
       </div>
-      <p className="lead">Review a checkout change with Kit or investigate a failed GitHub Actions run.</p>
+      <p className="lead">Follow a pull request through three checks or see CI Doctor investigate a failed run.</p>
       <div className="walk" ref={container} role="region" aria-label="ci-kit walkthrough">
         <div
           className="walk-stage"

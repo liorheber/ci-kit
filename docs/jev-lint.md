@@ -1,19 +1,10 @@
 # jev-lint
 
-See [actions/jev-lint/README.md](../actions/jev-lint/README.md).
+Use [`ci-kit lint`](lint.md) for new integrations. It supports local rules, Jev and other decision providers, with `--explain` for coverage and `--offline` to disable model calls.
 
-Local:
+Existing `ci-kit jev-lint` callers retain the original `jev_*` JSON fields. See the [migration guide](lint.md#migration) for credential binding, configuration and output changes, or the [legacy action](../actions/jev-lint/README.md) for its inputs.
 
 ```bash
-ci-kit jev-lint --base origin/main
-ci-kit jev-lint --json --base origin/main
 ci-kit schema jev-lint
+ci-kit jev-lint --json --offline --base origin/main
 ```
-
-Direct TypeSafe: `TYPESAFE_API_KEY` or `JEV_API_KEY`.
-
-Vercel AI Gateway: `AI_GATEWAY_API_KEY`. Optional `--provider vercel --zero-data-retention`.
-
-Custom: `--provider custom --base-url URL --api-key-env VAR`.
-
-Repository config cannot set `jev.base_url` except the canonical TypeSafe default. Pass `--base-url` or `JEV_BASE_URL` for Gateway, custom, or local endpoints.

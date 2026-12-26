@@ -299,6 +299,14 @@ func evaluateEndpointWithRetry(cfg config.JevConfig, state PullRequestState, ep 
 		return EvalResult{Skipped: true, SkipReason: "no API key configured", Provider: ep.Provider, Wire: ep.Wire}, nil
 	}
 	pending := flattenQuestions(cfg.Rules, ep.Wire)
+	if ep.Wire == WireStructured {
+		for _, item := range pending {
+			typ := toWireQuestion(item, ep.Wire).Type
+			if typ != "boolean" && typ != "noul" {
+				return EvalResult{}, fmt.Errorf("%s supports boolean questions only, use TypeSafe or Vercel for rule %q", ep.Provider, item.Rule.ID)
+			}
+		}
+	}
 	answers := map[string]Answer{}
 	requests := 0
 	answeredModel := ""
@@ -342,6 +350,10 @@ func askWithRetry[T any](ep Endpoint, state T, questions map[string]Question, cl
 	}
 	if client == nil {
 		client = defaultHTTPClient()
+	}
+	if ep.Wire == WireStructured {
+		resp, err := askStructured(ep, state, questions, client)
+		return resp, 1, err
 	}
 	payload := evaluationRequest[T]{Model: ep.Model, State: state, Questions: questions}
 	if ep.ZeroDataRetention {
@@ -528,11 +540,13 @@ func toWireQuestion(item pendingQuestion, wire string) Question {
 	} else {
 		qType = "noul"
 	}
-	if wire == WireEvaluate {
+	if wire == WireEvaluate || wire == WireStructured {
 		switch qType {
 		case "noul", "boolean":
 			qType = "boolean"
 		}
+	} else if qType == "boolean" {
+		qType = "noul"
 	}
 	instructions := item.Question.Question
 	if item.Single {

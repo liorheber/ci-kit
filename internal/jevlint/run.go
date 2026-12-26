@@ -1,6 +1,7 @@
 package jevlint
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -11,6 +12,9 @@ import (
 )
 
 type Options struct {
+	Command           string
+	Offline           bool
+	Explain           bool
 	Cwd               string
 	Base              string
 	Head              string
@@ -30,24 +34,69 @@ type Options struct {
 }
 
 type Report struct {
-	OK            bool       `json:"ok"`
-	Command       string     `json:"command"`
-	Config        string     `json:"config,omitempty"`
-	Base          string     `json:"base"`
-	Head          string     `json:"head"`
-	Findings      []Finding  `json:"findings"`
-	Errors        int        `json:"errors"`
-	Warnings      int        `json:"warnings"`
-	JevSkipped    bool       `json:"jev_skipped"`
-	JevSkipReason string     `json:"jev_skip_reason,omitempty"`
-	JevTruncated  bool       `json:"jev_truncated,omitempty"`
-	JevRequests   int        `json:"jev_requests"`
-	JevProvider   string     `json:"jev_provider,omitempty"`
-	JevWire       string     `json:"jev_wire,omitempty"`
-	JevModel      string     `json:"jev_model,omitempty"`
-	JevResults    []RuleEval `json:"jev_results,omitempty"`
-	Comment       string     `json:"comment,omitempty"`
-	Error         string     `json:"error,omitempty"`
+	OK                 bool        `json:"ok"`
+	Command            string      `json:"command"`
+	Config             string      `json:"config,omitempty"`
+	Base               string      `json:"base"`
+	Head               string      `json:"head"`
+	Findings           []Finding   `json:"findings"`
+	Errors             int         `json:"errors"`
+	Warnings           int         `json:"warnings"`
+	JevSkipped         bool        `json:"-"`
+	JevSkipReason      string      `json:"-"`
+	JevTruncated       bool        `json:"-"`
+	JevRequests        int         `json:"-"`
+	JevProvider        string      `json:"-"`
+	JevWire            string      `json:"-"`
+	JevModel           string      `json:"-"`
+	JevResults         []RuleEval  `json:"-"`
+	SkipReason         string      `json:"-"`
+	Truncated          bool        `json:"-"`
+	DecisionRules      int         `json:"-"`
+	DeterministicRules int         `json:"-"`
+	ChangedFiles       int         `json:"-"`
+	Trace              []RuleTrace `json:"trace,omitempty"`
+	Comment            string      `json:"comment,omitempty"`
+	Error              string      `json:"error,omitempty"`
+}
+
+type Decision struct {
+	Rules      int        `json:"rules"`
+	Provider   string     `json:"provider,omitempty"`
+	Wire       string     `json:"wire,omitempty"`
+	Model      string     `json:"model,omitempty"`
+	Skipped    bool       `json:"skipped"`
+	SkipReason string     `json:"skip_reason,omitempty"`
+	Requests   int        `json:"requests"`
+	Truncated  bool       `json:"truncated"`
+	Results    []RuleEval `json:"results,omitempty"`
+}
+
+// Preserve the original wire contract only when called via jev-lint.
+func (r Report) MarshalJSON() ([]byte, error) {
+	type common Report
+	if r.Command != "lint" {
+		return json.Marshal(struct {
+			common
+			JevSkipped    bool       `json:"jev_skipped"`
+			JevSkipReason string     `json:"jev_skip_reason,omitempty"`
+			JevTruncated  bool       `json:"jev_truncated,omitempty"`
+			JevRequests   int        `json:"jev_requests"`
+			JevProvider   string     `json:"jev_provider,omitempty"`
+			JevWire       string     `json:"jev_wire,omitempty"`
+			JevModel      string     `json:"jev_model,omitempty"`
+			JevResults    []RuleEval `json:"jev_results,omitempty"`
+		}{common(r), r.JevSkipped, r.JevSkipReason, r.JevTruncated || r.Truncated, r.JevRequests, r.JevProvider, r.JevWire, r.JevModel, r.JevResults})
+	}
+	return json.Marshal(struct {
+		common
+		ChangedFiles       int      `json:"changed_files"`
+		DeterministicRules int      `json:"deterministic_rules"`
+		Decision           Decision `json:"decision"`
+	}{common(r), r.ChangedFiles, r.DeterministicRules, Decision{
+		Rules: r.DecisionRules, Provider: r.JevProvider, Wire: r.JevWire, Model: r.JevModel,
+		Skipped: r.JevSkipped, SkipReason: r.SkipReason, Requests: r.JevRequests, Truncated: r.Truncated || r.JevTruncated, Results: r.JevResults,
+	}})
 }
 
 var buildState = BuildState
@@ -62,7 +111,7 @@ func Run(opt Options) (Report, error) {
 	if opt.Head == "" {
 		opt.Head = "HEAD"
 	}
-	report := Report{Command: "jev-lint"}
+	report := Report{Command: firstNonEmpty(opt.Command, "jev-lint")}
 
 	headSHA, err := gitx.ResolveSHA(opt.Cwd, opt.Head)
 	if err != nil {
@@ -110,7 +159,14 @@ func Run(opt Options) (Report, error) {
 		return content, err
 	}
 
+	report.ChangedFiles = len(changed)
+	report.DecisionRules = len(cfg.Jev.Rules)
+	var trace *[]RuleTrace
+	if report.Command == "lint" || opt.Explain {
+		trace = &report.Trace
+	}
 	findings, err := Lint(Input{
+		Trace:        trace,
 		Rules:        cfg,
 		Diffs:        diffs,
 		ChangedFiles: changed,
@@ -128,44 +184,61 @@ func Run(opt Options) (Report, error) {
 		return report, err
 	}
 
-	ep, err := ResolveEndpoint(ResolveInput{
-		Provider:          opt.Provider,
-		BaseURL:           opt.BaseURL,
-		Model:             opt.Model,
-		APIKey:            opt.APIKey,
-		APIKeyEnv:         opt.APIKeyEnv,
-		ZeroDataRetention: opt.ZeroDataRetention,
-		Config:            cfg.Jev,
-	})
-	if err != nil {
-		return report, err
-	}
-	report.JevProvider = ep.Provider
-	report.JevWire = ep.Wire
-	report.JevModel = ep.Model
-
-	switch {
-	case len(cfg.Jev.Rules) == 0:
-		report.JevSkipped = true
-		report.JevSkipReason = "no Jev rules configured"
-	case strings.TrimSpace(ep.APIKey) == "":
-		report.JevSkipped = true
-		report.JevSkipReason = "no API key configured"
-	default:
-		jev, err := EvaluateEndpoint(cfg.Jev, buildState(changed, diffs), ep, opt.Client)
+	report.DeterministicRules = len(report.Trace)
+	var ep Endpoint
+	if !opt.Offline {
+		ep, err = ResolveEndpoint(ResolveInput{
+			Provider:          opt.Provider,
+			BaseURL:           opt.BaseURL,
+			Model:             opt.Model,
+			APIKey:            opt.APIKey,
+			APIKeyEnv:         opt.APIKeyEnv,
+			ZeroDataRetention: opt.ZeroDataRetention,
+			Config:            cfg.Jev,
+		})
 		if err != nil {
 			return report, err
 		}
-		report.JevSkipped = jev.Skipped
-		report.JevSkipReason = jev.SkipReason
-		report.JevTruncated = jev.Truncated
-		report.JevRequests = jev.Requests
-		report.JevResults = jev.Results
-		if jev.Model != "" {
-			report.JevModel = jev.Model
-		}
-		findings = append(findings, jev.Findings...)
 	}
+	report.JevProvider, report.JevWire, report.JevModel = ep.Provider, ep.Wire, ep.Model
+	var decisions []Finding
+	switch {
+	case report.DecisionRules == 0:
+		report.SkipReason = "no_rules"
+		report.JevSkipReason = "no Jev rules configured"
+	case opt.Offline:
+		report.SkipReason = "offline"
+		report.JevSkipReason = "offline mode"
+	case strings.TrimSpace(ep.APIKey) == "":
+		report.SkipReason = "missing_api_key"
+		report.JevSkipReason = "no API key configured"
+	default:
+		state := buildState(changed, diffs)
+		report.Truncated = state.Truncated
+		report.JevTruncated = state.Truncated
+		result, err := EvaluateEndpoint(cfg.Jev, state, ep, opt.Client)
+		if err != nil {
+			return report, err
+		}
+		report.JevRequests, report.JevResults = result.Requests, result.Results
+		if result.Truncated {
+			report.Truncated = true
+			report.JevTruncated = true
+		}
+		if result.Model != "" {
+			report.JevModel = result.Model
+		}
+		decisions = result.Findings
+	}
+	report.JevSkipped = report.SkipReason != ""
+	if trace != nil {
+		report.traceDecisions(cfg.Jev.Rules, decisions)
+		report.linkFindings(findings, changed)
+		if !opt.Explain {
+			report.Trace = nil
+		}
+	}
+	findings = append(findings, decisions...)
 	if findings == nil {
 		findings = []Finding{}
 	}
@@ -187,6 +260,7 @@ func Run(opt Options) (Report, error) {
 	report.OK = errors == 0 && !(opt.FailOnWarning && warnings > 0)
 
 	if opt.Comment {
+		// Keep updating the same sticky comment across upgrades.
 		md := githubx.WrapSticky("jev-lint", Markdown(report))
 		report.Comment = githubx.MaybeComment("jev-lint", md, opt.Token)
 	}
@@ -194,6 +268,9 @@ func Run(opt Options) (Report, error) {
 }
 
 func Markdown(report Report) string {
+	if report.Command == "lint" {
+		return render(report, true)
+	}
 	var b strings.Builder
 	b.WriteString("## Jev lint\n\n")
 	if report.Errors == 0 && report.Warnings == 0 {
@@ -204,11 +281,18 @@ func Markdown(report Report) string {
 	if report.JevSkipped {
 		reason := report.JevSkipReason
 		if reason == "" {
-			reason = "no API key configured"
+			switch report.SkipReason {
+			case "no_rules":
+				reason = "no Jev rules configured"
+			case "offline":
+				reason = "offline mode"
+			default:
+				reason = "no API key configured"
+			}
 		}
 		fmt.Fprintf(&b, "\nJev decision-model rules were skipped (%s). Deterministic rules still ran.\n", githubx.EscapeMarkdownInline(reason))
 	}
-	if report.JevTruncated {
+	if report.JevTruncated || report.Truncated {
 		b.WriteString("\nNote: the pull request diff exceeded the Jev payload size limit and was truncated before evaluation.\n")
 	}
 	if len(report.JevResults) > 0 {
