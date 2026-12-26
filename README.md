@@ -198,16 +198,16 @@ Measured on Linux amd64 with Go 1.22.2. Commands: `go build -trimpath -ldflags '
 
 | Measurement | Value |
 | --- | --- |
-| linux/amd64 stripped binary size | 6648068 bytes |
-| `ci-kit version` wall time, median of 30 | 1.78 ms |
-| `ci-kit pr-brief` fixture repo | 19 ms |
-| `ci-kit jev-lint` deterministic fixture | 18 ms |
-| `ci-kit jev-lint` mocked `/v1/systemone` | 19 ms |
-| `ci-kit visual-diff` story scoping `--dry-run` | 16 ms |
+| linux/amd64 stripped binary size | 6721796 bytes |
+| `ci-kit version` wall time, median of 30 | 2.24 ms |
+| `ci-kit pr-brief` fixture repo | 20 ms |
+| `ci-kit jev-lint` deterministic fixture | 19 ms |
+| `ci-kit jev-lint` mocked `/v1/systemone` | 21 ms |
+| `ci-kit visual-diff` story scoping `--dry-run` | 18 ms |
 | `ci-kit visual-diff` identical PNG pair | 13 ms |
-| `ci-kit visual-diff` Chrome capture, 1 scoped story | 722 ms |
-| `go test -race ./...` | 168 ms, 52 tests, exit 0 |
-| statement coverage | 74.1% |
+| `ci-kit visual-diff` Chrome capture, 1 scoped story | 756 ms |
+| `go test -race -count=1 ./...` | 31567 ms, 66 tests, exit 0 |
+| statement coverage | 74.8% |
 
 ## Develop
 
