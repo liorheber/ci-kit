@@ -1,6 +1,8 @@
 package chrome
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,17 +24,43 @@ func TestFindMissingExplicit(t *testing.T) {
 	}
 }
 
-func TestCaptureLocalHTML(t *testing.T) {
+func TestCaptureRejectsNonHTTPSchemes(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "shot.png")
+	cases := []string{
+		"",
+		"file:///etc/passwd",
+		"FILE:///etc/passwd",
+		"data:text/html,<h1>hi</h1>",
+		"javascript:alert(1)",
+		"//evil.example/path",
+		"/iframe.html?id=foo",
+		" http://127.0.0.1:8080/ok",
+		"http:///missing-host",
+	}
+	for _, rawURL := range cases {
+		if err := Capture(CaptureOptions{URL: rawURL, OutPath: out, Width: 320, Height: 200}); err == nil {
+			t.Fatalf("expected error for URL %q", rawURL)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Fatalf("unexpected screenshot written for rejected URL %q", rawURL)
+		}
+	}
+}
+
+func TestCaptureLocalHTTP(t *testing.T) {
 	if _, err := Find(""); err != nil {
 		t.Skip(err)
 	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html><body style='background:#123'>hi</body></html>"))
+	}))
+	defer srv.Close()
+
 	dir := t.TempDir()
-	html := filepath.Join(dir, "page.html")
-	if err := os.WriteFile(html, []byte("<html><body style='background:#123'>hi</body></html>"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	out := filepath.Join(dir, "shot.png")
-	if err := Capture(CaptureOptions{URL: "file://" + html, OutPath: out, Width: 320, Height: 200, WaitMS: 50}); err != nil {
+	if err := Capture(CaptureOptions{URL: srv.URL, OutPath: out, Width: 320, Height: 200, WaitMS: 50}); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(out)
