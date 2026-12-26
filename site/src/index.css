@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
+  --color-ink: #0c0d0c;
+  --color-panel: #141614;
+  --color-panel-2: #1a1d1a;
+  --color-line: #2a2e2a;
+  --color-line-strong: #3a403a;
+  --color-paper: #eceee8;
+  --color-mute: #9aa194;
+  --color-lime: #d7f25a;
+  --color-pass: #3ecf8e;
+  --color-warn: #e0b14a;
+  --color-fail: #e25b4c;
+  --color-diff: #ff3d8a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--color-ink);
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01" on, "cv11" on;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+img,
+canvas,
+svg,
+pre,
+code {
+  max-width: 100%;
+}
+
+.panel {
+  max-width: 100%;
+}
+
+pre {
+  overflow-x: auto;
+}
+
+::selection {
+  background: #d7f25a;
+  color: #0c0d0c;
+}
+
+:focus-visible {
+  outline: 2px solid #d7f25a;
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2f342f;
+  border: 2px solid #0c0d0c;
+}
+
+::-webkit-scrollbar-track {
+  background: #0c0d0c;
+}
+
+input[type="range"],
+input[type="checkbox"] {
+  accent-color: #d7f25a;
+}
+
+input[type="range"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.hairline {
+  border: 1px solid var(--color-line);
+}
+
+.panel {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.tab-active {
+  background: #eceee8;
+  color: #0c0d0c;
+}
+
+.copy-btn:hover {
+  border-color: #d7f25a;
+  color: #d7f25a;
+}
