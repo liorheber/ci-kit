@@ -63,8 +63,18 @@ type Brief struct {
 }
 
 var (
-	issueRE      = regexp.MustCompile(`(?i)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)?\s*#(\d+)\b`)
-	conventional = regexp.MustCompile(`(?i)^(feat|fix|bug|refactor|docs|chore|ci|perf|test|build|revert)(\(.+\))?!?:`)
+	issueRE          = regexp.MustCompile(`(?i)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)?\s*#(\d+)\b`)
+	conventional     = regexp.MustCompile(`(?i)^(feat|fix|bug|refactor|docs|chore|ci|perf|test|build|revert)(\(.+\))?!?:`)
+	testDirRE        = regexp.MustCompile(`(^|/)(test|tests|__tests__)(/|$)`)
+	testFileRE       = regexp.MustCompile(`\.(test|spec)\.`)
+	schemaExtRE      = regexp.MustCompile(`\.(sql|prisma)$`)
+	uiExtRE          = regexp.MustCompile(`\.(tsx|jsx|vue|svelte|css|scss)$`)
+	codeExtRE        = regexp.MustCompile(`\.(go|ts|js|mjs|cjs)$`)
+	securityPathRE   = regexp.MustCompile(`(?i)(auth|security|crypto|permission|oauth|jwt)`)
+	configPathRE     = regexp.MustCompile(`(?i)(\.env|config\.|settings\.)`)
+	htmlCommentRE    = regexp.MustCompile(`<!--[\s\S]*?-->`)
+	trailingSpaceRE  = regexp.MustCompile(`[ \t]+\n`)
+	multiBlankLineRE = regexp.MustCompile(`\n{3,}`)
 )
 
 func Analyze(in Input) Brief {
@@ -82,7 +92,7 @@ func Analyze(in Input) Brief {
 	if intent == "" {
 		intent = "No pull request description was provided."
 	}
-	class := classifyChange(in)
+	class := classifyChange(in, radius.Tags)
 	brief := Brief{
 		Title:          in.Title,
 		Classification: class,
@@ -96,7 +106,7 @@ func Analyze(in Input) Brief {
 		BlastRadius:    radius,
 		Groups:         groups,
 		Risks:          riskAreas(in.Files, radius),
-		Checklist:      reviewChecklist(in.Files, class, radius),
+		Checklist:      reviewChecklist(class, radius),
 	}
 	if brief.Issues == nil {
 		brief.Issues = []int{}
@@ -158,7 +168,7 @@ func groupFiles(files []gitx.ChangedFile) []FileGroup {
 func classifyPath(filePath string) []string {
 	var tags []string
 	base := path.Base(filePath)
-	if regexp.MustCompile(`(^|/)(test|tests|__tests__)(/|$)`).MatchString(filePath) || regexp.MustCompile(`\.(test|spec)\.`).MatchString(filePath) || strings.HasSuffix(filePath, "_test.go") {
+	if testDirRE.MatchString(filePath) || testFileRE.MatchString(filePath) || strings.HasSuffix(filePath, "_test.go") {
 		tags = append(tags, "tests")
 	}
 	if strings.HasSuffix(strings.ToLower(filePath), ".md") || strings.HasSuffix(strings.ToLower(filePath), ".mdx") || strings.HasPrefix(filePath, "docs/") {
@@ -170,22 +180,22 @@ func classifyPath(filePath string) []string {
 	if base == "package.json" || base == "go.mod" || base == "go.sum" || strings.HasSuffix(base, ".lock") || base == "package-lock.json" {
 		tags = append(tags, "dependencies")
 	}
-	if regexp.MustCompile(`\.(sql|prisma)$`).MatchString(filePath) || strings.Contains(strings.ToLower(base), "schema") {
+	if schemaExtRE.MatchString(filePath) || strings.Contains(strings.ToLower(base), "schema") {
 		tags = append(tags, "schema")
 	}
-	if regexp.MustCompile(`\.(tsx|jsx|vue|svelte|css|scss)$`).MatchString(filePath) {
+	if uiExtRE.MatchString(filePath) {
 		tags = append(tags, "ui")
 	}
-	if regexp.MustCompile(`\.(go|ts|js|mjs|cjs)$`).MatchString(filePath) && !contains(tags, "tests") {
+	if codeExtRE.MatchString(filePath) && !contains(tags, "tests") {
 		tags = append(tags, "code")
 	}
 	if strings.Contains(strings.ToLower(filePath), "migration") {
 		tags = append(tags, "migration")
 	}
-	if regexp.MustCompile(`(?i)(auth|security|crypto|permission|oauth|jwt)`).MatchString(filePath) {
+	if securityPathRE.MatchString(filePath) {
 		tags = append(tags, "security")
 	}
-	if regexp.MustCompile(`(?i)(\.env|config\.|settings\.)`).MatchString(filePath) || strings.Contains(filePath, "/config/") {
+	if configPathRE.MatchString(filePath) || strings.Contains(filePath, "/config/") {
 		tags = append(tags, "config")
 	}
 	if isPublicAPI(filePath) {
@@ -343,7 +353,7 @@ func referencesSymbol(src, stem string) bool {
 	return strings.Contains(src, "."+exported) || strings.Contains(src, "<"+exported) || strings.Contains(src, " "+exported+"(")
 }
 
-func classifyChange(in Input) string {
+func classifyChange(in Input, tags map[string]int) string {
 	blob := strings.ToLower(in.Title + " " + strings.Join(in.Labels, " "))
 	for _, c := range in.Commits {
 		blob += " " + strings.ToLower(c.Subject)
@@ -376,12 +386,6 @@ func classifyChange(in Input) string {
 	if strings.Contains(blob, "doc") {
 		return "docs"
 	}
-	tags := map[string]int{}
-	for _, f := range in.Files {
-		for _, t := range classifyPath(f.Path) {
-			tags[t]++
-		}
-	}
 	if tags["migration"] > 0 || tags["schema"] > 0 {
 		return "migration"
 	}
@@ -399,26 +403,22 @@ func classifyChange(in Input) string {
 
 func riskAreas(files []gitx.ChangedFile, radius BlastRadius) []string {
 	var risks []string
-	paths := make([]string, 0, len(files))
-	for _, f := range files {
-		paths = append(paths, f.Path)
-	}
-	if anyTag(paths, "schema") || anyTag(paths, "migration") {
+	if radius.Tags["schema"] > 0 || radius.Tags["migration"] > 0 {
 		risks = append(risks, "Schema or migration files changed. Confirm rollout order and backward compatibility.")
 	}
-	if anyTag(paths, "security") {
+	if radius.Tags["security"] > 0 {
 		risks = append(risks, "Auth or security-related paths changed. Review access control and secret handling.")
 	}
-	if anyTag(paths, "config") {
+	if radius.Tags["config"] > 0 {
 		risks = append(risks, "Config or environment files changed. Confirm defaults and secret handling.")
 	}
-	if anyTag(paths, "public_api") {
+	if radius.Tags["public_api"] > 0 {
 		risks = append(risks, "Public API exports changed. Check callers and compatibility.")
 	}
-	if anyTag(paths, "dependencies") {
+	if radius.Tags["dependencies"] > 0 {
 		risks = append(risks, "Dependency manifests or lockfiles changed. Check install reproducibility and licenses.")
 	}
-	if anyTag(paths, "ci") {
+	if radius.Tags["ci"] > 0 {
 		risks = append(risks, "CI workflow files changed. Confirm permissions, secrets, and required checks.")
 	}
 	if len(files) >= 25 {
@@ -427,7 +427,7 @@ func riskAreas(files []gitx.ChangedFile, radius BlastRadius) []string {
 	if radius.ImporterCount >= 8 {
 		risks = append(risks, "High blast radius: many internal callers reference the changed files.")
 	}
-	if anyTag(paths, "ui") && !anyTag(paths, "tests") {
+	if radius.Tags["ui"] > 0 && radius.Tags["tests"] == 0 {
 		risks = append(risks, "UI files changed without test files in the same pull request.")
 	}
 	if len(risks) == 0 {
@@ -436,41 +436,35 @@ func riskAreas(files []gitx.ChangedFile, radius BlastRadius) []string {
 	return risks
 }
 
-func reviewChecklist(files []gitx.ChangedFile, class string, radius BlastRadius) []string {
+func reviewChecklist(class string, radius BlastRadius) []string {
 	items := []string{
 		"Does the title and description match the actual diff?",
 		"Are linked issues the right ones, and do they describe the user-facing problem?",
 	}
-	tags := map[string]struct{}{}
-	for _, f := range files {
-		for _, t := range classifyPath(f.Path) {
-			tags[t] = struct{}{}
-		}
-	}
-	if _, ok := tags["ui"]; ok {
+	if radius.Tags["ui"] > 0 {
 		items = append(items, "Do visual or interaction changes match the intended states, including empty and error?")
 	}
-	if _, ok := tags["schema"]; ok {
+	if radius.Tags["schema"] > 0 {
 		items = append(items, "Are schema changes documented and safe to apply on existing data?")
 	}
-	if _, ok := tags["security"]; ok {
+	if radius.Tags["security"] > 0 {
 		items = append(items, "Are authz checks still enforced on every changed path?")
 	}
-	if _, ok := tags["public_api"]; ok {
+	if radius.Tags["public_api"] > 0 {
 		items = append(items, "Do public API changes stay backward compatible, or is the break documented?")
 	}
-	if _, ok := tags["dependencies"]; ok {
+	if radius.Tags["dependencies"] > 0 {
 		items = append(items, "Are new packages necessary, maintained, and license-compatible?")
 	}
-	if _, ok := tags["ci"]; ok {
+	if radius.Tags["ci"] > 0 {
 		items = append(items, "Do workflow changes keep least-privilege permissions?")
 	}
-	if _, ok := tags["tests"]; !ok {
+	if radius.Tags["tests"] == 0 {
 		items = append(items, "If behavior changed, where is the regression coverage?")
 	} else {
 		items = append(items, "Do the touched tests fail without the production change?")
 	}
-	if _, ok := tags["docs"]; ok {
+	if radius.Tags["docs"] > 0 {
 		items = append(items, "Do docs describe the new behavior rather than the old one?")
 	}
 	if radius.ImporterCount > 0 {
@@ -481,13 +475,13 @@ func reviewChecklist(files []gitx.ChangedFile, class string, radius BlastRadius)
 }
 
 func describeIntent(body string) string {
-	cleaned := regexp.MustCompile(`<!--[\s\S]*?-->`).ReplaceAllString(body, "")
+	cleaned := htmlCommentRE.ReplaceAllString(body, "")
 	cleaned = strings.TrimSpace(cleaned)
 	if cleaned == "" {
 		return ""
 	}
-	cleaned = regexp.MustCompile(`[ \t]+\n`).ReplaceAllString(cleaned, "\n")
-	cleaned = regexp.MustCompile(`\n{3,}`).ReplaceAllString(cleaned, "\n\n")
+	cleaned = trailingSpaceRE.ReplaceAllString(cleaned, "\n")
+	cleaned = multiBlankLineRE.ReplaceAllString(cleaned, "\n\n")
 	if len(cleaned) > 1200 {
 		return cleaned[:1197] + "..."
 	}
@@ -601,15 +595,6 @@ func Render(b Brief) string {
 		out.WriteString("- [ ] " + item + "\n")
 	}
 	return out.String()
-}
-
-func anyTag(paths []string, tag string) bool {
-	for _, p := range paths {
-		if contains(classifyPath(p), tag) {
-			return true
-		}
-	}
-	return false
 }
 
 func contains(items []string, want string) bool {
