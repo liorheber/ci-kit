@@ -25,14 +25,18 @@ if [[ -n "$version" && "$version" != "source" ]]; then
 fi
 
 root=""
-if [[ -n "${GITHUB_ACTION_PATH:-}" ]]; then
-  candidate="$(cd "$GITHUB_ACTION_PATH/../.." && pwd)"
-  if [[ -f "$candidate/go.mod" ]]; then
-    root="$candidate"
+script_source="${BASH_SOURCE[0]}"
+while [[ -L "$script_source" ]]; do
+  script_dir="$(cd -P "$(dirname "$script_source")" && pwd)"
+  script_source="$(readlink "$script_source")"
+  if [[ "$script_source" != /* ]]; then
+    script_source="$script_dir/$script_source"
   fi
-fi
-if [[ -z "$root" && -f go.mod ]]; then
-  root="$(pwd)"
+done
+script_dir="$(cd -P "$(dirname "$script_source")" && pwd)"
+candidate="$(cd -P "$script_dir/.." && pwd)"
+if [[ -f "$candidate/go.mod" ]] && grep -Eq '^[[:space:]]*module[[:space:]]+github\.com/liorheber/ci-kit([[:space:]]|$)' "$candidate/go.mod"; then
+  root="$candidate"
 fi
 
 if [[ -n "$root" ]] && command -v go >/dev/null 2>&1; then
