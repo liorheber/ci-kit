@@ -83,3 +83,43 @@ func TestPairRuleRequiresDocs(t *testing.T) {
 		t.Fatalf("findings=%#v", findings)
 	}
 }
+
+func TestForbiddenRegexFlags(t *testing.T) {
+	diffs := diffparse.ParseUnified(`diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -0,0 +1,1 @@
++SECRET_TOKEN
+`)
+	cfg := config.File{
+		Forbidden: []config.ForbiddenRule{{
+			ID: "ci", Pattern: "^secret_token$", Flags: "im", Message: "no secret",
+		}},
+	}
+	findings, err := Lint(Input{
+		Rules:        cfg,
+		Diffs:        diffs,
+		ChangedFiles: []gitx.ChangedFile{{Path: "a.txt", Status: gitx.StatusModified}},
+		ReadFile:     func(string) (string, error) { return "SECRET_TOKEN\n", nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || findings[0].RuleID != "ci" {
+		t.Fatalf("findings=%#v", findings)
+	}
+
+	badCfg := config.File{
+		Forbidden: []config.ForbiddenRule{{
+			ID: "bad-flag", Pattern: "secret", Flags: "g", Message: "no secret",
+		}},
+	}
+	if _, err := Lint(Input{
+		Rules:        badCfg,
+		Diffs:        diffs,
+		ChangedFiles: []gitx.ChangedFile{{Path: "a.txt", Status: gitx.StatusModified}},
+		ReadFile:     func(string) (string, error) { return "SECRET_TOKEN\n", nil },
+	}); err == nil {
+		t.Fatal("expected error for unsupported regex flag")
+	}
+}

@@ -12,9 +12,9 @@ func TestChoiceAndScoreGating(t *testing.T) {
 	score := 2.0
 	low := 0.4
 	rules := []config.JevRule{
-		{ID: "q", Type: "choice", Message: "unbounded", FailThreshold: 0.85, WarnThreshold: 0.65, FailChoices: []string{"unbounded"}},
-		{ID: "risk", Type: "score", Message: "risky", FailThreshold: 0.85, WarnThreshold: 0.65, FailScore: &failScore},
-		{ID: "quiet", Type: "choice", Message: "quiet", FailThreshold: 0.85, WarnThreshold: 0.65, FailChoices: []string{"unbounded"}},
+		{ID: "q", Type: "choice", Message: "unbounded", FailThreshold: f64(0.85), WarnThreshold: f64(0.65), FailChoices: []string{"unbounded"}},
+		{ID: "risk", Type: "score", Message: "risky", FailThreshold: f64(0.85), WarnThreshold: f64(0.65), FailScore: &failScore},
+		{ID: "quiet", Type: "choice", Message: "quiet", FailThreshold: f64(0.85), WarnThreshold: f64(0.65), FailChoices: []string{"unbounded"}},
 	}
 	findings := findingsFromAnswers(rules, map[string]Answer{
 		"q":     {Type: "choice", Choice: "unbounded", Confidence: &conf},

@@ -151,14 +151,15 @@ func Lint(in Input) ([]Finding, error) {
 					if sev == "" {
 						sev = "warning"
 					}
-					msg := rule.Message
 					if rule.MaxLines > 0 && lines > rule.MaxLines {
+						msg := rule.Message
 						if msg == "" {
 							msg = fmt.Sprintf("file has %d lines (max %d)", lines, rule.MaxLines)
 						}
 						findings = append(findings, Finding{RuleID: rule.ID, Severity: sev, File: filePath, Message: msg})
 					}
 					if rule.MaxBytes > 0 && bytes > rule.MaxBytes {
+						msg := rule.Message
 						if msg == "" {
 							msg = fmt.Sprintf("file has %d bytes (max %d)", bytes, rule.MaxBytes)
 						}
@@ -202,15 +203,7 @@ func Lint(in Input) ([]Finding, error) {
 }
 
 func compile(pattern, flags string) (*regexp.Regexp, error) {
-	expr := pattern
-	if strings.Contains(flags, "i") {
-		expr = "(?i)" + expr
-	}
-	re, err := regexp.Compile(expr)
-	if err != nil {
-		return nil, fmt.Errorf("invalid regular expression /%s/: %w", pattern, err)
-	}
-	return re, nil
+	return config.CompileRegex(pattern, flags)
 }
 
 func inScope(filePath string, paths, exclude []string) bool {

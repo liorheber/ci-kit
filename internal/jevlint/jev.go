@@ -452,7 +452,7 @@ func scoreWeighted(rule config.JevRule, items []pendingQuestion, answers map[str
 		return eval, &finding
 	}
 	eval.Score = weighted / weightSum
-	sev := gate(eval.Score, rule.FailThreshold, rule.WarnThreshold)
+	sev := gate(eval.Score, rule.EffectiveFailThreshold(), rule.EffectiveWarnThreshold())
 	eval.Severity = sev
 	if sev == "" {
 		return eval, nil
@@ -490,7 +490,7 @@ func findingsFromAnswers(rules []config.JevRule, answers map[string]Answer) []Fi
 				findings = append(findings, Finding{RuleID: rule.ID, Severity: "error", Message: "Jev answer for " + rule.ID + " was not a noul"})
 				continue
 			}
-			sev := gate(*answer.Noul, rule.FailThreshold, rule.WarnThreshold)
+			sev := gate(*answer.Noul, rule.EffectiveFailThreshold(), rule.EffectiveWarnThreshold())
 			if sev == "" {
 				continue
 			}
@@ -506,7 +506,7 @@ func findingsFromAnswers(rules []config.JevRule, answers map[string]Answer) []Fi
 			if !contains(rule.FailChoices, answer.Choice) {
 				continue
 			}
-			sev := gate(*answer.Confidence, rule.FailThreshold, rule.WarnThreshold)
+			sev := gate(*answer.Confidence, rule.EffectiveFailThreshold(), rule.EffectiveWarnThreshold())
 			if sev == "" {
 				continue
 			}
@@ -522,7 +522,7 @@ func findingsFromAnswers(rules []config.JevRule, answers map[string]Answer) []Fi
 			if rule.FailScore == nil || *answer.Score < *rule.FailScore {
 				continue
 			}
-			sev := gate(*answer.Confidence, rule.FailThreshold, rule.WarnThreshold)
+			sev := gate(*answer.Confidence, rule.EffectiveFailThreshold(), rule.EffectiveWarnThreshold())
 			if sev == "" {
 				continue
 			}
