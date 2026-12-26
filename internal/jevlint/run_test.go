@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,59 @@ jev:
 	}
 	if !found {
 		t.Fatalf("missing jev finding: %#v", withJev.Findings)
+	}
+}
+
+func TestMarkdownEscapesUntrustedFields(t *testing.T) {
+	md := Markdown(Report{
+		Errors: 1,
+		JevResults: []RuleEval{{
+			RuleID:   "rule`[id](#x)`",
+			Score:    0.9,
+			Severity: "error\n# bad",
+			Questions: []QuestionScore{{
+				Question: "[q-link](https://example.invalid) <details>x</details>\n# spoof",
+				Weight:   1.0,
+			}},
+		}},
+		Findings: []Finding{{
+			RuleID:   "rule|with`tick\nline",
+			Severity: "error|warn\n<img src=x>",
+			File:     "src/a|b`[f](#x)`.ts",
+			Line:     12,
+			Message:  "bad | line\n[msg-link](https://example.invalid) <details>hi</details> `code` *b*",
+		}},
+	})
+
+	for _, forbidden := range []string{
+		"[q-link](https://example.invalid)",
+		"[msg-link](https://example.invalid)",
+		"<details>hi</details>",
+		"<details>x</details>",
+		"<img src=x>",
+		"`src/a|b`[f](#x)`.ts`",
+		"`rule`[id](#x)``",
+	} {
+		if strings.Contains(md, forbidden) {
+			t.Fatalf("jevlint markdown contained unescaped %q:\n%s", forbidden, md)
+		}
+	}
+	// Table row should remain on a single line with escaped pipes inside cells.
+	var findingRow string
+	for _, line := range strings.Split(md, "\n") {
+		if strings.HasPrefix(line, "| error") {
+			findingRow = line
+			break
+		}
+	}
+	if findingRow == "" {
+		t.Fatalf("missing finding table row:\n%s", md)
+	}
+	if !strings.Contains(findingRow, "`` rule\\|with`tick line ``") {
+		t.Fatalf("expected escaped rule ID code span in table row: %q", findingRow)
+	}
+	if !strings.Contains(findingRow, "`` src/a\\|b`[f](#x)`.ts ``") {
+		t.Fatalf("expected escaped file path code span in table row: %q", findingRow)
 	}
 }
 

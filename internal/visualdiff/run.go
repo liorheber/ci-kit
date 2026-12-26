@@ -318,21 +318,24 @@ func Markdown(report Report) string {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			b.WriteString("`")
-			b.WriteString(f)
-			b.WriteString("`")
+			b.WriteString(githubx.EscapeInlineCode(f))
 		}
 		b.WriteString("\n")
 	}
 	if len(report.Results) > 0 {
 		b.WriteString("\n| Target | Status | Diff pixels | Mismatch |\n| --- | --- | --- | --- |\n")
 		for _, r := range report.Results {
-			fmt.Fprintf(&b, "| `%s` | %s | %d | %.3f%% |\n", r.ID, r.Status, r.DiffPixels, r.MismatchRatio*100)
+			fmt.Fprintf(&b, "| %s | %s | %d | %.3f%% |\n",
+				githubx.EscapeInlineCodeTableCell(r.ID),
+				githubx.EscapeInlineCodeTableCell(r.Status),
+				r.DiffPixels,
+				r.MismatchRatio*100,
+			)
 		}
 	}
 	if report.Error != "" {
 		b.WriteString("\n")
-		b.WriteString(report.Error)
+		b.WriteString(githubx.EscapeMarkdownText(report.Error))
 		b.WriteString("\n")
 	}
 	return b.String()
