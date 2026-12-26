@@ -160,7 +160,12 @@
 .walk-run h3 { background: #ffdad8; }
 .walk-run .walk-host { padding-bottom: 12px; }
 .walk-run .walk-deletion { font-weight: 600; padding-block: 7px; }
-.walk-doctor { background: #e5d6ff; }
+.walk-doctor { display:block; background:#e5d6ff; padding:0; height:auto; overflow:hidden; }
+.walk-doctor > .mono { display:flex; align-items:center; gap:10px; padding:10px 7%; }
+.walk-layers { display:grid; background:white; padding:6px 7%; font-size:clamp(12px,1.32cqw,15px); white-space:normal; font-weight:470; }
+.walk-layers span { padding:6px 0; }
+.walk-layers span + span { border-top:1px solid #dcd6ec; }
+.walk-layers b { color:#533088; font-weight:700; }
 .walk-doctor:hover { background: #d6bdff; }
 .walk-retry { font-size: clamp(12px, 1.26cqw, 15px); }
 .walk-retry h3 { background: #e5d6ff; border-color: var(--color-ink); }
@@ -249,7 +254,12 @@
   .walk-stage[data-step="5"] { grid-template-rows: auto; }
   .walk-run .walk-host { padding-bottom: 4px; }
   .walk-run .walk-deletion { padding-block: 3px; }
-  .walk-doctor { justify-self: center; height: 46px; padding-inline: 18px; }
+  .walk-doctor { justify-self:center; width: min(100%, 330px); }
+  .walk-doctor > .mono { justify-content:center; padding:4px; }
+  .walk-layers { display:flex; padding:6px; text-align:center; gap:6px; }
+  .walk-layers span { flex:1; padding:0; line-height:1.25; }
+  .walk-layers b { display:block; }
+  .walk-layers span + span { border-top:0; border-left:1px solid #dcd6ec; padding-left:6px; }
   .walk-retry { font-size: 13px; }
   .walk-retry p, .walk-memory { padding-block: 8px; }
   .walk-retry a { padding-block: 12px; }

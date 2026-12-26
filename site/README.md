@@ -17,7 +17,7 @@ npm run dev
 
 - Edit the guides in `src/docs.ts`. The article headings also feed the section navigation and local search.
 - Edit the starter workflows and example lint rule in `src/workflows.ts`. The ci-doctor setup lives in `src/doctor.ts`. Before updating `ACTION_REF` in `src/data.ts`, verify the four action paths and inputs at the new version. The action ref selects the ci-kit implementation. The comparison base defaults to the PR target and can be overridden in Setup.
-- Keep the example checkout changes consistent across the walkthrough, tool demos and guides. The lint and brief demos use client-side examples. The CI doctor demo uses fictional logs and run history in `src/components/DoctorDemo.tsx` and never contacts GitHub. The visual demo uses screenshots and measurements captured by ci-kit.
+- Keep the example checkout changes consistent across the walkthrough, tool demos and guides. The lint and brief demos use client-side examples. The CI Doctor walkthrough uses fictional evidence, model responses and history in `src/components/doctor-cases.ts` and `src/components/DoctorMemory.tsx`. Keep it offline and free of real credentials. The visual demo uses screenshots and measurements captured by ci-kit.
 
 ### Regenerate checkout screenshots
 

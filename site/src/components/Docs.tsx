@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { docs, type Block, type Doc } from "../docs";
 import { Arrow, ToolIcon } from "./Icons";
 import { LintResult } from "./JevLintDemo";
-import { MemoryExample } from "./DoctorDemo";
+import { MemoryExample } from "./DoctorMemory";
 import { PrBriefDemo } from "./PrBriefDemo";
 import { Screenshot, ratio } from "./VisualDiffDemo";
 import { CodeBlock } from "./CodeBlock";
@@ -285,10 +285,22 @@ const contextual: Record<string, Question> = {
 };
 const questions: Question[] = [
   [
+    "What does AI add to CI Doctor?",
+    "Rules identify known failures. An optional LLM explains the evidence and suggests a fix. Jev scores retry safety and the need for a code change independently. A disagreement sends the decision to a person.",
+    "Choose a provider",
+    "/docs/ci-doctor#choose-providers",
+  ],
+  [
     "Why did my GitHub Actions run fail?",
     "ci-doctor looks for clues in failed steps and recommends a retry, a fix or manual review. With memory enabled, it also shows what happened on similar runs in your repository.",
     "Investigate a sample failure",
     "/#ci-doctor",
+  ],
+  [
+    "Where does CI Doctor keep its memory?",
+    "Your repository owns the ci-doctor-history branch. Open its README to browse up to 100 failed steps, including retry outcomes and maintainer notes. Preview age-based cleanup before saving it.",
+    "Explore repository memory",
+    "/docs/ci-doctor#repository-memory",
   ],
   [
     "Which branch does ci-kit check?",
@@ -304,7 +316,7 @@ const questions: Question[] = [
   ],
   [
     "Do I need an API key?",
-    "All four tools work without an AI key. GitHub log access requires a token. Only weighted Jev questions need a model provider.",
+    "All four tools work without an AI key. GitHub log access requires a token. CI Doctor’s deeper investigation and weighted lint rules use optional model providers.",
     "Try a local rule",
     "/#jev-lint",
   ],
