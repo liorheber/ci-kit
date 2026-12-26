@@ -165,6 +165,7 @@ func Run(opt Options) (Result, error) {
 		result.Wrote = append(result.Wrote, file.path)
 	}
 	if len(result.Wrote) == 0 && len(result.Skipped) > 0 {
+		result.OK = false
 		result.Error = "files already exist; pass --force to overwrite"
 	}
 	return result, nil

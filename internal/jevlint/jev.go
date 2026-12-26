@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -19,6 +21,7 @@ const (
 	DefaultBaseURL         = DefaultTypeSafeURL
 	DefaultModel           = DefaultTypeSafeModel
 	maxStateChars          = 80000
+	maxResponseBytes       = 1 << 20
 )
 
 type Question struct {
@@ -187,8 +190,11 @@ func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint,
 	if apiKey == "" || len(cfg.Rules) == 0 {
 		return EvalResult{Skipped: true, Provider: ep.Provider, Wire: ep.Wire}, nil
 	}
+	if err := validateEndpointURL(ep.URL, client != nil); err != nil {
+		return EvalResult{}, err
+	}
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = defaultHTTPClient()
 	}
 	pending := flattenQuestions(cfg.Rules, ep.Wire)
 	answers := map[string]Answer{}
@@ -217,11 +223,17 @@ func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint,
 		if err != nil {
 			return EvalResult{}, err
 		}
-		raw, _ := io.ReadAll(resp.Body)
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 		resp.Body.Close()
+		if readErr != nil {
+			return EvalResult{}, fmt.Errorf("read Jev response: %w", readErr)
+		}
 		requests++
 		if resp.StatusCode >= 300 {
-			return EvalResult{}, fmt.Errorf("Jev request failed (%d): %s", resp.StatusCode, truncate(string(raw), 400))
+			if statusText := http.StatusText(resp.StatusCode); statusText != "" {
+				return EvalResult{}, fmt.Errorf("Jev request failed (HTTP %d %s)", resp.StatusCode, statusText)
+			}
+			return EvalResult{}, fmt.Errorf("Jev request failed (HTTP %d)", resp.StatusCode)
 		}
 		var decoded Response
 		if err := json.Unmarshal(raw, &decoded); err != nil {
@@ -532,11 +544,50 @@ func contains(items []string, want string) bool {
 	return false
 }
 
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
+func defaultHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return fmt.Errorf("Jev API redirects are not allowed")
+		},
 	}
-	return s[:n]
+}
+
+func validateEndpointURL(rawURL string, allowHTTP bool) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return fmt.Errorf("Jev endpoint URL is required")
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("invalid Jev endpoint URL: %w", err)
+	}
+	if parsed.User != nil {
+		return fmt.Errorf("Jev endpoint URL must not include embedded credentials")
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return fmt.Errorf("Jev endpoint URL must include a host")
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "https":
+		return nil
+	case "http":
+		if allowHTTP || isLoopbackHost(host) {
+			return nil
+		}
+		return fmt.Errorf("Jev endpoint URL must use https (got %q)", parsed.Scheme)
+	default:
+		return fmt.Errorf("Jev endpoint URL must use https (got %q)", parsed.Scheme)
+	}
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func max(a, b int) int {

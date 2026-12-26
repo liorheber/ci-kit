@@ -7,22 +7,23 @@ import { PrBriefDemo } from "./components/PrBriefDemo";
 import { VisualDiffDemo } from "./components/VisualDiffDemo";
 
 const INSTALL_TABS = [
-  { id: "go", label: "go install", code: INSTALL.go },
   { id: "curl", label: "curl | sh", code: INSTALL.curl },
   { id: "action", label: "GitHub Action", code: INSTALL.action },
   { id: "skill", label: "SKILL.md", code: INSTALL.skill },
+  { id: "go", label: "go install", code: INSTALL.go },
 ] as const;
 
 const START_TABS = [
-  { id: "actions", label: "GitHub Actions", code: QUICKSTART.actions, title: ".github/workflows/pr-checks.yml" },
-  { id: "cli", label: "Local CLI", code: QUICKSTART.cli, title: "terminal" },
+  { id: "curl", label: "curl | sh", code: QUICKSTART.curl, title: "terminal" },
+  { id: "actions", label: "GitHub Action", code: QUICKSTART.actions, title: ".github/workflows/pr-checks.yml" },
   { id: "skill", label: "Agent SKILL.md", code: QUICKSTART.skill, title: "skills/ci-kit/SKILL.md" },
+  { id: "go", label: "From source", code: QUICKSTART.go, title: "terminal" },
 ] as const;
 
 export default function App() {
-  const [install, setInstall] = useState<(typeof INSTALL_TABS)[number]["id"]>("go");
+  const [install, setInstall] = useState<(typeof INSTALL_TABS)[number]["id"]>("curl");
   const [bench, setBench] = useState<"visual" | "lint" | "brief">("visual");
-  const [start, setStart] = useState<(typeof START_TABS)[number]["id"]>("actions");
+  const [start, setStart] = useState<(typeof START_TABS)[number]["id"]>("curl");
   const installTab = INSTALL_TABS.find((t) => t.id === install) ?? INSTALL_TABS[0];
   const startTab = START_TABS.find((t) => t.id === start) ?? START_TABS[0];
 
