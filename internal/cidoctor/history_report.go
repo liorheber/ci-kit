@@ -19,22 +19,8 @@ func renderIncidents(repo string, entries []Incident, markdown, full bool) strin
 		fmt.Fprintln(&b, "\nNo recorded failures yet.")
 		return b.String()
 	}
-	// Count attempts once even when several matrix jobs failed.
-	seen := map[[2]int64]bool{}
-	passed, failed := 0, 0
-	for _, entry := range entries {
-		key := [2]int64{entry.Run, int64(entry.Attempt)}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		switch entry.Outcome {
-		case "retry_passed":
-			passed++
-		case "retry_failed":
-			failed++
-		}
-	}
+	outcomes := summarize(entries)
+	passed, failed := outcomes.RetryPassed, outcomes.RetryFailed
 	if passed+failed > 0 {
 		fmt.Fprintf(&b, "\n%d of %d observed retries passed on the same commit.\n", passed, passed+failed)
 	}
@@ -96,5 +82,21 @@ func renderIncidents(repo string, entries []Incident, markdown, full bool) strin
 		}
 		fmt.Fprintln(&b)
 	}
+	return b.String()
+}
+
+func (m *Memory) cleanupSummary() string {
+	if m.Pruned == 0 {
+		return ""
+	}
+	if m.Recorded {
+		return fmt.Sprintf("Removed %d old records from active CI history. Earlier Git commits remain.\n\n", m.Pruned)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Preview only. Retention would remove %d old records from active CI history.\n\n", m.Pruned)
+	for _, i := range m.Expiring {
+		fmt.Fprintf(&b, "- Run %d, attempt %d, job %d · %s\n", i.Run, i.Attempt, i.JobID, categories[i.Category])
+	}
+	fmt.Fprintln(&b)
 	return b.String()
 }

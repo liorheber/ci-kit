@@ -7,7 +7,7 @@ import (
 
 // An inline step runs before the current job has a conclusion. Match GitHub's
 // numeric check ID so parallel matrix jobs never borrow each other's logs.
-func (c *client) inline(r Report, run workflowRun, checkID int64) (Report, error) {
+func (c *client) inline(r Report, run workflowRun, checkID int64, ai bool) (Report, error) {
 	r.Inline = true
 	if run.Status != "completed" {
 		r.Conclusion = run.Status
@@ -32,7 +32,7 @@ func (c *client) inline(r Report, run workflowRun, checkID int64) (Report, error
 		if !hasFailure {
 			return r, nil
 		}
-		r.Findings, err = c.inspect(r.URL, j)
+		r.Findings, err = c.inspect(r.URL, j, ai)
 		if err != nil {
 			return Report{}, err
 		}

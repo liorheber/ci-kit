@@ -10,9 +10,10 @@ import (
 )
 
 type Options struct {
-	Cwd                string
-	Force              bool
-	CIDoctor, Remember bool
+	Cwd                    string
+	Force                  bool
+	CIDoctor, Remember, AI bool
+	RetentionDays          int
 }
 
 type Result struct {
@@ -146,6 +147,12 @@ func Run(opt Options) (Result, error) {
 	type scaffold struct{ path, content string }
 	var files []scaffold
 	result := Result{OK: true, Command: "init", Wrote: []string{}, Skipped: []string{}}
+	if opt.AI && !opt.CIDoctor {
+		return Result{}, errors.New("--ai requires --ci-doctor")
+	}
+	if opt.RetentionDays < 0 || opt.RetentionDays > 36500 || opt.RetentionDays != 0 && (!opt.CIDoctor || !opt.Remember) {
+		return Result{}, errors.New("--retention-days requires --ci-doctor --remember and a value from 0 to 36500")
+	}
 	if opt.CIDoctor {
 		body, names, err := doctorWorkflow(opt)
 		if err != nil {

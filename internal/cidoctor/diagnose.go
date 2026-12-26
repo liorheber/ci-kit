@@ -11,7 +11,7 @@ import (
 
 var (
 	timestamp       = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\s+`)
-	credential      = regexp.MustCompile(`(?i)authorization\b|\b(?:bearer|basic)\s+\S+|(?:token|secret(?:[_-]?key)?|password|passwd|credential|private[_-]?key|api[_-]?key|signature|access[_-]?key(?:_id)?)["']?\s*[:=]|://\S+[@?]|gh[pousr]_|github_pat_|xox[baprs]-|sk-[a-z0-9]{12}|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.|BEGIN .*PRIVATE KEY`)
+	credential      = regexp.MustCompile(`(?i)authorization\b|\b(?:bearer|basic)\s+\S+|(?:token|secret(?:[_-]?key)?|password|passwd|credential|private[_-]?key|api[_-]?key|signature|access[_-]?key(?:_id)?)["']?\s*[:=]|://\S+[@?]|gh[pousr]_|github_pat_|xox[baprs]-|sk-(?:(?:ant|proj|svcacct)-)?[a-z0-9_-]{12}|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.|BEGIN .*PRIVATE KEY`)
 	gofmtList       = regexp.MustCompile(`\bgofmt\s+-l\b`)
 	scriptFailure   = regexp.MustCompile(`^(?:test[-_][a-z0-9_.-]+|e2e|smoke[-_]test): .+`)
 	goTestName      = regexp.MustCompile(`^--- FAIL: (Test[A-Za-z0-9_]{1,80})(?: |/|$)`)

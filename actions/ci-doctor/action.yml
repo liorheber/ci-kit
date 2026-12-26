@@ -11,6 +11,39 @@ inputs:
   memory:
     description: Off, read related CI history, or write completed outcomes to the ci-doctor-history branch.
     default: "off"
+  retention-days:
+    description: Remove old followed-up entries without notes when memory is write. Zero disables age cleanup.
+    default: "0"
+  ai:
+    description: Send filtered failure evidence and related outcomes to configured providers.
+    default: "false"
+  source:
+    description: Include a short source excerpt at the failed commit for the LLM. Requires ai and contents read access.
+    default: "false"
+  llm:
+    description: Diagnosis provider. Choose auto, openai, anthropic, vercel or off.
+    default: "auto"
+  jev:
+    description: Scoring provider. Choose auto, typesafe, vercel or off.
+    default: "auto"
+  model:
+    description: Override the diagnosis model.
+    default: ""
+  jev-model:
+    description: Override the Jev model.
+    default: ""
+  openai-api-key:
+    description: OpenAI secret for diagnosis.
+    default: ""
+  anthropic-api-key:
+    description: Anthropic secret for diagnosis.
+    default: ""
+  typesafe-api-key:
+    description: TypeSafe or Jev secret for scoring.
+    default: ""
+  ai-gateway-api-key:
+    description: Vercel AI Gateway secret for diagnosis and scoring.
+    default: ""
   apply:
     description: Allow one rerun or a draft fix PR for eligible failures.
     default: "false"
@@ -53,6 +86,17 @@ runs:
         RUN_ID: ${{ inputs.run-id }}
         CHECK_ID: ${{ job.check_run_id }}
         MEMORY: ${{ inputs.memory }}
+        RETENTION_DAYS: ${{ inputs.retention-days }}
+        AI: ${{ inputs.ai }}
+        SOURCE: ${{ inputs.source }}
+        LLM: ${{ inputs.llm }}
+        JEV: ${{ inputs.jev }}
+        MODEL: ${{ inputs.model }}
+        JEV_MODEL: ${{ inputs.jev-model }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        TYPESAFE_API_KEY: ${{ inputs.typesafe-api-key }}
+        AI_GATEWAY_API_KEY: ${{ inputs.ai-gateway-api-key }}
         APPLY: ${{ inputs.apply }}
         FIX_BRANCH: ${{ inputs.fix-branch }}
       run: |
@@ -68,6 +112,13 @@ runs:
           write) args+=(--remember) ;;
           *) echo "memory must be off, read or write" >&2; exit 2 ;;
         esac
+        if [[ "$RETENTION_DAYS" != 0 ]]; then args+=(--retention-days "$RETENTION_DAYS"); fi
+        case "$AI" in
+          true) args+=(--ai --llm "$LLM" --jev "$JEV" --model "$MODEL" --jev-model "$JEV_MODEL") ;;
+          false) ;;
+          *) echo "ai must be true or false" >&2; exit 2 ;;
+        esac
+        if [[ "$SOURCE" == true ]]; then args+=(--source); fi
         if [[ "$APPLY" == true ]]; then args+=(--apply); fi
         if [[ -n "$FIX_BRANCH" ]]; then args+=(--fix-branch "$FIX_BRANCH"); fi
         # A diagnosis of a failed run is a successful investigation.

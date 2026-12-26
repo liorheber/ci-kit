@@ -34,7 +34,13 @@ func TestDoctorCLI(t *testing.T) {
 }
 
 func TestDoctorInvalidJSON(t *testing.T) {
-	for _, args := range [][]string{{}, {"--run", "bad"}, {"--log", "-", "--apply"}, {"--log", "-", "--run", "1"}, {"--unknown"}, {"--markdown"}, {"extra"}} {
+	for _, args := range [][]string{
+		{}, {"--run", "bad"}, {"--log", "-", "--apply"}, {"--log", "-", "--run", "1"},
+		{"--unknown"}, {"--markdown"}, {"extra"}, {"--ai", "--llm", "unknown", "--log", "-"},
+		{"--log", "-", "--model", "x"}, {"--ai", "--log", "-", "--llm", "off", "--jev", "off"},
+		{"--history", "--ai"}, {"--retention-days", "-1"}, {"--run", "1", "--retention-days", "30"},
+		{"--ai", "--log", "-", "--source"}, {"--source", "--run", "1"}, {"--ai", "--run", "1", "--source", "--llm", "off"},
+	} {
 		var out, stderr bytes.Buffer
 		code := Run(append([]string{"ci-doctor", "--json"}, args...), &out, &stderr)
 		var r struct {

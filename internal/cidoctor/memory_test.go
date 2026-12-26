@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func historyFixture() (Report, workflowRun) {
@@ -207,7 +208,7 @@ func TestMemoryRoundTripAndConflict(t *testing.T) {
 	if err := c.memory(&r, run, write); err != nil || !r.Memory.Recorded || len(r.Memory.Incidents) != 1 {
 		t.Fatal(err, r.Memory)
 	}
-	listed, err := c.historyReport(r.Repo)
+	listed, err := c.historyReport(r.Repo, Options{})
 	if err != nil || len(listed.Memory.Incidents) != 2 || !conflict {
 		t.Fatal(err, listed)
 	}
@@ -219,6 +220,28 @@ func TestMemoryRoundTripAndConflict(t *testing.T) {
 			}
 		}
 	}
+	// The initial entry has a note. The concurrent entry has no follow-up.
+	old := stored.Incidents[0]
+	old.Run = 999
+	old.Note = ""
+	old.Date = "2005-01-01T00:00:00Z"
+	stored.Incidents = append(stored.Incidents, old)
+	previous := attempts
+	cleanup := Options{RetentionDays: 30}
+	preview, err := c.historyReport(r.Repo, cleanup)
+	if err != nil || attempts != previous || preview.Memory.Pruned != 1 || len(preview.Memory.Expiring) != 1 || preview.Memory.Expiring[0].Run != 999 || preview.Memory.Recorded || len(preview.Memory.Incidents) != 2 || !strings.Contains(preview.Render(true), "Preview only") {
+		t.Fatal(err, preview)
+	}
+	cleanup.Remember = true
+	changed, err := c.historyReport(r.Repo, cleanup)
+	if err != nil || attempts != previous+3 || changed.Memory.Pruned != 1 || !changed.Memory.Recorded || len(stored.Incidents) != 2 || !strings.Contains(changed.Render(false), "Removed 1") {
+		t.Fatal(err, changed)
+	}
+	again, err := c.historyReport(r.Repo, cleanup)
+	if err != nil || attempts != previous+3 || again.Memory.Recorded || again.Memory.Pruned != 0 {
+		t.Fatal(err, again)
+	}
+
 }
 
 func TestHistoryRefusesUnrecognizedBranch(t *testing.T) {
@@ -254,6 +277,26 @@ func TestHistoryMatchesKnownSignals(t *testing.T) {
 		t.Error("unrelated outages grouped together")
 	}
 	if got := signalFor(Finding{Category: "test", Evidence: "--- FAIL: TestInvoice (0.02s)"}); got != "TestInvoice" {
+		t.Fatal(got)
+	}
+}
+
+func TestRetentionCutoff(t *testing.T) {
+	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	old := now.AddDate(0, 0, -31).Format(time.RFC3339)
+	entries := []Incident{
+		{Outcome: "retry_failed", Date: old},
+		{Outcome: "later_commit_passed", Date: old},
+		{Outcome: "retry_passed", Date: old},
+		{Outcome: "unresolved", Date: old},
+		{Outcome: "retry_passed", Date: old, Note: "Pin versions"},
+		{Outcome: "later_commit_passed", Date: "malformed"},
+		{Outcome: "retry_passed", Date: now.AddDate(0, 0, -30).Format(time.RFC3339)},
+	}
+	if got := (&Memory{}).prune(slices.Clone(entries), 30, now, false); !slices.Equal(got, entries[3:]) {
+		t.Fatal(got)
+	}
+	if got := (&Memory{}).prune(slices.Clone(entries), 0, now, false); !slices.Equal(got, entries) {
 		t.Fatal(got)
 	}
 }

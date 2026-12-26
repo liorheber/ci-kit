@@ -4,6 +4,7 @@ package cidoctor
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,11 @@ import (
 )
 
 type Options struct {
+	Source                                bool
+	AI                                    bool
+	LLM, Jev, Model, JevModel             string
+	RetentionDays                         int
+	transport                             http.RoundTripper
 	Repo, Run, Log, Cwd, Token, FixBranch string
 	Apply, History, Remember              bool
 	Inline                                int64
@@ -21,6 +27,7 @@ type Options struct {
 }
 
 type Report struct {
+	Analysis   *Analysis `json:"analysis,omitempty"`
 	Inline     bool      `json:"inline,omitempty"`
 	Memory     *Memory   `json:"memory,omitempty"`
 	OK         bool      `json:"ok"`
@@ -42,6 +49,7 @@ type Report struct {
 }
 
 type Finding struct {
+	details  []string
 	JobID    int64    `json:"job_id,omitempty"`
 	Job      string   `json:"job,omitempty"`
 	Step     string   `json:"step,omitempty"`
@@ -87,7 +95,13 @@ func repoName(repo string) (string, error) {
 }
 
 func Run(opt Options) (Report, error) {
-	if opt.Note != "" && (!opt.Remember || clean(opt.Note) != opt.Note || opt.Apply) {
+	if err := opt.validateAI(); err != nil {
+		return Report{}, err
+	}
+	if opt.RetentionDays < 0 || opt.RetentionDays > 36500 || opt.RetentionDays > 0 && !(opt.Remember || opt.History && opt.Run == "") {
+		return Report{}, errors.New("--retention-days requires --remember or a history listing and must be between 0 and 36500")
+	}
+	if opt.Note != "" && (opt.Run == "" || maskKeys(opt.Note) != opt.Note || !opt.Remember || clean(opt.Note) != opt.Note || opt.Apply) {
 		return Report{}, errors.New("--note requires --remember without --apply and a single non-sensitive line of up to 200 characters")
 	}
 	if opt.Inline < 0 || opt.Inline != 0 && (opt.Apply || opt.Remember || opt.FixBranch != "" || opt.Run == "") {
@@ -95,19 +109,23 @@ func Run(opt Options) (Report, error) {
 	}
 	if opt.Log != "" {
 		if opt.Apply || opt.FixBranch != "" || opt.Run != "" || opt.Repo != "" || opt.History || opt.Remember {
-			return Report{}, errors.New("--log is offline and cannot be combined with --repo, --run, --apply, --fix-branch or history flags")
+			return Report{}, errors.New("--log cannot be combined with --repo, --run, --apply, --fix-branch or history flags")
 		}
-		return offline(opt)
+		return savedLog(opt)
 	}
 	if opt.History && opt.Run == "" {
-		if opt.Remember || opt.Apply || opt.FixBranch != "" {
+		if (opt.Remember && opt.RetentionDays == 0) || opt.Apply || opt.FixBranch != "" {
 			return Report{}, errors.New("viewing repository history is read-only")
 		}
 		repo, err := repoName(opt.Repo)
 		if err != nil {
 			return Report{}, err
 		}
-		return newClient(repo, githubx.Token(opt.Token)).historyReport(repo)
+		c := newClient(repo, githubx.Token(opt.Token))
+		if opt.Remember && c.token == "" {
+			return Report{}, errors.New("set GITHUB_TOKEN or GH_TOKEN for history cleanup")
+		}
+		return c.historyReport(repo, opt)
 	}
 	repo, id, err := target(opt.Repo, opt.Run)
 	if err != nil {
@@ -120,7 +138,7 @@ func Run(opt Options) (Report, error) {
 	return c.investigate(repo, id, opt)
 }
 
-func offline(opt Options) (Report, error) {
+func savedLog(opt Options) (Report, error) {
 	file := os.Stdin
 	if opt.Log != "-" {
 		path := opt.Log
@@ -138,8 +156,9 @@ func offline(opt Options) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("read failure log (8 MiB maximum): %w", err)
 	}
-	r := Report{Command: "ci-doctor", Conclusion: "failure", Action: "none", Findings: []Finding{diagnose(string(data))}}
+	r := Report{Command: "ci-doctor", Conclusion: "failure", Action: "none", Findings: []Finding{inspectLog(string(data), opt.AI)}}
 	r.decide()
+	r.assess(opt, nil)
 	return r, nil
 }
 
@@ -156,7 +175,25 @@ func (c *client) investigate(repo string, id int64, opt Options) (Report, error)
 	if err != nil {
 		return Report{}, err
 	}
-	if opt.History || opt.Remember {
+	if (opt.History || opt.Remember) && len(r.Findings) > 0 {
+		if err := c.memory(&r, run, Options{RetentionDays: opt.RetentionDays}); err != nil {
+			return Report{}, err
+		}
+		if r.Decision == "rerun" && r.Memory.Outcomes.RetryFailed >= 2 && r.Memory.Outcomes.RetryPassed == 0 {
+			r.Decision = "review"
+			r.Reason = "At least two related retries failed and none passed. Check the dependency before repeating the job."
+		}
+	}
+	r.assess(opt, func() (string, []string) { return c.snippet(r, run) })
+	if r.Inline {
+		r.followUpFlags(opt)
+	} else if r.plan(run, opt) && opt.Apply {
+		r, err = c.apply(r, run, opt.FixBranch)
+		if err != nil {
+			return Report{}, err
+		}
+	}
+	if opt.Remember || opt.History && r.Memory == nil {
 		if err := c.memory(&r, run, opt); err != nil {
 			if r.Action != "none" {
 				return Report{}, fmt.Errorf("GitHub action %s already completed, history update failed: %w", r.Action, err)
@@ -177,7 +214,7 @@ func (c *client) analyze(repo string, run workflowRun, opt Options) (Report, err
 	}
 	switch {
 	case opt.Inline > 0:
-		return c.inline(r, run, opt.Inline)
+		return c.inline(r, run, opt.Inline, opt.AI)
 	case run.Status != "completed":
 		r.Conclusion = run.Status
 		r.Reason = "Wait for the workflow to finish before diagnosing it."
@@ -200,7 +237,7 @@ func (c *client) analyze(repo string, run workflowRun, opt Options) (Report, err
 		case "success", "skipped", "neutral":
 			continue
 		case "failure", "timed_out":
-			findings, err := c.inspect(r.URL, j)
+			findings, err := c.inspect(r.URL, j, opt.AI)
 			if err != nil {
 				return Report{}, err
 			}
@@ -213,10 +250,7 @@ func (c *client) analyze(repo string, run workflowRun, opt Options) (Report, err
 		}
 	}
 	r.decide()
-	if !r.plan(run, opt) || !opt.Apply {
-		return r, nil
-	}
-	return c.apply(r, run, opt.FixBranch)
+	return r, nil
 }
 
 // plan describes exactly what --apply would do without making any writes.
@@ -251,10 +285,28 @@ func (r *Report) plan(run workflowRun, opt Options) bool {
 		}
 	}
 	r.Next = fmt.Sprintf("ci-kit ci-doctor --repo %s --run %d --apply", r.Repo, r.RunID)
+	r.followUpFlags(opt)
 	if opt.FixBranch != "" {
 		r.Next += " --fix-branch '" + strings.ReplaceAll(clean(opt.FixBranch), "'", "'\\''") + "'"
 	}
 	return true
+}
+
+func (r *Report) followUpFlags(opt Options) {
+	if opt.History || opt.Remember {
+		r.Next += " --history"
+	}
+	if opt.AI {
+		r.Next += " --ai"
+		if opt.Source {
+			r.Next += " --source"
+		}
+		for _, flag := range [][2]string{{"--llm", opt.LLM}, {"--jev", opt.Jev}, {"--model", opt.Model}, {"--jev-model", opt.JevModel}} {
+			if flag[1] != "" {
+				r.Next += " " + flag[0] + " " + flag[1]
+			}
+		}
+	}
 }
 
 func (c *client) apply(r Report, run workflowRun, fixBranch string) (Report, error) {
@@ -293,7 +345,7 @@ func (c *client) apply(r Report, run workflowRun, fixBranch string) (Report, err
 	return r, nil
 }
 
-func (c *client) inspect(runURL string, j job) ([]Finding, error) {
+func (c *client) inspect(runURL string, j job, ai bool) ([]Finding, error) {
 	var failed []step
 	for _, s := range j.Steps {
 		if s.Conclusion == "failure" || s.Conclusion == "timed_out" {
@@ -329,7 +381,7 @@ func (c *client) inspect(runURL string, j job) ([]Finding, error) {
 			if c.token != "" {
 				log = strings.ReplaceAll(log, c.token, "***")
 			}
-			f = diagnose(log)
+			f = inspectLog(log, ai)
 			if f.Decision == "rerun" && has(strings.ToLower(j.Name+" "+s.Name), "deploy", "publish", "release", "rollout") {
 				f.Decision = "review"
 				f.Advice = "Verify the release state before repeating a step that may have already changed it."
@@ -342,6 +394,16 @@ func (c *client) inspect(runURL string, j job) ([]Finding, error) {
 		findings = append(findings, f)
 	}
 	return findings, nil
+}
+
+func inspectLog(log string, ai bool) Finding {
+	if !ai {
+		return diagnose(log)
+	}
+	log = maskKeys(log)
+	f := diagnose(log)
+	f.details = details(log, f.Evidence)
+	return f
 }
 
 func missingLogs(err error) bool {

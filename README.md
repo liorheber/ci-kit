@@ -171,6 +171,8 @@ ci-kit ci-doctor --run https://github.com/OWNER/REPO/actions/runs/123 --history 
 ci-kit ci-doctor --log failed-step.log --json
 ```
 
+Enable [model-assisted diagnosis](docs/ci-doctor.md#model-assisted-diagnosis) with `ci-kit init --ci-doctor --ai --remember --retention-days 90 --json`. A Vercel AI Gateway key covers both roles. You can also pair OpenAI or Anthropic with TypeSafe. The LLM suggests a cause, fix and verification step. Jev scores retry safety and the evidence for a code change. Both use related history when enabled. Model calls and age cleanup are opt-in.
+
 The optional `ci-doctor-history` branch records failures, observed retry results and links to later green commits. Omit `--remember` for a read-only watchdog. Set `GITHUB_TOKEN` or `GH_TOKEN` for logs. Reports link to the failed steps and include evidence and next steps. By default the command only reads. With `--apply`, it can retry transient failures once or open a draft fix PR for Go formatting errors. Use `--fix-branch` for a prepared fix. [Decision rules](docs/ci-doctor.md) · [GitHub Actions setup](actions/ci-doctor/README.md)
 
 ## How to generate lint rules
