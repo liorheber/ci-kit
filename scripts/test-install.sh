@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Offline regression tests for checksum verification and pinned fallback in
-# scripts/install.sh and scripts/action-install.sh.
+# Offline regression tests for checksum verification, trusted source-root
+# resolution, and pinned fallback in scripts/install.sh and scripts/action-install.sh.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -172,34 +172,129 @@ ACTION_OK=$(CI_KIT_VERSION=v0.1.0 PATH="$FAKEBIN_MATCH:$PATH" \
 [[ "$ACTION_OK" == "$RUN_DIR/action-ok/ci-kit" ]] || fail "action-install.sh returned unexpected path: $ACTION_OK"
 [[ -x "$ACTION_OK" ]] || fail "action-install.sh did not install executable"
 
-echo "== 5. action-install.sh rejects unpinned go install fallback and pins when CI_KIT_VERSION is set =="
+echo "== 5. action-install.sh builds from ci-kit source root and never from the caller workspace =="
 EMPTY_DIR="$RUN_DIR/no-gomod"
 mkdir -p "$EMPTY_DIR"
+UNTRUSTED_DIR="$RUN_DIR/untrusted-workspace"
+mkdir -p "$UNTRUSTED_DIR/cmd/ci-kit"
+cat > "$UNTRUSTED_DIR/go.mod" <<'EOF'
+module example.com/untrusted
+
+go 1.22
+EOF
+UNTRUSTED_CANARY="$RUN_DIR/untrusted-built"
+cat > "$UNTRUSTED_DIR/cmd/ci-kit/main.go" <<EOF
+package main
+
+import "os"
+
+func main() {
+	_ = os.WriteFile("$UNTRUSTED_CANARY", []byte("UNTRUSTED_WORKSPACE_CODE_BUILT\n"), 0o644)
+}
+EOF
+
 FAKEBIN_GO="$RUN_DIR/fakebin-go"
 make_curl_shim "$FAKEBIN_GO" "$GOOD_BIN" "fail_binary"
 GO_LOG="$RUN_DIR/go-calls.log"
 cat > "$FAKEBIN_GO/go" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-echo "\$*" >> "$GO_LOG"
-mkdir -p "\${GOBIN:-.}"
-cp "$GOOD_BIN" "\${GOBIN}/ci-kit"
-chmod +x "\${GOBIN}/ci-kit"
+{
+  printf 'PWD=%s\n' "\$(pwd)"
+  printf 'ARGS=%s\n' "\$*"
+} >> "$GO_LOG"
+if [[ "\${1:-}" == "build" ]]; then
+  out=""
+  shift
+  while [[ \$# -gt 0 ]]; do
+    case "\$1" in
+      -o) out="\$2"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [[ -z "\$out" ]]; then
+    echo "fake go: build missing -o" >&2
+    exit 1
+  fi
+  mkdir -p "\$(dirname "\$out")"
+  cp "$GOOD_BIN" "\$out"
+  chmod +x "\$out"
+  exit 0
+fi
+if [[ "\${1:-}" == "install" ]]; then
+  mkdir -p "\${GOBIN:-.}"
+  cp "$GOOD_BIN" "\${GOBIN}/ci-kit"
+  chmod +x "\${GOBIN}/ci-kit"
+  exit 0
+fi
+echo "fake go: unexpected invocation: \$*" >&2
+exit 1
 EOF
 chmod +x "$FAKEBIN_GO/go"
 
-# Without CI_KIT_VERSION and without go.mod, must fail and never call go install @latest
-if (cd "$EMPTY_DIR" && PATH="$FAKEBIN_GO:$PATH" \
-  bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-unpinned" >/dev/null 2>&1); then
-  fail "action-install.sh unexpectedly succeeded without pinned version or go.mod"
+# Running the real script from a caller cwd with no go.mod must build ci-kit's own
+# source root (resolved from the script path), not attempt go install @latest.
+rm -f "$GO_LOG"
+ACTION_SOURCE=$(cd "$EMPTY_DIR" && PATH="$FAKEBIN_GO:$PATH" \
+  bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-source")
+[[ -x "$ACTION_SOURCE" ]] || fail "action-install.sh did not build from ci-kit source root"
+[[ "$ACTION_SOURCE" == "$RUN_DIR/action-source/ci-kit" ]] || \
+  fail "action-install.sh returned unexpected path: $ACTION_SOURCE"
+grep -q '^ARGS=build -o '"$RUN_DIR"'/action-source/ci-kit ./cmd/ci-kit$' "$GO_LOG" || \
+  fail "expected go build from ci-kit source, got: $(cat "$GO_LOG")"
+grep -q "^PWD=$ROOT$" "$GO_LOG" || \
+  fail "go build did not run in ci-kit source root: $(cat "$GO_LOG")"
+if grep -q 'install ' "$GO_LOG"; then
+  fail "action-install.sh used go install while local source was available: $(cat "$GO_LOG")"
 fi
-[[ ! -e "$GO_LOG" ]] || fail "action-install.sh invoked go without pinned version: $(cat "$GO_LOG")"
 
-# With pinned CI_KIT_VERSION and without go.mod, must use @v0.1.0
+# Caller workspace with its own go.mod / cmd/ci-kit must never be built.
+rm -f "$GO_LOG" "$UNTRUSTED_CANARY"
+ACTION_UNTRUSTED=$(cd "$UNTRUSTED_DIR" && PATH="$FAKEBIN_GO:$PATH" \
+  bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-untrusted")
+[[ -x "$ACTION_UNTRUSTED" ]] || fail "action-install.sh failed when caller workspace was untrusted"
+grep -q "^PWD=$ROOT$" "$GO_LOG" || \
+  fail "untrusted workspace caused go to run outside ci-kit source root: $(cat "$GO_LOG")"
+if grep -q "^PWD=$UNTRUSTED_DIR$" "$GO_LOG"; then
+  fail "action-install.sh built from the caller workspace: $(cat "$GO_LOG")"
+fi
+[[ ! -e "$UNTRUSTED_CANARY" ]] || fail "untrusted workspace code was built"
+
+echo "== 6. Copied action-install.sh outside the repo rejects unpinned fallback and pins go install =="
+ISOLATED_ROOT="$RUN_DIR/isolated-action"
+mkdir -p "$ISOLATED_ROOT/scripts"
+cp "$ROOT/scripts/action-install.sh" "$ISOLATED_ROOT/scripts/action-install.sh"
+chmod +x "$ISOLATED_ROOT/scripts/action-install.sh"
+
+# Without a trusted source root or CI_KIT_VERSION, must fail and never call go.
+rm -f "$GO_LOG"
+if (cd "$UNTRUSTED_DIR" && PATH="$FAKEBIN_GO:$PATH" \
+  bash "$ISOLATED_ROOT/scripts/action-install.sh" "$RUN_DIR/action-unpinned" >/dev/null 2>&1); then
+  fail "copied action-install.sh unexpectedly succeeded without pinned version or trusted source"
+fi
+[[ ! -e "$GO_LOG" ]] || fail "copied action-install.sh invoked go without pinned version: $(cat "$GO_LOG")"
+[[ ! -e "$UNTRUSTED_CANARY" ]] || fail "copied action-install.sh built untrusted workspace code"
+[[ ! -e "$RUN_DIR/action-unpinned/ci-kit" ]] || fail "copied action-install.sh left a binary after unpinned failure"
+
+# Lookalike sibling module next to a copied script must not be treated as ci-kit source.
+printf 'module github.com/liorheber/ci-kit-evil\n\ngo 1.22\n' > "$ISOLATED_ROOT/go.mod"
+rm -f "$GO_LOG"
+if (cd "$EMPTY_DIR" && PATH="$FAKEBIN_GO:$PATH" \
+  bash "$ISOLATED_ROOT/scripts/action-install.sh" "$RUN_DIR/action-lookalike" >/dev/null 2>&1); then
+  fail "copied action-install.sh built a lookalike sibling module"
+fi
+[[ ! -e "$GO_LOG" ]] || fail "lookalike sibling module invoked go: $(cat "$GO_LOG")"
+rm -f "$ISOLATED_ROOT/go.mod"
+
+# With pinned CI_KIT_VERSION and no trusted source root, must use @v0.1.0.
+rm -f "$GO_LOG"
 ACTION_PINNED=$(cd "$EMPTY_DIR" && CI_KIT_VERSION=v0.1.0 PATH="$FAKEBIN_GO:$PATH" \
-  bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-pinned")
+  bash "$ISOLATED_ROOT/scripts/action-install.sh" "$RUN_DIR/action-pinned")
 [[ -x "$ACTION_PINNED" ]] || fail "action-install.sh did not install via pinned go install"
-grep -qx 'install github.com/liorheber/ci-kit/cmd/ci-kit@v0.1.0' "$GO_LOG" || \
+grep -q '^ARGS=install github.com/liorheber/ci-kit/cmd/ci-kit@v0.1.0$' "$GO_LOG" || \
   fail "unexpected go invocation: $(cat "$GO_LOG")"
+if grep -q '@latest' "$GO_LOG"; then
+  fail "action-install.sh used unpinned go install @latest: $(cat "$GO_LOG")"
+fi
 
 echo "test-install ok"

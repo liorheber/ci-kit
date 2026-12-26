@@ -219,6 +219,12 @@ func Parse(raw []byte) (File, error) {
 			return File{}, fmt.Errorf("jev.provider must be typesafe, vercel, or custom")
 		}
 	}
+	if trimmed := strings.TrimSpace(cfg.Jev.BaseURL); trimmed != "" {
+		canonical := strings.TrimRight(strings.ToLower(trimmed), "/")
+		if canonical != "https://api.typesafe.ai" {
+			return File{}, fmt.Errorf("jev.base_url is not allowed in repository config; use --base-url or JEV_BASE_URL instead")
+		}
+	}
 	return cfg, nil
 }
 
@@ -325,8 +331,7 @@ func Default() File {
 	return File{
 		Version: 1,
 		Jev: JevConfig{
-			BaseURL: "https://api.typesafe.ai",
-			Model:   "jev-latest",
+			Model: "jev-latest",
 		},
 	}
 }

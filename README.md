@@ -13,7 +13,7 @@ Buy tools that need durable state: production error tracking, long-lived visual 
 ## 10-second start
 
 ```bash
-go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
+curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
 ci-kit init
 ci-kit jev-lint --base origin/main
 ci-kit pr-brief --base origin/main
@@ -21,19 +21,32 @@ ci-kit pr-brief --base origin/main
 
 ## Install
 
-**Go**
-
-```bash
-go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
-```
-
-**Release binary**
+**Release binary** (recommended; no Go toolchain required)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
 ```
 
-Linux and macOS, amd64 and arm64. `visual-diff` screenshots with system Chrome or Chromium. If the browser is missing, the command exits with an install hint.
+Linux and macOS, amd64 and arm64. Prebuilt single binary. `visual-diff` screenshots with system Chrome or Chromium. If the browser is missing, the command exits with an install hint.
+
+**GitHub Action**
+
+```yaml
+- uses: liorheber/ci-kit@v0
+  with:
+    command: jev-lint
+    github-token: ${{ github.token }}
+```
+
+**Agent `SKILL.md`**
+
+Agents: read [`skills/ci-kit/SKILL.md`](skills/ci-kit/SKILL.md). Prefer `--json` and `ci-kit schema <command>` before parsing.
+
+**From source**
+
+```bash
+go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
+```
 
 ## Commands
 
@@ -61,7 +74,7 @@ ci-kit visual-diff --all --base-dir storybook-base --head-dir storybook-head
 ci-kit visual-diff --json --dry-run --base origin/main
 ```
 
-`--dry-run` reports selected stories without launching Chrome. `--base-png` / `--head-png` diffs two PNGs directly.
+`--dry-run` reports selected stories without launching Chrome, even when UI files changed and no Storybook index is present. `--base-png` / `--head-png` diffs two PNGs directly. `--help` prints command flags and exits 0.
 
 ### jev-lint
 
@@ -107,7 +120,7 @@ If `AI_GATEWAY_API_KEY` is set, `jev-lint` auto-selects the Vercel provider. If 
 ci-kit jev-lint --provider custom --base-url https://eval.examplecorp.com --api-key-env EVAL_API_KEY
 ```
 
-`--base-url` may point at `/v1/systemone` (TypeSafe format) or `/v1/evaluate` (Gateway format).
+`--base-url` may point at `/v1/systemone` (TypeSafe format) or `/v1/evaluate` (Gateway format). Repository `.ci-kit.yml` cannot redirect `jev.base_url`; use `--base-url` or `JEV_BASE_URL`.
 
 ### Weighted multi-question rules
 

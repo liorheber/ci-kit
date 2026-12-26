@@ -3,17 +3,13 @@ export const SITE = "https://ci-kit.com";
 export const SUPPORT = "https://buymeacoffee.com/liorheber";
 
 export const INSTALL = {
-  go: `go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
-ci-kit init
-ci-kit jev-lint --base origin/main
-ci-kit pr-brief --base origin/main`,
   curl: `curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
 ci-kit version`,
-  action: `- uses: liorheber/ci-kit/actions/jev-lint@v0.2.0
+  action: `- uses: liorheber/ci-kit@v0
   with:
-    github-token: \${{ github.token }}
-    api-key: \${{ secrets.JEV_API_KEY }}`,
-  skill: `Install: go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
+    command: jev-lint
+    github-token: \${{ github.token }}`,
+  skill: `Install: curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
 
 Always pass --json. Read ci-kit schema <command> before parsing.
 
@@ -22,9 +18,18 @@ Always pass --json. Read ci-kit schema <command> before parsing.
 3. ci-kit visual-diff --json --dry-run --base origin/main
 
 Exit codes: 0 pass, 1 findings, 2 error.`,
+  go: `go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
+ci-kit init
+ci-kit jev-lint --base origin/main
+ci-kit pr-brief --base origin/main`,
 } as const;
 
 export const QUICKSTART = {
+  curl: `curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
+ci-kit init
+ci-kit jev-lint --base origin/main
+ci-kit pr-brief --markdown --base origin/main
+ci-kit visual-diff --json --dry-run --base origin/main`,
   actions: `name: PR checks
 on:
   pull_request:
@@ -40,30 +45,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/pr-brief@v0.2.0
+      - uses: liorheber/ci-kit@v0
         with:
+          command: pr-brief
           github-token: \${{ github.token }}
-      - uses: liorheber/ci-kit/actions/jev-lint@v0.2.0
+      - uses: liorheber/ci-kit@v0
         with:
-          github-token: \${{ github.token }}
-        env:
-          AI_GATEWAY_API_KEY: \${{ secrets.AI_GATEWAY_API_KEY }}`,
-  cli: `go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
-ci-kit init
-ci-kit jev-lint --base origin/main
-ci-kit pr-brief --markdown --base origin/main
-ci-kit visual-diff --json --dry-run --base origin/main`,
+          command: jev-lint
+          github-token: \${{ github.token }}`,
   skill: `# skills/ci-kit/SKILL.md
 name: ci-kit
 description: Run ci-kit visual-diff, jev-lint, and pr-brief with --json.
 
-Install: go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
+Install: curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
 
 Always pass --json. Read ci-kit schema <command> before parsing.
 
 1. ci-kit pr-brief --json --base origin/main
 2. ci-kit jev-lint --json --base origin/main
 3. ci-kit visual-diff --json --dry-run --base origin/main`,
+  go: `go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
+ci-kit init
+ci-kit jev-lint --base origin/main
+ci-kit pr-brief --markdown --base origin/main
+ci-kit visual-diff --json --dry-run --base origin/main`,
 } as const;
 
 export const STORY_CATALOG = [

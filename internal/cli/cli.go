@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/liorheber/ci-kit/internal/exitcode"
@@ -20,33 +22,123 @@ import (
 	"github.com/liorheber/ci-kit/internal/visualdiff"
 )
 
+type globalFlags struct {
+	jsonOut bool
+	jsonSet bool
+	cwd     string
+}
+
 func Run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
+	global, rest, err := parseGlobalFlags(args)
+	if err != nil {
+		return fail(stderr, wantsJSON(global.jsonOut, args), "ci-kit", err)
+	}
+	if len(rest) == 0 {
+		if global.jsonOut {
+			return fail(stderr, true, "ci-kit", fmt.Errorf("missing command"))
+		}
 		fmt.Fprint(stderr, usage())
 		return exitcode.Error
 	}
-	cmd := args[0]
-	rest := args[1:]
+	cmd := rest[0]
+	cmdArgs := rest[1:]
 	switch cmd {
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage())
 		return exitcode.OK
 	case "version", "--version", "-v":
-		return runVersion(rest, stdout, stderr)
+		return runVersion(cmdArgs, global, stdout, stderr)
 	case "schema":
-		return runSchema(rest, stdout, stderr)
+		return runSchema(cmdArgs, global, stdout, stderr)
 	case "init":
-		return runInit(rest, stdout, stderr)
+		return runInit(cmdArgs, global, stdout, stderr)
 	case "visual-diff":
-		return runVisualDiff(rest, stdout, stderr)
+		return runVisualDiff(cmdArgs, global, stdout, stderr)
 	case "jev-lint":
-		return runJevLint(rest, stdout, stderr)
+		return runJevLint(cmdArgs, global, stdout, stderr)
 	case "pr-brief":
-		return runPRBrief(rest, stdout, stderr)
+		return runPRBrief(cmdArgs, global, stdout, stderr)
 	default:
+		if wantsJSON(global.jsonOut, rest) {
+			return fail(stderr, true, "ci-kit", fmt.Errorf("unknown command %q", cmd))
+		}
 		fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usage())
 		return exitcode.Error
 	}
+}
+
+func parseGlobalFlags(args []string) (globalFlags, []string, error) {
+	global := globalFlags{cwd: "."}
+	i := 0
+	for i < len(args) {
+		arg := args[i]
+		switch {
+		case arg == "--json" || arg == "-json":
+			global.jsonOut = true
+			global.jsonSet = true
+			i++
+		case strings.HasPrefix(arg, "--json=") || strings.HasPrefix(arg, "-json="):
+			val := arg[strings.IndexByte(arg, '=')+1:]
+			b, err := strconv.ParseBool(val)
+			if err != nil {
+				return global, nil, fmt.Errorf("invalid boolean value %q for -json: %w", val, err)
+			}
+			global.jsonOut = b
+			global.jsonSet = true
+			i++
+		case arg == "--cwd" || arg == "-cwd":
+			if i+1 >= len(args) {
+				return global, nil, fmt.Errorf("flag needs an argument: %s", arg)
+			}
+			global.cwd = args[i+1]
+			i += 2
+		case strings.HasPrefix(arg, "--cwd=") || strings.HasPrefix(arg, "-cwd="):
+			global.cwd = arg[strings.IndexByte(arg, '=')+1:]
+			i++
+		default:
+			return global, args[i:], nil
+		}
+	}
+	return global, nil, nil
+}
+
+func parseFlags(fs *flag.FlagSet, args []string, stdout, stderr io.Writer, jsonOut *bool) (int, bool) {
+	fs.SetOutput(io.Discard)
+	err := fs.Parse(args)
+	if err == nil {
+		return exitcode.OK, true
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		fs.SetOutput(stdout)
+		fs.Usage()
+		return exitcode.OK, false
+	}
+	wantJSON := false
+	if jsonOut != nil {
+		wantJSON = *jsonOut
+	}
+	wantJSON = wantsJSON(wantJSON, args)
+	return fail(stderr, wantJSON, fs.Name(), err), false
+}
+
+func wantsJSON(defaultJSON bool, args []string) bool {
+	want := defaultJSON
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--json" || arg == "-json" {
+			want = true
+			continue
+		}
+		if strings.HasPrefix(arg, "--json=") || strings.HasPrefix(arg, "-json=") {
+			val := arg[strings.IndexByte(arg, '=')+1:]
+			if b, err := strconv.ParseBool(val); err == nil {
+				want = b
+			}
+		}
+	}
+	return want
 }
 
 func usage() string {
@@ -76,12 +168,11 @@ Run ci-kit <command> --help for command flags.
 `
 }
 
-func runVersion(args []string, stdout, stderr io.Writer) int {
+func runVersion(args []string, global globalFlags, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("version", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	jsonOut := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
-		return exitcode.Error
+	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
+	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
+		return code
 	}
 	info := version.Current()
 	if *jsonOut {
@@ -92,35 +183,35 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	return exitcode.OK
 }
 
-func runSchema(args []string, stdout, stderr io.Writer) int {
+func runSchema(args []string, global globalFlags, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("schema", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	jsonOut := fs.Bool("json", true, "print JSON")
-	if err := fs.Parse(args); err != nil {
-		return exitcode.Error
+	defaultJSON := true
+	if global.jsonSet {
+		defaultJSON = global.jsonOut
 	}
-	_ = jsonOut
+	jsonOut := fs.Bool("json", defaultJSON, "print JSON")
+	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
+		return code
+	}
 	command := ""
 	if fs.NArg() > 0 {
 		command = fs.Arg(0)
 	}
 	payload, err := schema.For(command)
 	if err != nil {
-		fmt.Fprintln(stderr, err.Error())
-		return exitcode.Error
+		return fail(stderr, *jsonOut, "schema", err)
 	}
 	fmt.Fprint(stdout, schema.MustJSON(payload))
 	return exitcode.OK
 }
 
-func runInit(args []string, stdout, stderr io.Writer) int {
+func runInit(args []string, global globalFlags, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	jsonOut := fs.Bool("json", false, "print JSON")
-	cwd := fs.String("cwd", ".", "working directory")
+	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
+	cwd := fs.String("cwd", global.cwd, "working directory")
 	force := fs.Bool("force", false, "overwrite existing files")
-	if err := fs.Parse(args); err != nil {
-		return exitcode.Error
+	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
+		return code
 	}
 	result, err := initcmd.Run(initcmd.Options{Cwd: *cwd, Force: *force})
 	if err != nil {
@@ -131,18 +222,17 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	} else {
 		fmt.Fprint(stdout, initcmd.Human(result))
 	}
-	if result.Error != "" && len(result.Wrote) == 0 {
-		return exitcode.Findings
+	if !result.OK {
+		return exitcode.Error
 	}
 	return exitcode.OK
 }
 
-func runVisualDiff(args []string, stdout, stderr io.Writer) int {
+func runVisualDiff(args []string, global globalFlags, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("visual-diff", flag.ContinueOnError)
-	fs.SetOutput(stderr)
 	opt := visualdiff.Options{FailOnDiff: true, FailOnNoTargets: true, WaitMS: 150}
-	jsonOut := fs.Bool("json", false, "print JSON")
-	cwd := fs.String("cwd", ".", "working directory")
+	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
+	cwd := fs.String("cwd", global.cwd, "working directory")
 	fs.StringVar(&opt.Base, "base", "origin/main", "base git ref")
 	fs.StringVar(&opt.Head, "head", "HEAD", "head git ref")
 	fs.BoolVar(&opt.All, "all", false, "capture every story, skip change scoping")
@@ -171,8 +261,8 @@ func runVisualDiff(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opt.ChromePath, "chrome-path", "", "Chrome or Chromium executable")
 	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
 	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
-	if err := fs.Parse(args); err != nil {
-		return exitcode.Error
+	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
+		return code
 	}
 	opt.Cwd = *cwd
 	opt.JSON = *jsonOut
@@ -193,6 +283,9 @@ func runVisualDiff(args []string, stdout, stderr io.Writer) int {
 	} else {
 		printVisual(stdout, report)
 	}
+	if report.Errors > 0 {
+		return exitcode.Error
+	}
 	if report.Error != "" && len(report.Results) == 0 {
 		return exitcode.Findings
 	}
@@ -202,12 +295,11 @@ func runVisualDiff(args []string, stdout, stderr io.Writer) int {
 	return exitcode.OK
 }
 
-func runJevLint(args []string, stdout, stderr io.Writer) int {
+func runJevLint(args []string, global globalFlags, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("jev-lint", flag.ContinueOnError)
-	fs.SetOutput(stderr)
 	opt := jevlint.Options{}
-	jsonOut := fs.Bool("json", false, "print JSON")
-	cwd := fs.String("cwd", ".", "working directory")
+	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
+	cwd := fs.String("cwd", global.cwd, "working directory")
 	fs.StringVar(&opt.Base, "base", "origin/main", "base git ref")
 	fs.StringVar(&opt.Head, "head", "HEAD", "head git ref")
 	fs.StringVar(&opt.ConfigPath, "config", "", "rules YAML path")
@@ -221,8 +313,8 @@ func runJevLint(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
 	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
 	annotate := fs.Bool("annotate", os.Getenv("GITHUB_ACTIONS") == "true", "emit GitHub Actions annotations")
-	if err := fs.Parse(args); err != nil {
-		return exitcode.Error
+	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
+		return code
 	}
 	opt.Cwd = *cwd
 	opt.JSON = *jsonOut
@@ -252,21 +344,20 @@ func runJevLint(args []string, stdout, stderr io.Writer) int {
 	return exitcode.OK
 }
 
-func runPRBrief(args []string, stdout, stderr io.Writer) int {
+func runPRBrief(args []string, global globalFlags, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("pr-brief", flag.ContinueOnError)
-	fs.SetOutput(stderr)
 	opt := prbrief.Options{}
-	jsonOut := fs.Bool("json", false, "print JSON")
+	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
 	markdown := fs.Bool("markdown", false, "print Markdown only")
-	cwd := fs.String("cwd", ".", "working directory")
+	cwd := fs.String("cwd", global.cwd, "working directory")
 	fs.StringVar(&opt.Base, "base", "origin/main", "base git ref")
 	fs.StringVar(&opt.Head, "head", "HEAD", "head git ref")
 	fs.StringVar(&opt.Title, "title", "", "override pull request title")
 	fs.StringVar(&opt.Body, "body", "", "override pull request body")
 	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
 	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
-	if err := fs.Parse(args); err != nil {
-		return exitcode.Error
+	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
+		return code
 	}
 	opt.Cwd = *cwd
 	opt.JSON = *jsonOut
