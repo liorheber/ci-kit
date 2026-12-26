@@ -57,7 +57,7 @@ func For(command string) (any, error) {
 	}
 	schema, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use visual-diff, lint (alias jev-lint), pr-brief, ci-doctor, init, version, or schema", command)
+		return nil, fmt.Errorf("unknown command %q; use visual-diff, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
 	}
 	return schema, nil
 }
@@ -70,6 +70,24 @@ func All() map[string]CommandSchema {
 	}
 	review := Field{Name: "analysis", Type: "object", Doc: "optional advisory review, llm and decision providers, review_score (0–1), advice (focus, rationale, verification), skipped reason or provider errors"}
 	return map[string]CommandSchema{
+		"release": {
+			Command: "release", Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/release.md", Example: "ci-kit release --json --check",
+			ExitCodes: map[string]string{"0": "preview or requested checks passed", "1": "--check or --draft blocked or empty", "2": "invalid configuration, Git or GitHub error"},
+			Fields: []Field{
+				{"command", "string", "release"}, {"ok", "boolean", "exit status success, see quality.ready for release readiness"},
+				{"scope", "object", "base and head commit IDs, since ref, optional repo and PR"},
+				{"audience", "string", "developers, customers or internal"}, {"tag", "string", "optional proposed version"},
+				{"changes", "object[]", "one per first-parent commit or PR, including excluded changes, labels, note, source and migration"},
+				{"changes[].evidence", "object[]", "path, line, sha and detail. Removed options point to the parent"},
+				{"entries", "object[]", "section, text and all contributing commit IDs in sources"},
+				{"quality", "object", "ready, included, breaking, reverted, documented, with_evidence and blockers"},
+				{"quality.blockers", "object[]", "sha, reason and fix. No notes also sets ready=false"},
+				{"notes", "string", "release copy in Markdown. Inspect quality.ready before using"},
+				{"analysis", "object", "optional model status and results by SHA, including proposed notes, scores and rejections"},
+				{"memory", "object", "optional retained history and audience-specific corrections"},
+				{"actions", "string[]", "completed GitHub operations"}, {"draft_url", "string", "optional GitHub draft URL"},
+			},
+		},
 		"visual-diff": {
 			Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/visual-diff.md", Example: "ci-kit visual-diff --json --dry-run --base origin/main",
 			Command:   "visual-diff",

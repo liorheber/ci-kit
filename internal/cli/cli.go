@@ -80,6 +80,8 @@ func newCommand(name string, global globalFlags) commandSpec {
 		return newLint(name, global)
 	case "pr-brief":
 		return newPRBrief(global)
+	case "release":
+		return newRelease(global)
 	case "ci-doctor":
 		return newCIDoctor(global)
 	default:
@@ -162,7 +164,7 @@ func wantsJSON(defaultJSON bool, args []string) bool {
 }
 
 func usage() string {
-	return `ci-kit — CI tools for visual diffs, policy checks, PR briefs, and GitHub Actions diagnosis
+	return `ci-kit — CI tools for visual diffs, policy checks, PR briefs, release notes and CI diagnosis
 
 Usage:
   ci-kit <command> [flags]
@@ -171,6 +173,7 @@ Commands:
   visual-diff   Locate changed regions in affected stories or a PNG pair
   lint          Check changed lines and explain policy decisions (alias jev-lint)
   pr-brief      Prioritize changed lines, affected callers and test gaps
+  release       Prepare release notes, check migrations and manage drafts
   ci-doctor     Diagnose failed GitHub Actions jobs and propose a rerun or fix
   init          Scaffold .ci-kit.yml and a GitHub Actions workflow
   schema        Print the JSON output schema for a command

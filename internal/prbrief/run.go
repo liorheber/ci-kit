@@ -47,7 +47,7 @@ func Run(opt Options) (Report, error) {
 	}
 	report := Report{Command: "pr-brief", OK: true}
 
-	repo, err := repository(opt.Cwd, opt.Repo)
+	repo, err := githubx.Repository(opt.Cwd, opt.Repo)
 	if err != nil {
 		return report, err
 	}
