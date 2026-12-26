@@ -107,3 +107,202 @@ func mustWrite(t *testing.T, path, body string) {
 		t.Fatal(err)
 	}
 }
+
+func TestClassifyChange(t *testing.T) {
+	tests := []struct {
+		name string
+		in   Input
+		want string
+	}{
+		{
+			name: "conventional feat",
+			in:   Input{Title: "feat(auth): add oauth"},
+			want: "feature",
+		},
+		{
+			name: "conventional breaking feat",
+			in:   Input{Title: "feat!: drop v1"},
+			want: "feature",
+		},
+		{
+			name: "conventional fix",
+			in:   Input{Title: "fix: handle nil pointer"},
+			want: "bugfix",
+		},
+		{
+			name: "conventional bug",
+			in:   Input{Title: "bug(ui): align button"},
+			want: "bugfix",
+		},
+		{
+			name: "conventional refactor",
+			in:   Input{Title: "refactor: simplify parser"},
+			want: "refactor",
+		},
+		{
+			name: "conventional docs",
+			in:   Input{Title: "docs: update README"},
+			want: "docs",
+		},
+		{
+			name: "conventional ci",
+			in:   Input{Title: "ci: bump go version"},
+			want: "infra",
+		},
+		{
+			name: "conventional chore",
+			in:   Input{Title: "chore(deps): update yaml"},
+			want: "infra",
+		},
+		{
+			name: "conventional build",
+			in:   Input{Title: "build: cross-compile arm64"},
+			want: "infra",
+		},
+		{
+			name: "conventional fallthrough perf with keyword",
+			in:   Input{Title: "perf: refactor hot loop"},
+			want: "refactor",
+		},
+		{
+			name: "keyword migration in label",
+			in:   Input{Title: "Update users table", Labels: []string{"migration"}},
+			want: "migration",
+		},
+		{
+			name: "keyword fix in commit subject",
+			in:   Input{Title: "Session handling", Commits: []Commit{{Subject: "fix race condition"}}},
+			want: "bugfix",
+		},
+		{
+			name: "keyword bug in title",
+			in:   Input{Title: "Address login bug"},
+			want: "bugfix",
+		},
+		{
+			name: "keyword refactor in title",
+			in:   Input{Title: "Refactor config loader"},
+			want: "refactor",
+		},
+		{
+			name: "keyword doc in label",
+			in:   Input{Title: "Clarify guide", Labels: []string{"documentation"}},
+			want: "docs",
+		},
+		{
+			name: "files migration fallback",
+			in:   Input{Title: "Add users column", Files: []gitx.ChangedFile{{Path: "db/migrations/002_users.sql"}}},
+			want: "migration",
+		},
+		{
+			name: "files schema fallback",
+			in:   Input{Title: "Add index", Files: []gitx.ChangedFile{{Path: "prisma/schema.prisma"}}},
+			want: "migration",
+		},
+		{
+			name: "files ci only fallback",
+			in:   Input{Title: "Adjust workflow", Files: []gitx.ChangedFile{{Path: ".github/workflows/ci.yml"}}},
+			want: "infra",
+		},
+		{
+			name: "files ci with code falls through to feature",
+			in: Input{
+				Title: "Adjust workflow and handler",
+				Files: []gitx.ChangedFile{
+					{Path: ".github/workflows/ci.yml"},
+					{Path: "internal/app/server.go"},
+				},
+			},
+			want: "feature",
+		},
+		{
+			name: "files docs only fallback",
+			in:   Input{Title: "Update notes", Files: []gitx.ChangedFile{{Path: "README.md"}}},
+			want: "docs",
+		},
+		{
+			name: "files tests only fallback",
+			in:   Input{Title: "Strengthen assertions", Files: []gitx.ChangedFile{{Path: "internal/app/server_test.go"}}},
+			want: "refactor",
+		},
+		{
+			name: "default feature fallback",
+			in:   Input{Title: "Add dark mode", Files: []gitx.ChangedFile{{Path: "src/ui/Theme.tsx"}}},
+			want: "feature",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classifyChange(tc.in); got != tc.want {
+				t.Fatalf("classifyChange(%+v) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReferencesSymbol(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		stem string
+		want bool
+	}{
+		{
+			name: "double quoted",
+			src:  `import "example/session"`,
+			stem: "session",
+			want: true,
+		},
+		{
+			name: "single quoted",
+			src:  `const mod = require('session')`,
+			stem: "session",
+			want: true,
+		},
+		{
+			name: "path segment",
+			src:  `import x from "./auth/session"`,
+			stem: "session",
+			want: true,
+		},
+		{
+			name: "exported member access",
+			src:  `func handle() { auth.Session() }`,
+			stem: "session",
+			want: true,
+		},
+		{
+			name: "jsx component tag",
+			src:  `export const Page = () => <Button primary />;`,
+			stem: "button",
+			want: true,
+		},
+		{
+			name: "exported function call",
+			src:  `result := Render(brief)`,
+			stem: "render",
+			want: true,
+		},
+		{
+			name: "empty stem does not match unrelated",
+			src:  `package main`,
+			stem: "",
+			want: false,
+		},
+		{
+			name: "unrelated source",
+			src:  `package main; func helper() {}`,
+			stem: "session",
+			want: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := referencesSymbol(tc.src, tc.stem); got != tc.want {
+				t.Fatalf("referencesSymbol(%q, %q) = %v, want %v", tc.src, tc.stem, got, tc.want)
+			}
+		})
+	}
+}

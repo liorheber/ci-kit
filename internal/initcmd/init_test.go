@@ -79,3 +79,45 @@ func TestInitDetectsStackPresets(t *testing.T) {
 		}
 	}
 }
+
+func TestHumanOutput(t *testing.T) {
+	okOut := Human(Result{
+		OK:      true,
+		Command: "init",
+		Presets: []string{"go", "security"},
+		Wrote:   []string{".ci-kit.yml", ".github/workflows/ci-kit.yml"},
+	})
+	for _, want := range []string{
+		"ci-kit init\n",
+		"  presets go, security\n",
+		"  wrote .ci-kit.yml\n",
+		"  wrote .github/workflows/ci-kit.yml\n",
+		"Next: edit .ci-kit.yml, then run ci-kit jev-lint or ci-kit pr-brief.\n",
+	} {
+		if !strings.Contains(okOut, want) {
+			t.Fatalf("Human(ok) missing %q:\n%s", want, okOut)
+		}
+	}
+
+	errOut := Human(Result{
+		OK:      false,
+		Command: "init",
+		Skipped: []string{".ci-kit.yml"},
+		Error:   "files already exist; pass --force to overwrite",
+	})
+	for _, want := range []string{
+		"ci-kit init\n",
+		"  skipped .ci-kit.yml (already exists)\n",
+		"files already exist; pass --force to overwrite\n",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Fatalf("Human(err) missing %q:\n%s", want, errOut)
+		}
+	}
+	if strings.Contains(errOut, "  presets ") {
+		t.Fatalf("Human(err) should omit presets line when empty:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "Next:") {
+		t.Fatalf("Human(err) should omit Next hint on error:\n%s", errOut)
+	}
+}

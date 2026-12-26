@@ -1,9 +1,13 @@
 package githubx
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -48,8 +52,140 @@ func TestReadPullRequestAndHelpers(t *testing.T) {
 	if err != nil || string(raw) != "errors=1\n" {
 		t.Fatalf("output=%q err=%v", raw, err)
 	}
-	if MaybeComment("jev-lint", "body", "") != "skipped" && ReadPullRequest() == nil {
-		t.Fatal("unexpected")
+
+	type reqRecord struct {
+		method      string
+		path        string
+		rawQuery    string
+		auth        string
+		accept      string
+		apiVersion  string
+		userAgent   string
+		contentType string
+		body        string
+	}
+	var (
+		mu       sync.Mutex
+		mode     = "post"
+		requests []reqRecord
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		curMode := mode
+		rec := reqRecord{
+			method:      r.Method,
+			path:        r.URL.Path,
+			rawQuery:    r.URL.RawQuery,
+			auth:        r.Header.Get("Authorization"),
+			accept:      r.Header.Get("Accept"),
+			apiVersion:  r.Header.Get("X-GitHub-Api-Version"),
+			userAgent:   r.Header.Get("User-Agent"),
+			contentType: r.Header.Get("Content-Type"),
+		}
+		if r.Method == http.MethodPost || r.Method == http.MethodPatch {
+			var payload struct {
+				Body string `json:"body"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			rec.body = payload.Body
+		}
+		requests = append(requests, rec)
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/liorheber/ci-kit/issues/12/comments":
+			switch curMode {
+			case "post":
+				_, _ = w.Write([]byte(`[]`))
+			case "update":
+				_, _ = w.Write([]byte(`[{"id": 55, "user": {"login": "github-actions[bot]", "type": "Bot"}, "body": "<!-- ci-kit:jev-lint -->\nold"}]`))
+			case "forbidden":
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message": "forbidden"}`))
+			case "error":
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"message": "boom"}`))
+			}
+		case r.Method == http.MethodGet && r.URL.Path == "/user":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message": "Resource not accessible by integration"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/liorheber/ci-kit/issues/12/comments":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id": 55}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/liorheber/ci-kit/issues/comments/55":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id": 55}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// Include a trailing slash to verify GITHUB_API_URL normalization.
+	t.Setenv("GITHUB_API_URL", srv.URL+"/")
+
+	stickyBody := WrapSticky("jev-lint", "body")
+
+	// 1. Posted (no existing sticky comment)
+	if got := MaybeComment("jev-lint", stickyBody, ""); got != "posted" {
+		t.Fatalf("MaybeComment(post) = %q, want %q", got, "posted")
+	}
+	mu.Lock()
+	if len(requests) != 2 {
+		t.Fatalf("post requests = %d, want 2", len(requests))
+	}
+	if requests[0].method != http.MethodGet || requests[0].path != "/repos/liorheber/ci-kit/issues/12/comments" || requests[0].rawQuery != "per_page=100" {
+		t.Fatalf("unexpected list request: %+v", requests[0])
+	}
+	if requests[1].method != http.MethodPost || requests[1].path != "/repos/liorheber/ci-kit/issues/12/comments" || requests[1].body != stickyBody {
+		t.Fatalf("unexpected post request: %+v", requests[1])
+	}
+	for i, req := range requests {
+		if req.auth != "Bearer tok" || req.accept != "application/vnd.github+json" || req.apiVersion != "2022-11-28" || req.userAgent != "ci-kit" {
+			t.Fatalf("request %d missing expected headers: %+v", i, req)
+		}
+	}
+	if requests[1].contentType != "application/json" {
+		t.Fatalf("post content-type = %q, want application/json", requests[1].contentType)
+	}
+
+	// 2. Updated (existing bot sticky comment)
+	requests = nil
+	mode = "update"
+	mu.Unlock()
+
+	if got := MaybeComment("jev-lint", stickyBody, ""); got != "updated" {
+		t.Fatalf("MaybeComment(update) = %q, want %q", got, "updated")
+	}
+	mu.Lock()
+	if len(requests) != 3 {
+		t.Fatalf("update requests = %d, want 3", len(requests))
+	}
+	if requests[1].method != http.MethodGet || requests[1].path != "/user" {
+		t.Fatalf("expected GET /user, got %+v", requests[1])
+	}
+	if requests[2].method != http.MethodPatch || requests[2].path != "/repos/liorheber/ci-kit/issues/comments/55" || requests[2].contentType != "application/json" || requests[2].body != stickyBody {
+		t.Fatalf("unexpected patch request: %+v", requests[2])
+	}
+
+	// 3. Skipped on 403
+	requests = nil
+	mode = "forbidden"
+	mu.Unlock()
+
+	if got := MaybeComment("jev-lint", stickyBody, ""); got != "skipped" {
+		t.Fatalf("MaybeComment(forbidden) = %q, want %q", got, "skipped")
+	}
+
+	// 4. Error on 500
+	mu.Lock()
+	requests = nil
+	mode = "error"
+	mu.Unlock()
+
+	if got := MaybeComment("jev-lint", stickyBody, ""); !strings.HasPrefix(got, "error: list comments: HTTP 500:") {
+		t.Fatalf("MaybeComment(error) = %q, want HTTP 500 error prefix", got)
 	}
 }
 
