@@ -23,3 +23,10 @@ func TestHelpersAndComments(t *testing.T) {
 		t.Fatal("go imports")
 	}
 }
+
+func TestGoImportLocationUsesPhysicalLine(t *testing.T) {
+	refs := Extract("main.go", "package main\n//line other.go:200\nimport a \"example.com/lib\"\n")
+	if len(refs) != 1 || refs[0].Line != 3 {
+		t.Fatalf("physical import location: %+v", refs)
+	}
+}

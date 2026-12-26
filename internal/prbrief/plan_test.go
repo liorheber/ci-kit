@@ -208,3 +208,38 @@ func TestAssertionsIgnoreQuotedAndCommentedExamples(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestCommittedAliasConfigAndImports(t *testing.T) {
+	opt := fixture(t, map[string]string{
+		"jsconfig.json": `{"extends":"./config/base"}`,
+		"config/base.json": `{
+			// Root is relative to this inherited configuration.
+			"compilerOptions":{"baseUrl":"../src","paths":{"cost":["billing/calc.ts"],"@lib/*":["billing/*"]}}
+		}`,
+		"src/billing/calc.ts": "export const total = n => n\n",
+		"src/cart.ts":         "import {\n total,\n} from 'cost'\n",
+		"tests/cart.spec.ts":  "import {total} from '@lib/calc'\nexpect(total(3)).toBe(3)\n",
+	}, map[string]string{
+		"src/billing/calc.ts": "export const total = n => n + 1\n",
+	})
+	// Neither the current checkout nor untracked tsconfig.json should replace
+	// the selected revision's jsconfig or its inherited alias rules.
+	write(t, opt.Cwd, "config/base.json", "{}")
+	write(t, opt.Cwd, "src/cart.ts", "// dirty checkout")
+	git(t, opt.Cwd, "add", ".")
+	git(t, opt.Cwd, "commit", "-m", "unrelated ref")
+	write(t, opt.Cwd, "tsconfig.json", "{}")
+	opt.Base, opt.Head = "HEAD~2", "HEAD~"
+	report, err := Run(opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := report.Brief
+	if len(b.ReviewPlan) != 1 || b.BlastRadius.ImporterCount != 2 {
+		t.Fatalf("plan=%+v importers=%v", b.ReviewPlan, b.BlastRadius.Importers)
+	}
+	item := b.ReviewPlan[0]
+	if len(item.Callers) != 1 || item.Callers[0].Path != "src/cart.ts" || item.Callers[0].Line != 1 || len(item.Tests) != 1 || item.Tests[0].Assertion != "total(3) → 3" || item.TestStatus != "unchanged" {
+		t.Fatalf("alias refs=%+v", item)
+	}
+}

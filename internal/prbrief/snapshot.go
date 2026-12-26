@@ -3,8 +3,7 @@ package prbrief
 import (
 	"bytes"
 	"fmt"
-	"go/parser"
-	"go/token"
+	"io/fs"
 	"os/exec"
 	"path"
 	"sort"
@@ -17,18 +16,21 @@ import (
 
 // Use the selected commit, even with a dirty worktree or a detached CI merge.
 // Only regular blobs are read. Feeding object IDs to cat-file avoids interpreting
-// paths as options or rev expressions and costs one process for the whole tree.
-func scanHead(cwd, head string, visit func(string, string)) (limited bool, err error) {
+// paths as options or rev expressions. All source blobs use one batch.
+func (i *impactIndex) scanHead(cwd, head string, visit func(string, string)) (limited bool, err error) {
 	tree, err := gitx.Run(cwd, "ls-tree", "-rzl", "--full-tree", head)
 	if err != nil {
 		return false, err
 	}
+	// Index the blob IDs so extends chains never read dirty files, symlinks,
+	// or paths outside the selected tree. Load only the requested configs.
+	configs := map[string]string{}
 	var ids strings.Builder
 	var paths []string
 	budget := 32 << 20
 	for _, record := range strings.Split(tree, "\x00") {
 		meta, name, ok := strings.Cut(record, "\t")
-		if !ok || (!imports.IsCodeFile(name) && path.Base(name) != "go.mod") || ignored(name) {
+		if !ok || ignored(name) {
 			continue
 		}
 		fields := strings.Fields(meta)
@@ -36,6 +38,14 @@ func scanHead(cwd, head string, visit func(string, string)) (limited bool, err e
 			continue
 		}
 		size, err := strconv.Atoi(fields[3])
+		if !imports.IsCodeFile(name) && path.Base(name) != "go.mod" {
+			if err == nil && size <= 512<<10 {
+				configs[name] = fields[2]
+			} else {
+				configs[name] = ""
+			}
+			continue
+		}
 		if err != nil || size > 512<<10 || size > budget {
 			limited = true
 			continue
@@ -47,6 +57,21 @@ func scanHead(cwd, head string, visit func(string, string)) (limited bool, err e
 	if len(paths) == 0 {
 		return limited, nil
 	}
+	i.resolver = imports.NewResolverFromReader(func(name string) ([]byte, error) {
+		id, ok := configs[name]
+		if !ok {
+			return nil, fs.ErrNotExist
+		}
+		if id == "" {
+			limited = true
+			return nil, fs.ErrInvalid
+		}
+		raw, err := gitx.Run(cwd, "cat-file", "blob", id)
+		if err != nil {
+			limited = true
+		}
+		return []byte(raw), err
+	})
 	cmd := exec.Command("git", "cat-file", "--batch=%(objectsize)")
 	cmd.Dir, cmd.Stdin = cwd, strings.NewReader(ids.String())
 	data, err := cmd.Output()
@@ -87,6 +112,7 @@ type Reference struct {
 // Separate broad, legacy importer guesses (including symbol matches) from
 // the narrower direct references used to recommend a review order.
 type impactIndex struct {
+	resolver  *imports.Resolver
 	changed   map[string]gitx.FileStatus
 	modules   map[string][]string
 	packages  map[string][]string
@@ -126,17 +152,17 @@ func impact(cwd, head string, files []gitx.ChangedFile) (*impactIndex, error) {
 	// we have indexed all module roots at the selected commit.
 	modules := map[string]string{}
 	goRefs := map[string][]imports.Ref{}
-	limited, err := scanHead(cwd, head, func(name, src string) {
+	limited, err := i.scanHead(cwd, head, func(name, src string) {
 		if path.Base(name) == "go.mod" {
 			modules[path.Dir(name)] = moduleName(src)
 			return
 		}
-		refs := extractRefs(name, src)
+		refs := imports.Extract(name, src)
 		if path.Ext(name) == ".go" {
 			goRefs[name] = refs
 			return
 		}
-		if _, ok := changed[name]; !ok && idx.matchesRefs(name, refs, src) {
+		if _, ok := changed[name]; !ok && idx.matchesRefs(name, refs, src, i.resolver) {
 			i.importers = append(i.importers, name)
 		}
 		var examples map[string]assertion
@@ -231,25 +257,6 @@ func packagePaths(dirs map[string][]string, modules map[string]string) map[strin
 	return out
 }
 
-func extractRefs(name, src string) []imports.Ref {
-	if path.Ext(name) != ".go" {
-		return imports.Extract(name, src)
-	}
-	// Go import blocks can contain blank lines and aliases. Use physical lines
-	// even when the source contains a //line directive.
-	fset := token.NewFileSet()
-	file, _ := parser.ParseFile(fset, name, src, parser.ImportsOnly)
-	var refs []imports.Ref
-	if file != nil {
-		for _, imp := range file.Imports {
-			if spec, err := strconv.Unquote(imp.Path.Value); err == nil {
-				refs = append(refs, imports.Ref{Specifier: spec, Line: fset.PositionFor(imp.Pos(), false).Line, Kind: "import"})
-			}
-		}
-	}
-	return refs
-}
-
 func (i *impactIndex) record(name string, refs []imports.Ref, examples map[string]assertion) {
 	status := i.changed[name]
 	if status == "" {
@@ -275,8 +282,13 @@ func (i *impactIndex) record(name string, refs []imports.Ref, examples map[strin
 	for _, ref := range refs {
 		if path.Ext(name) == ".go" {
 			add(i.packages[ref.Specifier], "package", ref.Line, assertion{})
-		} else if strings.HasPrefix(ref.Specifier, ".") {
-			target := imports.Resolve(name, ref.Specifier)
+			continue
+		}
+		targets, local := i.resolver.Resolve(name, ref.Specifier)
+		if !local {
+			continue
+		}
+		for _, target := range targets {
 			if imports.IsCodeFile(target) {
 				target = stem(target)
 			}

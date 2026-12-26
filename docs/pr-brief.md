@@ -24,7 +24,7 @@ For example, a change to a price calculation might show a cart that imports the 
 
 Read `brief.review_plan` in order. Each item identifies `path`, `status`, `side` and, when available, `line` and `url`. Use `reason` and `check` for the review task. `command` is an optional suggested Go package test to run from the repository root in a trusted checkout. Always inspect suggestions before running them.
 
-`callers[]` and `tests[]` identify paths and file status. The match `kind` distinguishes a relative JS/TS module import, an exact Go package import resolved from the nearest committed `go.mod`, or a paired test name such as `total_test.go` or `total.spec.ts`. A package match can include multiple files. Missing or duplicate module declarations prevent Go package matches. Simple JS/TS `expect` assertions on named imports can provide a short numeric, boolean or null example in `tests[].assertion`. Check the linked test before relying on it. Dynamic references, aliases, renamed paths and indirect tests can be missed. The legacy `blast_radius.importers` list also includes broader symbol guesses for non-Go files.
+`callers[]` and `tests[]` identify paths and file status. The match `kind` distinguishes a relative or configured JS/TS module import, an exact Go package import resolved from the nearest committed `go.mod`, or a paired test name such as `total_test.go` or `total.spec.ts`. A package match can include multiple files. Missing or duplicate module declarations prevent Go package matches. Simple JS/TS `expect` assertions on named imports can provide a short numeric, boolean or null example in `tests[].assertion`. Check the linked test before relying on it. For TypeScript and JavaScript aliases the command reads the committed root `tsconfig.json` or `jsconfig.json`, including `paths`, `baseUrl` and relative `extends`. Dynamic references, nested project configs, renamed paths and indirect tests can be missed. The legacy `blast_radius.importers` list also includes broader symbol guesses for non-Go files.
 
 | `test_status` | Meaning |
 | --- | --- |
@@ -36,7 +36,7 @@ Read `brief.review_plan` in order. Each item identifies `path`, `status`, `side`
 
 `brief.test_gaps` counts `unchanged`, `removed` and `no_match` source paths. Review it as a prompt to check coverage. A test update alone does not establish coverage. Tests and stories stay in the inventory but are excluded from the ranked plan. Test status is omitted for deleted sources and unsupported paths.
 
-The reference scan reads regular Go, JS, TS, Vue and Svelte source blobs outside `vendor`, `node_modules` and `dist`. It limits files to 512 KiB, total source to 32 MiB and references to 200 per target. Check `brief.scan_limited` before interpreting a low count.
+The reference scan reads regular Go, JS, TS, Vue, Svelte, CSS, SCSS and Less source blobs outside `vendor`, `node_modules` and `dist`. It limits files to 512 KiB, total source to 32 MiB and references to 200 per target. Check `brief.scan_limited` before interpreting a low count.
 
 ```bash
 ci-kit pr-brief --base main --json | jq '
