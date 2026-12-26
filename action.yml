@@ -1,19 +1,19 @@
 name: ci-kit
-description: Stateless CI tools for visual diffs, Jev lint, and PR briefs.
+description: CI tools for visual diffs, Jev lint, PR briefs, and Actions diagnosis.
 author: Lior Heber
 branding:
   icon: check-circle
   color: blue
 inputs:
   command:
-    description: visual-diff, jev-lint, or pr-brief.
+    description: visual-diff, jev-lint, pr-brief, or ci-doctor.
     required: true
   version:
     description: ci-kit release tag to download. Empty builds from this repository.
     required: false
     default: ""
   github-token:
-    description: Token used to post a sticky pull request comment.
+    description: Token used to read runs or post a pull request comment.
     required: false
     default: ${{ github.token }}
 runs:
@@ -34,7 +34,21 @@ runs:
         INPUT_COMMAND: ${{ inputs.command }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
+        CHECK_ID: ${{ job.check_run_id }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
       run: |
+        if [[ "$INPUT_COMMAND" == ci-doctor ]]; then
+          args=(ci-doctor --json --summary --repo "$GITHUB_REPOSITORY")
+          if [[ -n "$RUN_ID" ]]; then
+            args+=(--run "$RUN_ID")
+          else
+            args+=(--run "$GITHUB_RUN_ID" --inline "${CHECK_ID:?Missing current check run ID}")
+          fi
+          status=0
+          "$CI_KIT_BIN" "${args[@]}" || status=$?
+          if (( status > 1 )); then exit "$status"; fi
+          exit 0
+        fi
         args=("$INPUT_COMMAND" --json --comment)
         if [[ -n "$PR_BASE_SHA" ]]; then
           args+=(--base "$PR_BASE_SHA")

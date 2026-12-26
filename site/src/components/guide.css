@@ -1,0 +1,60 @@
+.kit-guide { display: flex; gap: 14px; align-items: center; color: var(--color-ink); text-align: left; }
+.kit-guide .kit { display: block; width: 80px; aspect-ratio: 1; flex: none; }
+.kit-bubble {
+  position: relative;
+  background: white;
+  border: 1px solid #b5c9e0;
+  border-radius: 14px;
+  padding: 12px 18px;
+  box-shadow: 0 2px 0 #d9e5f4;
+  font-size: 15px;
+  font-weight: 450;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.kit-bubble::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: calc(50% - 6px);
+  width: 11px;
+  height: 11px;
+  background: inherit;
+  border: inherit;
+  border-width: 0 0 1px 1px;
+  transform: rotate(45deg);
+}
+.kit-bubble strong { color: #a63b08; font-weight: 730; margin-right: 5px; }
+@media (max-width: 600px) {
+  .kit-guide { gap: 10px; }
+  .kit-guide .kit { width: 56px; }
+  .kit-bubble { padding: 10px 12px; font-size: 14px; }
+}
+.kit-avatar { position: relative; flex: none; border-radius: 6px; }
+
+/* 96 equal frames per pose. Columns 0–23 play once, then 24–95 loop. */
+.kit {
+  --pose: 0%;
+  image-rendering: pixelated;
+  background: url(/kit.png) no-repeat;
+  background-position: calc(800% / 95) var(--pose);
+  background-size: 9600% 600%;
+}
+.kit[data-mood=alert] { --pose: 20%; }
+.kit[data-mood=happy] { --pose: 40%; }
+.kit[data-mood=curious] { --pose: 60%; }
+.kit[data-mood=working] { --pose: 80%; }
+@media (prefers-reduced-motion: no-preference) {
+  .animated .kit.in-view {
+    animation: kit-greet 2s steps(24), kit-idle 6s steps(72, jump-none) 2s infinite;
+  }
+  .animated .kit-avatar:is(:hover, :focus-visible) .kit.in-view {
+    --pose: 100%;
+    animation: kit-wave 2s steps(24) forwards;
+  }
+  .animated .kit-bubble { animation: kit-speak .18s ease-out; }
+}
+@keyframes kit-greet { from { background-position-x: 0%; } to { background-position-x: calc(2400% / 95); } }
+@keyframes kit-wave { from { background-position-x: 0%; } to { background-position-x: calc(2400% / 95); } }
+@keyframes kit-idle { from { background-position-x: calc(2400% / 95); } to { background-position-x: 100%; } }
+@keyframes kit-speak { from { transform: translateY(3px); } }

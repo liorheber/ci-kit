@@ -1,157 +1,159 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { STORY_CATALOG } from "../data";
-import { ButtonCanvas } from "./ButtonCanvas";
+import results from "../checkout.json";
+import { Guide } from "./Guide";
 
-const FILES = [
-  {
-    id: "Button.tsx",
-    path: "src/ui/Button.tsx",
-    stories: ["button--primary", "button--loading"],
-  },
-  {
-    id: "tokens.css",
-    path: "src/ui/tokens.css",
-    stories: ["button--primary", "card--default", "dialog--confirm"],
-  },
-  {
-    id: "Dialog.tsx",
-    path: "src/ui/Dialog.tsx",
-    stories: ["dialog--confirm", "dialog--form"],
-  },
+const changes = [
+  { file: "Button.tsx", stories: ["button--primary", "button--loading"] },
+  { file: "Card.tsx", stories: ["card--default", "cart--empty"] },
+  { file: "tokens.css", stories: ["button--primary", "card--default", "button--loading"] },
 ] as const;
 
-export function VisualDiffDemo({ compact = false }: { compact?: boolean }) {
-  const [fileId, setFileId] = useState<(typeof FILES)[number]["id"]>("Button.tsx");
-  const [diffStats, setDiffStats] = useState({ changed: 0, ratio: 0 });
-  const file = FILES.find((item) => item.id === fileId) ?? FILES[0];
-  const selected = useMemo(() => new Set<string>(file.stories), [file]);
-  const skipped = STORY_CATALOG.length - selected.size;
+type Story = keyof typeof results;
+const captions: Record<Story, string> = {
+  "button--primary": "The Checkout button changed from blue to green.",
+  "button--loading": "The loading state looks exactly the same.",
+  "card--default": "The product tile and border changed color.",
+  "cart--empty": "The empty cart looks exactly the same.",
+};
+const modes = ["Split", "Before", "After", "Heatmap"] as const;
+export const ratio = (id: Story) => ((100 * results[id].changed) / results[id].total).toFixed(2) + "%";
 
-  const comment = `## Visual diff
-
-1 of ${selected.size} target(s) differ from base.
-
-Changed UI files: \`${file.path}\`
-
-| Target | Status | Diff pixels | Mismatch |
-| --- | --- | --- | --- |
-${file.stories
-  .map((id, index) =>
-    index === 0
-      ? `| \`${id}\` | fail | ${diffStats.changed} | ${(diffStats.ratio * 100).toFixed(3)}% |`
-      : `| \`${id}\` | pass | 0 | 0.000% |`,
-  )
-  .join("\n")}`;
+export function Screenshot({ story }: { story: Story }) {
+  const [mode, setMode] = useState<(typeof modes)[number]>("Split");
+  const [split, setSplit] = useState(63);
+  const base = `/checkout/${story}`;
+  const after = results[story].changed ? "head" : "base";
+  const frame = mode === "Heatmap" ? "diff" : mode === "After" ? after : "base";
 
   return (
-    <section id={compact ? undefined : "visual-diff"} className={compact ? "" : "border-t border-line py-16 md:py-24"}>
-      <div className={compact ? "" : "mx-auto max-w-6xl px-4 sm:px-5"}>
-        {!compact ? (
-          <div className="mb-10 grid gap-6 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] md:items-end">
-            <h2 className="display text-4xl md:text-6xl">Scope the screenshot to the diff.</h2>
-            <p className="max-w-[52ch] text-[15px] leading-7 text-mute">
-              Click a changed file. The import graph lights only the stories that file can
-              affect. The other {STORY_CATALOG.length - 2} stay dark. Chrome never opens them.
-            </p>
+    <div className="demo-panel screenshot">
+      <div className="demo-options" role="group" aria-label="Comparison mode">
+        {modes.map((name) => (
+          <button key={name} aria-pressed={mode === name} onClick={() => setMode(name)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className="diff-preview">
+        <img
+          src={`${base}.${frame}.png`}
+          alt={`${mode} view. ${captions[story]}`}
+          loading="lazy"
+          width="960"
+          height="440"
+        />
+        {mode === "Split" && (
+          <>
+            <img
+              src={`${base}.${after}.png`}
+              alt=""
+              loading="lazy"
+              width="960"
+              height="440"
+              style={{ clipPath: `inset(0 0 0 ${split}%)` }}
+            />
+            <div className="split-line" style={{ left: split + "%" }} aria-hidden="true">
+              <span>↔</span>
+            </div>
+            <div className="split-labels" aria-hidden="true">
+              <span style={{ visibility: split < 20 ? "hidden" : "visible" }}>Base</span>
+              <span style={{ visibility: split > 80 ? "hidden" : "visible" }}>PR</span>
+            </div>
+            <input
+              type="range"
+              value={split}
+              min="0"
+              max="100"
+              aria-label="Compare before and after"
+              aria-valuetext={`${split}% before, ${100 - split}% after`}
+              onChange={(event) => setSplit(Number(event.target.value))}
+            />
+          </>
+        )}
+      </div>
+      <p className="demo-hint">
+        {mode === "Split"
+          ? "Drag to compare Base and PR."
+          : mode === "Heatmap"
+            ? "ci-kit marks changed pixels in pink and ignores antialiasing by default."
+            : captions[story]}
+      </p>
+    </div>
+  );
+}
+
+export function VisualDiffDemo() {
+  const [change, setChange] = useState<(typeof changes)[number]>(changes[0]);
+  const [story, setStory] = useState<Story>(change.stories[0]);
+  const { changed } = results[story];
+  const failures = change.stories.filter((id) => results[id].changed).length;
+
+  return (
+    <>
+      <div className="demo-grid visual">
+        <div className="demo-panel">
+          <h3>Sample change</h3>
+          <div className="demo-options mono" role="group" aria-label="Sample file">
+            {changes.map((item) => (
+              <button
+                key={item.file}
+                aria-pressed={item === change}
+                onClick={() => {
+                  setChange(item);
+                  setStory(item.stories[0]);
+                }}
+              >
+                {item.file}
+              </button>
+            ))}
           </div>
-        ) : null}
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-          <div className="instrument min-w-0 rounded-sm p-4">
-            <div className="mb-4 flex flex-wrap gap-2">
-              {FILES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setFileId(item.id)}
-                  className={`mono rounded-sm px-2.5 py-1.5 text-xs ${
-                    fileId === item.id ? "tab-active" : "hairline text-mute"
-                  }`}
-                >
-                  {item.id}
-                </button>
-              ))}
-            </div>
-
-            <svg viewBox="0 0 520 210" className="mb-4 h-auto w-full" role="img" aria-label="Import graph from changed file to stories">
-              <text x="8" y="28" fill="#b7ad9a" fontSize="11" fontFamily="Geist Mono Variable, monospace">
-                changed file
-              </text>
-              <rect x="8" y="40" width="150" height="36" rx="2" fill="#ff5a1f" />
-              <text x="20" y="63" fill="#12110e" fontSize="13" fontFamily="Geist Mono Variable, monospace">
-                {file.id}
-              </text>
-              {file.stories.map((story, index) => {
-                const y = 28 + index * 56;
-                return (
-                  <g key={story}>
-                    <path
-                      d={`M158 58 C 230 58, 250 ${y + 18}, 318 ${y + 18}`}
-                      fill="none"
-                      stroke="#ff5a1f"
-                      strokeWidth="1.5"
-                    />
-                    <rect x="318" y={y} width="190" height="36" rx="2" fill="#f4efe4" />
-                    <text x="330" y={y + 23} fill="#12110e" fontSize="12" fontFamily="Geist Mono Variable, monospace">
-                      {story}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-
-            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-              <div className="text-sm">Storybook catalog</div>
-              <div className="mono text-[11px] text-mute">
-                {selected.size} lit, {skipped} dark, {STORY_CATALOG.length} total
-              </div>
-            </div>
-            {compact ? (
-              <div className="flex flex-wrap gap-1.5">
-                {file.stories.map((id) => (
-                  <div key={id} className="rounded-sm bg-signal px-2 py-1 text-[11px] text-ink">
-                    {id}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="grid max-h-[220px] grid-cols-2 gap-1 overflow-auto sm:grid-cols-3">
-                {STORY_CATALOG.map((id) => {
-                  const on = selected.has(id);
-                  return (
-                    <div
-                      key={id}
-                      className={`truncate rounded-sm px-2 py-1.5 text-[11px] ${
-                        on ? "bg-signal text-ink" : "border border-line text-[#8d8474]"
-                      }`}
-                    >
-                      {id}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+          <p className="scope" aria-live="polite">
+            <strong>
+              {change.stories.length} of {STORY_CATALOG.length}
+            </strong>{" "}
+            stories checked · <strong>{failures}</strong> changed
+          </p>
+          <div className="story-map" aria-hidden="true">
+            {STORY_CATALOG.map((id) => (
+              <span key={id} title={id} className={change.stories.some((s) => s === id) ? "selected" : ""} />
+            ))}
           </div>
-
-          <div className="space-y-4">
-            <div className="instrument min-w-0 rounded-sm p-4">
-              <div className="mb-3 flex items-baseline justify-between gap-3">
-                <div className="text-sm">Pixel curtain</div>
-                <div className="mono text-[11px] text-mute">{file.stories[0]}</div>
-              </div>
-              <ButtonCanvas onStats={setDiffStats} />
-            </div>
-            {!compact ? (
-              <div className="panel overflow-hidden rounded-sm">
-                <div className="border-b border-line px-4 py-2 text-xs text-mute">
-                  Sticky pull request comment
-                </div>
-                <pre className="mono overflow-x-auto whitespace-pre-wrap p-4 text-[12px] leading-6">{comment}</pre>
-              </div>
-            ) : null}
+          <div className="story-list" role="group" aria-label="Inspect a Storybook story">
+            {change.stories.map((id) => (
+              <button key={id} aria-pressed={story === id} onClick={() => setStory(id)}>
+                <code>{id}</code>
+                {results[id].changed ? <span className="mismatch">× {ratio(id)}</span> : <span>✓ Passed</span>}
+              </button>
+            ))}
           </div>
         </div>
+        <Screenshot story={story} />
+        <details>
+          <summary>Preview PR comment</summary>
+          <div className="pr-comment">
+            <strong>Visual diff</strong>
+            <p>
+              {failures} of {change.stories.length} stories differ from base.
+            </p>
+            {change.stories.map((id) => (
+              <p key={id}>
+                <code>{id}</code> · {results[id].changed.toLocaleString("en-US")} px
+              </p>
+            ))}
+          </div>
+        </details>
       </div>
-    </section>
+      <Guide
+        topic="visual-diff"
+        mood={changed ? "alert" : "happy"}
+        message={
+          captions[story] +
+          (changed
+            ? ` ci-kit counted ${changed.toLocaleString("en-US")} changed pixels. The default allowance is zero, so this check fails.`
+            : " The check passes because ci-kit found no changed pixels.")
+        }
+      />
+    </>
   );
 }

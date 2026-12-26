@@ -23,6 +23,17 @@ echo "== version / schema / init =="
 "$BIN" version --json | grep -q '"name":"ci-kit"'
 "$BIN" schema jev-lint | grep -q '"command": "jev-lint"'
 "$BIN" schema visual-diff | grep -q 'diff_pixels'
+"$BIN" schema ci-doctor | grep -q 'decision'
+printf '%s\n' '##[error]HTTP 503 Service Unavailable' > "$WORK/step.log"
+status=0
+"$BIN" ci-doctor --json --log "$WORK/step.log" > "$WORK/diagnosis.json" || status=$?
+[[ "$status" == 1 ]] || fail "ci-doctor expected findings"
+python3 - "$WORK/diagnosis.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as f:
+    report = json.load(f)
+assert report["decision"] == "rerun" and report["action"] == "none"
+PYTHON
 INITDIR="$WORK/init"
 mkdir -p "$INITDIR"
 "$BIN" init --cwd "$INITDIR" --json | grep -q '"ok":true'

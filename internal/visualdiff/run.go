@@ -3,6 +3,7 @@ package visualdiff
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -221,7 +222,7 @@ func Run(opt Options) (Report, error) {
 		return report, err
 	}
 
-	baseURL, headURL, closers, err := resolveServers(opt)
+	baseURL, headURL, baseSrv, headSrv, closers, err := resolveServers(opt)
 	if err != nil {
 		return report, err
 	}
@@ -233,6 +234,14 @@ func Run(opt Options) (Report, error) {
 
 	if len(targets) > 0 && (baseURL == "" || headURL == "") {
 		return report, fmt.Errorf("provide --head-url and --base-url, --head-dir and --base-dir, or --base-png and --head-png")
+	}
+
+	var baseStoryIDs map[string]struct{}
+	if len(targets) > 0 {
+		baseStoryIDs, err = loadBaseStoryIDs(opt, baseURL)
+		if err != nil {
+			return report, fmt.Errorf("base storybook index: %w", err)
+		}
 	}
 
 	chromeBin := ""
@@ -251,7 +260,7 @@ func Run(opt Options) (Report, error) {
 			wg.Add(1)
 			go func(idx int, target StoryTarget) {
 				defer wg.Done()
-				results[idx] = captureAndDiffTarget(target, opt, chromeBin, baseURL, headURL, sem)
+				results[idx] = captureAndDiffTarget(target, opt, chromeBin, baseURL, headURL, baseSrv, headSrv, baseStoryIDs, sem)
 			}(i, target)
 		}
 		wg.Wait()
@@ -264,7 +273,7 @@ func Run(opt Options) (Report, error) {
 		if r.Status == "error" {
 			errors++
 		}
-		if r.Status != "pass" {
+		if r.Status != "pass" && r.Status != "new" {
 			failures++
 		}
 	}
@@ -289,20 +298,61 @@ func captureConcurrency() int {
 	return n
 }
 
-func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, headURL string, sem chan struct{}) TargetResult {
+func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, headURL string, baseSrv, headSrv *staticServer, baseStoryIDs map[string]struct{}, sem chan struct{}) TargetResult {
 	safe := sanitize(target.ID)
 	baseShot := filepath.Join(opt.OutputDir, safe+".base.png")
 	headShot := filepath.Join(opt.OutputDir, safe+".head.png")
 	diffShot := filepath.Join(opt.OutputDir, safe+".diff.png")
 	result := TargetResult{ID: target.ID, Title: target.Title, BasePNG: baseShot, HeadPNG: headShot, DiffPNG: diffShot}
 
-	baseTargetURL, err := joinURL(baseURL, target.URLPath)
+	headTargetURL, err := joinURL(headURL, target.URLPath)
 	if err != nil {
 		result.Status = "error"
 		result.Message = err.Error()
 		return result
 	}
-	headTargetURL, err := joinURL(headURL, target.URLPath)
+
+	if baseStoryIDs != nil && isStoryTarget(target) {
+		if _, existsInBase := baseStoryIDs[target.ID]; !existsInBase {
+			_ = os.Remove(baseShot)
+			_ = os.Remove(diffShot)
+			result.BasePNG = ""
+			result.DiffPNG = ""
+			if err := probeTargetURL(headTargetURL, headSrv != nil); err != nil {
+				result.Status = "error"
+				result.Message = err.Error()
+				return result
+			}
+			sem <- struct{}{}
+			headErr := captureFunc(chrome.CaptureOptions{
+				ChromePath:   opt.ChromePath,
+				ResolvedPath: chromeBin,
+				URL:          headTargetURL,
+				OutPath:      headShot,
+				Width:        opt.ViewportWidth,
+				Height:       opt.ViewportHeight,
+				WaitMS:       opt.WaitMS,
+			})
+			<-sem
+			if headErr != nil {
+				result.Status = "error"
+				result.Message = headErr.Error()
+				return result
+			}
+			if headSrv != nil {
+				if code := headSrv.statusFor(headTargetURL); code >= 400 {
+					result.Status = "error"
+					result.Message = fmt.Sprintf("HTTP %d %s for %s", code, http.StatusText(code), headTargetURL)
+					return result
+				}
+			}
+			result.Status = "new"
+			result.Message = fmt.Sprintf("story %q is not present in base Storybook index", target.ID)
+			return result
+		}
+	}
+
+	baseTargetURL, err := joinURL(baseURL, target.URLPath)
 	if err != nil {
 		result.Status = "error"
 		result.Message = err.Error()
@@ -315,6 +365,10 @@ func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, h
 
 	go func() {
 		defer captureWG.Done()
+		if err := probeTargetURL(baseTargetURL, baseSrv != nil); err != nil {
+			baseErr = err
+			return
+		}
 		sem <- struct{}{}
 		defer func() { <-sem }()
 		baseErr = captureFunc(chrome.CaptureOptions{
@@ -326,10 +380,19 @@ func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, h
 			Height:       opt.ViewportHeight,
 			WaitMS:       opt.WaitMS,
 		})
+		if baseErr == nil && baseSrv != nil {
+			if code := baseSrv.statusFor(baseTargetURL); code >= 400 {
+				baseErr = fmt.Errorf("HTTP %d %s for %s", code, http.StatusText(code), baseTargetURL)
+			}
+		}
 	}()
 
 	go func() {
 		defer captureWG.Done()
+		if err := probeTargetURL(headTargetURL, headSrv != nil); err != nil {
+			headErr = err
+			return
+		}
 		sem <- struct{}{}
 		defer func() { <-sem }()
 		headErr = captureFunc(chrome.CaptureOptions{
@@ -341,6 +404,11 @@ func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, h
 			Height:       opt.ViewportHeight,
 			WaitMS:       opt.WaitMS,
 		})
+		if headErr == nil && headSrv != nil {
+			if code := headSrv.statusFor(headTargetURL); code >= 400 {
+				headErr = fmt.Errorf("HTTP %d %s for %s", code, http.StatusText(code), headTargetURL)
+			}
+		}
 	}()
 
 	captureWG.Wait()
@@ -405,7 +473,17 @@ func Markdown(report Report) string {
 	if len(report.Results) == 0 {
 		b.WriteString("No visual targets matched the changed UI files.\n")
 	} else if report.Failures == 0 {
-		fmt.Fprintf(&b, "All %d target(s) matched the base screenshots.\n", len(report.Results))
+		newCount := 0
+		for _, r := range report.Results {
+			if r.Status == "new" {
+				newCount++
+			}
+		}
+		if newCount == 0 {
+			fmt.Fprintf(&b, "All %d target(s) matched the base screenshots.\n", len(report.Results))
+		} else {
+			fmt.Fprintf(&b, "All %d target(s) passed (%d new, %d matched base).\n", len(report.Results), newCount, len(report.Results)-newCount)
+		}
 	} else {
 		fmt.Fprintf(&b, "%d of %d target(s) differ from base.\n", report.Failures, len(report.Results))
 	}
@@ -451,40 +529,185 @@ func exceeds(diffPixels int, ratio float64, maxPixels int, maxRatio float64) boo
 	return false
 }
 
-func resolveServers(opt Options) (string, string, []func(), error) {
+type staticServer struct {
+	url     string
+	closeFn func()
+	mu      sync.Mutex
+	status  map[string]int
+}
+
+func (s *staticServer) record(urlPath string, code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.status == nil {
+		s.status = map[string]int{}
+	}
+	s.status[urlPath] = code
+}
+
+func (s *staticServer) statusFor(rawURL string) int {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.status[u.Path]
+}
+
+type statusResponseWriter struct {
+	http.ResponseWriter
+	code        int
+	wroteHeader bool
+}
+
+func (w *statusResponseWriter) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.code = code
+		w.wroteHeader = true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusResponseWriter) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		w.code = http.StatusOK
+		w.wroteHeader = true
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func resolveServers(opt Options) (string, string, *staticServer, *staticServer, []func(), error) {
 	var closers []func()
+	var baseSrv, headSrv *staticServer
 	baseURL, headURL := opt.BaseURL, opt.HeadURL
 	if headURL == "" && opt.HeadDir != "" {
-		url, closeFn, err := serveStatic(abs(opt.Cwd, opt.HeadDir))
+		srv, err := serveStatic(abs(opt.Cwd, opt.HeadDir))
 		if err != nil {
-			return "", "", nil, err
+			return "", "", nil, nil, nil, err
 		}
-		closers = append(closers, closeFn)
-		headURL = url
+		closers = append(closers, srv.closeFn)
+		headSrv = srv
+		headURL = srv.url
 	}
 	if baseURL == "" && opt.BaseDir != "" {
-		url, closeFn, err := serveStatic(abs(opt.Cwd, opt.BaseDir))
+		srv, err := serveStatic(abs(opt.Cwd, opt.BaseDir))
 		if err != nil {
 			for _, c := range closers {
 				c()
 			}
-			return "", "", nil, err
+			return "", "", nil, nil, nil, err
 		}
-		closers = append(closers, closeFn)
-		baseURL = url
+		closers = append(closers, srv.closeFn)
+		baseSrv = srv
+		baseURL = srv.url
 	}
-	return baseURL, headURL, closers, nil
+	return baseURL, headURL, baseSrv, headSrv, closers, nil
 }
 
-func serveStatic(dir string) (string, func(), error) {
+func serveStatic(dir string) (*staticServer, error) {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return nil, fmt.Errorf("static directory %q: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("static directory %q is not a directory", dir)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	srv := &http.Server{Handler: http.FileServer(http.Dir(dir)), ReadHeaderTimeout: 5 * time.Second}
+	ss := &staticServer{
+		url:    "http://" + ln.Addr().String(),
+		status: map[string]int{},
+	}
+	fs := http.FileServer(http.Dir(dir))
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusResponseWriter{ResponseWriter: w, code: http.StatusOK}
+		fs.ServeHTTP(rec, r)
+		ss.record(r.URL.Path, rec.code)
+	})
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go srv.Serve(ln)
-	url := "http://" + ln.Addr().String()
-	return url, func() { _ = srv.Close(); _ = ln.Close() }, nil
+	ss.closeFn = func() { _ = srv.Close(); _ = ln.Close() }
+	return ss, nil
+}
+
+func isStoryTarget(target StoryTarget) bool {
+	return !strings.HasPrefix(target.ID, "url:") && target.ID != "fallback"
+}
+
+func loadBaseStoryIDs(opt Options, baseURL string) (map[string]struct{}, error) {
+	if opt.BaseDir != "" {
+		baseIndexPath := firstExisting(opt.Cwd, FindStoryIndex(abs(opt.Cwd, opt.BaseDir))...)
+		if baseIndexPath == "" {
+			return nil, nil
+		}
+		stories, err := LoadStorybookIndex(baseIndexPath)
+		if err != nil {
+			return nil, err
+		}
+		ids := make(map[string]struct{}, len(stories))
+		for _, s := range stories {
+			ids[s.ID] = struct{}{}
+		}
+		return ids, nil
+	}
+	if baseURL == "" {
+		return nil, nil
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	for _, name := range []string{"/index.json", "/stories.json"} {
+		idxURL, err := joinURL(baseURL, name)
+		if err != nil {
+			continue
+		}
+		resp, err := client.Get(idxURL)
+		if err != nil {
+			return nil, nil
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
+		_ = resp.Body.Close()
+		if readErr != nil || resp.StatusCode != http.StatusOK {
+			continue
+		}
+		stories, parseErr := ParseStorybookIndex(body)
+		if parseErr != nil {
+			continue
+		}
+		ids := make(map[string]struct{}, len(stories))
+		for _, s := range stories {
+			ids[s.ID] = struct{}{}
+		}
+		return ids, nil
+	}
+	return nil, nil
+}
+
+func probeTargetURL(rawURL string, requireReachable bool) error {
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Head(rawURL)
+	if err != nil {
+		if requireReachable {
+			return fmt.Errorf("probe %s: %w", rawURL, err)
+		}
+		return nil
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusMethodNotAllowed {
+		resp, err = client.Get(rawURL)
+		if err != nil {
+			if requireReachable {
+				return fmt.Errorf("probe %s: %w", rawURL, err)
+			}
+			return nil
+		}
+		_ = resp.Body.Close()
+	}
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("HTTP %d %s for %s", resp.StatusCode, http.StatusText(resp.StatusCode), rawURL)
+	}
+	return nil
 }
 
 func joinURL(base, urlPath string) (string, error) {

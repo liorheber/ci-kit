@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -490,6 +492,229 @@ func TestPNGPairThresholdZeroVsDefault(t *testing.T) {
 	}
 	if repZero.OK || repZero.Results[0].DiffPixels != 1 {
 		t.Fatalf("expected explicit threshold 0 to detect 1 diff pixel, got %+v", repZero.Results)
+	}
+}
+
+func TestServeStaticRejectsMissingAndFilePaths(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "does-not-exist")
+	if srv, err := serveStatic(missing); err == nil {
+		srv.closeFn()
+		t.Fatal("expected error for missing directory")
+	}
+
+	filePath := filepath.Join(dir, "not-a-dir.txt")
+	if err := os.WriteFile(filePath, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if srv, err := serveStatic(filePath); err == nil {
+		srv.closeFn()
+		t.Fatal("expected error for regular file path")
+	}
+
+	// Verify Run fails fast on missing --base-dir before finding Chrome.
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/Button.tsx", "export const n = 1\n")
+	write(t, dir, "head/iframe.html", "<html><body>head</body></html>")
+	write(t, dir, "head/index.json", `{"entries":{"button--primary":{"type":"story","id":"button--primary","title":"Button","importPath":"./src/ui/Button.tsx"}}}`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export const n = 2\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change")
+
+	origFind := findChromeFunc
+	t.Cleanup(func() { findChromeFunc = origFind })
+	var findCalls atomic.Int32
+	findChromeFunc = func(explicit string) (string, error) {
+		findCalls.Add(1)
+		return "/fake/chrome", nil
+	}
+
+	_, err := Run(Options{
+		Cwd:     dir,
+		Base:    "main",
+		Head:    "HEAD",
+		BaseDir: filepath.Join(dir, "missing-base"),
+		HeadDir: filepath.Join(dir, "head"),
+	})
+	if err == nil {
+		t.Fatal("expected Run to fail fast when --base-dir is missing")
+	}
+	if findCalls.Load() != 0 {
+		t.Fatalf("expected findChromeFunc not to be called on missing --base-dir, got %d calls", findCalls.Load())
+	}
+}
+
+func TestRunRejectsHTTP404And500Targets(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/Button.tsx", "export const n = 1\n")
+	write(t, dir, "base/index.json", `{"entries":{"button--primary":{"type":"story","id":"button--primary","title":"Button","importPath":"./src/ui/Button.tsx"}}}`)
+	write(t, dir, "head/index.json", `{"entries":{"button--primary":{"type":"story","id":"button--primary","title":"Button","importPath":"./src/ui/Button.tsx"}}}`)
+	write(t, dir, "head/iframe.html", "<html><body>head</body></html>")
+	// Intentionally omit base/iframe.html so static base server returns HTTP 404.
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export const n = 2\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change")
+
+	origFind := findChromeFunc
+	origCapture := captureFunc
+	t.Cleanup(func() {
+		findChromeFunc = origFind
+		captureFunc = origCapture
+	})
+	findChromeFunc = func(explicit string) (string, error) { return "/fake/chrome", nil }
+	var captureCalls atomic.Int32
+	captureFunc = func(opt chrome.CaptureOptions) error {
+		captureCalls.Add(1)
+		return pngdiff.WriteSolid(opt.OutPath, 8, 8, color.NRGBA{R: 10, G: 20, B: 30, A: 255})
+	}
+
+	report, err := Run(Options{
+		Cwd:       dir,
+		Base:      "main",
+		Head:      "HEAD",
+		BaseDir:   filepath.Join(dir, "base"),
+		HeadDir:   filepath.Join(dir, "head"),
+		OutputDir: filepath.Join(dir, "out-404"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.OK || report.Errors != 1 || report.Failures != 1 {
+		t.Fatalf("expected 404 error report, got %#v", report)
+	}
+	if len(report.Results) != 1 || report.Results[0].Status != "error" || !strings.Contains(report.Results[0].Message, "404") {
+		t.Fatalf("expected HTTP 404 target error, got %#v", report.Results)
+	}
+	if captureCalls.Load() != 1 {
+		t.Fatalf("expected only head capture to run (base 404 aborted before Chrome), got %d calls", captureCalls.Load())
+	}
+
+	// Also verify HTTP 500 on an external --head-url fails closed.
+	baseSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/iframe.html" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer baseSrv.Close()
+	headSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer headSrv.Close()
+
+	report500, err := Run(Options{
+		Cwd:            dir,
+		Base:           "main",
+		Head:           "HEAD",
+		BaseURL:        baseSrv.URL,
+		HeadURL:        headSrv.URL,
+		StorybookIndex: "head/index.json",
+		OutputDir:      filepath.Join(dir, "out-500"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report500.OK || report500.Errors != 1 {
+		t.Fatalf("expected 500 error report, got %#v", report500)
+	}
+	if len(report500.Results) != 1 || report500.Results[0].Status != "error" || !strings.Contains(report500.Results[0].Message, "500") {
+		t.Fatalf("expected HTTP 500 target error, got %#v", report500.Results)
+	}
+}
+
+func TestRunNewStoryAbsentFromBaseIndex(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/Button.tsx", "export const n = 1\n")
+	write(t, dir, "base/iframe.html", "<html><body>base</body></html>")
+	write(t, dir, "base/index.json", `{
+  "entries": {
+    "button--primary": {"type":"story","id":"button--primary","title":"Button","name":"Primary","importPath":"./src/ui/Button.tsx"}
+  }
+}`)
+	write(t, dir, "head/iframe.html", "<html><body>head</body></html>")
+	write(t, dir, "head/index.json", `{
+  "entries": {
+    "button--primary": {"type":"story","id":"button--primary","title":"Button","name":"Primary","importPath":"./src/ui/Button.tsx"},
+    "card--new": {"type":"story","id":"card--new","title":"Card","name":"New","importPath":"./src/ui/Card.tsx"}
+  }
+}`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Card.tsx", "export const c = 1\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "add card story")
+
+	origFind := findChromeFunc
+	origCapture := captureFunc
+	t.Cleanup(func() {
+		findChromeFunc = origFind
+		captureFunc = origCapture
+	})
+	findChromeFunc = func(explicit string) (string, error) { return "/fake/chrome", nil }
+	var baseNewStoryCaptured atomic.Int32
+	captureFunc = func(opt chrome.CaptureOptions) error {
+		if strings.Contains(opt.URL, "card--new") && strings.HasSuffix(opt.OutPath, ".base.png") {
+			baseNewStoryCaptured.Add(1)
+		}
+		return pngdiff.WriteSolid(opt.OutPath, 8, 8, color.NRGBA{R: 10, G: 200, B: 20, A: 255})
+	}
+
+	report, err := Run(Options{
+		Cwd:       dir,
+		Base:      "main",
+		Head:      "HEAD",
+		All:       true,
+		BaseDir:   filepath.Join(dir, "base"),
+		HeadDir:   filepath.Join(dir, "head"),
+		OutputDir: filepath.Join(dir, "out"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseNewStoryCaptured.Load() != 0 {
+		t.Fatalf("expected base screenshot NOT to be captured for new story, got %d", baseNewStoryCaptured.Load())
+	}
+	if !report.OK || report.Failures != 0 || report.Errors != 0 {
+		t.Fatalf("expected OK report with new story, got %#v", report)
+	}
+	if len(report.Results) != 2 {
+		t.Fatalf("expected 2 results, got %#v", report.Results)
+	}
+	if report.Results[0].ID != "button--primary" || report.Results[0].Status != "pass" {
+		t.Fatalf("unexpected button result: %#v", report.Results[0])
+	}
+	card := report.Results[1]
+	if card.ID != "card--new" || card.Status != "new" {
+		t.Fatalf("unexpected new story result: %#v", card)
+	}
+	if card.BasePNG != "" || card.DiffPNG != "" || card.HeadPNG == "" {
+		t.Fatalf("expected only HeadPNG for new story, got base=%q head=%q diff=%q", card.BasePNG, card.HeadPNG, card.DiffPNG)
+	}
+	if _, err := os.Stat(card.HeadPNG); err != nil {
+		t.Fatalf("expected HeadPNG to exist for new story: %v", err)
+	}
+	md := Markdown(report)
+	if !strings.Contains(md, "| `card--new` | `new` |") || !strings.Contains(md, "1 new") {
+		t.Fatalf("unexpected markdown for new story:\n%s", md)
 	}
 }
 

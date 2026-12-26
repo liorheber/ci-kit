@@ -2,6 +2,7 @@ package visualdiff
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -38,6 +39,10 @@ func LoadStorybookIndex(indexPath string) ([]StoryTarget, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseStorybookIndex(raw)
+}
+
+func ParseStorybookIndex(raw []byte) ([]StoryTarget, error) {
 	var idx storybookIndex
 	if err := json.Unmarshal(raw, &idx); err != nil {
 		return nil, err
@@ -101,7 +106,10 @@ func SelectTargets(opt SelectOptions) []StoryTarget {
 		return out
 	}
 	uiChanged := filterUI(opt.ChangedFiles, opt.UIGlobs)
-	affected := affectedFiles(opt.RepoRoot, opt.ChangedFiles)
+	var affected map[string]struct{}
+	if len(opt.Stories) > 0 && len(opt.ChangedFiles) > 0 {
+		affected = affectedFiles(opt.RepoRoot, opt.ChangedFiles)
+	}
 	selected := map[string]StoryTarget{}
 
 	for _, story := range opt.Stories {
@@ -159,7 +167,7 @@ func SelectTargets(opt SelectOptions) []StoryTarget {
 
 func filterUI(files, globs []string) []string {
 	if len(globs) == 0 {
-		globs = []string{"**/*.tsx", "**/*.jsx", "**/*.vue", "**/*.svelte", "**/*.css", "**/*.scss"}
+		globs = []string{"**/*.tsx", "**/*.jsx", "**/*.vue", "**/*.svelte", "**/*.css", "**/*.scss", "**/*.less"}
 	}
 	var out []string
 	for _, f := range files {
@@ -175,11 +183,6 @@ func storyAffected(story StoryTarget, uiChanged []string, affected map[string]st
 		importPath := strings.TrimPrefix(story.ImportPath, "./")
 		if _, ok := affected[importPath]; ok {
 			return true
-		}
-		for _, filePath := range uiChanged {
-			if storyMatchesFile(story, filePath) {
-				return true
-			}
 		}
 	}
 	for _, filePath := range uiChanged {
@@ -207,7 +210,7 @@ func storyMatchesFile(story StoryTarget, filePath string) bool {
 		}
 	}
 	stem := componentStem(normalized)
-	if stem == "" {
+	if stem == "" || isGenericStem(stem) {
 		return false
 	}
 	return strings.Contains(strings.ToLower(story.ID), stem) || strings.Contains(strings.ToLower(story.Title), stem)
@@ -218,7 +221,23 @@ func componentStem(filePath string) string {
 	base = strings.TrimSuffix(base, path.Ext(base))
 	base = strings.TrimSuffix(base, ".stories")
 	base = strings.TrimSuffix(base, ".story")
+	base = strings.TrimSuffix(base, ".module")
 	return strings.ToLower(base)
+}
+
+func isGenericStem(stem string) bool {
+	if len(stem) < 3 {
+		return true
+	}
+	switch stem {
+	case "index", "styles", "style", "types", "type", "utils", "util",
+		"helpers", "helper", "constants", "const", "config", "common",
+		"shared", "main", "app", "page", "layout", "theme", "tokens",
+		"reset", "global", "globals", "base", "default":
+		return true
+	default:
+		return false
+	}
 }
 
 func isStyle(filePath string) bool {
@@ -227,6 +246,9 @@ func isStyle(filePath string) bool {
 
 func affectedFiles(root string, changed []string) map[string]struct{} {
 	affected := map[string]struct{}{}
+	if len(changed) == 0 {
+		return affected
+	}
 	for _, f := range changed {
 		affected[globx.Normalize(f)] = struct{}{}
 	}
@@ -266,72 +288,106 @@ type importGraph struct {
 
 func buildImportGraph(root string) importGraph {
 	g := importGraph{forward: map[string][]string{}, reverse: map[string][]string{}}
-	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			if info != nil && info.IsDir() {
-				base := info.Name()
+	type codeFile struct {
+		abs string
+		rel string
+	}
+	walked := map[string]struct{}{}
+	var codeFiles []codeFile
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if d != nil && d.IsDir() {
+				base := d.Name()
 				if base == ".git" || base == "node_modules" || base == "vendor" || base == "dist" || base == ".visual-diff" {
 					return filepath.SkipDir
 				}
 			}
 			return nil
 		}
+		if d.IsDir() {
+			base := d.Name()
+			if base == ".git" || base == "node_modules" || base == "vendor" || base == "dist" || base == ".visual-diff" {
+				return filepath.SkipDir
+			}
+		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
 			return nil
 		}
 		rel = globx.Normalize(rel)
-		if !imports.IsCodeFile(rel) {
-			return nil
-		}
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			return nil
-		}
-		for _, ref := range imports.Extract(rel, string(raw)) {
-			resolved := imports.Resolve(rel, ref.Specifier)
-			candidates := resolveCandidates(root, resolved)
-			for _, cand := range candidates {
-				g.forward[rel] = append(g.forward[rel], cand)
-				g.reverse[cand] = append(g.reverse[cand], rel)
-			}
+		walked[rel] = struct{}{}
+		if !d.IsDir() && imports.IsCodeFile(rel) {
+			codeFiles = append(codeFiles, codeFile{abs: p, rel: rel})
 		}
 		return nil
 	})
+	resolver := imports.NewResolver(root)
+	for _, f := range codeFiles {
+		raw, err := os.ReadFile(f.abs)
+		if err != nil {
+			continue
+		}
+		for _, ref := range imports.Extract(f.rel, string(raw)) {
+			targets, isLocal := resolver.Resolve(f.rel, ref.Specifier)
+			candidates := resolveTargetCandidates(walked, targets, isLocal)
+			for _, cand := range candidates {
+				g.forward[f.rel] = append(g.forward[f.rel], cand)
+				g.reverse[cand] = append(g.reverse[cand], f.rel)
+			}
+		}
+	}
 	return g
 }
 
-func resolveCandidates(root, resolved string) []string {
+func resolveTargetCandidates(walked map[string]struct{}, targets []string, isLocal bool) []string {
+	var matched []string
+	seen := map[string]struct{}{}
+	for _, resolved := range targets {
+		for _, cand := range resolveCandidates(walked, resolved, isLocal) {
+			if _, ok := seen[cand]; ok {
+				continue
+			}
+			seen[cand] = struct{}{}
+			matched = append(matched, cand)
+		}
+	}
+	if len(matched) > 0 {
+		return matched
+	}
+	if len(targets) > 0 && targets[0] != "" && !strings.Contains(targets[0], "://") {
+		return []string{globx.Normalize(targets[0])}
+	}
+	return nil
+}
+
+func resolveCandidates(walked map[string]struct{}, resolved string, isLocal bool) []string {
 	if resolved == "" || strings.Contains(resolved, "://") {
 		return nil
 	}
-	if !strings.HasPrefix(resolved, ".") && !fileExists(filepath.Join(root, resolved)) {
+	if !isLocal && !pathExists(walked, resolved) {
 		// bare specifier: still record the raw path for suffix matching
 		return []string{resolved}
 	}
-	exts := []string{"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".vue", ".svelte", ".css"}
+	exts := []string{"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".vue", ".svelte", ".css", ".scss", ".less"}
 	var out []string
 	for _, ext := range exts {
-		cand := resolved + ext
-		if fileExists(filepath.Join(root, cand)) {
-			out = append(out, globx.Normalize(cand))
+		cand := globx.Normalize(resolved + ext)
+		if _, ok := walked[cand]; ok {
+			out = append(out, cand)
 		}
 	}
-	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx"} {
-		cand := path.Join(resolved, "index"+ext)
-		if fileExists(filepath.Join(root, cand)) {
-			out = append(out, globx.Normalize(cand))
+	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
+		cand := globx.Normalize(path.Join(resolved, "index"+ext))
+		if _, ok := walked[cand]; ok {
+			out = append(out, cand)
 		}
-	}
-	if len(out) == 0 {
-		out = append(out, globx.Normalize(resolved))
 	}
 	return out
 }
 
-func fileExists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
+func pathExists(walked map[string]struct{}, p string) bool {
+	_, ok := walked[globx.Normalize(p)]
+	return ok
 }
 
 func sortStories(stories []StoryTarget) {
