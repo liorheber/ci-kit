@@ -1,0 +1,113 @@
+package cli
+
+import (
+	"flag"
+	"fmt"
+	"github.com/liorheber/ci-kit/internal/exitcode"
+	"github.com/liorheber/ci-kit/internal/githubx"
+	"github.com/liorheber/ci-kit/internal/globx"
+	"github.com/liorheber/ci-kit/internal/jsonout"
+	"github.com/liorheber/ci-kit/internal/term"
+	"github.com/liorheber/ci-kit/internal/visualdiff"
+	"io"
+)
+
+func runVisualDiff(args []string, global globalFlags, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("visual-diff", flag.ContinueOnError)
+	opt := visualdiff.Options{FailOnDiff: true, FailOnNoTargets: true, WaitMS: 150}
+	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
+	cwd := fs.String("cwd", global.cwd, "working directory")
+	fs.StringVar(&opt.Base, "base", "origin/main", "base git ref")
+	fs.StringVar(&opt.Head, "head", "HEAD", "head git ref")
+	fs.BoolVar(&opt.All, "all", false, "capture every story, skip change scoping")
+	fs.StringVar(&opt.BaseDir, "base-dir", "", "static base Storybook directory")
+	fs.StringVar(&opt.HeadDir, "head-dir", "", "static head Storybook directory")
+	fs.StringVar(&opt.BaseURL, "base-url", "", "already running base URL")
+	fs.StringVar(&opt.HeadURL, "head-url", "", "already running head URL")
+	fs.StringVar(&opt.BasePNG, "base-png", "", "compare this PNG instead of capturing")
+	fs.StringVar(&opt.HeadPNG, "head-png", "", "compare this PNG instead of capturing")
+	fs.StringVar(&opt.StorybookIndex, "storybook-index", "", "path to Storybook index.json")
+	fs.StringVar(&opt.ConfigPath, "config", "", "config path")
+	uiGlobs := fs.String("ui-globs", "", "comma-separated UI globs")
+	fs.StringVar(&opt.FallbackURL, "fallback-url", "", "URL path when no stories match")
+	fs.Float64Var(&opt.Threshold, "threshold", 0.1, "color distance threshold 0..1")
+	fs.IntVar(&opt.MaxDiffPixels, "max-diff-pixels", 0, "allowed differing pixels")
+	fs.Float64Var(&opt.MaxDiffRatio, "max-diff-ratio", 0, "allowed mismatch ratio")
+	fs.BoolVar(&opt.IncludeAA, "include-aa", false, "count anti-aliased pixels as diffs")
+	fs.IntVar(&opt.ViewportWidth, "viewport-width", 1280, "screenshot width")
+	fs.IntVar(&opt.ViewportHeight, "viewport-height", 720, "screenshot height")
+	fs.IntVar(&opt.WaitMS, "wait-ms", 150, "extra wait after navigation")
+	fs.IntVar(&opt.MaxStories, "max-stories", 40, "maximum targets to capture")
+	fs.StringVar(&opt.OutputDir, "output-dir", ".visual-diff", "artifact directory")
+	failOnDiff := fs.Bool("fail-on-diff", true, "exit 1 when a target differs")
+	failOnNoTargets := fs.Bool("fail-on-no-targets", true, "exit 1 when UI changed but nothing matched")
+	fs.BoolVar(&opt.DryRun, "dry-run", false, "select stories without capturing")
+	fs.StringVar(&opt.ChromePath, "chrome-path", "", "Chrome or Chromium executable")
+	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
+	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
+	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
+		return code
+	}
+	opt.Cwd = *cwd
+	opt.JSON = *jsonOut
+	opt.FailOnDiff = *failOnDiff
+	opt.FailOnNoTargets = *failOnNoTargets
+	opt.UIGlobs = globx.ParseList(*uiGlobs, nil)
+	applyPRDefaults(&opt.Base, &opt.Head)
+
+	report, err := visualdiff.Run(opt)
+	if err != nil {
+		return fail(stderr, *jsonOut, "visual-diff", err)
+	}
+	githubx.WriteOutput("targets", fmt.Sprintf("%d", len(report.Results)))
+	githubx.WriteOutput("failures", fmt.Sprintf("%d", report.Failures))
+	githubx.WriteOutput("output-dir", report.OutputDir)
+	if *jsonOut {
+		_ = jsonout.Write(stdout, report)
+	} else {
+		printVisual(stdout, report)
+	}
+	if report.Errors > 0 {
+		return exitcode.Error
+	}
+	if report.Error != "" && len(report.Results) == 0 {
+		return exitcode.Findings
+	}
+	if opt.FailOnDiff && report.Failures > 0 {
+		return exitcode.Findings
+	}
+	return exitcode.OK
+}
+
+func printVisual(w io.Writer, report visualdiff.Report) {
+	fmt.Fprintf(w, "%s\n", term.Bold("visual-diff"))
+	if report.Error != "" {
+		fmt.Fprintf(w, "%s\n", term.Red(report.Error))
+	}
+	if len(report.Selected) > 0 {
+		fmt.Fprintf(w, "selected %d target(s)\n", len(report.Selected))
+		for _, s := range report.Selected {
+			fmt.Fprintf(w, "  %s\n", s.ID)
+		}
+	}
+	for _, r := range report.Results {
+		status := r.Status
+		switch r.Status {
+		case "pass":
+			status = term.Green(r.Status)
+		case "fail":
+			status = term.Red(r.Status)
+		default:
+			status = term.Yellow(r.Status)
+		}
+		fmt.Fprintf(w, "  %s  %s  %d px  %.3f%%\n", status, r.ID, r.DiffPixels, r.MismatchRatio*100)
+		if r.Message != "" {
+			fmt.Fprintf(w, "    %s\n", r.Message)
+		}
+	}
+	if report.Failures == 0 && report.Error == "" {
+		fmt.Fprintln(w, term.Green("pass"))
+	} else {
+		fmt.Fprintf(w, "%s (%d failure(s))\n", term.Red("fail"), report.Failures)
+	}
+}
