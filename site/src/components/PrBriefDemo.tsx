@@ -1,138 +1,166 @@
+import { Guide } from "./Guide";
 import { useState } from "react";
-import { PR_BRIEF_JSON, PR_BRIEF_MARKDOWN } from "../data";
+import { PR_BRIEF, renderBriefMarkdown } from "../data";
+import { CopyButton } from "./CopyButton";
+import "./review.css";
 
-const ZONES = [
-  { id: "migrations", label: "migrations", risk: "high", files: "migrations/001.sql" },
-  { id: "auth", label: "auth", risk: "high", files: "src/auth/session.go" },
-  { id: "ui", label: "ui", risk: "mid", files: "src/ui/Button.tsx" },
-  { id: "api", label: "api caller", risk: "mid", files: "src/api/handler.go" },
-] as const;
+const FILES = [
+  {
+    path: "src/ui/Button.tsx",
+    kind: "Modified",
+    diff: '  <Action\n-   color="blue"\n+   color="green"\n    label="Checkout"\n  />',
+    review: "Does the new green button stay legible when you hover or focus it?",
+  },
+  {
+    path: "src/cart.ts",
+    kind: "Modified",
+    diff: "  console.log(cart.id)\n+ console.log(cart)\n  const { total, tax } = cart\n  return total + tax",
+    review: "Line 14 now prints the entire cart. Remove this log before merging.",
+  },
+  {
+    path: "src/Checkout.tsx",
+    kind: "Caller",
+    diff: 'import { Button } from "./ui/Button"\nimport { price } from "./cart"',
+    review: "Checkout imports both changed files. Check the button and total together here.",
+  },
+];
 
 export function PrBriefDemo({ compact = false }: { compact?: boolean }) {
-  const [view, setView] = useState<"human" | "agent">("human");
-  const [zone, setZone] = useState<(typeof ZONES)[number]["id"]>("migrations");
-  const active = ZONES.find((item) => item.id === zone) ?? ZONES[0];
+  const [view, setView] = useState<"Brief" | "Markdown" | "JSON">("Brief");
+  const [file, setFile] = useState(FILES[0]);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  const checklist = PR_BRIEF.checklist;
+  const markdown = renderBriefMarkdown(checked);
+  const source =
+    view !== "JSON"
+      ? markdown
+      : JSON.stringify(
+          {
+            ok: true,
+            command: "pr-brief",
+            base: "f712391",
+            head: PR_BRIEF.commits[0].sha,
+            brief: { ...PR_BRIEF, markdown },
+          },
+          null,
+          2,
+        );
 
   return (
-    <section id={compact ? undefined : "pr-brief"} className={compact ? "" : "border-t border-line py-16 md:py-24"}>
-      <div className={compact ? "" : "mx-auto max-w-6xl px-4 sm:px-5"}>
-        {!compact ? (
-          <div className="mb-10 grid gap-6 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:items-end">
-            <h2 className="display text-4xl md:text-6xl">Why first. Then how.</h2>
-            <p className="max-w-[52ch] text-[15px] leading-7 text-mute">
-              The raw diff stays on the left. The brief on the right is what a reviewer reads,
-              or what an agent parses. Flip the view without leaving the pull request.
-            </p>
+    <>
+      <div className="demo-grid review-demo">
+        <div className="demo-panel" hidden={compact}>
+          <h3>2 changed files and 1 caller</h3>
+          <div className="review-files" role="group" aria-label="Inspect files">
+            {FILES.map((item) => (
+              <button key={item.path} aria-pressed={file === item} onClick={() => setFile(item)}>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                  aria-hidden="true"
+                >
+                  {item.kind === "Caller" ? (
+                    <path d="M3 2v6a2 2 0 0 0 2 2h8M9 6l4 4-4 4" />
+                  ) : (
+                    <path d="M3 1.5h6l4 4v9H3zM9 2v4h4M5 9h6M5 12h4" />
+                  )}
+                </svg>
+                <code>{item.path}</code>
+                <span>{item.kind}</span>
+              </button>
+            ))}
           </div>
-        ) : null}
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
-          <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-            <div className="instrument min-w-0 rounded-sm p-4">
-              <div className="mono text-[11px] text-mute">fix: expire sessions</div>
-              <pre className="mono mt-3 overflow-x-auto text-[12px] leading-6 text-[#d9cbb3]">
-{`migrations/001.sql
-+ alter table users add column expires_at timestamptz;
-
-src/auth/session.go
-- func Session() {}
-+ func Session() { panic("expired") }
-
-src/ui/Button.tsx
-+ import moment from "moment"`}
+          <div className="review-diff mono" key={file.path} aria-label={file.path}>
+            {file.diff.split("\n").map((line) => (
+              <div key={line} className={line[0] === "+" ? "added" : line[0] === "-" ? "removed" : ""}>
+                <code>{line}</code>
+              </div>
+            ))}
+          </div>
+          <p className="review-note" aria-live="polite">
+            {file.review}
+          </p>
+        </div>
+        <div className="demo-panel">
+          <div className="demo-options review-tabs" role="group" aria-label="Brief format">
+            {(["Brief", "Markdown", "JSON"] as const).map((item) => (
+              <button key={item} aria-pressed={item === view} onClick={() => setView(item)}>
+                {item}
+              </button>
+            ))}
+          </div>
+          {view === "Brief" ? (
+            <div className="brief-output">
+              <div className="review-heading">
+                <img src="/favicon.svg" width="28" height="23" alt="" />
+                <h3>{PR_BRIEF.title}</h3>
+                <span>PR #42</span>
+              </div>
+              <p className="review-note">
+                The checkout button changes from blue to green. Checkout.tsx imports both the button and the cart
+                helper.
+              </p>
+              <div className="review-risk">
+                <strong>Review risk</strong>
+                <p>The button changed without an accompanying test update.</p>
+              </div>
+              <div className="review-heading">
+                <strong>Review checklist</strong>
+                <span role="status">
+                  {checked.length} of {checklist.length} done
+                </span>
+              </div>
+              {(expanded ? checklist : checklist.slice(-3)).map((item) => (
+                <label key={item}>
+                  <input
+                    type="checkbox"
+                    checked={checked.includes(item)}
+                    onChange={(event) =>
+                      setChecked(
+                        event.target.checked ? [...checked, item] : checked.filter((question) => question !== item),
+                      )
+                    }
+                  />
+                  <span>{item}</span>
+                </label>
+              ))}
+              <button className="review-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                {expanded ? "Show fewer checks" : `Show all ${checklist.length} checks`}
+              </button>
+            </div>
+          ) : (
+            <div className="brief-output review-code">
+              <div className="review-bar">
+                <code>{view === "Markdown" ? "pr-brief.md" : "pr-brief.json"}</code>
+                <CopyButton key={view} value={source} />
+              </div>
+              <pre key={view} tabIndex={0}>
+                {source}
               </pre>
             </div>
-
-            <div className="instrument rounded-sm p-4">
-              <div className="mb-3 text-sm">Blast radius</div>
-              <div className="grid grid-cols-2 gap-2">
-                {ZONES.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setZone(item.id)}
-                    className={`rounded-sm border px-3 py-3 text-left ${
-                      zone === item.id ? "border-signal bg-[#2a1c14]" : "border-line"
-                    }`}
-                  >
-                    <div className="text-sm">{item.label}</div>
-                    <div className={`mono mt-1 text-[11px] ${item.risk === "high" ? "text-fail" : "text-warn"}`}>
-                      {item.risk} risk
-                    </div>
-                  </button>
-                ))}
-              </div>
-              <p className="mono mt-3 text-[12px] text-mute">{active.files}</p>
-            </div>
-          </div>
-
-          <div className="panel min-w-0 overflow-hidden rounded-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
-              <div className="text-xs text-mute">Same brief, two readers</div>
-              <div className="flex gap-1">
-                <button
-                  type="button"
-                  onClick={() => setView("human")}
-                  className={`rounded-sm px-2.5 py-1 text-xs ${view === "human" ? "tab-active" : "hairline text-mute"}`}
-                >
-                  Human PR view
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setView("agent")}
-                  className={`rounded-sm px-2.5 py-1 text-xs ${view === "agent" ? "tab-active" : "hairline text-mute"}`}
-                >
-                  Agent --json
-                </button>
-              </div>
-            </div>
-            {view === "human" ? (
-              <article className="space-y-3 p-4 text-sm leading-6 md:p-5">
-                <BriefMarkdown source={PR_BRIEF_MARKDOWN} />
-              </article>
-            ) : (
-              <pre className="mono max-h-[640px] overflow-auto whitespace-pre p-4 text-[12px] leading-6">
-                {PR_BRIEF_JSON}
-              </pre>
-            )}
-          </div>
+          )}
         </div>
       </div>
-    </section>
-  );
-}
-
-function BriefMarkdown({ source }: { source: string }) {
-  return (
-    <div className="space-y-1">
-      {source.split("\n").map((line, i) => {
-        if (line.startsWith("# ")) return <h3 key={i} className="display text-2xl">{line.slice(2)}</h3>;
-        if (line.startsWith("## ")) return <h4 key={i} className="pt-3 text-base font-semibold">{line.slice(3)}</h4>;
-        if (line.startsWith("### ")) return <h5 key={i} className="pt-2 text-sm font-semibold text-brass">{line.slice(4)}</h5>;
-        if (line.startsWith("- [ ] ")) {
-          return (
-            <div key={i} className="flex gap-2 text-mute">
-              <span className="mt-1 inline-block h-3.5 w-3.5 rounded-sm border border-line-strong" />
-              <span>{line.slice(6)}</span>
-            </div>
-          );
+      <Guide
+        topic="pr-brief"
+        mood={checked.length === checklist.length ? "happy" : "guide"}
+        message={
+          view === "Markdown"
+            ? "Copy this into a pull request description. Your completed checks are marked with an x."
+            : view === "JSON"
+              ? "An agent can read the risks and callers directly from this report. The markdown field includes your review progress."
+              : checked.length === checklist.length
+                ? "All checks reviewed! Copy the Markdown to share your completed checklist with the team."
+                : checked.length
+                  ? "I’ve kept your progress in the brief. Switch to Markdown to copy it or keep working through the review."
+                  : "Check a review item, then switch to Markdown to copy your progress. Use JSON to send the same brief to an agent."
         }
-        if (line.startsWith("- ")) return <div key={i} className="break-words text-mute">{renderInline(line.slice(2))}</div>;
-        if (!line.trim()) return <div key={i} className="h-2" />;
-        return <p key={i}>{line}</p>;
-      })}
-    </div>
-  );
-}
-
-function renderInline(text: string) {
-  return text.split(/(`[^`]+`)/g).map((part, i) =>
-    part.startsWith("`") ? (
-      <code key={i} className="mono text-paper">
-        {part.slice(1, -1)}
-      </code>
-    ) : (
-      <span key={i}>{part}</span>
-    ),
+      />
+    </>
   );
 }
