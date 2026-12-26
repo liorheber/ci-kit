@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/lint@v0.3.0
+      - uses: liorheber/ci-kit/actions/lint@v0.4.0
         id: policy
         with:
           offline: "true"

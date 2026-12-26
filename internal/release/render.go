@@ -48,8 +48,13 @@ func draftWarning(r Report) string {
 	if len(r.Quality.Blockers) > 0 {
 		b.WriteString("> **Draft · Review required**  \n")
 	}
+	by := r.index()
 	for _, f := range r.Quality.Blockers {
-		fmt.Fprintf(&b, "> %s. %s  \n", f.Reason, f.Fix)
+		text := by[f.SHA].Note
+		if text != "" {
+			text = githubx.EscapeMarkdownInline(text) + " "
+		}
+		fmt.Fprintf(&b, "> %s%s. %s  \n", text, f.Reason, f.Fix)
 	}
 	if len(r.Quality.Blockers) > 0 {
 		b.WriteString("\n")
@@ -80,7 +85,7 @@ func (r Report) markdown() string {
 		b.WriteString("\n")
 		for _, id := range e.Sources {
 			if migration := by[id].Migration; migration != "" {
-				fmt.Fprintf(&b, "  - **Upgrade** %s\n", githubx.EscapeMarkdownInline(sentence(migration)))
+				fmt.Fprintf(&b, "  - %s\n", githubx.EscapeMarkdownInline(sentence(migration)))
 			}
 		}
 	}
@@ -111,7 +116,11 @@ func (r Report) headline() string {
 	return title + " · " + status
 }
 func (r Report) stats() string {
-	return fmt.Sprintf("%d of %s included in %s", r.Quality.Included, count(len(r.Changes), "change"), count(len(r.Entries), "note"))
+	summary := fmt.Sprintf("%d of %s included in %s", r.Quality.Included, count(len(r.Changes), "change"), count(len(r.Entries), "note"))
+	if r.Quality.Breaking > 0 {
+		summary += fmt.Sprintf(" · %d breaking", r.Quality.Breaking)
+	}
+	return summary
 }
 
 func (r Report) exclusions() string {
@@ -137,6 +146,12 @@ func (r Report) exclusions() string {
 	return "Excluded · " + strings.Join(parts, " · ")
 }
 
+func (r Report) trailerSource(c Change) string {
+	if r.Scope.PR > 0 {
+		return "PR description"
+	}
+	return "message for commit " + short(c.SHA)
+}
 func (r Report) fixCommand(c Change) string {
 	cmd := "ci-kit release --check"
 	if r.Scope.PR > 0 {
@@ -229,7 +244,7 @@ func (r Report) Summary() string {
 		}
 		fmt.Fprintf(&b, "\n%s\n\n", f.Fix)
 		if f.Reason == "Missing migration guidance" {
-			fmt.Fprintf(&b, "Add a `Migration:` trailer or replace the placeholder and run\n\n```bash\n%s\n```\n\n", r.fixCommand(c))
+			fmt.Fprintf(&b, "Add `Migration:` to the end of the %s and rerun on the new head. For a local preview, replace the placeholder and run\n\n```bash\n%s\n```\n\n", r.trailerSource(c), r.fixCommand(c))
 		}
 	}
 	if r.Notes != "" {
@@ -281,7 +296,8 @@ func wrap(b *strings.Builder, prefix, s string) {
 }
 func (r Report) Human() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s · %s\n%s · %s\n", r.headline(), r.Audience, r.bounds(), r.stats())
+	fmt.Fprintf(&b, "%s · %s\n", r.headline(), r.Audience)
+	wrap(&b, "", r.bounds()+" · "+r.stats())
 	if s := r.exclusions(); s != "" {
 		wrap(&b, "", s)
 	}
@@ -295,7 +311,8 @@ func (r Report) Human() string {
 		}
 		wrap(&b, "  ", f.Fix)
 		if f.Reason == "Missing migration guidance" {
-			fmt.Fprintln(&b, "  Add a Migration: trailer or replace the placeholder and run")
+			wrap(&b, "  ", "Add Migration: to the end of the "+r.trailerSource(c)+" and rerun on the new head.")
+			fmt.Fprintln(&b, "  For a local preview, replace the placeholder and run")
 			cmd, tail, _ := strings.Cut(r.fixCommand(c), " --migration ")
 			fmt.Fprintf(&b, "  %s \\\n    --migration %s\n", cmd, tail)
 		}
