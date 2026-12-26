@@ -1,15 +1,13 @@
 package prbrief
 
 import (
-	"errors"
-	"net/url"
-	"os"
 	"path"
 	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/liorheber/ci-kit/internal/diffparse"
+	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
 	"github.com/liorheber/ci-kit/internal/imports"
 )
@@ -38,49 +36,11 @@ const (
 )
 
 var (
-	repoRE     = regexp.MustCompile(`^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$`)
-	originRE   = regexp.MustCompile(`^(?:git@github\.com:|https://github\.com/|ssh://git@github\.com/)(.+)$`)
 	safePath   = regexp.MustCompile(`^[a-zA-Z0-9_./-]+$`)
 	arithmetic = regexp.MustCompile(`^\s*return\s+(?:` + operand + operator + number + `|` + number + operator + operand + `)\s*;?\s*$`)
 	dropSQL    = regexp.MustCompile(`(?i)\b(drop\s+(table|column|database|schema)|truncate\s+table)\b`)
 	writeCI    = regexp.MustCompile(`^\s*[a-zA-Z-]+:\s+write(-all)?\s*(?:#.*)?$`)
 )
-
-func repository(cwd, explicit string) (string, error) {
-	repo := explicit
-	if repo == "" {
-		repo = os.Getenv("GITHUB_REPOSITORY")
-	}
-	if repo == "" {
-		remote, _ := gitx.Run(cwd, "remote", "get-url", "origin")
-		if parts := originRE.FindStringSubmatch(strings.TrimSpace(remote)); parts != nil {
-			repo = strings.TrimSuffix(strings.TrimSuffix(parts[1], "/"), ".git")
-		}
-	}
-	if !repoRE.MatchString(repo) || strings.HasSuffix(repo, "/.") || strings.HasSuffix(repo, "/..") {
-		if explicit != "" {
-			return "", errors.New("use --repo OWNER/REPO for GitHub source links")
-		}
-		return "", nil
-	}
-	return repo, nil
-}
-
-func blobURL(repo, sha, name string, line int) string {
-	if repo == "" || path.Clean(name) != name || strings.HasPrefix(name, "../") {
-		return ""
-	}
-	parts := strings.Split(name, "/")
-	for j, part := range parts {
-		parts[j] = url.QueryEscape(part)
-		parts[j] = strings.ReplaceAll(parts[j], "+", "%20")
-	}
-	link := "https://github.com/" + repo + "/blob/" + sha + "/" + strings.Join(parts, "/")
-	if line > 0 {
-		link += "#L" + itoa(line)
-	}
-	return link
-}
 
 func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *impactIndex, b *Brief) error {
 	b.ScanLimited = index.limited
@@ -108,13 +68,13 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 				name = f.OldPath
 			}
 		}
-		item.URL = blobURL(repo, sha, name, item.Line)
+		item.URL = githubx.BlobURL(repo, sha, name, item.Line)
 		for _, ref := range index.refs[f.Path] {
 			refSHA := head
 			if ref.Status == gitx.StatusDeleted {
 				refSHA = base
 			}
-			ref.URL = blobURL(repo, refSHA, ref.Path, ref.Line)
+			ref.URL = githubx.BlobURL(repo, refSHA, ref.Path, ref.Line)
 			if isTest(ref.Path) {
 				item.Tests = append(item.Tests, ref)
 			} else {

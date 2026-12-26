@@ -1,8 +1,8 @@
 # ci-kit
 
-Review a pull request, check repository rules, compare screenshots and diagnose failed GitHub Actions runs with one executable. All four tools work without a model key.
+Review a pull request, check repository rules, compare screenshots, prepare release notes and diagnose failed GitHub Actions runs with one executable. All five tools work without a model key.
 
-[Website](https://ci-kit.com) · [Download v0.3.0](https://github.com/liorheber/ci-kit/releases/tag/v0.3.0) · [GitHub Actions](#github-actions) · [Agent guide](skills/ci-kit/SKILL.md) · [Support Lior Heber](https://buymeacoffee.com/liorheber)
+[Website](https://ci-kit.com) · [Download v0.4.0](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) · [GitHub Actions](#github-actions) · [Agent guide](skills/ci-kit/SKILL.md) · [Support Lior Heber](https://buymeacoffee.com/liorheber)
 
 ## Commands
 
@@ -12,27 +12,28 @@ Review a pull request, check repository rules, compare screenshots and diagnose 
 | [`ci-kit lint`](docs/lint.md) | Find policy violations on a committed diff. See the exact evidence, fix and coverage of each rule. | [Lint](actions/lint/README.md) |
 | [`ci-kit visual-diff`](docs/visual-diff.md) | Compare PNGs or affected Storybook stories. Inspect a focused crop and see which elements moved intact. | [Visual diff](actions/visual-diff/README.md) |
 | [`ci-kit ci-doctor`](docs/ci-doctor.md) | Trace failed steps to log evidence, related incidents and a recommendation to retry, fix or investigate. | [CI Doctor](actions/ci-doctor/README.md) |
+| [`ci-kit release`](docs/release.md) | Review changes since a tag, catch missing migration steps, group related notes and prepare a draft. | [Release](actions/release/README.md) |
 
 ## Install
 
-Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.3.0) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
+Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
 
 **Linux and macOS**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/v0.3.0/scripts/install.sh -o install-ci-kit.sh
-CI_KIT_VERSION=v0.3.0 sh install-ci-kit.sh
+curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/v0.4.0/scripts/install.sh -o install-ci-kit.sh
+CI_KIT_VERSION=v0.4.0 sh install-ci-kit.sh
 ```
 
 **Windows PowerShell**
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/liorheber/ci-kit/v0.3.0/scripts/install.ps1 -OutFile install-ci-kit.ps1
-.\install-ci-kit.ps1 -Version v0.3.0
+Invoke-WebRequest https://raw.githubusercontent.com/liorheber/ci-kit/v0.4.0/scripts/install.ps1 -OutFile install-ci-kit.ps1
+.\install-ci-kit.ps1 -Version v0.4.0
 & "$HOME\.local\bin\ci-kit.exe" version
 ```
 
-Add the printed install directory to `PATH` or set `CI_KIT_INSTALL_DIR` before installation. To build locally with Go 1.22.2 or later, run `go install github.com/liorheber/ci-kit/cmd/ci-kit@v0.3.0`. For development in this checkout use `go install ./cmd/ci-kit`.
+Add the printed install directory to `PATH` or set `CI_KIT_INSTALL_DIR` before installation. To build locally with Go 1.22.2 or later, run `go install github.com/liorheber/ci-kit/cmd/ci-kit@v0.4.0`. For development in this checkout use `go install ./cmd/ci-kit`.
 
 ## Review a branch
 
@@ -56,7 +57,7 @@ ci-kit visual-diff --base-png before.png --head-png after.png --max-diff-ratio 0
 
 ## GitHub Actions
 
-A full release tag such as `@v0.3.0` selects the matching executable. The action verifies its checksum and stops on missing or invalid assets. The job needs Bash (Git Bash on Windows) and no Go setup. Branches, local actions and commit SHAs build the action checkout with Go 1.22.2 or later. To pin a reviewed action SHA and still download a binary, set `with.version` to the release tag. `version: source` forces a build. `version: latest` follows the latest release.
+A full release tag such as `@v0.4.0` selects the matching executable. The action verifies its checksum and stops on missing or invalid assets. The job needs Bash (Git Bash on Windows) and no Go setup. Branches, local actions and commit SHAs build the action checkout with Go 1.22.2 or later. To pin a reviewed action SHA and still download a binary, set `with.version` to the release tag. `version: source` forces a build. `version: latest` follows the latest release.
 
 For a read-only lint job, grant `contents: read` and use these steps.
 
@@ -65,7 +66,7 @@ For a read-only lint job, grant `contents: read` and use these steps.
   with:
     fetch-depth: 0
     persist-credentials: false
-- uses: liorheber/ci-kit/actions/lint@v0.3.0
+- uses: liorheber/ci-kit/actions/lint@v0.4.0
   with:
     offline: "true"
     explain: "true"
@@ -91,6 +92,20 @@ ci-kit pr-brief --base origin/main --ai --llm openai --decision-provider typesaf
 ci-kit visual-diff --base-png before.png --head-png after.png --ai --llm vercel --decision-provider vercel
 ```
 
+## Release notes
+
+Run `ci-kit release` from a checkout with full history and tags. It compares the nearest first-parent version tag with HEAD. Use `--since` to name the previous version when HEAD is already tagged.
+
+```bash
+ci-kit release --since v0.3.0 --head v0.4.0 --check --json
+ci-kit release --since v0.3.0 --audience customers --markdown
+ci-kit release --pr 184 --repo OWNER/REPO --report
+```
+
+A change titled “Simplify authentication” can shorten sessions from 30 days to 7. The [review report](docs/release.md#fix-a-blocked-release) links to the changed default and flags missing migration guidance. Read `quality.ready` before sharing a preview. Use the [release action](actions/release/README.md) for PR labels, repository memory or a continuously updated draft.
+
+With `--ai`, OpenAI, Anthropic or Vercel can draft audience-specific wording. Jev assesses impact and checks the proposed text against the evidence. GitHub drafts require independently verified model copy or fall back to local wording. [See what gets shared](docs/release.md#optional-writing-and-classification).
+
 ## Agents
 
 Read `ci-kit schema` and `ci-kit schema lint` for available commands, flags, defaults, examples, links and report fields. Request `--json` for one object on stdout. Preserve results on exit 1. Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates configuration or runtime errors. JSON errors go to stderr. See the [agent skill](skills/ci-kit/SKILL.md) for suggested fields and permissions.
@@ -101,7 +116,7 @@ Add a final step to a job with Actions read access for immediate, read-only feed
 
 ```yaml
 - if: failure()
-  uses: liorheber/ci-kit/actions/ci-doctor@v0.3.0
+  uses: liorheber/ci-kit/actions/ci-doctor@v0.4.0
 ```
 
 For a repository-wide watchdog that remembers outcomes, generate the workflow and review it before committing. Use `--history` to browse earlier incidents or find similar failures.

@@ -4,7 +4,7 @@
 
 ```yaml
 - if: failure()
-  uses: liorheber/ci-kit/actions/ci-doctor@v0.3.0
+  uses: liorheber/ci-kit/actions/ci-doctor@v0.4.0
 ```
 
 Give the job `actions: read`. The tagged action downloads the verified release executable. No Go setup is required. The action automatically selects the current job using its check run ID. It reports earlier failed steps in the job summary and provides a follow-up command. If GitHub has not published a log yet, the report says so. A lost runner cannot execute a final step.
@@ -35,7 +35,7 @@ With memory enabled, the generated workflow uses `actions: read` and `contents: 
 For both diagnosis and Jev scoring with one secret, use the following inputs in a trusted watchdog. With `memory: read`, the model review uses related outcomes and recent maintainer notes. Select `memory: write` and grant `contents: write` to also learn from completed runs.
 
 ```yaml
-- uses: liorheber/ci-kit/actions/ci-doctor@v0.3.0
+- uses: liorheber/ci-kit/actions/ci-doctor@v0.4.0
   with:
     ai: 'true'
     ai-gateway-api-key: ${{ secrets.AI_GATEWAY_API_KEY }}
