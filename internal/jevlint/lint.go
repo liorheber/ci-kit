@@ -251,19 +251,23 @@ func FileStats(cwd, filePath string) (int, int, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	lines := 1
+	_ = utf8.RuneCount(raw)
+	lines, size := contentStats(string(raw))
+	return lines, size, nil
+}
+
+func contentStats(raw string) (int, int) {
 	if len(raw) == 0 {
-		lines = 0
-	} else {
-		for _, b := range raw {
-			if b == '\n' {
-				lines++
-			}
-		}
-		if raw[len(raw)-1] == '\n' {
-			lines--
+		return 0, 0
+	}
+	lines := 1
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '\n' {
+			lines++
 		}
 	}
-	_ = utf8.RuneCount(raw)
-	return lines, len(raw), nil
+	if raw[len(raw)-1] == '\n' {
+		lines--
+	}
+	return lines, len(raw)
 }

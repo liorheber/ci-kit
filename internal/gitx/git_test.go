@@ -172,6 +172,111 @@ func TestValidRefsStillResolve(t *testing.T) {
 	}
 }
 
+func TestDiffIgnoresUserDiffConfigAndQuotePath(t *testing.T) {
+	dir := t.TempDir()
+	run(t, dir, "init")
+	run(t, dir, "config", "user.email", "dev@example.test")
+	run(t, dir, "config", "user.name", "Dev")
+	run(t, dir, "config", "diff.mnemonicPrefix", "true")
+	run(t, dir, "config", "diff.noprefix", "true")
+	run(t, dir, "config", "core.quotePath", "true")
+
+	if err := os.MkdirAll(filepath.Join(dir, "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "b/main.go", "package b\n")
+	write(t, dir, "café.txt", "before\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-m", "base")
+	run(t, dir, "branch", "-M", "main")
+
+	run(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "b/main.go", "package b\nvar x = 1\n")
+	write(t, dir, "café.txt", "after\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-m", "feat")
+
+	files, err := ListChangedFiles(dir, "main", "HEAD")
+	if err != nil {
+		t.Fatalf("ListChangedFiles error: %v", err)
+	}
+	got := map[string]FileStatus{}
+	for _, f := range files {
+		got[f.Path] = f.Status
+	}
+	if got["b/main.go"] != StatusModified {
+		t.Fatalf("missing or wrong status for b/main.go: %#v", files)
+	}
+	if got["café.txt"] != StatusModified {
+		t.Fatalf("expected unquoted café.txt, got: %#v", files)
+	}
+
+	diff, err := UnifiedDiff(dir, "main", "HEAD")
+	if err != nil {
+		t.Fatalf("UnifiedDiff error: %v", err)
+	}
+	for _, want := range []string{
+		"--- a/b/main.go\n",
+		"+++ b/b/main.go\n",
+		"--- a/café.txt\n",
+		"+++ b/café.txt\n",
+	} {
+		if !containsString(diff, want) {
+			t.Fatalf("UnifiedDiff missing %q:\n%s", want, diff)
+		}
+	}
+}
+
+func TestDiffTwoDotFallbackWithCustomGitConfig(t *testing.T) {
+	dir := t.TempDir()
+	run(t, dir, "init")
+	run(t, dir, "config", "user.email", "dev@example.test")
+	run(t, dir, "config", "user.name", "Dev")
+	run(t, dir, "config", "diff.mnemonicPrefix", "true")
+	run(t, dir, "config", "diff.noprefix", "true")
+	run(t, dir, "config", "core.quotePath", "true")
+
+	write(t, dir, "café.txt", "one\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-m", "root1")
+	run(t, dir, "branch", "-M", "main")
+
+	run(t, dir, "checkout", "--orphan", "unrelated")
+	run(t, dir, "rm", "-rf", ".")
+	write(t, dir, "café.txt", "two\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-m", "root2")
+
+	files, err := ListChangedFiles(dir, "main", "HEAD")
+	if err != nil {
+		t.Fatalf("ListChangedFiles fallback error: %v", err)
+	}
+	if len(files) != 1 || files[0].Path != "café.txt" {
+		t.Fatalf("fallback files=%#v", files)
+	}
+
+	diff, err := UnifiedDiff(dir, "main", "HEAD")
+	if err != nil {
+		t.Fatalf("UnifiedDiff fallback error: %v", err)
+	}
+	if !containsString(diff, "--- a/café.txt\n") || !containsString(diff, "+++ b/café.txt\n") {
+		t.Fatalf("fallback UnifiedDiff missing canonical headers:\n%s", diff)
+	}
+}
+
+func containsString(s, substr string) bool {
+	return len(substr) == 0 || (len(s) >= len(substr) && indexString(s, substr) >= 0)
+}
+
+func indexString(s, substr string) int {
+	for i := 0; i <= len(s)-len(substr); i++ {
+		if s[i:i+len(substr)] == substr {
+			return i
+		}
+	}
+	return -1
+}
+
 func run(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
