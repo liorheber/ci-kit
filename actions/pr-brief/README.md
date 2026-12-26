@@ -20,11 +20,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/pr-brief@main
+      - uses: liorheber/ci-kit/actions/pr-brief@v0.3.0
         id: brief
 ```
 
-Pin the action to a trusted commit containing these features. The action builds from its own source with Go 1.22.2 or newer. Set `version` to download a compatible release instead. Full history allows the tool to compare the PR head with its merge base, even when checkout selects a merge commit.
+Full history allows the tool to compare the PR head with its merge base, even when checkout selects a merge commit.
 
 `base`, `head`, `title` and `body` override the event values. `github-token` defaults to `github.token`. Forks with read-only tokens can still print the plan. Avoid giving untrusted pull requests write credentials or model secrets.
 
@@ -39,7 +39,7 @@ Pin the action to a trusted commit containing these features. The action builds 
 Add these inputs in a trusted job to use one Vercel AI Gateway secret for advice and Jev priority scoring.
 
 ```yaml
-      - uses: liorheber/ci-kit/actions/pr-brief@main
+      - uses: liorheber/ci-kit/actions/pr-brief@v0.3.0
         id: brief
         with:
           ai: 'true'
@@ -49,3 +49,5 @@ Add these inputs in a trusted job to use one Vercel AI Gateway secret for advice
 For direct providers, pass `openai-api-key` or `anthropic-api-key` for advice and `typesafe-api-key` for Jev. Set `llm` to `auto`, `openai`, `anthropic`, `vercel` or `off`. Set `decision-provider` to `auto`, `typesafe`, `vercel` or `off`. Override model IDs with `model` and `decision-model`. Both providers default to automatic selection when `ai` is enabled.
 
 [Check what leaves the runner](../../docs/pr-brief.md#optional-model-review) before enabling model calls. Advice and scores appear in the PR comment and never block a merge.
+
+[Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)

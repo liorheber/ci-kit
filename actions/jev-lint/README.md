@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/jev-lint@v0.2.0
+      - uses: liorheber/ci-kit/actions/jev-lint@v0.3.0
         with:
           github-token: ${{ github.token }}
         env:
@@ -70,3 +70,5 @@ jev_rules:
       - question: "Is a rollback plan or migration test missing from this PR?"
         weight: 0.15
 ```
+
+[Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)

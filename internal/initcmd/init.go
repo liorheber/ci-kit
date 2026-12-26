@@ -44,7 +44,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/lint@main
+      - uses: liorheber/ci-kit/actions/lint@v0.3.0
         with:
           github-token: ${{ github.token }}
           offline: 'true'
@@ -58,7 +58,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/pr-brief@main
+      - uses: liorheber/ci-kit/actions/pr-brief@v0.3.0
         with:
           github-token: ${{ github.token }}
 `

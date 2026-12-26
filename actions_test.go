@@ -258,3 +258,26 @@ func TestCompositeActionsPreventShellInjection(t *testing.T) {
 		})
 	}
 }
+
+func TestActionReleaseSelection(t *testing.T) {
+	for _, path := range compositeActionPaths(t) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var action compositeAction
+		if err := yaml.Unmarshal(data, &action); err != nil {
+			t.Fatal(err)
+		}
+		ok := false
+		for _, step := range action.Runs.Steps {
+			if step.ID == "install" {
+				ok = step.Env["CI_KIT_ACTION_REF"] == "${{ github.action_ref }}" &&
+					step.Env["CI_KIT_VERSION"] == "${{ inputs.version }}"
+			}
+		}
+		if !ok {
+			t.Errorf("%s must pass its action ref and explicit version to the installer", path)
+		}
+	}
+}

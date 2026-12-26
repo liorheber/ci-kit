@@ -34,7 +34,7 @@ jobs:
           cd /tmp/base
           npm ci
           npm run build-storybook -- --output-dir "$GITHUB_WORKSPACE/storybook-base"
-      - uses: liorheber/ci-kit/actions/visual-diff@main
+      - uses: liorheber/ci-kit/actions/visual-diff@v0.3.0
         with:
           base-dir: storybook-base
           head-dir: storybook-head
@@ -47,7 +47,7 @@ jobs:
           path: visual-results/*.png
 ```
 
-Pin the action to a reviewed commit for production. The example builds the binary from that checkout and appends the report to the workflow summary. The default sticky comment requires pull request write permission. Upload only screenshots safe for readers of the workflow artifacts.
+The example appends the report to the workflow summary. The default sticky comment requires pull request write permission. Upload only screenshots safe for readers of the workflow artifacts.
 
 Outputs include `targets`, `failures` and `output-dir`. Set `max-diff-pixels` or `max-diff-ratio` for each target. Use `include-aa: true` to count anti-aliased pixels. The default cap is 40 targets, including with `all: true`.
 
@@ -79,3 +79,5 @@ ai-gateway-api-key: ${{ secrets.AI_GATEWAY_API_KEY }}
 Alternatively use `llm: openai` with `openai-api-key` or `llm: anthropic` with `anthropic-api-key`. For direct Jev scoring use `decision-provider: typesafe` and `typesafe-api-key`. Both roles support `auto` or `off`, with model overrides via `model` and `decision-model`.
 
 Only bounded [measurements](../../docs/visual-diff.md#optional-review) from failing comparisons go to providers. Advice is optional and cannot change the pixel gate. Keep secrets out of untrusted pull request builds.
+
+[Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)

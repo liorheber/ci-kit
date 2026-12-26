@@ -15,14 +15,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/lint@main
+      - uses: liorheber/ci-kit/actions/lint@v0.3.0
         id: policy
         with:
           offline: "true"
           explain: "true"
 ```
 
-Pin the action to a reviewed commit containing `actions/lint` for production. Set `comment: "false"` to run without comment writes and omit the write permission. Annotations and lint results still work on fork pull requests with a read-only token.
+Set `comment: "false"` to run without comment writes and omit the write permission. Annotations and lint results still work on fork pull requests with a read-only token.
 
 ## Optional decisions
 
@@ -40,7 +40,9 @@ Use `anthropic`, `typesafe`, `vercel` or `custom` with the corresponding secret 
 ## Controls and outputs
 
 - `base` defaults to the pull request base SHA and `head` to the checked-out commit. `config` selects a policy file. `fail-on-warning: "true"` makes warnings block the check.
-- `model` overrides the provider default. `zero-data-retention` requests Gateway zero data retention. `github-token` defaults to the job token. `version` selects a compatible binary release. Leave it empty to build from the action source.
+- `model` overrides the provider default. `zero-data-retention` requests Gateway zero data retention. `github-token` defaults to the job token. `version` selects a compatible binary release.
 - Read `steps.policy.outputs.errors`, `warnings` and `findings` for counts. Other outputs are `decision-skipped`, `decision-skip-reason`, `decision-provider` and `decision-requests`. Use `if: always()` on a subsequent reporting step to inspect outputs even when lint fails.
 
 Run `ci-kit lint --offline --markdown --explain --base origin/main` locally to preview the review. See the [configuration examples and migration guide](../../docs/lint.md#migration).
+
+[Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
