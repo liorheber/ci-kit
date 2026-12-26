@@ -48,6 +48,8 @@ type Report struct {
 	Error       string     `json:"error,omitempty"`
 }
 
+var buildState = BuildState
+
 func Run(opt Options) (Report, error) {
 	if opt.Cwd == "" {
 		opt.Cwd = "."
@@ -119,17 +121,21 @@ func Run(opt Options) (Report, error) {
 	report.JevWire = ep.Wire
 	report.JevModel = ep.Model
 
-	jev, err := EvaluateEndpoint(cfg.Jev, BuildState(changed, diffs), ep, opt.Client)
-	if err != nil {
-		return report, err
+	if strings.TrimSpace(ep.APIKey) != "" && len(cfg.Jev.Rules) > 0 {
+		jev, err := EvaluateEndpoint(cfg.Jev, buildState(changed, diffs), ep, opt.Client)
+		if err != nil {
+			return report, err
+		}
+		report.JevSkipped = jev.Skipped
+		report.JevRequests = jev.Requests
+		report.JevResults = jev.Results
+		if jev.Model != "" {
+			report.JevModel = jev.Model
+		}
+		findings = append(findings, jev.Findings...)
+	} else {
+		report.JevSkipped = true
 	}
-	report.JevSkipped = jev.Skipped
-	report.JevRequests = jev.Requests
-	report.JevResults = jev.Results
-	if jev.Model != "" {
-		report.JevModel = jev.Model
-	}
-	findings = append(findings, jev.Findings...)
 	if findings == nil {
 		findings = []Finding{}
 	}
