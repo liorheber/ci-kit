@@ -144,18 +144,49 @@ func Capture(opt CaptureOptions) error {
 	if err != nil {
 		return err
 	}
+	if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	profile, err := os.MkdirTemp("", "ci-kit-chrome-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(profile)
 
+	tmpShot := filepath.Join(profile, "capture.png")
+	args := buildCaptureArgs(opt, profile, tmpShot)
+	ctx, cancel := context.WithTimeout(context.Background(), opt.Timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = profile
+	configureCommand(cmd)
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("chrome screenshot timed out after %s for %s", opt.Timeout, opt.URL)
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("chrome screenshot canceled for %s: %w", opt.URL, ctx.Err())
+	}
+	if err != nil {
+		return fmt.Errorf("chrome screenshot failed: %v: %s", err, truncate(string(out), 400))
+	}
+	if info, statErr := os.Stat(tmpShot); statErr == nil && !info.IsDir() && info.Size() > 0 {
+		return moveFile(tmpShot, abs)
+	}
+	fallback := filepath.Join(profile, "screenshot.png")
+	if info, ferr := os.Stat(fallback); ferr == nil && !info.IsDir() && info.Size() > 0 {
+		return moveFile(fallback, abs)
+	}
+	return fmt.Errorf("chrome did not write %s: %s", abs, truncate(string(out), 400))
+}
+
+func buildCaptureArgs(opt CaptureOptions, profile, outPath string) []string {
 	wait := opt.WaitMS
 	if wait < 0 {
 		wait = 0
 	}
 	budget := wait + 800
-	args := []string{
+	return []string{
 		"--headless=new",
 		"--disable-gpu",
 		"--no-sandbox",
@@ -163,31 +194,13 @@ func Capture(opt CaptureOptions) error {
 		"--hide-scrollbars",
 		"--no-first-run",
 		"--no-default-browser-check",
+		"--force-device-scale-factor=1",
 		"--user-data-dir=" + profile,
 		fmt.Sprintf("--window-size=%d,%d", opt.Width, opt.Height),
 		fmt.Sprintf("--virtual-time-budget=%d", budget),
-		"--screenshot=" + abs,
+		"--screenshot=" + outPath,
 		opt.URL,
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), opt.Timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir = profile
-	out, err := cmd.CombinedOutput()
-	if _, statErr := os.Stat(abs); statErr == nil {
-		return nil
-	}
-	fallback := filepath.Join(profile, "screenshot.png")
-	if _, ferr := os.Stat(fallback); ferr == nil {
-		return moveFile(fallback, abs)
-	}
-	if ctx.Err() == context.DeadlineExceeded {
-		return fmt.Errorf("chrome screenshot timed out after %s for %s", opt.Timeout, opt.URL)
-	}
-	if err != nil {
-		return fmt.Errorf("chrome screenshot failed: %v: %s", err, truncate(string(out), 400))
-	}
-	return fmt.Errorf("chrome did not write %s: %s", abs, truncate(string(out), 400))
 }
 
 func moveFile(src, dst string) error {

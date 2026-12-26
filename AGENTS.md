@@ -15,6 +15,7 @@ ci-kit schema
 ci-kit schema visual-diff
 ci-kit schema jev-lint
 ci-kit schema pr-brief
+ci-kit schema ci-doctor
 ```
 
 ## Run
@@ -22,6 +23,8 @@ ci-kit schema pr-brief
 ```bash
 ci-kit jev-lint --json --base origin/main
 ci-kit pr-brief --json --base origin/main
+ci-kit ci-doctor --json --run https://github.com/OWNER/REPO/actions/runs/123
+ci-kit ci-doctor --json --repo OWNER/REPO --history
 ci-kit visual-diff --json --dry-run --base origin/main
 ci-kit visual-diff --json --base origin/main --base-dir storybook-base --head-dir storybook-head
 ```
@@ -39,6 +42,8 @@ ci-kit visual-diff --json --base origin/main --base-dir storybook-base --head-di
 `ci-kit init` inspects the repo and writes `.ci-kit.yml` with matching presets. `jev-lint` also reads `.github/jev-lint.yml`.
 
 Jev keys: `TYPESAFE_API_KEY` or `JEV_API_KEY` for TypeSafe; `AI_GATEWAY_API_KEY` for Vercel AI Gateway. No key skips model rules and still runs deterministic checks.
+
+`ci-doctor --ai` sends filtered evidence to available providers. Use `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` for diagnosis, a TypeSafe key for Jev, or `AI_GATEWAY_API_KEY` for both. Only include `--source` when authorized to share source. Preview age cleanup with `--history --retention-days 90` before adding `--remember` to write.
 
 Mine rules deterministic-first from `AGENTS.md` and review history. Use weighted `jev_rules` only for combined judgment calls.
 

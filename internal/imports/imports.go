@@ -1,8 +1,11 @@
 package imports
 
 import (
+	"go/parser"
+	"go/token"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -14,14 +17,18 @@ type Ref struct {
 }
 
 var (
-	importFrom = regexp.MustCompile(`\bimport\s+(?:type\s+)?(?:[^'"\n]+?\s+from\s+)?['"]([^'"]+)['"]`)
-	exportFrom = regexp.MustCompile(`\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s+from\s*['"]([^'"]+)['"]`)
+	importFrom = regexp.MustCompile(`\bimport\s+(?:type\s+)?(?:(?:[\w$]+\s*,\s*)?\{[^}]*\}\s*from\s*|(?:[\w$]+(?:\s*,\s*\*\s+as\s+[\w$]+)?|\*\s+as\s+[\w$]+)\s+from\s*)?['"]([^'"]+)['"]`)
+	exportFrom = regexp.MustCompile(`\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?\s+|\{[^}]*\}\s*)from\s*['"]([^'"]+)['"]`)
 	requireRe  = regexp.MustCompile(`\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)`)
 	dynamicRe  = regexp.MustCompile(`\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)`)
-	goImport   = regexp.MustCompile("(?m)^\\s*(?:import\\s+(?:\\w+\\s+)?)?[\"`]([^\"`]+)[\"`]")
+	styleRe    = regexp.MustCompile(`@(?:import\s+(?:url\(\s*)?|(?:use|forward)\s+)['"]([^'"]+)['"]`)
 )
 
 func Extract(filePath, source string) []Ref {
+	ext := strings.ToLower(path.Ext(filePath))
+	if ext == ".go" {
+		return extractGoImports(filePath, source)
+	}
 	cleaned := stripComments(source)
 	var found []Ref
 	seen := map[string]struct{}{}
@@ -34,12 +41,9 @@ func Extract(filePath, source string) []Ref {
 		seen[key] = struct{}{}
 		found = append(found, Ref{Specifier: spec, Line: line, Kind: kind})
 	}
-	ext := strings.ToLower(path.Ext(filePath))
-	if ext == ".go" {
-		for _, m := range goImport.FindAllStringSubmatchIndex(cleaned, -1) {
-			if len(m) >= 4 {
-				push(cleaned[m[2]:m[3]], m[0], "import")
-			}
+	if ext == ".css" || ext == ".scss" || ext == ".less" {
+		for _, m := range styleRe.FindAllStringSubmatchIndex(cleaned, -1) {
+			push(cleaned[m[2]:m[3]], m[0], "import")
 		}
 		return found
 	}
@@ -58,11 +62,42 @@ func Extract(filePath, source string) []Ref {
 	return found
 }
 
+func extractGoImports(filePath, source string) []Ref {
+	fset := token.NewFileSet()
+	file, _ := parser.ParseFile(fset, filePath, source, parser.ImportsOnly)
+	if file == nil {
+		return nil
+	}
+	var found []Ref
+	seen := map[string]struct{}{}
+	for _, imp := range file.Imports {
+		if imp == nil || imp.Path == nil {
+			continue
+		}
+		spec, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		line := fset.Position(imp.Pos()).Line
+		key := "import:" + spec + ":" + itoa(line)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		found = append(found, Ref{Specifier: spec, Line: line, Kind: "import"})
+	}
+	return found
+}
+
+func IsRelative(specifier string) bool {
+	return specifier == "." || specifier == ".." || strings.HasPrefix(specifier, "./") || strings.HasPrefix(specifier, "../")
+}
+
 func Resolve(fromFile, specifier string) string {
 	if specifier == "" {
 		return ""
 	}
-	if !strings.HasPrefix(specifier, ".") {
+	if !IsRelative(specifier) {
 		return specifier
 	}
 	dir := path.Dir(strings.ReplaceAll(fromFile, "\\", "/"))
@@ -171,7 +206,7 @@ func itoa(n int) string {
 func IsCodeFile(filePath string) bool {
 	ext := strings.ToLower(path.Ext(filePath))
 	switch ext {
-	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte":
+	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".css", ".scss", ".less":
 		return true
 	default:
 		return false
