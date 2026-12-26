@@ -1,6 +1,6 @@
 # ci-kit
 
-Stateless CI tools by Lior Heber. One Go binary, three commands: changed-code visual diffs, deterministic plus Jev lint, and Why-then-How pull request briefs.
+CI tools by Lior Heber. One Go binary covers visual diffs, deterministic and Jev lint, pull request briefs, and GitHub Actions failure diagnosis.
 
 Website: [https://ci-kit.com](https://ci-kit.com)
 
@@ -55,6 +55,7 @@ go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
 | `ci-kit visual-diff` | Diffs the PR, maps changed UI files to Storybook stories through the import graph, screenshots base vs head, pixel-diffs, writes artifacts |
 | `ci-kit jev-lint` | Runs deterministic `.ci-kit.yml` rules on changed lines, then optional batched decision-model questions |
 | `ci-kit pr-brief` | Writes **Why this happened** and **How it's happening** from issues, commits, layers, blast radius, and risk zones |
+| [`ci-kit ci-doctor`](docs/ci-doctor.md) | Reads failed Actions logs, explains the cause and recommends a rerun, a fix PR or manual review |
 | `ci-kit init` | Inspects the repo and scaffolds a tailored `.ci-kit.yml` plus `.github/workflows/ci-kit.yml` |
 | `ci-kit schema [command]` | Prints the JSON output schema so agents can self-discover |
 | `ci-kit version` | Prints version |
@@ -152,6 +153,26 @@ ci-kit pr-brief --json --base origin/main
 ci-kit pr-brief --comment --base origin/main
 ```
 
+### ci-doctor
+
+Add a final step to a job with Actions read access for immediate, read-only feedback.
+
+```yaml
+- if: failure()
+  uses: liorheber/ci-kit/actions/ci-doctor@main
+```
+
+For a repository-wide watchdog that remembers outcomes, generate the workflow and review it before committing. Use `--history` to browse earlier incidents or find similar failures.
+
+```bash
+ci-kit init --ci-doctor --remember --json
+ci-kit ci-doctor --repo OWNER/REPO --history --json
+ci-kit ci-doctor --run https://github.com/OWNER/REPO/actions/runs/123 --history --json
+ci-kit ci-doctor --log failed-step.log --json
+```
+
+The optional `ci-doctor-history` branch records failures, observed retry results and links to later green commits. Omit `--remember` for a read-only watchdog. Set `GITHUB_TOKEN` or `GH_TOKEN` for logs. Reports link to the failed steps and include evidence and next steps. By default the command only reads. With `--apply`, it can retry transient failures once or open a draft fix PR for Go formatting errors. Use `--fix-branch` for a prepared fix. [Decision rules](docs/ci-doctor.md) · [GitHub Actions setup](actions/ci-doctor/README.md)
+
 ## How to generate lint rules
 
 1. Run `ci-kit init`. It inspects `go.mod`, `package.json`, SQL or migration folders, `.github/workflows/`, and Storybook configs, then enables the matching presets.
@@ -205,7 +226,7 @@ Checkout with `fetch-depth: 0`. Grant `pull-requests: write` for the sticky comm
     github-token: ${{ github.token }}
 ```
 
-Copy-paste workflows: [visual-diff](actions/visual-diff/README.md), [jev-lint](actions/jev-lint/README.md), [pr-brief](actions/pr-brief/README.md).
+Copy-paste workflows: [ci-doctor](actions/ci-doctor/README.md), [visual-diff](actions/visual-diff/README.md), [jev-lint](actions/jev-lint/README.md), [pr-brief](actions/pr-brief/README.md).
 
 ## Benchmarks
 

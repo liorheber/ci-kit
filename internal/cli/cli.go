@@ -56,6 +56,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runVisualDiff(cmdArgs, global, stdout, stderr)
 	case "jev-lint":
 		return runJevLint(cmdArgs, global, stdout, stderr)
+	case "ci-doctor":
+		return runCIDoctor(cmdArgs, global, stdout, stderr)
 	case "pr-brief":
 		return runPRBrief(cmdArgs, global, stdout, stderr)
 	default:
@@ -142,7 +144,7 @@ func wantsJSON(defaultJSON bool, args []string) bool {
 }
 
 func usage() string {
-	return `ci-kit — stateless CI tools for visual diffs, Jev lint, and PR briefs
+	return `ci-kit — CI tools for visual diffs, Jev lint, PR briefs, and GitHub Actions diagnosis
 
 Usage:
   ci-kit <command> [flags]
@@ -151,6 +153,7 @@ Commands:
   visual-diff   PR-scoped visual regression (story scoping + pixel diff)
   jev-lint      Deterministic changed-line rules, then optional System One
   pr-brief      Deterministic Why / How pull request brief
+  ci-doctor     Diagnose failed GitHub Actions jobs and propose a rerun or fix
   init          Scaffold .ci-kit.yml and a GitHub Actions workflow
   schema        Print the JSON output schema for a command
   version       Print version
@@ -210,10 +213,12 @@ func runInit(args []string, global globalFlags, stdout, stderr io.Writer) int {
 	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
 	cwd := fs.String("cwd", global.cwd, "working directory")
 	force := fs.Bool("force", false, "overwrite existing files")
+	doctor := fs.Bool("ci-doctor", false, "scaffold only a GitHub Actions failure watchdog")
+	remember := fs.Bool("remember", false, "allow the watchdog to record outcomes on a separate history branch")
 	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
 		return code
 	}
-	result, err := initcmd.Run(initcmd.Options{Cwd: *cwd, Force: *force})
+	result, err := initcmd.Run(initcmd.Options{Cwd: *cwd, Force: *force, CIDoctor: *doctor, Remember: *remember})
 	if err != nil {
 		return fail(stderr, *jsonOut, "init", err)
 	}

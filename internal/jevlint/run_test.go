@@ -182,6 +182,117 @@ func TestMarkdownEscapesUntrustedFields(t *testing.T) {
 	}
 }
 
+func TestRunReadsHeadSHAContentIgnoringDirtyWorkingTree(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+
+	write(t, dir, ".ci-kit.yml", `
+version: 1
+layers:
+  - name: ui
+    paths: ["src/ui/**"]
+    cannot_import: ["src/db/**"]
+    message: ui cannot import db
+limits:
+  - id: max-lines
+    max_lines: 3
+    paths: ["src/**"]
+    severity: error
+    message: file too long
+`)
+	write(t, dir, "src/ui/Button.tsx", "export const n = 1\n")
+	write(t, dir, "src/legacy.ts", "export const old = true\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "import { db } from '../db/client'\nexport const n = 1\n")
+	write(t, dir, "src/ui/NewPage.tsx", "line1\nline2\nline3\nline4\n")
+	if err := os.Remove(filepath.Join(dir, "src/legacy.ts")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-m", "feat: add db import, long file, delete legacy")
+
+	// Switch back to main so working tree has neither the feat edits nor src/ui/NewPage.tsx,
+	// and also add dirty uncommitted edits that should be ignored when linting --head feat.
+	git(t, dir, "checkout", "main")
+	write(t, dir, "src/ui/Button.tsx", "export const cleanWorkingTree = true\n")
+
+	report, err := Run(Options{Cwd: dir, Base: "main", Head: "feat"})
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if report.OK {
+		t.Fatalf("expected findings from feat headSHA, got OK report: %#v", report)
+	}
+
+	gotRules := map[string]bool{}
+	for _, f := range report.Findings {
+		gotRules[f.RuleID+":"+f.File] = true
+	}
+	if !gotRules["layer:ui:src/ui/Button.tsx"] {
+		t.Fatalf("expected layer:ui finding from headSHA content, got findings=%#v", report.Findings)
+	}
+	if !gotRules["max-lines:src/ui/NewPage.tsx"] {
+		t.Fatalf("expected max-lines finding for file missing from working tree, got findings=%#v", report.Findings)
+	}
+}
+
+func TestRunHardenedDiffParsingAndGitConfig(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	git(t, dir, "config", "diff.mnemonicPrefix", "true")
+	git(t, dir, "config", "diff.noprefix", "true")
+	git(t, dir, "config", "core.quotePath", "true")
+
+	write(t, dir, ".ci-kit.yml", `
+version: 1
+forbidden:
+  - id: no-bad-token
+    pattern: "FORBIDDEN_TOKEN"
+    message: forbidden token found
+`)
+	write(t, dir, "b/service.sql", "SELECT 1;\n-- old comment\nSELECT 2;\n")
+	write(t, dir, "café.txt", "hello\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "b/service.sql", "SELECT 1;\n++ added plus\nSELECT FORBIDDEN_TOKEN;\nSELECT 2;\n")
+	write(t, dir, "café.txt", "hello\nFORBIDDEN_TOKEN\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "feat: trigger rules")
+
+	report, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD"})
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if report.OK {
+		t.Fatalf("expected findings, got OK report: %#v", report)
+	}
+
+	foundSQL := false
+	foundUnicode := false
+	for _, f := range report.Findings {
+		if f.RuleID == "no-bad-token" && f.File == "b/service.sql" && f.Line == 3 {
+			foundSQL = true
+		}
+		if f.RuleID == "no-bad-token" && f.File == "café.txt" && f.Line == 2 {
+			foundUnicode = true
+		}
+	}
+	if !foundSQL || !foundUnicode {
+		t.Fatalf("missing expected findings (sql=%v unicode=%v): %#v", foundSQL, foundUnicode, report.Findings)
+	}
+}
+
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)

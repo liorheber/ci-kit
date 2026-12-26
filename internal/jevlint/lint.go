@@ -45,21 +45,29 @@ func Lint(in Input) ([]Finding, error) {
 		}
 	}
 
+	forbiddenRegex := make([]*regexp.Regexp, len(in.Rules.Forbidden))
+	tokenRegex := make([]*regexp.Regexp, len(in.Rules.Tokens))
+
 	for _, filePath := range changedPaths {
 		diff := diffByPath[filePath]
 		added := diffparse.AddedLines(diff)
 		contents, _ := in.ReadFile(filePath)
 
-		for _, rule := range in.Rules.Forbidden {
+		for i, rule := range in.Rules.Forbidden {
 			if !inScope(filePath, rule.Paths, rule.Exclude) {
 				continue
 			}
 			if len(added) == 0 {
 				continue
 			}
-			re, err := compile(rule.Pattern, rule.Flags)
-			if err != nil {
-				return nil, err
+			re := forbiddenRegex[i]
+			if re == nil {
+				var err error
+				re, err = compile(rule.Pattern, rule.Flags)
+				if err != nil {
+					return nil, err
+				}
+				forbiddenRegex[i] = re
 			}
 			sev := string(rule.Severity)
 			if sev == "" {
@@ -74,7 +82,7 @@ func Lint(in Input) ([]Finding, error) {
 			}
 		}
 
-		for _, rule := range in.Rules.Tokens {
+		for i, rule := range in.Rules.Tokens {
 			paths := rule.Paths
 			if len(paths) == 0 {
 				paths = []string{"**/*.css", "**/*.scss", "**/*.less", "**/*.tsx", "**/*.ts", "**/*.jsx", "**/*.js"}
@@ -82,9 +90,14 @@ func Lint(in Input) ([]Finding, error) {
 			if !inScope(filePath, paths, nil) || len(added) == 0 {
 				continue
 			}
-			re, err := compile(rule.Pattern, rule.Flags)
-			if err != nil {
-				return nil, err
+			re := tokenRegex[i]
+			if re == nil {
+				var err error
+				re, err = compile(rule.Pattern, rule.Flags)
+				if err != nil {
+					return nil, err
+				}
+				tokenRegex[i] = re
 			}
 			sev := string(rule.Severity)
 			if sev == "" {
@@ -251,19 +264,23 @@ func FileStats(cwd, filePath string) (int, int, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	lines := 1
+	_ = utf8.RuneCount(raw)
+	lines, size := contentStats(string(raw))
+	return lines, size, nil
+}
+
+func contentStats(raw string) (int, int) {
 	if len(raw) == 0 {
-		lines = 0
-	} else {
-		for _, b := range raw {
-			if b == '\n' {
-				lines++
-			}
-		}
-		if raw[len(raw)-1] == '\n' {
-			lines--
+		return 0, 0
+	}
+	lines := 1
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '\n' {
+			lines++
 		}
 	}
-	_ = utf8.RuneCount(raw)
-	return lines, len(raw), nil
+	if raw[len(raw)-1] == '\n' {
+		lines--
+	}
+	return lines, len(raw)
 }

@@ -92,12 +92,33 @@ func Run(opt Options) (Report, error) {
 		return report, err
 	}
 
+	type fileReadResult struct {
+		content string
+		err     error
+	}
+	fileCache := make(map[string]fileReadResult, len(changed))
+	readHeadFile := func(p string) (string, error) {
+		if res, ok := fileCache[p]; ok {
+			return res.content, res.err
+		}
+		content, err := gitx.ShowFile(opt.Cwd, headSHA, p)
+		fileCache[p] = fileReadResult{content: content, err: err}
+		return content, err
+	}
+
 	findings, err := Lint(Input{
 		Rules:        cfg,
 		Diffs:        diffs,
 		ChangedFiles: changed,
-		ReadFile:     func(p string) (string, error) { return ReadWorkspaceFile(opt.Cwd, p) },
-		FileSize:     func(p string) (int, int, error) { return FileStats(opt.Cwd, p) },
+		ReadFile:     readHeadFile,
+		FileSize: func(p string) (int, int, error) {
+			content, err := readHeadFile(p)
+			if err != nil {
+				return 0, 0, err
+			}
+			lines, size := contentStats(content)
+			return lines, size, nil
+		},
 	})
 	if err != nil {
 		return report, err
