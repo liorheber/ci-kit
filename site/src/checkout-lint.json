@@ -1,0 +1,63 @@
+{
+  "ok": false,
+  "command": "lint",
+  "config": ".ci-kit.yml",
+  "base": "7939828bd3cf25598bcada184307cad7ed3910d3",
+  "head": "ff0a4eeb4a3a91a5867849cafa5f2929b320e8b8",
+  "findings": [
+    {
+      "rule_id": "no-checkout-log",
+      "severity": "error",
+      "file": "src/checkout/price.ts",
+      "line": 2,
+      "message": "Remove cart logging before shipping checkout.",
+      "kind": "forbidden",
+      "evidence": "Added line contains \"console.log(\"",
+      "remediation": "Remove cart logging before shipping checkout."
+    },
+    {
+      "rule_id": "checkout-tests",
+      "severity": "error",
+      "file": "src/checkout/price.ts",
+      "message": "Cover the price change with a checkout test.",
+      "kind": "pair",
+      "evidence": "Missing companion change · src/checkout/price.test.ts",
+      "remediation": "Cover the price change with a checkout test."
+    }
+  ],
+  "errors": 2,
+  "warnings": 0,
+  "trace": [
+    {
+      "rule_id": "no-checkout-log",
+      "kind": "forbidden",
+      "status": "matched",
+      "files": 1,
+      "findings": 1
+    },
+    {
+      "rule_id": "checkout-tests",
+      "kind": "pair",
+      "status": "matched",
+      "files": 1,
+      "findings": 1
+    },
+    {
+      "rule_id": "auth-tests",
+      "kind": "pair",
+      "status": "skipped",
+      "files": 0,
+      "findings": 0,
+      "reason": "out_of_scope"
+    }
+  ],
+  "changed_files": 1,
+  "deterministic_rules": 3,
+  "decision": {
+    "rules": 0,
+    "skipped": true,
+    "skip_reason": "no_rules",
+    "requests": 0,
+    "truncated": false
+  }
+}

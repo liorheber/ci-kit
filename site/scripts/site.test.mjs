@@ -17,7 +17,7 @@ test("each guide is available at its own URL with no client rendering required",
   for (const path of [
     "/docs",
     "/docs/visual-diff",
-    "/docs/jev-lint",
+    "/docs/lint",
     "/docs/pr-brief",
     "/docs/ci-doctor",
     "/docs/configuration",
@@ -36,6 +36,10 @@ test("all internal links and fragments resolve in the exported pages", () => {
   for (const [path, page] of pages) {
     for (const [, href] of page.matchAll(/<a\s[^>]*?href="([/#][^"]*)"/g)) {
       const target = new URL(href, "https://ci-kit.com" + path);
+      if (target.pathname.startsWith("/checkout/")) {
+        assert.ok(readFileSync("dist" + target.pathname).length > 0);
+        continue;
+      }
       const destination = pages.get(target.pathname);
       assert.ok(destination, path + " links to missing " + href);
       if (target.hash)
@@ -56,9 +60,9 @@ test("the default ZIP contents match the documented two-file setup", () => {
     [".github/workflows/ci-kit.yml", ".ci-kit.yml"],
   );
   const workflow = downloads[0][1];
-  assert.match(workflow, /actions\/pr-brief@main.*actions\/jev-lint@main/s);
+  assert.match(workflow, /actions\/pr-brief@v0\.3\.0.*actions\/lint@v0\.3\.0/s);
   assert.doesNotMatch(workflow, /@[a-f0-9]{40}|\b(base|head|ref):/);
-  assert.match(downloads[1][1], /id: no-debug-log/);
+  assert.match(downloads[1][1], /id: no-checkout-log/);
   const docs = pages
     .get("/docs")
     .replace(/<[^>]*>/g, "")
@@ -70,7 +74,7 @@ test("the default ZIP contents match the documented two-file setup", () => {
 test("the four demos and CI Doctor setup are linked in prerendered HTML", () => {
   const home = pages.get("/");
   assert.match(home, /href="https:\/\/github.com\/liorheber\/ci-kit" aria-label="Star us on GitHub"/);
-  for (const id of ["visual-diff", "jev-lint", "pr-brief", "ci-doctor"]) {
+  for (const id of ["visual-diff", "lint", "jev-lint", "pr-brief", "ci-doctor"]) {
     assert.ok(home.includes(`id="${id}"`));
     assert.ok(home.includes(`id="start/${id}"`));
   }
@@ -78,7 +82,7 @@ test("the four demos and CI Doctor setup are linked in prerendered HTML", () => 
     assert.ok(home.includes(label), label);
   }
   const guide = pages.get("/docs/ci-doctor").replace(/<[^>]*>/g, "");
-  const step = guide.indexOf("- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@main");
+  const step = guide.indexOf("- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.3.0");
   assert.ok(step > 0);
   assert.ok(guide.indexOf("ci-kit init --ci-doctor --remember") > step);
   assert.match(guide, /Inline mode is read-only/);
@@ -128,7 +132,7 @@ test("CI Doctor's five investigations include both recovery paths and cases that
 
 test("provider examples use secret references and only enable supported roles", async () => {
   const { module: d } = await runnerImport("./src/doctor.ts");
-  const step = "- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@main";
+  const step = "- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.3.0";
   assert.equal(d.DOCTOR_INLINE, step);
   for (const [key, secret] of Object.entries({
     vercel: "AI_GATEWAY_API_KEY",
@@ -183,4 +187,138 @@ test("the guides distinguish previewing, recording and acting on CI history", ()
   }
   const agents = pageText("/docs/agents");
   assert.ok(agents.includes("analysis.diagnosis") && agents.includes("analysis.scores"));
+});
+
+test("legacy lint links serve canonical content and preserve bookmarks", () => {
+  const page = pages.get("/docs/lint");
+  assert.equal(html("/docs/jev-lint"), page);
+  assert.equal(readFileSync("dist/docs/jev-lint.html", "utf8"), page);
+  assert.doesNotMatch(sitemap, /jev-lint/);
+  for (const id of [
+    "flag-a-new-debug-log",
+    "follow-a-finding",
+    "ask-a-model-about-a-migration",
+    "connect-a-provider",
+    "migration",
+  ])
+    assert.ok(page.includes('id="' + id + '"'), id);
+  for (const content of pages.values()) {
+    assert.doesNotMatch(
+      content,
+      /octo\/checkout|file:\/\/|\/Users\/|ci-kit schema jev-lint|ci-kit jev-lint|actions\/jev-lint@/,
+    );
+    for (const [, ref] of content.matchAll(/liorheber\/ci-kit\/actions\/[\w-]+@([\w.-]+)/g))
+      assert.equal(ref, "v0.3.0");
+  }
+});
+
+test("workflows default to read-only, support trusted providers and keep permissions minimal", async () => {
+  const {
+    module: { workflow, tools, setupFile },
+  } = await runnerImport("./src/workflows.ts");
+  for (const { name } of tools) {
+    const local = workflow([name]);
+    assert.match(local, /fetch-depth: 0/);
+    assert.match(local, /persist-credentials: false/);
+    assert.match(local, /contents: read/);
+    assert.doesNotMatch(local, /write|secrets\.|ai: "true"/);
+    assert.ok(local.includes(name === "lint" ? 'comment: "false"' : 'github-token: ""'));
+    if (name === "lint") assert.match(local, /offline: "true"/);
+    if (name === "visual-diff") assert.match(local, /if: always\(\)[\s\S]*visual-results\/\*\.png/);
+    const agent = setupFile("Coding agents", [name]).code;
+    assert.ok(agent.includes("ci-kit schema " + name) && agent.includes("--json"));
+    const writable = workflow([name], "trunk", { comments: true });
+    assert.ok(writable.includes("pull-requests: write") && writable.includes("refs/remotes/origin/trunk"));
+    assert.doesNotMatch(writable, /github-token: ""|comment: "false"/);
+    for (const [provider, secret] of Object.entries({
+      typesafe: "TYPESAFE_API_KEY",
+      openai: "OPENAI_API_KEY",
+      anthropic: "ANTHROPIC_API_KEY",
+      vercel: "AI_GATEWAY_API_KEY",
+      ...(name === "lint" ? { custom: "DECISION_API_KEY" } : {}),
+    })) {
+      const output = workflow([name], "", { [name]: provider });
+      assert.ok(output.includes("github.event.pull_request.head.repo.full_name == github.repository"));
+      assert.ok(output.includes("secrets." + secret));
+      assert.doesNotMatch(output, /offline: "true"|pull-requests: write/);
+      if (name === "lint") assert.ok(output.includes("provider: " + provider));
+      else {
+        assert.ok(output.includes("llm: " + (provider === "typesafe" ? "off" : provider)));
+        assert.ok(
+          output.includes("decision-provider: " + (["typesafe", "vercel"].includes(provider) ? provider : "off")),
+        );
+        assert.ok(output.includes(secret.toLowerCase().replaceAll("_", "-") + ":"));
+      }
+    }
+  }
+  assert.throws(() => workflow(["lint"], "main\nmalicious: text"));
+});
+
+test("checkout measurements and inspection points match the example", () => {
+  const report = JSON.parse(readFileSync("src/checkout.json", "utf8"));
+  const [pair] = report.results;
+  assert.equal(pair.diff_pixels, 3990);
+  assert.equal(pair.ignored_aa_pixels, 12);
+  assert.deepEqual(
+    pair.regions.map((r) => r.diff_pixels),
+    [3875, 115],
+  );
+  assert.deepEqual(pair.regions[0].shift, { dx: 36, dy: 0 });
+  assert.equal(pair.regions[1].shift, undefined);
+  for (const file of [pair.base_png, pair.head_png, pair.focus_png, pair.diff_png])
+    assert.ok(readFileSync("dist/checkout/" + file).length);
+  for (const term of [
+    "price.ts:3",
+    "cart.ts:1",
+    "price(20) → 20",
+    "Debug log on line 2",
+    "Missing test update",
+    "3,990 changed pixels",
+  ])
+    assert.ok(pageText("/").includes(term), term);
+});
+
+test("release links cover all platforms, checksums and both installers", () => {
+  const cli = pages.get("/docs/cli");
+  for (const os of ["linux", "darwin", "windows"])
+    for (const arch of ["amd64", "arm64"])
+      assert.ok(
+        cli.includes("/releases/download/v0.3.0/ci-kit_" + os + "_" + arch + (os === "windows" ? ".exe" : "") + '"'),
+      );
+  for (const suffix of [
+    "releases/tag/v0.3.0",
+    "v0.3.0/checksums.txt",
+    "v0.3.0/scripts/install.sh",
+    "v0.3.0/scripts/install.ps1",
+  ])
+    assert.ok(cli.includes(suffix), suffix);
+});
+
+test("search leads with the command guide and keeps legacy migration results", async () => {
+  const {
+    module: { searchDocs },
+  } = await runnerImport("./src/docs.ts");
+  for (const name of ["lint", "pr-brief", "visual-diff", "ci-doctor"])
+    assert.equal(searchDocs("ci-kit " + name)[0].doc.id, name);
+  assert.ok(searchDocs("jev-lint").some((item) => item.href === "/docs/lint#migration"));
+});
+
+test("sample reports are copyable without links to a fictional repository", () => {
+  for (const name of ["brief", "lint"]) {
+    const sample = JSON.parse(readFileSync("src/checkout-" + name + ".json", "utf8"));
+    assert.doesNotMatch(JSON.stringify(sample), /https?:|file:|\/Users\//);
+    if (name === "brief") {
+      const [target] = sample.brief.review_plan;
+      assert.equal(target.line, 3);
+      assert.equal(target.tests[0].assertion, "price(20) → 20");
+      assert.equal(target.callers[0].path, "src/checkout/cart.ts");
+    } else {
+      assert.deepEqual(
+        sample.trace.map((rule) => rule.status),
+        ["matched", "matched", "skipped"],
+      );
+      assert.equal(sample.findings[0].line, 2);
+      assert.equal(sample.decision.requests, 0);
+    }
+  }
 });
