@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { INSTALL, QUICKSTART, REPO, SITE } from "./data";
+import { INSTALL, QUICKSTART, REPO, SITE, SUPPORT } from "./data";
 import { CodeBlock } from "./components/CodeBlock";
 import { CopyButton } from "./components/CopyButton";
 import { JevLintDemo } from "./components/JevLintDemo";
@@ -162,6 +162,14 @@ export default function App() {
           <div className="flex flex-wrap gap-4">
             <a href={SITE} className="hover:text-paper">ci-kit.com</a>
             <a href={REPO} className="hover:text-paper">github.com/liorheber/ci-kit</a>
+            <a
+              href={SUPPORT}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-paper"
+            >
+              Buy me a coffee
+            </a>
           </div>
         </div>
       </footer>
