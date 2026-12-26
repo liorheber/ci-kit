@@ -28,14 +28,14 @@ jobs:
       - name: PR brief (fork)
         if: github.event.pull_request.head.repo.full_name != github.repository
         run: ./ci-kit pr-brief --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"
-      - name: Jev lint
+      - name: Lint
         if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
           AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
-        run: ./ci-kit jev-lint --annotate --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"
-      - name: Jev lint (fork)
+        run: ./ci-kit lint --explain --annotate --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"
+      - name: Lint (fork)
         if: github.event.pull_request.head.repo.full_name != github.repository
-        run: ./ci-kit jev-lint --annotate --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"
+        run: ./ci-kit lint --offline --explain --annotate --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"

@@ -17,11 +17,11 @@ npm run dev
 
 - Edit the guides in `src/docs.ts`. The article headings also feed the section navigation and local search.
 - Edit the starter workflows and example lint rule in `src/workflows.ts`. The ci-doctor setup lives in `src/doctor.ts`. Before updating `ACTION_REF` in `src/data.ts`, verify the four action paths and inputs at the new version. The action ref selects the ci-kit implementation. The comparison base defaults to the PR target and can be overridden in Setup.
-- Keep the example checkout changes consistent across the walkthrough, tool demos and guides. The lint and brief demos use client-side examples. The CI doctor demo uses fictional logs and run history in `src/components/DoctorDemo.tsx` and never contacts GitHub. The visual demo uses screenshots and measurements captured by ci-kit.
+- Keep the example checkout changes consistent across the walkthrough, tool demos and guides. The lint and brief demos use client-side examples. The CI Doctor walkthrough uses fictional evidence, model responses and history in `src/components/doctor-cases.ts` and `src/components/DoctorMemory.tsx`. Keep it offline and free of real credentials. The visual demo uses screenshots and measurements captured by ci-kit.
 
 ### Regenerate checkout screenshots
 
-Only this maintenance step needs the ci-kit executable and Chrome or Chromium. The script uses the tiny Storybook-compatible fixture in `scripts/checkout.html`, renders both versions, and saves the CLI results to `public/checkout/` and `src/checkout.json`.
+The script compares the committed checkout PNGs in `public/checkout/` with the v0.3.0 CLI and saves the full diff, focus crop and `src/checkout.json`. No browser is needed. The matching lint and brief reports in `src/checkout-{lint,brief}.json` come from a committed checkout fixture without GitHub source links. Use `--offline --explain --json` for lint and `--json` for the brief.
 
 ```bash
 CI_KIT_BIN=/path/to/ci-kit node scripts/fixtures.mjs
@@ -31,6 +31,6 @@ The script uses `ci-kit` on the shell path if `CI_KIT_BIN` is unset. Review the 
 
 ## Vercel
 
-Set the root directory to `site`, the framework to Vite, the build command to `npm run build` and the output directory to `dist`. The build writes each article, its metadata and the sitemap. Keep direct requests to `/docs` and its child routes mapped to the generated HTML.
+Set the root directory to `site`, the framework to Vite, the build command to `npm run build` and the output directory to `dist`. The build writes each article, its metadata and the sitemap. The legacy `/docs/jev-lint` route serves the canonical Lint article and preserves section bookmarks. Keep direct requests to `/docs` and its child routes mapped to the generated HTML.
 
 Kit’s six pixel-art poses are drawn in `scripts/kit-sprites.mjs`. Run `npm run sprites` after editing the tiles to rebuild `public/kit.png`. Each pose has an opening gesture and a looping idle animation.

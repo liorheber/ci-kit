@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/liorheber/ci-kit/internal/review"
 )
 
 type Analysis struct {
@@ -109,9 +111,9 @@ func (r *Report) assess(opt Options, source func() (string, []string)) {
 	if !useful {
 		a.Skipped = "No usable diagnostics."
 	} else {
-		client := modelClient(opt.transport)
-		a.Jev = selectProvider(opt.Jev, opt.JevModel, true)
-		a.LLM = selectProvider(opt.LLM, opt.Model, false)
+		client := review.Client(opt.transport)
+		a.Jev = review.Select(opt.Jev, opt.JevModel, true)
+		a.LLM = review.Select(opt.LLM, opt.Model, false)
 		if opt.Source && a.LLM == nil {
 			a.LLM = &provider{Name: "auto", Error: "missing API key for source review"}
 		}
@@ -120,7 +122,7 @@ func (r *Report) assess(opt Options, source func() (string, []string)) {
 		}
 		// Only the LLM receives optional source. Neither provider sees the other verdict.
 		if a.Jev != nil && a.Jev.Error == "" {
-			a.Scores = a.Jev.score(client, state)
+			a.Scores = score(a.Jev, client, state)
 			if a.Scores == nil {
 				a.Jev.Error = "request failed or invalid scores"
 			}
@@ -129,7 +131,7 @@ func (r *Report) assess(opt Options, source func() (string, []string)) {
 			if opt.Source {
 				a.Source, state.Source = source()
 			}
-			a.Diagnosis, a.LLM.Error = a.LLM.explain(client, state)
+			a.Diagnosis, a.LLM.Error = explain(a.LLM, client, state)
 		}
 	}
 	if r.Decision == "review" {

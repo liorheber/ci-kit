@@ -6,34 +6,34 @@ import "./walkthrough.css";
 const checks = [
   {
     name: "pr-brief",
-    task: "Summarize the PR",
-    result: "Review checklist ready",
-    detail: "2 files · 1 caller",
+    task: "Find the risky line",
+    result: "Check the calculation",
+    detail: "price.ts · line 3",
     status: "ready",
   },
   {
-    name: "jev-lint",
-    task: "Check added lines",
-    result: "Remove the debug log",
-    detail: "cart.ts · line 14",
+    name: "lint",
+    task: "Check the rules",
+    result: "Log and missing test",
+    detail: "price.ts · line 2",
     status: "error",
   },
   {
     name: "visual-diff",
     task: "Compare screenshots",
-    result: "1 of 2 stories changed",
-    detail: "Checkout",
+    result: "Button moved right",
+    detail: "36 px · $60 → $54",
     status: "error",
   },
 ] as const;
 
 const narration = [
-  "I’m Kit. Let’s review the results for PR #42. Pick any check to jump ahead.",
-  "Checkout.tsx imports both files. That’s where I’d test the cart and button together.",
-  "Line 14 now logs the whole cart. Your rule caught it without an API key.",
-  "I checked two of 140 stories. Checkout turned green. The loading state still matches.",
-  "Confirm the new color and remove the log. Next, let’s look at a separate CI failure.",
-  "npm returned a 503 on the first attempt. I’d retry once the registry recovers.",
+  "I’m Kit. Let’s review a sample loyalty discount. Pick any check to jump ahead.",
+  "The cart calls price(20). The test expects 20. Which customers should pay 18?",
+  "Line 2 logs the total. Remove it and cover both members and guests in price.test.ts.",
+  "The total fell by 10%. Did you also mean to move the checkout button 36 pixels right?",
+  "Run the tests and recheck the spacing. Next, let’s look at a separate CI failure.",
+  "The registry was down. With AI on, the LLM and Jev agree on a retry. Local rules still decide whether it’s allowed.",
 ];
 const lastStep = narration.length - 1;
 const motionQuery = "(prefers-reduced-motion: reduce)";
@@ -124,14 +124,14 @@ function Diff() {
           <circle cx="16" cy="16" r="2" />
           <path d="M4 6v8m12 0V7a3 3 0 0 0-3-3H9m3-3L9 4l3 3" />
         </svg>
-        Refresh checkout <span>#42</span>
+        Loyalty discount <span>PR</span>
       </h3>
       <div className="walk-source mono">
-        <div>Button.tsx</div>
-        <div className="walk-deletion">− color="blue"</div>
-        <div className="walk-addition">+ color="green"</div>
-        <div>cart.ts</div>
-        <div className="walk-addition">+ console.log(cart)</div>
+        <div>src/checkout/price.ts</div>
+        <div className="walk-deletion">− return total</div>
+        <div className="walk-addition">+ console.log(total)</div>
+        <div className="walk-addition">+ return total * 0.9</div>
+        <div>price.test.ts · unchanged</div>
       </div>
     </div>
   );
@@ -153,7 +153,7 @@ function Review({ step }: { step: number }) {
           <path d="M4 2h12q2 0 2 2v9q0 2-2 2H8l-5 3v-3q-1 0-1-2V4q0-2 2-2Z" />
           <path d="M6 7h8m-8 4h5" />
         </svg>
-        PR results <span>#42</span>
+        PR results <span>Sample</span>
       </h3>
       <ul>
         {checks.map((check, i) => {
@@ -163,17 +163,7 @@ function Review({ step }: { step: number }) {
               <span aria-hidden="true">{arrived ? (check.status === "ready" ? "✓" : "×") : "···"}</span>
               <div>
                 <strong>{arrived ? check.result : check.task}</strong>
-                {arrived && check.name === "visual-diff" ? (
-                  <span className="walk-swatches">
-                    {check.detail} <i /> → <i />
-                  </span>
-                ) : arrived ? (
-                  check.detail
-                ) : i === step ? (
-                  "Up next"
-                ) : (
-                  "In this tour"
-                )}
+                {arrived ? check.detail : i === step ? "Up next" : "In this tour"}
               </div>
               {arrived && (
                 <a href={"#" + check.name} aria-label={"Try " + check.name}>
@@ -224,9 +214,22 @@ function Failure() {
         </div>
       </div>
       <Routes step={lastStep} />
-      <a href="#ci-doctor" className="walk-doctor mono">
-        <ToolIcon name="ci-doctor" />
-        ci-doctor
+      <a href="#ci-doctor" className="walk-doctor">
+        <span className="mono">
+          <ToolIcon name="ci-doctor" />
+          ci-doctor
+        </span>
+        <span className="walk-layers">
+          <span>
+            <b>Rules</b> flag the 503
+          </span>
+          <span>
+            <b>LLM</b> explains why
+          </span>
+          <span>
+            <b>Jev</b> scores retry safety
+          </span>
+        </span>
       </a>
       <Routes step={lastStep} returning />
       <div className="walk-window walk-retry">
@@ -244,7 +247,7 @@ function Failure() {
           </svg>
           Retry failed jobs
         </h3>
-        <p>Likely temporary npm outage</p>
+        <p>Outage · Jev retry score 96%</p>
         <div className="walk-memory">
           <strong>Repository memory</strong>
           <div aria-hidden="true">
@@ -257,7 +260,7 @@ function Failure() {
           4 of 5 previous retries passed
         </div>
         <a className="text-link" href="#ci-doctor">
-          Explore CI failures <Arrow />
+          Follow the investigation <Arrow />
         </a>
       </div>
     </>
@@ -314,7 +317,7 @@ export function Walkthrough({ animated, suspended }: { animated: boolean; suspen
           </button>
         </div>
       </div>
-      <p className="lead">Review a checkout change with Kit or investigate a failed GitHub Actions run.</p>
+      <p className="lead">Follow a pull request through three checks or see CI Doctor investigate a failed run.</p>
       <div className="walk" ref={container} role="region" aria-label="ci-kit walkthrough">
         <div
           className="walk-stage"

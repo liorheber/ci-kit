@@ -76,7 +76,7 @@ func referenceDiffFiles(basePath, headPath, diffPath string, opt Options) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	if opt.Threshold < 0 {
+	if opt.Threshold < 0 || (opt.Threshold == 0 && !opt.ThresholdSet) {
 		opt.Threshold = 0.1
 	}
 	baseW, baseH := base.Bounds().Dx(), base.Bounds().Dy()
@@ -494,7 +494,7 @@ func TestThresholdZeroAndSmallValues(t *testing.T) {
 	}
 
 	// Threshold 0 must detect a 1-unit channel delta.
-	resZero, err := DiffFiles(a, b, "", Options{Threshold: 0, IncludeAA: true})
+	resZero, err := DiffFiles(a, b, "", Options{Threshold: 0, ThresholdSet: true, IncludeAA: true})
 	if err != nil {
 		t.Fatal(err)
 	}

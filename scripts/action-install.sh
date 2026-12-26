@@ -1,22 +1,33 @@
 #!/usr/bin/env bash
-# Install ci-kit for a GitHub Action. Prefer a release binary, then a local Go build, then go install.
+# Install ci-kit for a GitHub Action. Never substitute a source build for a release.
 set -euo pipefail
 
 dest="${1:-${RUNNER_TEMP:-/tmp}/ci-kit-bin}"
+if command -v cygpath >/dev/null 2>&1; then
+  dest=$(cygpath -u "$dest")
+fi
 mkdir -p "$dest"
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 arch=$(uname -m)
+suffix=""
+case "$os" in
+  mingw*|msys*|cygwin*)
+    os=windows
+    suffix=.exe
+    arch="${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-$arch}}"
+    ;;
+esac
 case "$arch" in
-  x86_64|amd64) arch=amd64 ;;
-  aarch64|arm64) arch=arm64 ;;
+  x86_64|amd64|AMD64) arch=amd64 ;;
+  aarch64|arm64|ARM64) arch=arm64 ;;
   *)
     echo "ci-kit: unsupported architecture: $arch" >&2
     exit 1
     ;;
 esac
 case "$os" in
-  linux|darwin) ;;
+  linux|darwin|windows) ;;
   *)
     echo "ci-kit: unsupported OS: $os" >&2
     exit 1
@@ -24,8 +35,12 @@ case "$os" in
 esac
 
 version="${CI_KIT_VERSION:-}"
-bin="$dest/ci-kit"
-asset="ci-kit_${os}_${arch}"
+# Use the action's ref, never the caller's GITHUB_REF or a floating latest.
+if [[ -z "$version" && "${CI_KIT_ACTION_REF:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+  version="$CI_KIT_ACTION_REF"
+fi
+bin="$dest/ci-kit$suffix"
+asset="ci-kit_${os}_${arch}${suffix}"
 
 verify_checksum() {
   local file="$1"
@@ -103,6 +118,8 @@ if [[ -n "$version" && "$version" != "source" ]]; then
     rm -rf "$tmp_dir"
     trap - EXIT
   fi
+  echo "ci-kit: no verified $asset available for $version. Check the release tag or set version to source to build with Go." >&2
+  exit 1
 fi
 
 root=""
@@ -126,11 +143,5 @@ if [[ -n "$root" ]] && command -v go >/dev/null 2>&1; then
   exit 0
 fi
 
-if [[ -n "$version" && "$version" != "source" && "$version" != "latest" ]] && command -v go >/dev/null 2>&1; then
-  GOBIN="$dest" go install "github.com/liorheber/ci-kit/cmd/ci-kit@${version}"
-  echo "$bin"
-  exit 0
-fi
-
-echo "ci-kit: could not download a verified release binary or build from source. Set a pinned CI_KIT_VERSION or run from a checkout with go.mod." >&2
+echo "ci-kit: source builds require the action checkout and Go 1.22.2 or later. For a binary, select a published release tag." >&2
 exit 2

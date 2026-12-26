@@ -434,21 +434,22 @@ func TestRunRejectsUnsafeFallbackURLAndStoryPaths(t *testing.T) {
 }
 
 func TestSanitizeDisambiguatesCollidingIDs(t *testing.T) {
-	a := sanitize("url:/a/b")
-	b := sanitize("url:/a_b")
-	if a == b {
-		t.Fatalf("expected distinct sanitized names for url:/a/b and url:/a_b, both got %q", a)
+	names := artifactNames([]StoryTarget{
+		{ID: "url:/a/b"},
+		{ID: "url:/a_b"},
+		{ID: ""},
+		{ID: "target"},
+	})
+	seen := map[string]bool{}
+	for _, n := range names {
+		low := strings.ToLower(n)
+		if seen[low] {
+			t.Fatalf("expected distinct artifact names, got collision in %v", names)
+		}
+		seen[low] = true
 	}
-	if a != sanitize("url:/a/b") {
-		t.Fatalf("expected sanitize to be deterministic, got %q and %q", a, sanitize("url:/a/b"))
-	}
-	empty := sanitize("")
-	target := sanitize("target")
-	if empty == target {
-		t.Fatalf("expected distinct sanitized names for empty ID and 'target', both got %q", empty)
-	}
-	if !strings.HasPrefix(empty, "target-") {
-		t.Fatalf("expected empty ID to use target prefix, got %q", empty)
+	if names[2] != "target" || names[3] != "target-2" {
+		t.Fatalf("expected empty ID and 'target' to be disambiguated, got %v", names[2:])
 	}
 }
 

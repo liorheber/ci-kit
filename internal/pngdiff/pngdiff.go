@@ -17,9 +17,12 @@ type Result struct {
 }
 
 type Options struct {
-	Threshold   float64 // 0..1 color distance threshold, default 0.1
-	IncludeAA   bool    // if false, anti-aliased pixels are ignored
-	AATolerance int     // extra neighbor slack, default 1
+	Spatial      *Spatial // optional output for spatial review
+	FocusPath    string   // optional base/head/diff crop, only written for changes
+	Threshold    float64  // 0..1 color distance threshold, default 0.1
+	ThresholdSet bool     // distinguishes an explicit zero from the default
+	IncludeAA    bool     // if false, anti-aliased pixels are ignored
+	AATolerance  int      // extra neighbor slack, default 1
 }
 
 func DefaultOptions() Options {
@@ -35,7 +38,7 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 	if err != nil {
 		return Result{}, fmt.Errorf("read head png: %w", err)
 	}
-	if opt.Threshold < 0 {
+	if opt.Threshold < 0 || (opt.Threshold == 0 && !opt.ThresholdSet) {
 		opt.Threshold = 0.1
 	}
 	baseW, baseH := base.Bounds().Dx(), base.Bounds().Dy()
@@ -50,7 +53,8 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 
 	maxDelta := opt.Threshold * 35215.0 * opt.Threshold // pixelmatch-style YIQ max
 
-	diffPixels := 0
+	diffPixels, ignored := 0, 0
+	var changes grid
 	for y := 0; y < height; y++ {
 		baseRow := basePad.Pix[y*basePad.Stride : y*basePad.Stride+width*4]
 		headRow := headPad.Pix[y*headPad.Stride : y*headPad.Stride+width*4]
@@ -59,6 +63,9 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 		for x, off := 0, 0; x < width; x, off = x+1, off+4 {
 			if yOut || x >= minW {
 				diffPixels++
+				if opt.Spatial != nil || opt.FocusPath != "" {
+					changes.add(x, y, width, height)
+				}
 				diffRow[off] = 255
 				diffRow[off+1] = 0
 				diffRow[off+2] = 80
@@ -84,6 +91,9 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 				}
 				if !aa {
 					diffPixels++
+					if opt.Spatial != nil || opt.FocusPath != "" {
+						changes.add(x, y, width, height)
+					}
 					diffRow[off] = 255
 					diffRow[off+1] = 0
 					diffRow[off+2] = 80
@@ -91,6 +101,7 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 					continue
 				}
 				diffRow[off] = 255
+				ignored++
 				diffRow[off+1] = 220
 				diffRow[off+2] = 0
 				diffRow[off+3] = 255
@@ -108,6 +119,25 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 	if diffPath != "" {
 		if err := writePNG(diffPath, diff); err != nil {
 			return Result{}, err
+		}
+	}
+	if opt.Spatial != nil || opt.FocusPath != "" {
+		s := changes.summarize(width, height, ignored)
+		if base.Bounds().Size() != head.Bounds().Size() {
+			s.SizeChange = &SizeChange{BaseWidth: base.Bounds().Dx(), BaseHeight: base.Bounds().Dy(), HeadWidth: head.Bounds().Dx(), HeadHeight: head.Bounds().Dy()}
+		}
+		if s.SizeChange == nil {
+			for i, r := range s.Regions {
+				s.Regions[i].Shift = detectShift(r, basePad, headPad)
+			}
+		}
+		if opt.FocusPath != "" && len(s.Regions) > 0 {
+			if err := writeFocus(opt.FocusPath, s.Regions[0], base, head, diff); err != nil {
+				return Result{}, fmt.Errorf("write focus PNG: %w", err)
+			}
+		}
+		if opt.Spatial != nil {
+			*opt.Spatial = s
 		}
 	}
 	total := width * height
