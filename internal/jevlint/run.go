@@ -2,7 +2,6 @@ package jevlint
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/liorheber/ci-kit/internal/config"
@@ -12,34 +11,41 @@ import (
 )
 
 type Options struct {
-	Cwd           string
-	Base          string
-	Head          string
-	ConfigPath    string
-	APIKey        string
-	BaseURL       string
-	Model         string
-	FailOnWarning bool
-	Comment       bool
-	Token         string
-	JSON          bool
-	Annotate      bool
-	Client        HTTPDoer
+	Cwd               string
+	Base              string
+	Head              string
+	ConfigPath        string
+	APIKey            string
+	APIKeyEnv         string
+	BaseURL           string
+	Model             string
+	Provider          string
+	ZeroDataRetention bool
+	FailOnWarning     bool
+	Comment           bool
+	Token             string
+	JSON              bool
+	Annotate          bool
+	Client            HTTPDoer
 }
 
 type Report struct {
-	OK          bool      `json:"ok"`
-	Command     string    `json:"command"`
-	Config      string    `json:"config,omitempty"`
-	Base        string    `json:"base"`
-	Head        string    `json:"head"`
-	Findings    []Finding `json:"findings"`
-	Errors      int       `json:"errors"`
-	Warnings    int       `json:"warnings"`
-	JevSkipped  bool      `json:"jev_skipped"`
-	JevRequests int       `json:"jev_requests"`
-	Comment     string    `json:"comment,omitempty"`
-	Error       string    `json:"error,omitempty"`
+	OK          bool       `json:"ok"`
+	Command     string     `json:"command"`
+	Config      string     `json:"config,omitempty"`
+	Base        string     `json:"base"`
+	Head        string     `json:"head"`
+	Findings    []Finding  `json:"findings"`
+	Errors      int        `json:"errors"`
+	Warnings    int        `json:"warnings"`
+	JevSkipped  bool       `json:"jev_skipped"`
+	JevRequests int        `json:"jev_requests"`
+	JevProvider string     `json:"jev_provider,omitempty"`
+	JevWire     string     `json:"jev_wire,omitempty"`
+	JevModel    string     `json:"jev_model,omitempty"`
+	JevResults  []RuleEval `json:"jev_results,omitempty"`
+	Comment     string     `json:"comment,omitempty"`
+	Error       string     `json:"error,omitempty"`
 }
 
 func Run(opt Options) (Report, error) {
@@ -97,15 +103,32 @@ func Run(opt Options) (Report, error) {
 		return report, err
 	}
 
-	apiKey := firstNonEmpty(opt.APIKey, os.Getenv("JEV_API_KEY"), os.Getenv("TYPESAFE_API_KEY"))
-	baseURL := firstNonEmpty(opt.BaseURL, os.Getenv("JEV_BASE_URL"), cfg.Jev.BaseURL)
-	model := firstNonEmpty(opt.Model, os.Getenv("JEV_MODEL"), cfg.Jev.Model)
-	jev, err := Evaluate(cfg.Jev, BuildState(changed, diffs), apiKey, baseURL, model, opt.Client)
+	ep, err := ResolveEndpoint(ResolveInput{
+		Provider:          opt.Provider,
+		BaseURL:           opt.BaseURL,
+		Model:             opt.Model,
+		APIKey:            opt.APIKey,
+		APIKeyEnv:         opt.APIKeyEnv,
+		ZeroDataRetention: opt.ZeroDataRetention,
+		Config:            cfg.Jev,
+	})
+	if err != nil {
+		return report, err
+	}
+	report.JevProvider = ep.Provider
+	report.JevWire = ep.Wire
+	report.JevModel = ep.Model
+
+	jev, err := EvaluateEndpoint(cfg.Jev, BuildState(changed, diffs), ep, opt.Client)
 	if err != nil {
 		return report, err
 	}
 	report.JevSkipped = jev.Skipped
 	report.JevRequests = jev.Requests
+	report.JevResults = jev.Results
+	if jev.Model != "" {
+		report.JevModel = jev.Model
+	}
 	findings = append(findings, jev.Findings...)
 	if findings == nil {
 		findings = []Finding{}
@@ -144,6 +167,23 @@ func Markdown(report Report) string {
 	}
 	if report.JevSkipped {
 		b.WriteString("\nJev decision-model rules were skipped because no API key was configured. Deterministic rules still ran.\n")
+	}
+	if len(report.JevResults) > 0 {
+		b.WriteString("\n### Decision-model scores\n\n")
+		for _, result := range report.JevResults {
+			fmt.Fprintf(&b, "- `%s` score %.3f", result.RuleID, result.Score)
+			if result.Severity != "" {
+				fmt.Fprintf(&b, " (%s)", result.Severity)
+			}
+			b.WriteString("\n")
+			for _, q := range result.Questions {
+				invert := ""
+				if q.Invert {
+					invert = ", invert"
+				}
+				fmt.Fprintf(&b, "  - %s (weight %.2f%s) → p=%.3f, value=%.3f\n", q.Question, q.Weight, invert, q.Probability, q.Value)
+			}
+		}
 	}
 	if len(report.Findings) > 0 {
 		b.WriteString("\n| Severity | Rule | File | Line | Message |\n| --- | --- | --- | --- | --- |\n")

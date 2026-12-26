@@ -173,7 +173,11 @@ func MaybeComment(markerID, body, token string) string {
 	}
 	status, err := UpsertStickyComment(token, repo.Owner, repo.Name, pr.Number, markerID, body)
 	if err != nil {
-		return "error: " + err.Error()
+		msg := err.Error()
+		if strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403") {
+			return "skipped"
+		}
+		return "error: " + msg
 	}
 	return status
 }

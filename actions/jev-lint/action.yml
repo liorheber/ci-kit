@@ -10,15 +10,23 @@ inputs:
     required: false
     default: ""
   api-key:
-    description: API key for POST /v1/systemone. If empty, only deterministic rules run.
+    description: API key for TypeSafe, Vercel AI Gateway, or a custom endpoint. If empty, only deterministic rules run.
+    required: false
+    default: ""
+  provider:
+    description: typesafe, vercel, or custom. Empty auto-detects from AI_GATEWAY_API_KEY, TYPESAFE_API_KEY, or JEV_API_KEY.
     required: false
     default: ""
   base-url:
-    description: System One compatible base URL. Defaults to https://api.typesafe.ai.
+    description: Provider base URL. TypeSafe defaults to https://api.typesafe.ai. Vercel defaults to https://ai-gateway.vercel.sh. Point at /typesafe for TypeSafe-compat mode.
     required: false
     default: ""
   model:
-    description: Decision model id. Defaults to jev-latest.
+    description: Decision model id. TypeSafe defaults to jev-latest. Vercel defaults to typesafe-ai/jev-1.16.0.
+    required: false
+    default: ""
+  api-key-env:
+    description: Environment variable that holds the API key. Used by the custom provider.
     required: false
     default: ""
   base:
@@ -73,9 +81,15 @@ runs:
         JEV_BASE_URL: ${{ inputs.base-url }}
         JEV_MODEL: ${{ inputs.model }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        TYPESAFE_API_KEY: ${{ env.TYPESAFE_API_KEY }}
+        AI_GATEWAY_API_KEY: ${{ env.AI_GATEWAY_API_KEY }}
       run: |
         args=(jev-lint --comment --annotate)
         if [[ -n "${{ inputs.config }}" ]]; then args+=(--config "${{ inputs.config }}"); fi
+        if [[ -n "${{ inputs.provider }}" ]]; then args+=(--provider "${{ inputs.provider }}"); fi
+        if [[ -n "${{ inputs.api-key-env }}" ]]; then args+=(--api-key-env "${{ inputs.api-key-env }}"); fi
+        if [[ -n "${{ inputs.base-url }}" ]]; then args+=(--base-url "${{ inputs.base-url }}"); fi
+        if [[ -n "${{ inputs.model }}" ]]; then args+=(--model "${{ inputs.model }}"); fi
         if [[ -n "${{ inputs.base }}" ]]; then
           args+=(--base "${{ inputs.base }}")
         elif [[ -n "${{ github.event.pull_request.base.sha }}" ]]; then

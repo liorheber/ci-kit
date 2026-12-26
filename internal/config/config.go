@@ -24,6 +24,7 @@ type ForbiddenRule struct {
 	Paths    []string `yaml:"paths" json:"paths,omitempty"`
 	Exclude  []string `yaml:"exclude" json:"exclude,omitempty"`
 	Severity Severity `yaml:"severity" json:"severity,omitempty"`
+	Disabled bool     `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 type LayerRule struct {
@@ -32,6 +33,7 @@ type LayerRule struct {
 	CannotImport []string `yaml:"cannot_import" json:"cannot_import"`
 	Message      string   `yaml:"message" json:"message,omitempty"`
 	Severity     Severity `yaml:"severity" json:"severity,omitempty"`
+	Disabled     bool     `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 type TokenRule struct {
@@ -42,6 +44,7 @@ type TokenRule struct {
 	Message     string   `yaml:"message" json:"message,omitempty"`
 	Paths       []string `yaml:"paths" json:"paths,omitempty"`
 	Severity    Severity `yaml:"severity" json:"severity,omitempty"`
+	Disabled    bool     `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 type PairRule struct {
@@ -50,6 +53,7 @@ type PairRule struct {
 	RequireChanged []string `yaml:"require_changed" json:"require_changed"`
 	Message        string   `yaml:"message" json:"message"`
 	Severity       Severity `yaml:"severity" json:"severity,omitempty"`
+	Disabled       bool     `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 type LimitRule struct {
@@ -59,24 +63,41 @@ type LimitRule struct {
 	MaxBytes int      `yaml:"max_bytes" json:"max_bytes,omitempty"`
 	Message  string   `yaml:"message" json:"message,omitempty"`
 	Severity Severity `yaml:"severity" json:"severity,omitempty"`
+	Disabled bool     `yaml:"disabled" json:"disabled,omitempty"`
+}
+
+type JevQuestion struct {
+	Question string  `yaml:"question" json:"question"`
+	Weight   float64 `yaml:"weight" json:"weight"`
+	Invert   bool    `yaml:"invert" json:"invert,omitempty"`
 }
 
 type JevRule struct {
-	ID            string      `yaml:"id" json:"id"`
-	Type          string      `yaml:"type" json:"type"`
-	Instructions  string      `yaml:"instructions" json:"instructions"`
-	Message       string      `yaml:"message" json:"message"`
-	FailThreshold float64     `yaml:"fail_threshold" json:"fail_threshold"`
-	WarnThreshold float64     `yaml:"warn_threshold" json:"warn_threshold"`
-	Criteria      interface{} `yaml:"criteria" json:"criteria,omitempty"`
-	FailChoices   []string    `yaml:"fail_choices" json:"fail_choices,omitempty"`
-	FailScore     *float64    `yaml:"fail_score" json:"fail_score,omitempty"`
+	ID            string        `yaml:"id" json:"id"`
+	Type          string        `yaml:"type" json:"type,omitempty"`
+	Instructions  string        `yaml:"instructions" json:"instructions,omitempty"`
+	Description   string        `yaml:"description" json:"description,omitempty"`
+	Message       string        `yaml:"message" json:"message"`
+	FailThreshold float64       `yaml:"fail_threshold" json:"fail_threshold"`
+	WarnThreshold float64       `yaml:"warn_threshold" json:"warn_threshold"`
+	Criteria      interface{}   `yaml:"criteria" json:"criteria,omitempty"`
+	FailChoices   []string      `yaml:"fail_choices" json:"fail_choices,omitempty"`
+	FailScore     *float64      `yaml:"fail_score" json:"fail_score,omitempty"`
+	Questions     []JevQuestion `yaml:"questions" json:"questions,omitempty"`
+	Disabled      bool          `yaml:"disabled" json:"disabled,omitempty"`
+}
+
+func (r JevRule) MultiQuestion() bool {
+	return len(r.Questions) > 0
 }
 
 type JevConfig struct {
-	BaseURL string    `yaml:"base_url" json:"base_url"`
-	Model   string    `yaml:"model" json:"model"`
-	Rules   []JevRule `yaml:"rules" json:"rules"`
+	Provider          string    `yaml:"provider" json:"provider,omitempty"`
+	BaseURL           string    `yaml:"base_url" json:"base_url,omitempty"`
+	Model             string    `yaml:"model" json:"model,omitempty"`
+	APIKeyEnv         string    `yaml:"api_key_env" json:"api_key_env,omitempty"`
+	ZeroDataRetention bool      `yaml:"zero_data_retention" json:"zero_data_retention,omitempty"`
+	Rules             []JevRule `yaml:"rules" json:"rules"`
 }
 
 type VisualMapping struct {
@@ -92,12 +113,15 @@ type VisualConfig struct {
 
 type File struct {
 	Version   int             `yaml:"version" json:"version"`
+	Presets   []string        `yaml:"presets" json:"presets,omitempty"`
+	Disable   []string        `yaml:"disable" json:"disable,omitempty"`
 	Forbidden []ForbiddenRule `yaml:"forbidden" json:"forbidden,omitempty"`
 	Layers    []LayerRule     `yaml:"layers" json:"layers,omitempty"`
 	Tokens    []TokenRule     `yaml:"tokens" json:"tokens,omitempty"`
 	Pairs     []PairRule      `yaml:"pairs" json:"pairs,omitempty"`
 	Limits    []LimitRule     `yaml:"limits" json:"limits,omitempty"`
 	Jev       JevConfig       `yaml:"jev" json:"jev"`
+	JevRules  []JevRule       `yaml:"jev_rules" json:"jev_rules,omitempty"`
 	Visual    VisualConfig    `yaml:"visual_diff" json:"visual_diff"`
 }
 
@@ -158,28 +182,98 @@ func Parse(raw []byte) (File, error) {
 	if cfg.Version != 1 {
 		return File{}, fmt.Errorf("unsupported config version %d", cfg.Version)
 	}
-	if cfg.Jev.BaseURL == "" {
-		cfg.Jev.BaseURL = "https://api.typesafe.ai"
+	if len(cfg.JevRules) > 0 {
+		cfg.Jev.Rules = append(cfg.Jev.Rules, cfg.JevRules...)
+		cfg.JevRules = nil
 	}
-	if cfg.Jev.Model == "" {
-		cfg.Jev.Model = "jev-latest"
+	if err := applyPresets(&cfg); err != nil {
+		return File{}, err
 	}
-	for i := range cfg.Jev.Rules {
-		rule := &cfg.Jev.Rules[i]
-		if rule.Type == "" {
-			rule.Type = "noul"
+	if err := normalizeJevRules(cfg.Jev.Rules); err != nil {
+		return File{}, err
+	}
+	cfg.Jev.Rules = dropDisabledJev(cfg.Jev.Rules, disableSet(cfg.Disable))
+	cfg.Forbidden = dropDisabledForbidden(cfg.Forbidden, disableSet(cfg.Disable))
+	cfg.Layers = dropDisabledLayers(cfg.Layers, disableSet(cfg.Disable))
+	cfg.Tokens = dropDisabledTokens(cfg.Tokens, disableSet(cfg.Disable))
+	cfg.Pairs = dropDisabledPairs(cfg.Pairs, disableSet(cfg.Disable))
+	cfg.Limits = dropDisabledLimits(cfg.Limits, disableSet(cfg.Disable))
+	for i, rule := range cfg.Forbidden {
+		if rule.Pattern == "" || rule.Message == "" {
+			return File{}, fmt.Errorf("forbidden[%d] needs pattern and message", i)
 		}
-		if rule.Type != "noul" && rule.Type != "choice" && rule.Type != "score" {
-			return File{}, fmt.Errorf("jev.rules[%d].type must be noul, choice, or score", i)
+	}
+	if cfg.Jev.Provider != "" {
+		switch strings.ToLower(cfg.Jev.Provider) {
+		case "typesafe", "vercel", "custom":
+			cfg.Jev.Provider = strings.ToLower(cfg.Jev.Provider)
+		default:
+			return File{}, fmt.Errorf("jev.provider must be typesafe, vercel, or custom")
 		}
+	}
+	return cfg, nil
+}
+
+func normalizeJevRules(rules []JevRule) error {
+	seen := map[string]int{}
+	for i := range rules {
+		rule := &rules[i]
 		if rule.ID == "" {
-			return File{}, fmt.Errorf("jev.rules[%d].id is required", i)
+			return fmt.Errorf("jev.rules[%d].id is required", i)
 		}
-		if rule.Instructions == "" {
-			return File{}, fmt.Errorf("jev.rules[%d].instructions is required", i)
+		if prev, ok := seen[rule.ID]; ok {
+			return fmt.Errorf("duplicate jev rule id %q (indexes %d and %d)", rule.ID, prev, i)
 		}
-		if rule.Message == "" {
-			rule.Message = rule.Instructions
+		seen[rule.ID] = i
+		if rule.Disabled {
+			continue
+		}
+		if rule.MultiQuestion() {
+			if rule.Type != "" && rule.Type != "noul" && rule.Type != "boolean" {
+				return fmt.Errorf("jev.rules[%d] multi-question rules must use noul/boolean questions", i)
+			}
+			rule.Type = "noul"
+			for qi, q := range rule.Questions {
+				if strings.TrimSpace(q.Question) == "" {
+					return fmt.Errorf("jev.rules[%d].questions[%d].question is required", i, qi)
+				}
+				if q.Weight < 0 {
+					return fmt.Errorf("jev.rules[%d].questions[%d].weight must be > 0", i, qi)
+				}
+				if q.Weight == 0 {
+					rule.Questions[qi].Weight = 1
+				}
+			}
+			if rule.Message == "" {
+				if rule.Description != "" {
+					rule.Message = rule.Description
+				} else {
+					rule.Message = rule.Questions[0].Question
+				}
+			}
+		} else {
+			if rule.Type == "" || rule.Type == "boolean" {
+				rule.Type = "noul"
+			}
+			if rule.Type != "noul" && rule.Type != "choice" && rule.Type != "score" {
+				return fmt.Errorf("jev.rules[%d].type must be noul, choice, or score", i)
+			}
+			if strings.TrimSpace(rule.Instructions) == "" {
+				return fmt.Errorf("jev.rules[%d].instructions is required", i)
+			}
+			if rule.Message == "" {
+				if rule.Description != "" {
+					rule.Message = rule.Description
+				} else {
+					rule.Message = rule.Instructions
+				}
+			}
+			if rule.Type == "choice" && len(rule.FailChoices) == 0 {
+				return fmt.Errorf("jev.rules[%d] choice rules need fail_choices", i)
+			}
+			if rule.Type == "score" && rule.FailScore == nil {
+				return fmt.Errorf("jev.rules[%d] score rules need fail_score", i)
+			}
 		}
 		if rule.FailThreshold == 0 {
 			rule.FailThreshold = 0.85
@@ -188,21 +282,10 @@ func Parse(raw []byte) (File, error) {
 			rule.WarnThreshold = 0.65
 		}
 		if rule.WarnThreshold > rule.FailThreshold {
-			return File{}, fmt.Errorf("jev.rules[%d].warn_threshold cannot exceed fail_threshold", i)
-		}
-		if rule.Type == "choice" && len(rule.FailChoices) == 0 {
-			return File{}, fmt.Errorf("jev.rules[%d] choice rules need fail_choices", i)
-		}
-		if rule.Type == "score" && rule.FailScore == nil {
-			return File{}, fmt.Errorf("jev.rules[%d] score rules need fail_score", i)
+			return fmt.Errorf("jev.rules[%d].warn_threshold cannot exceed fail_threshold", i)
 		}
 	}
-	for i, rule := range cfg.Forbidden {
-		if rule.Pattern == "" || rule.Message == "" {
-			return File{}, fmt.Errorf("forbidden[%d] needs pattern and message", i)
-		}
-	}
-	return cfg, nil
+	return nil
 }
 
 func Default() File {
@@ -216,39 +299,31 @@ func Default() File {
 }
 
 func DefaultYAML() string {
-	return strings.TrimSpace(`
-version: 1
+	return ScaffoldYAML([]string{"security"})
+}
 
-# Deterministic rules run first. They cost nothing and only inspect changed lines.
-forbidden:
-  - id: no-moment
-    pattern: "from ['\"]moment['\"]"
-    message: Use a maintained date library instead of moment.
-    paths: ["**/*.{ts,tsx,js,jsx}"]
-
-layers:
-  - name: ui
-    paths: ["src/ui/**", "ui/**"]
-    cannot_import: ["src/db/**", "db/**"]
-    message: UI modules cannot import the database layer.
-
-pairs:
-  - id: schema-docs
-    when_changed: ["**/*.sql", "**/schema.*", "**/openapi.*"]
-    require_changed: ["**/*_test.go", "**/*.test.*", "docs/**", "**/*.md"]
-    message: Schema or API changes should include tests or docs.
-
-limits:
-  - id: max-file-lines
-    max_lines: 800
-    paths: ["**/*.{go,ts,tsx,js,jsx}"]
-    severity: warning
-    message: Changed file exceeds the line-count guard.
-
-# Optional System One decision-model rules. Skipped cleanly when no API key is set.
+func ScaffoldYAML(presets []string) string {
+	if len(presets) == 0 {
+		presets = []string{"security"}
+	}
+	var b strings.Builder
+	b.WriteString("version: 1\n\n")
+	b.WriteString("# Built-in presets combine $0 deterministic rules with optional Jev questions.\n")
+	b.WriteString("# Override a preset rule by repeating its id, or drop it with disable: [id] / disabled: true.\n")
+	b.WriteString("presets:\n")
+	for _, name := range presets {
+		b.WriteString("  - ")
+		b.WriteString(name)
+		b.WriteString("\n")
+	}
+	b.WriteString(`
+# Optional System One / Gateway decision-model rules. Skipped cleanly when no API key is set.
+# provider: typesafe | vercel | custom
+# Direct TypeSafe: TYPESAFE_API_KEY or JEV_API_KEY
+# Vercel AI Gateway: AI_GATEWAY_API_KEY
 jev:
-  base_url: https://api.typesafe.ai
-  model: jev-latest
+  # provider: vercel
+  # zero_data_retention: true
   rules:
     - id: swallowed-errors
       type: noul
@@ -265,5 +340,101 @@ visual_diff:
     - "**/*.svelte"
     - "**/*.css"
     - "**/*.scss"
-`) + "\n"
+`)
+	return b.String()
+}
+
+func disableSet(ids []string) map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id != "" {
+			out[id] = struct{}{}
+		}
+	}
+	return out
+}
+
+func dropDisabledJev(rules []JevRule, disabled map[string]struct{}) []JevRule {
+	var out []JevRule
+	for _, rule := range rules {
+		if rule.Disabled {
+			continue
+		}
+		if _, ok := disabled[rule.ID]; ok {
+			continue
+		}
+		out = append(out, rule)
+	}
+	return out
+}
+
+func dropDisabledForbidden(rules []ForbiddenRule, disabled map[string]struct{}) []ForbiddenRule {
+	var out []ForbiddenRule
+	for _, rule := range rules {
+		if rule.Disabled {
+			continue
+		}
+		if _, ok := disabled[rule.ID]; ok {
+			continue
+		}
+		out = append(out, rule)
+	}
+	return out
+}
+
+func dropDisabledLayers(rules []LayerRule, disabled map[string]struct{}) []LayerRule {
+	var out []LayerRule
+	for _, rule := range rules {
+		if rule.Disabled {
+			continue
+		}
+		if _, ok := disabled[rule.Name]; ok {
+			continue
+		}
+		out = append(out, rule)
+	}
+	return out
+}
+
+func dropDisabledTokens(rules []TokenRule, disabled map[string]struct{}) []TokenRule {
+	var out []TokenRule
+	for _, rule := range rules {
+		if rule.Disabled {
+			continue
+		}
+		if _, ok := disabled[rule.ID]; ok {
+			continue
+		}
+		out = append(out, rule)
+	}
+	return out
+}
+
+func dropDisabledPairs(rules []PairRule, disabled map[string]struct{}) []PairRule {
+	var out []PairRule
+	for _, rule := range rules {
+		if rule.Disabled {
+			continue
+		}
+		if _, ok := disabled[rule.ID]; ok {
+			continue
+		}
+		out = append(out, rule)
+	}
+	return out
+}
+
+func dropDisabledLimits(rules []LimitRule, disabled map[string]struct{}) []LimitRule {
+	var out []LimitRule
+	for _, rule := range rules {
+		if rule.Disabled {
+			continue
+		}
+		if _, ok := disabled[rule.ID]; ok {
+			continue
+		}
+		out = append(out, rule)
+	}
+	return out
 }
