@@ -1,17 +1,13 @@
 package prbrief
 
 import (
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
-	"github.com/liorheber/ci-kit/internal/globx"
-	"github.com/liorheber/ci-kit/internal/imports"
 )
 
 type Commit = gitx.Commit
@@ -65,6 +61,13 @@ type Brief struct {
 var (
 	issueRE      = regexp.MustCompile(`(?i)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)?\s*#(\d+)\b`)
 	conventional = regexp.MustCompile(`(?i)^(feat|fix|bug|refactor|docs|chore|ci|perf|test|build|revert)(\(.+\))?!?:`)
+	testDirRE    = regexp.MustCompile(`(^|/)(test|tests|__tests__)(/|$)`)
+	testFileRE   = regexp.MustCompile(`\.(test|spec)\.`)
+	schemaExtRE  = regexp.MustCompile(`\.(sql|prisma)$`)
+	uiExtRE      = regexp.MustCompile(`\.(tsx|jsx|vue|svelte|css|scss)$`)
+	codeExtRE    = regexp.MustCompile(`\.(go|ts|js|mjs|cjs)$`)
+	securityRE   = regexp.MustCompile(`(?i)(auth|security|crypto|permission|oauth|jwt)`)
+	configRE     = regexp.MustCompile(`(?i)(\.env|config\.|settings\.)`)
 )
 
 func Analyze(in Input) Brief {
@@ -158,7 +161,7 @@ func groupFiles(files []gitx.ChangedFile) []FileGroup {
 func classifyPath(filePath string) []string {
 	var tags []string
 	base := path.Base(filePath)
-	if regexp.MustCompile(`(^|/)(test|tests|__tests__)(/|$)`).MatchString(filePath) || regexp.MustCompile(`\.(test|spec)\.`).MatchString(filePath) || strings.HasSuffix(filePath, "_test.go") {
+	if testDirRE.MatchString(filePath) || testFileRE.MatchString(filePath) || strings.HasSuffix(filePath, "_test.go") {
 		tags = append(tags, "tests")
 	}
 	if strings.HasSuffix(strings.ToLower(filePath), ".md") || strings.HasSuffix(strings.ToLower(filePath), ".mdx") || strings.HasPrefix(filePath, "docs/") {
@@ -170,22 +173,22 @@ func classifyPath(filePath string) []string {
 	if base == "package.json" || base == "go.mod" || base == "go.sum" || strings.HasSuffix(base, ".lock") || base == "package-lock.json" {
 		tags = append(tags, "dependencies")
 	}
-	if regexp.MustCompile(`\.(sql|prisma)$`).MatchString(filePath) || strings.Contains(strings.ToLower(base), "schema") {
+	if schemaExtRE.MatchString(filePath) || strings.Contains(strings.ToLower(base), "schema") {
 		tags = append(tags, "schema")
 	}
-	if regexp.MustCompile(`\.(tsx|jsx|vue|svelte|css|scss)$`).MatchString(filePath) {
+	if uiExtRE.MatchString(filePath) {
 		tags = append(tags, "ui")
 	}
-	if regexp.MustCompile(`\.(go|ts|js|mjs|cjs)$`).MatchString(filePath) && !contains(tags, "tests") {
+	if codeExtRE.MatchString(filePath) && !contains(tags, "tests") {
 		tags = append(tags, "code")
 	}
 	if strings.Contains(strings.ToLower(filePath), "migration") {
 		tags = append(tags, "migration")
 	}
-	if regexp.MustCompile(`(?i)(auth|security|crypto|permission|oauth|jwt)`).MatchString(filePath) {
+	if securityRE.MatchString(filePath) {
 		tags = append(tags, "security")
 	}
-	if regexp.MustCompile(`(?i)(\.env|config\.|settings\.)`).MatchString(filePath) || strings.Contains(filePath, "/config/") {
+	if configRE.MatchString(filePath) || strings.Contains(filePath, "/config/") {
 		tags = append(tags, "config")
 	}
 	if isPublicAPI(filePath) {
@@ -240,107 +243,6 @@ func blastRadius(root string, files []gitx.ChangedFile, groups []FileGroup) Blas
 		ImporterCount: len(importers),
 		Importers:     importers,
 	}
-}
-
-func findImporters(root string, changed map[string]struct{}) []string {
-	if root == "" {
-		return []string{}
-	}
-	found := map[string]struct{}{}
-	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil || info == nil {
-			return nil
-		}
-		if info.IsDir() {
-			base := info.Name()
-			if base == ".git" || base == "node_modules" || base == "vendor" || base == "dist" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return nil
-		}
-		rel = globx.Normalize(rel)
-		if _, skip := changed[rel]; skip {
-			return nil
-		}
-		if !imports.IsCodeFile(rel) {
-			return nil
-		}
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			return nil
-		}
-		src := string(raw)
-		for _, ref := range imports.Extract(rel, src) {
-			resolved := globx.Normalize(imports.Resolve(rel, ref.Specifier))
-			if matchesChanged(resolved, changed) || matchesChangedPackage(ref.Specifier, changed) {
-				found[rel] = struct{}{}
-				break
-			}
-		}
-		if _, ok := found[rel]; ok {
-			return nil
-		}
-		for changedPath := range changed {
-			stem := strings.TrimSuffix(path.Base(changedPath), path.Ext(changedPath))
-			if len(stem) >= 3 && referencesSymbol(src, stem) {
-				found[rel] = struct{}{}
-				break
-			}
-		}
-		return nil
-	})
-	out := make([]string, 0, len(found))
-	for p := range found {
-		out = append(out, p)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func matchesChanged(resolved string, changed map[string]struct{}) bool {
-	if _, ok := changed[resolved]; ok {
-		return true
-	}
-	for path := range changed {
-		noExt := strings.TrimSuffix(path, filepath.Ext(path))
-		if resolved == noExt || strings.HasSuffix(path, "/"+resolved) || strings.HasPrefix(path, resolved+".") {
-			return true
-		}
-		if strings.TrimSuffix(resolved, filepath.Ext(resolved)) == noExt {
-			return true
-		}
-	}
-	return false
-}
-
-func matchesChangedPackage(specifier string, changed map[string]struct{}) bool {
-	spec := strings.TrimPrefix(specifier, "./")
-	for changedPath := range changed {
-		dir := path.Dir(changedPath)
-		if dir == "." {
-			continue
-		}
-		if spec == dir || strings.HasSuffix(spec, "/"+dir) || strings.HasSuffix(spec, dir) {
-			return true
-		}
-	}
-	return false
-}
-
-func referencesSymbol(src, stem string) bool {
-	if strings.Contains(src, "\""+stem) || strings.Contains(src, "'"+stem) || strings.Contains(src, "/"+stem) {
-		return true
-	}
-	// Exported identifier used by another file, e.g. auth.Session or <Button.
-	exported := stem
-	if exported != "" {
-		exported = strings.ToUpper(exported[:1]) + exported[1:]
-	}
-	return strings.Contains(src, "."+exported) || strings.Contains(src, "<"+exported) || strings.Contains(src, " "+exported+"(")
 }
 
 func classifyChange(in Input) string {
