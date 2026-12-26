@@ -123,30 +123,53 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_BASE_DIR: ${{ inputs.base-dir }}
+        INPUT_HEAD_DIR: ${{ inputs.head-dir }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_HEAD_URL: ${{ inputs.head-url }}
+        INPUT_STORYBOOK_INDEX: ${{ inputs.storybook-index }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_UI_GLOBS: ${{ inputs.ui-globs }}
+        INPUT_FALLBACK_URL: ${{ inputs.fallback-url }}
+        INPUT_THRESHOLD: ${{ inputs.threshold }}
+        INPUT_MAX_DIFF_PIXELS: ${{ inputs.max-diff-pixels }}
+        INPUT_MAX_DIFF_RATIO: ${{ inputs.max-diff-ratio }}
+        INPUT_VIEWPORT_WIDTH: ${{ inputs.viewport-width }}
+        INPUT_VIEWPORT_HEIGHT: ${{ inputs.viewport-height }}
+        INPUT_WAIT_MS: ${{ inputs.wait-ms }}
+        INPUT_MAX_STORIES: ${{ inputs.max-stories }}
+        INPUT_FAIL_ON_DIFF: ${{ inputs.fail-on-diff }}
+        INPUT_FAIL_ON_NO_TARGETS: ${{ inputs.fail-on-no-targets }}
+        INPUT_ALL: ${{ inputs.all }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_HEAD: ${{ inputs.head }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
-        args=(visual-diff --comment --output-dir "${{ inputs.output-dir }}")
-        if [[ -n "${{ inputs.base-dir }}" ]]; then args+=(--base-dir "${{ inputs.base-dir }}"); fi
-        if [[ -n "${{ inputs.head-dir }}" ]]; then args+=(--head-dir "${{ inputs.head-dir }}"); fi
-        if [[ -n "${{ inputs.base-url }}" ]]; then args+=(--base-url "${{ inputs.base-url }}"); fi
-        if [[ -n "${{ inputs.head-url }}" ]]; then args+=(--head-url "${{ inputs.head-url }}"); fi
-        if [[ -n "${{ inputs.storybook-index }}" ]]; then args+=(--storybook-index "${{ inputs.storybook-index }}"); fi
-        if [[ -n "${{ inputs.config }}" ]]; then args+=(--config "${{ inputs.config }}"); fi
-        if [[ -n "${{ inputs.ui-globs }}" ]]; then args+=(--ui-globs "${{ inputs.ui-globs }}"); fi
-        if [[ -n "${{ inputs.fallback-url }}" ]]; then args+=(--fallback-url "${{ inputs.fallback-url }}"); fi
-        args+=(--threshold "${{ inputs.threshold }}")
-        args+=(--max-diff-pixels "${{ inputs.max-diff-pixels }}")
-        args+=(--max-diff-ratio "${{ inputs.max-diff-ratio }}")
-        args+=(--viewport-width "${{ inputs.viewport-width }}")
-        args+=(--viewport-height "${{ inputs.viewport-height }}")
-        args+=(--wait-ms "${{ inputs.wait-ms }}")
-        args+=(--max-stories "${{ inputs.max-stories }}")
-        if [[ "${{ inputs.fail-on-diff }}" != "true" ]]; then args+=(--fail-on-diff=false); fi
-        if [[ "${{ inputs.fail-on-no-targets }}" != "true" ]]; then args+=(--fail-on-no-targets=false); fi
-        if [[ "${{ inputs.all }}" == "true" ]]; then args+=(--all); fi
-        if [[ -n "${{ inputs.base }}" ]]; then
-          args+=(--base "${{ inputs.base }}")
-        elif [[ -n "${{ github.event.pull_request.base.sha }}" ]]; then
-          args+=(--base "${{ github.event.pull_request.base.sha }}")
+        args=(visual-diff --comment --output-dir "$INPUT_OUTPUT_DIR")
+        if [[ -n "$INPUT_BASE_DIR" ]]; then args+=(--base-dir "$INPUT_BASE_DIR"); fi
+        if [[ -n "$INPUT_HEAD_DIR" ]]; then args+=(--head-dir "$INPUT_HEAD_DIR"); fi
+        if [[ -n "$INPUT_BASE_URL" ]]; then args+=(--base-url "$INPUT_BASE_URL"); fi
+        if [[ -n "$INPUT_HEAD_URL" ]]; then args+=(--head-url "$INPUT_HEAD_URL"); fi
+        if [[ -n "$INPUT_STORYBOOK_INDEX" ]]; then args+=(--storybook-index "$INPUT_STORYBOOK_INDEX"); fi
+        if [[ -n "$INPUT_CONFIG" ]]; then args+=(--config "$INPUT_CONFIG"); fi
+        if [[ -n "$INPUT_UI_GLOBS" ]]; then args+=(--ui-globs "$INPUT_UI_GLOBS"); fi
+        if [[ -n "$INPUT_FALLBACK_URL" ]]; then args+=(--fallback-url "$INPUT_FALLBACK_URL"); fi
+        args+=(--threshold "$INPUT_THRESHOLD")
+        args+=(--max-diff-pixels "$INPUT_MAX_DIFF_PIXELS")
+        args+=(--max-diff-ratio "$INPUT_MAX_DIFF_RATIO")
+        args+=(--viewport-width "$INPUT_VIEWPORT_WIDTH")
+        args+=(--viewport-height "$INPUT_VIEWPORT_HEIGHT")
+        args+=(--wait-ms "$INPUT_WAIT_MS")
+        args+=(--max-stories "$INPUT_MAX_STORIES")
+        if [[ "$INPUT_FAIL_ON_DIFF" != "true" ]]; then args+=(--fail-on-diff=false); fi
+        if [[ "$INPUT_FAIL_ON_NO_TARGETS" != "true" ]]; then args+=(--fail-on-no-targets=false); fi
+        if [[ "$INPUT_ALL" == "true" ]]; then args+=(--all); fi
+        if [[ -n "$INPUT_BASE" ]]; then
+          args+=(--base "$INPUT_BASE")
+        elif [[ -n "$PR_BASE_SHA" ]]; then
+          args+=(--base "$PR_BASE_SHA")
         fi
-        if [[ -n "${{ inputs.head }}" ]]; then args+=(--head "${{ inputs.head }}"); fi
-        "${{ steps.install.outputs.bin }}" "${args[@]}"
+        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        "$CI_KIT_BIN" "${args[@]}"
