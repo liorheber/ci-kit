@@ -133,7 +133,11 @@ func Human(r Report) string {
 				fmt.Fprintf(&b, "  %s\n", resizeNote(t.SizeChange))
 			}
 			for _, region := range t.Regions[:min(3, len(t.Regions))] {
-				fmt.Fprintf(&b, "  %s\n", describe(region, t.DiffPixels))
+				line := describe(region, t.DiffPixels)
+				if region.Shift != nil {
+					line = strings.Replace(line, " of changes · ", " of changes\n    ", 1)
+				}
+				fmt.Fprintf(&b, "  %s\n", line)
 			}
 			if t.RegionCount > 3 {
 				fmt.Fprintf(&b, "  %d more regions in the full diff\n", t.RegionCount-3)

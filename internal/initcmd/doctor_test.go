@@ -78,7 +78,10 @@ func TestDoctorAISetup(t *testing.T) {
 			Jobs struct {
 				Diagnose struct {
 					If    string
-					Steps []struct{ With map[string]string }
+					Steps []struct {
+						Uses string
+						With map[string]string
+					}
 				}
 			}
 		}
@@ -86,10 +89,10 @@ func TestDoctorAISetup(t *testing.T) {
 			t.Fatal(err, body)
 		}
 		job := workflow.Jobs.Diagnose
-		if len(job.Steps) != 2 || !strings.Contains(job.If, "head_repository.full_name == github.repository") {
+		if len(job.Steps) != 1 || job.Steps[0].Uses != "liorheber/ci-kit/actions/ci-doctor@v0.3.0" || !strings.Contains(job.If, "head_repository.full_name == github.repository") {
 			t.Fatal(body)
 		}
-		inputs := job.Steps[1].With
+		inputs := job.Steps[0].With
 		if inputs["ai"] != "true" || inputs["apply"] != "" || (inputs["retention-days"] == "90") != write {
 			t.Fatal(inputs)
 		}
