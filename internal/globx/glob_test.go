@@ -145,8 +145,65 @@ func TestCacheSizeBounded(t *testing.T) {
 }
 
 func TestParseList(t *testing.T) {
-	got := ParseList("**/*.tsx, **/*.css", nil)
-	if len(got) != 2 || got[0] != "**/*.tsx" || got[1] != "**/*.css" {
-		t.Fatalf("unexpected parse: %#v", got)
+	cases := []struct {
+		name     string
+		input    string
+		fallback []string
+		want     []string
+	}{
+		{
+			name:  "simple comma list",
+			input: "**/*.tsx, **/*.css",
+			want:  []string{"**/*.tsx", "**/*.css"},
+		},
+		{
+			name:  "single brace glob",
+			input: "**/*.{tsx,jsx}",
+			want:  []string{"**/*.{tsx,jsx}"},
+		},
+		{
+			name:  "multiple globs with braces",
+			input: "**/*.{tsx,jsx}, **/*.{css,scss}",
+			want:  []string{"**/*.{tsx,jsx}", "**/*.{css,scss}"},
+		},
+		{
+			name:  "nested braces",
+			input: "src/{a,{b,c}}.ts, lib/*.css",
+			want:  []string{"src/{a,{b,c}}.ts", "lib/*.css"},
+		},
+		{
+			name:  "newline separated with braces",
+			input: "**/*.{tsx,jsx}\n**/*.css",
+			want:  []string{"**/*.{tsx,jsx}", "**/*.css"},
+		},
+		{
+			name:  "unclosed brace on line does not eat next line",
+			input: "src/{a,b\nlib/*.css, app/*.tsx",
+			want:  []string{"src/{a,b", "lib/*.css", "app/*.tsx"},
+		},
+		{
+			name:  "extra closing brace does not go negative",
+			input: "a}b, c",
+			want:  []string{"a}b", "c"},
+		},
+		{
+			name:     "empty falls back",
+			input:    " , \n ",
+			fallback: []string{"**/*.tsx"},
+			want:     []string{"**/*.tsx"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseList(tc.input, tc.fallback)
+			if len(got) != len(tc.want) {
+				t.Fatalf("ParseList(%q) = %#v, want %#v", tc.input, got, tc.want)
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("ParseList(%q)[%d] = %q, want %q (all=%#v)", tc.input, i, got[i], tc.want[i], got)
+				}
+			}
+		})
 	}
 }

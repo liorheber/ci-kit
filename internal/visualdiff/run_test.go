@@ -431,6 +431,68 @@ func TestRunRejectsUnsafeFallbackURLAndStoryPaths(t *testing.T) {
 	}
 }
 
+func TestSanitizeDisambiguatesCollidingIDs(t *testing.T) {
+	a := sanitize("url:/a/b")
+	b := sanitize("url:/a_b")
+	if a == b {
+		t.Fatalf("expected distinct sanitized names for url:/a/b and url:/a_b, both got %q", a)
+	}
+	if a != sanitize("url:/a/b") {
+		t.Fatalf("expected sanitize to be deterministic, got %q and %q", a, sanitize("url:/a/b"))
+	}
+	empty := sanitize("")
+	target := sanitize("target")
+	if empty == target {
+		t.Fatalf("expected distinct sanitized names for empty ID and 'target', both got %q", empty)
+	}
+	if !strings.HasPrefix(empty, "target-") {
+		t.Fatalf("expected empty ID to use target prefix, got %q", empty)
+	}
+}
+
+func TestPNGDiffOptionsPreservesDefaultAATolerance(t *testing.T) {
+	got := pngDiffOptions(Options{Threshold: 0.05, IncludeAA: true})
+	want := pngdiff.DefaultOptions()
+	if got.AATolerance != want.AATolerance || got.AATolerance != 1 {
+		t.Fatalf("expected AATolerance=%d, got %d", want.AATolerance, got.AATolerance)
+	}
+	if got.Threshold != 0.05 || !got.IncludeAA {
+		t.Fatalf("unexpected diff options: %+v", got)
+	}
+}
+
+func TestPNGPairThresholdZeroVsDefault(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.png")
+	b := filepath.Join(dir, "b.png")
+	bg := color.NRGBA{R: 100, G: 100, B: 100, A: 255}
+	fg := color.NRGBA{R: 101, G: 100, B: 100, A: 255}
+	if err := pngdiff.WriteSolid(a, 8, 8, bg); err != nil {
+		t.Fatal(err)
+	}
+	if err := pngdiff.WritePixel(b, 8, 8, bg, fg, 4, 4); err != nil {
+		t.Fatal(err)
+	}
+
+	// Zero-value Options (Threshold: 0, ThresholdSet: false) defaults to 0.1 and ignores 1-unit delta.
+	repDefault, err := Run(Options{BasePNG: a, HeadPNG: b, OutputDir: filepath.Join(dir, "out-default"), IncludeAA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !repDefault.OK || repDefault.Results[0].DiffPixels != 0 {
+		t.Fatalf("expected default threshold 0.1 to pass, got %+v", repDefault.Results)
+	}
+
+	// Explicit Threshold: 0 with ThresholdSet: true detects the 1-unit delta.
+	repZero, err := Run(Options{BasePNG: a, HeadPNG: b, OutputDir: filepath.Join(dir, "out-zero"), Threshold: 0, ThresholdSet: true, IncludeAA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repZero.OK || repZero.Results[0].DiffPixels != 1 {
+		t.Fatalf("expected explicit threshold 0 to detect 1 diff pixel, got %+v", repZero.Results)
+	}
+}
+
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)

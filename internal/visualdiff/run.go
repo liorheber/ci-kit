@@ -1,6 +1,7 @@
 package visualdiff
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"net"
 	"net/http"
@@ -41,6 +42,7 @@ type Options struct {
 	UIGlobs         []string
 	FallbackURL     string
 	Threshold       float64
+	ThresholdSet    bool
 	MaxDiffPixels   int
 	MaxDiffRatio    float64
 	IncludeAA       bool
@@ -97,7 +99,7 @@ func Run(opt Options) (Report, error) {
 	if opt.Head == "" {
 		opt.Head = "HEAD"
 	}
-	if opt.Threshold == 0 {
+	if opt.Threshold < 0 || (opt.Threshold == 0 && !opt.ThresholdSet) {
 		opt.Threshold = 0.1
 	}
 	if opt.ViewportWidth == 0 {
@@ -354,7 +356,7 @@ func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, h
 		return result
 	}
 
-	diff, err := pngdiff.DiffFiles(baseShot, headShot, diffShot, pngdiff.Options{Threshold: opt.Threshold, IncludeAA: opt.IncludeAA})
+	diff, err := pngdiff.DiffFiles(baseShot, headShot, diffShot, pngDiffOptions(opt))
 	if err != nil {
 		result.Status = "error"
 		result.Message = err.Error()
@@ -376,7 +378,7 @@ func runPNGPair(opt Options, report Report) (Report, error) {
 		return report, err
 	}
 	diffShot := filepath.Join(opt.OutputDir, "pair.diff.png")
-	diff, err := pngdiff.DiffFiles(opt.BasePNG, opt.HeadPNG, diffShot, pngdiff.Options{Threshold: opt.Threshold, IncludeAA: opt.IncludeAA})
+	diff, err := pngdiff.DiffFiles(opt.BasePNG, opt.HeadPNG, diffShot, pngDiffOptions(opt))
 	if err != nil {
 		return report, err
 	}
@@ -511,6 +513,13 @@ func joinURL(base, urlPath string) (string, error) {
 	return resolved.String(), nil
 }
 
+func pngDiffOptions(opt Options) pngdiff.Options {
+	diffOpt := pngdiff.DefaultOptions()
+	diffOpt.Threshold = opt.Threshold
+	diffOpt.IncludeAA = opt.IncludeAA
+	return diffOpt
+}
+
 func sanitize(id string) string {
 	var b strings.Builder
 	for _, r := range id {
@@ -520,10 +529,12 @@ func sanitize(id string) string {
 			b.WriteByte('_')
 		}
 	}
-	if b.Len() == 0 {
-		return "target"
+	prefix := b.String()
+	if prefix == "" {
+		prefix = "target"
 	}
-	return b.String()
+	sum := sha256.Sum256([]byte(id))
+	return fmt.Sprintf("%s-%x", prefix, sum[:4])
 }
 
 func abs(cwd, p string) string {

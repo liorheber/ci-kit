@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"math"
 	"os"
 )
 
@@ -36,26 +35,36 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 	if err != nil {
 		return Result{}, fmt.Errorf("read head png: %w", err)
 	}
-	if opt.Threshold <= 0 {
+	if opt.Threshold < 0 {
 		opt.Threshold = 0.1
 	}
-	width := max(base.Bounds().Dx(), head.Bounds().Dx())
-	height := max(base.Bounds().Dy(), head.Bounds().Dy())
+	baseW, baseH := base.Bounds().Dx(), base.Bounds().Dy()
+	headW, headH := head.Bounds().Dx(), head.Bounds().Dy()
+	width := max(baseW, headW)
+	height := max(baseH, headH)
+	minW := min(baseW, headW)
+	minH := min(baseH, headH)
 	basePad := pad(base, width, height)
 	headPad := pad(head, width, height)
 	diff := image.NewNRGBA(image.Rect(0, 0, width, height))
 
 	maxDelta := opt.Threshold * 35215.0 * opt.Threshold // pixelmatch-style YIQ max
-	if maxDelta < 1 {
-		maxDelta = 35215.0 * 0.1 * 0.1
-	}
 
 	diffPixels := 0
 	for y := 0; y < height; y++ {
 		baseRow := basePad.Pix[y*basePad.Stride : y*basePad.Stride+width*4]
 		headRow := headPad.Pix[y*headPad.Stride : y*headPad.Stride+width*4]
 		diffRow := diff.Pix[y*diff.Stride : y*diff.Stride+width*4]
+		yOut := y >= minH
 		for x, off := 0, 0; x < width; x, off = x+1, off+4 {
+			if yOut || x >= minW {
+				diffPixels++
+				diffRow[off] = 255
+				diffRow[off+1] = 0
+				diffRow[off+2] = 80
+				diffRow[off+3] = 255
+				continue
+			}
 			br, bg, bb, ba := baseRow[off], baseRow[off+1], baseRow[off+2], baseRow[off+3]
 			hr, hg, hb, ha := headRow[off], headRow[off+1], headRow[off+2], headRow[off+3]
 			if br == hr && bg == hg && bb == hb && ba == ha {
@@ -70,8 +79,8 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 			if delta > maxDelta {
 				aa := false
 				if !opt.IncludeAA {
-					aa = antialiased(basePad, x, y, width, height, opt.AATolerance) ||
-						antialiased(headPad, x, y, width, height, opt.AATolerance)
+					aa = antialiased(basePad, headPad, x, y, width, height, opt.AATolerance) ||
+						antialiased(headPad, basePad, x, y, width, height, opt.AATolerance)
 				}
 				if !aa {
 					diffPixels++
@@ -163,9 +172,9 @@ func writePNG(path string, img image.Image) error {
 func pad(src image.Image, width, height int) *image.NRGBA {
 	target := image.Rect(0, 0, width, height)
 	switch img := src.(type) {
-	case *image.RGBA:
+	case *image.NRGBA:
 		if img.Rect == target {
-			return &image.NRGBA{Pix: img.Pix, Stride: img.Stride, Rect: img.Rect}
+			return img
 		}
 		dst := image.NewNRGBA(target)
 		copyW := min(img.Rect.Dx(), width)
@@ -180,9 +189,9 @@ func pad(src image.Image, width, height int) *image.NRGBA {
 			copy(dst.Pix[dstOff:dstOff+rowBytes], img.Pix[srcOff:srcOff+rowBytes])
 		}
 		return dst
-	case *image.NRGBA:
-		if img.Rect == target && isOpaqueNRGBA(img, width, height) {
-			return img
+	case *image.RGBA:
+		if img.Rect == target && isOpaqueRGBA(img, width, height) {
+			return &image.NRGBA{Pix: img.Pix, Stride: img.Stride, Rect: img.Rect}
 		}
 		dst := image.NewNRGBA(target)
 		copyW := min(img.Rect.Dx(), width)
@@ -205,11 +214,16 @@ func pad(src image.Image, width, height int) *image.NRGBA {
 				case 0:
 					// dstRow is already zero-initialized.
 				default:
-					a32 := uint32(a)
-					dstRow[i] = uint8(((uint32(srcRow[i]) * 0x101 * a32) / 0xff) >> 8)
-					dstRow[i+1] = uint8(((uint32(srcRow[i+1]) * 0x101 * a32) / 0xff) >> 8)
-					dstRow[i+2] = uint8(((uint32(srcRow[i+2]) * 0x101 * a32) / 0xff) >> 8)
-					dstRow[i+3] = a
+					c := color.NRGBAModel.Convert(color.RGBA{
+						R: srcRow[i],
+						G: srcRow[i+1],
+						B: srcRow[i+2],
+						A: a,
+					}).(color.NRGBA)
+					dstRow[i] = c.R
+					dstRow[i+1] = c.G
+					dstRow[i+2] = c.B
+					dstRow[i+3] = c.A
 				}
 			}
 		}
@@ -225,19 +239,19 @@ func pad(src image.Image, width, height int) *image.NRGBA {
 		for y := 0; y < copyH; y++ {
 			dstRow := dst.Pix[y*dst.Stride : y*dst.Stride+copyW*4]
 			for x := 0; x < copyW; x++ {
-				r, g, bl, a := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
+				c := color.NRGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
 				off := x * 4
-				dstRow[off] = uint8(r >> 8)
-				dstRow[off+1] = uint8(g >> 8)
-				dstRow[off+2] = uint8(bl >> 8)
-				dstRow[off+3] = uint8(a >> 8)
+				dstRow[off] = c.R
+				dstRow[off+1] = c.G
+				dstRow[off+2] = c.B
+				dstRow[off+3] = c.A
 			}
 		}
 		return dst
 	}
 }
 
-func isOpaqueNRGBA(img *image.NRGBA, width, height int) bool {
+func isOpaqueRGBA(img *image.RGBA, width, height int) bool {
 	rowBytes := width * 4
 	for y := 0; y < height; y++ {
 		row := img.Pix[y*img.Stride : y*img.Stride+rowBytes]
@@ -274,14 +288,33 @@ func colorDelta(r1, g1, b1, a1, r2, g2, b2, a2 uint8) float64 {
 	return delta
 }
 
-func antialiased(img *image.NRGBA, x, y, width, height, tolerance int) bool {
+func luminanceDelta(r1, g1, b1, a1, r2, g2, b2, a2 uint8) float64 {
+	if a1 == 0 && a2 == 0 {
+		return 0
+	}
+	var dr, dg, db float64
+	if a1 == 255 && a2 == 255 {
+		dr = float64(r1) - float64(r2)
+		dg = float64(g1) - float64(g2)
+		db = float64(b1) - float64(b2)
+	} else {
+		fa1 := float64(a1) / 255.0
+		fa2 := float64(a2) / 255.0
+		dr = float64(r1)*fa1 - float64(r2)*fa2
+		dg = float64(g1)*fa1 - float64(g2)*fa2
+		db = float64(b1)*fa1 - float64(b2)*fa2
+	}
+	return dr*0.29889531 + dg*0.58662247 + db*0.11448223
+}
+
+func antialiased(img, img2 *image.NRGBA, x, y, width, height, tolerance int) bool {
 	if tolerance < 0 {
 		tolerance = 0
 	}
-	r0, g0, b0, _ := rgbaAt(img, x, y)
+	r0, g0, b0, a0 := rgbaAt(img, x, y)
 	var zeroes int
 	var minX, minY, maxX, maxY int
-	minDelta, maxDelta := math.MaxFloat64, -math.MaxFloat64
+	var minDelta, maxDelta float64
 	for dy := -1; dy <= 1; dy++ {
 		for dx := -1; dx <= 1; dx++ {
 			if dx == 0 && dy == 0 {
@@ -291,10 +324,13 @@ func antialiased(img *image.NRGBA, x, y, width, height, tolerance int) bool {
 			if nx < 0 || ny < 0 || nx >= width || ny >= height {
 				continue
 			}
-			r1, g1, b1, _ := rgbaAt(img, nx, ny)
-			delta := colorDelta(r0, g0, b0, 255, r1, g1, b1, 255)
+			r1, g1, b1, a1 := rgbaAt(img, nx, ny)
+			delta := luminanceDelta(r0, g0, b0, a0, r1, g1, b1, a1)
 			if delta == 0 {
 				zeroes++
+				if zeroes > 2+tolerance {
+					return false
+				}
 			} else if delta < minDelta {
 				minDelta = delta
 				minX, minY = nx, ny
@@ -304,17 +340,15 @@ func antialiased(img *image.NRGBA, x, y, width, height, tolerance int) bool {
 			}
 		}
 	}
-	if zeroes == 0 || zeroes > 2+tolerance {
+	if minDelta == 0 || maxDelta == 0 {
 		return false
 	}
-	if minDelta == math.MaxFloat64 || maxDelta == -math.MaxFloat64 {
-		return false
-	}
-	return hasManySiblings(img, minX, minY, width, height) && hasManySiblings(img, maxX, maxY, width, height)
+	return (hasManySiblings(img, minX, minY, width, height) && hasManySiblings(img2, minX, minY, width, height)) ||
+		(hasManySiblings(img, maxX, maxY, width, height) && hasManySiblings(img2, maxX, maxY, width, height))
 }
 
 func hasManySiblings(img *image.NRGBA, x, y, width, height int) bool {
-	r0, g0, b0, _ := rgbaAt(img, x, y)
+	r0, g0, b0, a0 := rgbaAt(img, x, y)
 	zeroes := 0
 	for dy := -1; dy <= 1; dy++ {
 		for dx := -1; dx <= 1; dx++ {
@@ -325,8 +359,8 @@ func hasManySiblings(img *image.NRGBA, x, y, width, height int) bool {
 			if nx < 0 || ny < 0 || nx >= width || ny >= height {
 				continue
 			}
-			r1, g1, b1, _ := rgbaAt(img, nx, ny)
-			if r0 == r1 && g0 == g1 && b0 == b1 {
+			r1, g1, b1, a1 := rgbaAt(img, nx, ny)
+			if r0 == r1 && g0 == g1 && b0 == b1 && a0 == a1 {
 				zeroes++
 			}
 			if zeroes > 2 {

@@ -266,6 +266,7 @@ func runVisualDiff(args []string, global globalFlags, stdout, stderr io.Writer) 
 	}
 	opt.Cwd = *cwd
 	opt.JSON = *jsonOut
+	opt.ThresholdSet = true
 	opt.FailOnDiff = *failOnDiff
 	opt.FailOnNoTargets = *failOnNoTargets
 	opt.UIGlobs = globx.ParseList(*uiGlobs, nil)

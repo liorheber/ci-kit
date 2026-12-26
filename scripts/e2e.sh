@@ -238,7 +238,9 @@ if command -v google-chrome >/dev/null || command -v google-chrome-stable >/dev/
   [[ "$CAP_CODE" -eq 1 ]] || fail "chrome visual-diff expected exit 1 for changed pages, got $CAP_CODE"
   echo "$CAP_JSON" | grep -q 'button--primary'
   echo "$CAP_JSON" | grep -vq 'card--default'
-  test -f "$WORK/vd-chrome/button--primary.diff.png"
+  DIFF_PNG=$(echo "$CAP_JSON" | sed -n 's/.*"diff_png":"\([^"]*\)".*/\1/p')
+  [[ -n "$DIFF_PNG" && -f "$DIFF_PNG" ]] || fail "expected diff_png file to exist, got: $DIFF_PNG"
+  [[ "$(basename "$DIFF_PNG")" == button--primary-*.diff.png ]] || fail "unexpected diff_png name: $DIFF_PNG"
 else
   echo "visual-diff-chrome skipped: Chrome not installed"
 fi
