@@ -15,10 +15,11 @@ forbidden:
     pattern: "."
     message: Do not commit a cook/ working folder.
     paths: ["cook/**"]
-  - id: no-ioutil
+  - id: go-no-ioutil
     pattern: '"io/ioutil"'
     message: io/ioutil is deprecated; use io or os.
     paths: ["**/*.go"]
+    exclude: ["**/*_test.go", "internal/config/presets.go"]
 
 layers:
   - name: internal

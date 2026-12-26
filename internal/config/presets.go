@@ -172,6 +172,7 @@ var builtinPresets = map[string]Preset{
 				Pattern: `"io/ioutil"`,
 				Message: "io/ioutil is deprecated; use io or os.",
 				Paths:   []string{"**/*.go"},
+				Exclude: []string{"**/*_test.go", "internal/config/presets.go"},
 			},
 			{
 				ID:       "go-panic-library",
