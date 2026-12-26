@@ -161,11 +161,11 @@ func TestFindImportersEquivalenceMultiLanguage(t *testing.T) {
 	// Unchanged files exercising every matching rule and non-matching cases.
 	unchangedFiles := map[string]string{
 		// Go package imports: exact, slash-suffix, and non-slash suffix.
-		"cmd/server/main.go":       "package main\nimport \"github.com/acme/repo/internal/auth\"\nfunc main() { _ = auth.Session }\n",
-		"cmd/exact/main.go":        "package main\nimport \"internal/auth\"\nfunc main() {}\n",
-		"cmd/nonslash/main.go":     "package main\nimport \"github.com/acme/myauth\"\nfunc main() {}\n",
-		"cmd/unrelated/main.go":    "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"hello\") }\n",
-		"cmd/shortref/main.go":     "package main\nconst s = \"ab\"\nfunc main() { _ = s }\n",
+		"app/server/main.go":       "package main\nimport \"github.com/acme/repo/internal/auth\"\nfunc main() { _ = auth.Session }\n",
+		"app/exact/main.go":        "package main\nimport \"internal/auth\"\nfunc main() {}\n",
+		"app/nonslash/main.go":     "package main\nimport \"github.com/acme/myauth\"\nfunc main() {}\n",
+		"app/unrelated/main.go":    "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"hello\") }\n",
+		"app/shortref/main.go":     "package main\nconst s = \"ab\"\nfunc main() { _ = s }\n",
 
 		// JS/TS/JSX/TSX/Vue/Svelte imports: exact, no-ext, resolved-no-ext, slash-suffix, dot-prefix.
 		"src/app/exact.ts":         "import '../utils/helper.ts';\n",
@@ -208,9 +208,9 @@ func TestFindImportersEquivalenceMultiLanguage(t *testing.T) {
 
 	// Sanity check that key expected importers are actually present.
 	expectedPresent := []string{
-		"cmd/server/main.go",
-		"cmd/exact/main.go",
-		"cmd/nonslash/main.go",
+		"app/server/main.go",
+		"app/exact/main.go",
+		"app/nonslash/main.go",
 		"src/app/exact.ts",
 		"src/app/noext.ts",
 		"src/app/esm_js.ts",
@@ -237,8 +237,8 @@ func TestFindImportersEquivalenceMultiLanguage(t *testing.T) {
 		}
 	}
 	for _, absent := range []string{
-		"cmd/unrelated/main.go",
-		"cmd/shortref/main.go",
+		"app/unrelated/main.go",
+		"app/shortref/main.go",
 		"src/nomatch/lower_dot.js",
 		"src/nomatch/no_paren.js",
 		"src/nomatch/readme.md",
