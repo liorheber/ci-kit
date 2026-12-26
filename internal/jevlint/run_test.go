@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/liorheber/ci-kit/internal/diffparse"
+	"github.com/liorheber/ci-kit/internal/gitx"
 )
 
 func TestRunDeterministicAndMockJev(t *testing.T) {
@@ -74,6 +77,72 @@ jev:
 	}
 	if !found {
 		t.Fatalf("missing jev finding: %#v", withJev.Findings)
+	}
+}
+
+func TestRunSkipsBuildStateOnDeterministicOnlyRuns(t *testing.T) {
+	t.Setenv("TYPESAFE_API_KEY", "")
+	t.Setenv("JEV_API_KEY", "")
+	t.Setenv("AI_GATEWAY_API_KEY", "")
+
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/app.go", "package app\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/app.go", "package app\n\nfunc Hello() string { return \"hi\" }\n")
+	write(t, dir, ".ci-kit.yml", `
+version: 1
+jev:
+  rules:
+    - id: swallowed-errors
+      type: noul
+      instructions: Does this change swallow errors silently?
+      message: swallowed
+      fail_threshold: 0.85
+      warn_threshold: 0.65
+`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "feat: add hello")
+
+	var calls atomic.Int32
+	origBuildState := buildState
+	buildState = func(files []gitx.ChangedFile, diffs []diffparse.FileDiff) PullRequestState {
+		calls.Add(1)
+		return origBuildState(files, diffs)
+	}
+	t.Cleanup(func() { buildState = origBuildState })
+
+	// 1. Rules present, no API key -> Jev skipped and BuildState not called.
+	reportNoKey, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reportNoKey.JevSkipped {
+		t.Fatalf("expected JevSkipped=true without API key, got %#v", reportNoKey)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("expected BuildState not to be called without API key, got %d calls", calls.Load())
+	}
+
+	// 2. API key present, no Jev rules -> Jev skipped and BuildState not called.
+	write(t, dir, ".ci-kit.yml", "version: 1\n")
+	git(t, dir, "add", ".ci-kit.yml")
+	git(t, dir, "commit", "-m", "remove jev rules")
+
+	reportNoRules, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD", APIKey: "test-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reportNoRules.JevSkipped {
+		t.Fatalf("expected JevSkipped=true without Jev rules, got %#v", reportNoRules)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("expected BuildState not to be called without Jev rules, got %d calls", calls.Load())
 	}
 }
 

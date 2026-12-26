@@ -129,6 +129,76 @@ func SystemOneURL(baseURL string) string {
 	return trimmed + "/v1/systemone"
 }
 
+type stateHunk = struct {
+	Path    string   `json:"path"`
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+}
+
+func jsonEncodedLen(buf *bytes.Buffer, enc *json.Encoder, v any) int {
+	buf.Reset()
+	_ = enc.Encode(v)
+	if buf.Len() == 0 {
+		return 0
+	}
+	return buf.Len() - 1 // json.Encoder.Encode appends a trailing newline
+}
+
+func trimHunkToBudget(h stateHunk, budget int, buf *bytes.Buffer, enc *json.Encoder) (stateHunk, bool) {
+	trimmed := stateHunk{Path: h.Path}
+	used := jsonEncodedLen(buf, enc, trimmed)
+	if used > budget {
+		return stateHunk{}, false
+	}
+
+	hadLines := len(h.Added) > 0 || len(h.Removed) > 0
+	ai, ri := 0, 0
+	addedDone := len(h.Added) == 0
+	removedDone := len(h.Removed) == 0
+
+	appendLine := func(dst *[]string, line string) bool {
+		lineLen := jsonEncodedLen(buf, enc, line)
+		delta := 1 + lineLen // comma + serialized string
+		if len(*dst) == 0 {
+			delta = lineLen - 2 // "null" (4) -> "[" + line + "]" (2 + lineLen)
+		}
+		if used+delta > budget {
+			return false
+		}
+		*dst = append(*dst, line)
+		used += delta
+		return true
+	}
+
+	for !addedDone || !removedDone {
+		if !addedDone {
+			if appendLine(&trimmed.Added, h.Added[ai]) {
+				ai++
+				if ai >= len(h.Added) {
+					addedDone = true
+				}
+			} else {
+				addedDone = true
+			}
+		}
+		if !removedDone {
+			if appendLine(&trimmed.Removed, h.Removed[ri]) {
+				ri++
+				if ri >= len(h.Removed) {
+					removedDone = true
+				}
+			} else {
+				removedDone = true
+			}
+		}
+	}
+
+	if hadLines && len(trimmed.Added) == 0 && len(trimmed.Removed) == 0 {
+		return stateHunk{}, false
+	}
+	return trimmed, true
+}
+
 func BuildState(files []gitx.ChangedFile, diffs []diffparse.FileDiff) PullRequestState {
 	state := PullRequestState{Kind: "pull_request_diff"}
 	for _, f := range files {
@@ -137,12 +207,24 @@ func BuildState(files []gitx.ChangedFile, diffs []diffparse.FileDiff) PullReques
 			Status string `json:"status"`
 		}{Path: f.Path, Status: string(f.Status)})
 	}
+	if len(diffs) == 0 {
+		return state
+	}
+
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+
+	// Measure base state once with empty Hunks ("hunks":null).
+	// Converting "hunks":null (4 bytes) to "hunks":[...] (2 bytes) saves 2 bytes.
+	baseLen := jsonEncodedLen(&buf, enc, state)
+	currentLen := baseLen - 2
+	if currentLen > maxStateChars {
+		state.Truncated = true
+		return state
+	}
+
 	for _, d := range diffs {
-		h := struct {
-			Path    string   `json:"path"`
-			Added   []string `json:"added"`
-			Removed []string `json:"removed"`
-		}{Path: d.Path}
+		h := stateHunk{Path: d.Path}
 		for _, hunk := range d.Hunks {
 			for _, line := range hunk.Lines {
 				switch line.Kind {
@@ -153,23 +235,30 @@ func BuildState(files []gitx.ChangedFile, diffs []diffparse.FileDiff) PullReques
 				}
 			}
 		}
-		state.Hunks = append(state.Hunks, h)
+
+		comma := 0
+		if len(state.Hunks) > 0 {
+			comma = 1
+		}
+		hLen := jsonEncodedLen(&buf, enc, h)
+		if currentLen+comma+hLen <= maxStateChars {
+			state.Hunks = append(state.Hunks, h)
+			currentLen += comma + hLen
+			continue
+		}
+
+		state.Truncated = true
+		remaining := maxStateChars - (currentLen + comma)
+		if trimmed, ok := trimHunkToBudget(h, remaining, &buf, enc); ok {
+			state.Hunks = append(state.Hunks, trimmed)
+		}
+		break
 	}
-	encoded, _ := json.Marshal(state)
-	for len(encoded) > maxStateChars && len(state.Hunks) > 0 {
-		last := &state.Hunks[len(state.Hunks)-1]
-		if len(last.Added)+len(last.Removed) > 8 {
-			if len(last.Added) > 1 {
-				last.Added = last.Added[:max(1, len(last.Added)/2)]
-			}
-			if len(last.Removed) > 1 {
-				last.Removed = last.Removed[:max(1, len(last.Removed)/2)]
-			}
-		} else {
+
+	if state.Truncated && len(state.Hunks) > 0 {
+		if encoded, err := json.Marshal(state); err == nil && len(encoded) > maxStateChars {
 			state.Hunks = state.Hunks[:len(state.Hunks)-1]
 		}
-		state.Truncated = true
-		encoded, _ = json.Marshal(state)
 	}
 	return state
 }
@@ -607,11 +696,4 @@ func isLoopbackHost(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
