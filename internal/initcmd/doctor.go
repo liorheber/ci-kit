@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Never check out the triggering branch in this privileged workflow.
-      - uses: liorheber/ci-kit/actions/ci-doctor@v0.3.0
+      - uses: liorheber/ci-kit/actions/ci-doctor@v0.4.0
         with:
           memory: %s
 %s`, header, encoded, permissions, condition, memory, inputs), names, nil

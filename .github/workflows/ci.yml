@@ -62,7 +62,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Join-Path $env:RUNNER_TEMP 'ci-kit-bin/ci-kit.exe'
-          foreach ($tool in 'lint', 'pr-brief', 'visual-diff', 'ci-doctor') {
+          foreach ($tool in 'lint', 'pr-brief', 'visual-diff', 'ci-doctor', 'release') {
             $schema = & $bin schema $tool | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or !$schema) { throw "Cannot read schema for $tool" }
           }
