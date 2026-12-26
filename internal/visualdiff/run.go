@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,6 +180,11 @@ func Run(opt Options) (Report, error) {
 		All:          opt.All,
 		RepoRoot:     opt.Cwd,
 	})
+	if opt.FallbackURL != "" {
+		if err := config.ValidateRelativeURLPath(opt.FallbackURL); err != nil {
+			return report, fmt.Errorf("invalid fallback-url %q: %w", opt.FallbackURL, err)
+		}
+	}
 	if len(targets) == 0 && opt.FallbackURL != "" {
 		targets = []StoryTarget{{ID: "fallback", Title: opt.FallbackURL, Name: opt.FallbackURL, URLPath: opt.FallbackURL}}
 	}
@@ -231,13 +237,27 @@ func Run(opt Options) (Report, error) {
 		headShot := filepath.Join(opt.OutputDir, safe+".head.png")
 		diffShot := filepath.Join(opt.OutputDir, safe+".diff.png")
 		result := TargetResult{ID: target.ID, Title: target.Title, BasePNG: baseShot, HeadPNG: headShot, DiffPNG: diffShot}
-		if err := chrome.Capture(chrome.CaptureOptions{ChromePath: opt.ChromePath, URL: joinURL(baseURL, target.URLPath), OutPath: baseShot, Width: opt.ViewportWidth, Height: opt.ViewportHeight, WaitMS: opt.WaitMS}); err != nil {
+		baseTargetURL, err := joinURL(baseURL, target.URLPath)
+		if err != nil {
 			result.Status = "error"
 			result.Message = err.Error()
 			report.Results = append(report.Results, result)
 			continue
 		}
-		if err := chrome.Capture(chrome.CaptureOptions{ChromePath: opt.ChromePath, URL: joinURL(headURL, target.URLPath), OutPath: headShot, Width: opt.ViewportWidth, Height: opt.ViewportHeight, WaitMS: opt.WaitMS}); err != nil {
+		if err := chrome.Capture(chrome.CaptureOptions{ChromePath: opt.ChromePath, URL: baseTargetURL, OutPath: baseShot, Width: opt.ViewportWidth, Height: opt.ViewportHeight, WaitMS: opt.WaitMS}); err != nil {
+			result.Status = "error"
+			result.Message = err.Error()
+			report.Results = append(report.Results, result)
+			continue
+		}
+		headTargetURL, err := joinURL(headURL, target.URLPath)
+		if err != nil {
+			result.Status = "error"
+			result.Message = err.Error()
+			report.Results = append(report.Results, result)
+			continue
+		}
+		if err := chrome.Capture(chrome.CaptureOptions{ChromePath: opt.ChromePath, URL: headTargetURL, OutPath: headShot, Width: opt.ViewportWidth, Height: opt.ViewportHeight, WaitMS: opt.WaitMS}); err != nil {
 			result.Status = "error"
 			result.Message = err.Error()
 			report.Results = append(report.Results, result)
@@ -318,21 +338,24 @@ func Markdown(report Report) string {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			b.WriteString("`")
-			b.WriteString(f)
-			b.WriteString("`")
+			b.WriteString(githubx.EscapeInlineCode(f))
 		}
 		b.WriteString("\n")
 	}
 	if len(report.Results) > 0 {
 		b.WriteString("\n| Target | Status | Diff pixels | Mismatch |\n| --- | --- | --- | --- |\n")
 		for _, r := range report.Results {
-			fmt.Fprintf(&b, "| `%s` | %s | %d | %.3f%% |\n", r.ID, r.Status, r.DiffPixels, r.MismatchRatio*100)
+			fmt.Fprintf(&b, "| %s | %s | %d | %.3f%% |\n",
+				githubx.EscapeInlineCodeTableCell(r.ID),
+				githubx.EscapeInlineCodeTableCell(r.Status),
+				r.DiffPixels,
+				r.MismatchRatio*100,
+			)
 		}
 	}
 	if report.Error != "" {
 		b.WriteString("\n")
-		b.WriteString(report.Error)
+		b.WriteString(githubx.EscapeMarkdownText(report.Error))
 		b.WriteString("\n")
 	}
 	return b.String()
@@ -387,11 +410,30 @@ func serveStatic(dir string) (string, func(), error) {
 	return url, func() { _ = srv.Close(); _ = ln.Close() }, nil
 }
 
-func joinURL(base, urlPath string) string {
-	if strings.HasPrefix(urlPath, "http://") || strings.HasPrefix(urlPath, "https://") || strings.HasPrefix(urlPath, "file://") {
-		return urlPath
+func joinURL(base, urlPath string) (string, error) {
+	if err := config.ValidateRelativeURLPath(urlPath); err != nil {
+		return "", fmt.Errorf("invalid target URL path %q: %w", urlPath, err)
 	}
-	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(urlPath, "/")
+	baseU, err := url.Parse(strings.TrimSpace(base))
+	if err != nil {
+		return "", fmt.Errorf("invalid base URL %q: %w", base, err)
+	}
+	baseScheme := strings.ToLower(baseU.Scheme)
+	if (baseScheme != "http" && baseScheme != "https") || baseU.Host == "" {
+		return "", fmt.Errorf("invalid base URL %q: must be http or https with a host", base)
+	}
+	relU, err := url.Parse(urlPath)
+	if err != nil {
+		return "", fmt.Errorf("invalid target URL path %q: %w", urlPath, err)
+	}
+	if relU.Scheme != "" || relU.Host != "" || relU.Opaque != "" || relU.User != nil {
+		return "", fmt.Errorf("invalid target URL path %q: must be a relative URL path without a scheme or host", urlPath)
+	}
+	resolved := baseU.ResolveReference(relU)
+	if !strings.EqualFold(resolved.Scheme, baseU.Scheme) || resolved.Host != baseU.Host {
+		return "", fmt.Errorf("resolved URL %q escapes base origin %s://%s", resolved.String(), baseU.Scheme, baseU.Host)
+	}
+	return resolved.String(), nil
 }
 
 func sanitize(id string) string {

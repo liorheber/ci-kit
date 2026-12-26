@@ -120,15 +120,82 @@ func WrapSticky(id, body string) string {
 	return Marker(id) + "\n" + strings.TrimSpace(body) + "\n"
 }
 
+const (
+	defaultAPIBaseURL      = "https://api.github.com"
+	defaultActionsBotLogin = "github-actions[bot]"
+)
+
+type commentUser struct {
+	Login string `json:"login"`
+	Type  string `json:"type"`
+}
+
 type comment struct {
-	ID   int    `json:"id"`
-	Body string `json:"body"`
+	ID   int          `json:"id"`
+	Body string       `json:"body"`
+	User *commentUser `json:"user"`
+}
+
+type commentOwner struct {
+	login      string
+	requireBot bool
+}
+
+func (o commentOwner) matches(u *commentUser) bool {
+	if u == nil || o.login == "" || u.Login == "" {
+		return false
+	}
+	if o.requireBot && u.Type != "Bot" {
+		return false
+	}
+	return strings.EqualFold(u.Login, o.login)
+}
+
+func hasStickyMarker(body, marker string) bool {
+	return strings.HasPrefix(strings.TrimSpace(body), marker)
+}
+
+func resolveCommentOwner(client *http.Client, apiBase, token string) (commentOwner, error) {
+	req, err := http.NewRequest(http.MethodGet, apiBase+"/user", nil)
+	if err != nil {
+		return commentOwner{}, err
+	}
+	auth(req, token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return commentOwner{}, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusForbidden {
+		return commentOwner{login: defaultActionsBotLogin, requireBot: true}, nil
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return commentOwner{}, nil
+	}
+	if resp.StatusCode >= 300 {
+		return commentOwner{}, fmt.Errorf("get authenticated user: HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+	}
+	var u commentUser
+	if err := json.Unmarshal(raw, &u); err != nil {
+		return commentOwner{}, err
+	}
+	login := strings.TrimSpace(u.Login)
+	if login == "" {
+		return commentOwner{}, nil
+	}
+	return commentOwner{login: login, requireBot: u.Type == "Bot"}, nil
 }
 
 func UpsertStickyComment(token, owner, repo string, issue int, markerID, body string) (string, error) {
 	client := &http.Client{Timeout: 20 * time.Second}
+	return upsertStickyComment(client, defaultAPIBaseURL, token, owner, repo, issue, markerID, body)
+}
+
+func upsertStickyComment(client *http.Client, apiBase, token, owner, repo string, issue int, markerID, body string) (string, error) {
+	apiBase = strings.TrimRight(apiBase, "/")
 	marker := Marker(markerID)
-	listURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues/%d/comments?per_page=100", owner, repo, issue)
+	listURL := fmt.Sprintf("%s/repos/%s/%s/issues/%d/comments?per_page=100", apiBase, owner, repo, issue)
 	req, err := http.NewRequest(http.MethodGet, listURL, nil)
 	if err != nil {
 		return "", err
@@ -147,17 +214,29 @@ func UpsertStickyComment(token, owner, repo string, issue int, markerID, body st
 	if err := json.Unmarshal(raw, &comments); err != nil {
 		return "", err
 	}
-	payload, _ := json.Marshal(map[string]string{"body": body})
+	var candidates []comment
 	for _, c := range comments {
-		if strings.Contains(c.Body, marker) {
-			url := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues/comments/%d", owner, repo, c.ID)
-			if err := doJSON(client, http.MethodPatch, url, token, payload); err != nil {
-				return "", err
-			}
-			return "updated", nil
+		if c.User != nil && hasStickyMarker(c.Body, marker) {
+			candidates = append(candidates, c)
 		}
 	}
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues/%d/comments", owner, repo, issue)
+	payload, _ := json.Marshal(map[string]string{"body": body})
+	if len(candidates) > 0 {
+		commentAuthor, err := resolveCommentOwner(client, apiBase, token)
+		if err != nil {
+			return "", err
+		}
+		for _, c := range candidates {
+			if commentAuthor.matches(c.User) {
+				url := fmt.Sprintf("%s/repos/%s/%s/issues/comments/%d", apiBase, owner, repo, c.ID)
+				if err := doJSON(client, http.MethodPatch, url, token, payload); err != nil {
+					return "", err
+				}
+				return "updated", nil
+			}
+		}
+	}
+	url := fmt.Sprintf("%s/repos/%s/%s/issues/%d/comments", apiBase, owner, repo, issue)
 	if err := doJSON(client, http.MethodPost, url, token, payload); err != nil {
 		return "", err
 	}
