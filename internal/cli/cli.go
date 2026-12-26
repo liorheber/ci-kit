@@ -1,0 +1,372 @@
+package cli
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/liorheber/ci-kit/internal/exitcode"
+	"github.com/liorheber/ci-kit/internal/githubx"
+	"github.com/liorheber/ci-kit/internal/globx"
+	"github.com/liorheber/ci-kit/internal/initcmd"
+	"github.com/liorheber/ci-kit/internal/jevlint"
+	"github.com/liorheber/ci-kit/internal/jsonout"
+	"github.com/liorheber/ci-kit/internal/prbrief"
+	"github.com/liorheber/ci-kit/internal/schema"
+	"github.com/liorheber/ci-kit/internal/term"
+	"github.com/liorheber/ci-kit/internal/version"
+	"github.com/liorheber/ci-kit/internal/visualdiff"
+)
+
+func Run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage())
+		return exitcode.Error
+	}
+	cmd := args[0]
+	rest := args[1:]
+	switch cmd {
+	case "-h", "--help", "help":
+		fmt.Fprint(stdout, usage())
+		return exitcode.OK
+	case "version", "--version", "-v":
+		return runVersion(rest, stdout, stderr)
+	case "schema":
+		return runSchema(rest, stdout, stderr)
+	case "init":
+		return runInit(rest, stdout, stderr)
+	case "visual-diff":
+		return runVisualDiff(rest, stdout, stderr)
+	case "jev-lint":
+		return runJevLint(rest, stdout, stderr)
+	case "pr-brief":
+		return runPRBrief(rest, stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usage())
+		return exitcode.Error
+	}
+}
+
+func usage() string {
+	return `ci-kit — stateless CI tools for visual diffs, Jev lint, and PR briefs
+
+Usage:
+  ci-kit <command> [flags]
+
+Commands:
+  visual-diff   PR-scoped visual regression (story scoping + pixel diff)
+  jev-lint      Deterministic changed-line rules, then optional System One
+  pr-brief      Deterministic Why / How pull request brief
+  init          Scaffold .ci-kit.yml and a GitHub Actions workflow
+  schema        Print the JSON output schema for a command
+  version       Print version
+
+Global:
+  --json        Machine-readable JSON, no ANSI
+  --cwd DIR     Run as if started in DIR
+
+Exit codes:
+  0  pass
+  1  findings or visual diff exceeded threshold
+  2  invalid config or runtime error
+
+Run ci-kit <command> --help for command flags.
+`
+}
+
+func runVersion(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	jsonOut := fs.Bool("json", false, "print JSON")
+	if err := fs.Parse(args); err != nil {
+		return exitcode.Error
+	}
+	info := version.Current()
+	if *jsonOut {
+		_ = jsonout.Write(stdout, info)
+		return exitcode.OK
+	}
+	fmt.Fprintf(stdout, "ci-kit %s (%s)\n", info.Version, info.Commit)
+	return exitcode.OK
+}
+
+func runSchema(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("schema", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	jsonOut := fs.Bool("json", true, "print JSON")
+	if err := fs.Parse(args); err != nil {
+		return exitcode.Error
+	}
+	_ = jsonOut
+	command := ""
+	if fs.NArg() > 0 {
+		command = fs.Arg(0)
+	}
+	payload, err := schema.For(command)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
+		return exitcode.Error
+	}
+	fmt.Fprint(stdout, schema.MustJSON(payload))
+	return exitcode.OK
+}
+
+func runInit(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	jsonOut := fs.Bool("json", false, "print JSON")
+	cwd := fs.String("cwd", ".", "working directory")
+	force := fs.Bool("force", false, "overwrite existing files")
+	if err := fs.Parse(args); err != nil {
+		return exitcode.Error
+	}
+	result, err := initcmd.Run(initcmd.Options{Cwd: *cwd, Force: *force})
+	if err != nil {
+		return fail(stderr, *jsonOut, "init", err)
+	}
+	if *jsonOut {
+		_ = jsonout.Write(stdout, result)
+	} else {
+		fmt.Fprint(stdout, initcmd.Human(result))
+	}
+	if result.Error != "" && len(result.Wrote) == 0 {
+		return exitcode.Findings
+	}
+	return exitcode.OK
+}
+
+func runVisualDiff(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("visual-diff", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	opt := visualdiff.Options{FailOnDiff: true, FailOnNoTargets: true, WaitMS: 150}
+	jsonOut := fs.Bool("json", false, "print JSON")
+	cwd := fs.String("cwd", ".", "working directory")
+	fs.StringVar(&opt.Base, "base", "origin/main", "base git ref")
+	fs.StringVar(&opt.Head, "head", "HEAD", "head git ref")
+	fs.BoolVar(&opt.All, "all", false, "capture every story, skip change scoping")
+	fs.StringVar(&opt.BaseDir, "base-dir", "", "static base Storybook directory")
+	fs.StringVar(&opt.HeadDir, "head-dir", "", "static head Storybook directory")
+	fs.StringVar(&opt.BaseURL, "base-url", "", "already running base URL")
+	fs.StringVar(&opt.HeadURL, "head-url", "", "already running head URL")
+	fs.StringVar(&opt.BasePNG, "base-png", "", "compare this PNG instead of capturing")
+	fs.StringVar(&opt.HeadPNG, "head-png", "", "compare this PNG instead of capturing")
+	fs.StringVar(&opt.StorybookIndex, "storybook-index", "", "path to Storybook index.json")
+	fs.StringVar(&opt.ConfigPath, "config", "", "config path")
+	uiGlobs := fs.String("ui-globs", "", "comma-separated UI globs")
+	fs.StringVar(&opt.FallbackURL, "fallback-url", "", "URL path when no stories match")
+	fs.Float64Var(&opt.Threshold, "threshold", 0.1, "color distance threshold 0..1")
+	fs.IntVar(&opt.MaxDiffPixels, "max-diff-pixels", 0, "allowed differing pixels")
+	fs.Float64Var(&opt.MaxDiffRatio, "max-diff-ratio", 0, "allowed mismatch ratio")
+	fs.BoolVar(&opt.IncludeAA, "include-aa", false, "count anti-aliased pixels as diffs")
+	fs.IntVar(&opt.ViewportWidth, "viewport-width", 1280, "screenshot width")
+	fs.IntVar(&opt.ViewportHeight, "viewport-height", 720, "screenshot height")
+	fs.IntVar(&opt.WaitMS, "wait-ms", 150, "extra wait after navigation")
+	fs.IntVar(&opt.MaxStories, "max-stories", 40, "maximum targets to capture")
+	fs.StringVar(&opt.OutputDir, "output-dir", ".visual-diff", "artifact directory")
+	failOnDiff := fs.Bool("fail-on-diff", true, "exit 1 when a target differs")
+	failOnNoTargets := fs.Bool("fail-on-no-targets", true, "exit 1 when UI changed but nothing matched")
+	fs.BoolVar(&opt.DryRun, "dry-run", false, "select stories without capturing")
+	fs.StringVar(&opt.ChromePath, "chrome-path", "", "Chrome or Chromium executable")
+	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
+	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
+	if err := fs.Parse(args); err != nil {
+		return exitcode.Error
+	}
+	opt.Cwd = *cwd
+	opt.JSON = *jsonOut
+	opt.FailOnDiff = *failOnDiff
+	opt.FailOnNoTargets = *failOnNoTargets
+	opt.UIGlobs = globx.ParseList(*uiGlobs, nil)
+	applyPRDefaults(&opt.Base, &opt.Head)
+
+	report, err := visualdiff.Run(opt)
+	if err != nil {
+		return fail(stderr, *jsonOut, "visual-diff", err)
+	}
+	githubx.WriteOutput("targets", fmt.Sprintf("%d", len(report.Results)))
+	githubx.WriteOutput("failures", fmt.Sprintf("%d", report.Failures))
+	githubx.WriteOutput("output-dir", report.OutputDir)
+	if *jsonOut {
+		_ = jsonout.Write(stdout, report)
+	} else {
+		printVisual(stdout, report)
+	}
+	if report.Error != "" && len(report.Results) == 0 {
+		return exitcode.Findings
+	}
+	if opt.FailOnDiff && report.Failures > 0 {
+		return exitcode.Findings
+	}
+	return exitcode.OK
+}
+
+func runJevLint(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("jev-lint", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	opt := jevlint.Options{}
+	jsonOut := fs.Bool("json", false, "print JSON")
+	cwd := fs.String("cwd", ".", "working directory")
+	fs.StringVar(&opt.Base, "base", "origin/main", "base git ref")
+	fs.StringVar(&opt.Head, "head", "HEAD", "head git ref")
+	fs.StringVar(&opt.ConfigPath, "config", "", "rules YAML path")
+	fs.StringVar(&opt.APIKey, "api-key", "", "System One API key")
+	fs.StringVar(&opt.BaseURL, "base-url", "", "System One base URL")
+	fs.StringVar(&opt.Model, "model", "", "decision model id")
+	fs.BoolVar(&opt.FailOnWarning, "fail-on-warning", false, "treat warnings as failures")
+	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
+	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
+	annotate := fs.Bool("annotate", os.Getenv("GITHUB_ACTIONS") == "true", "emit GitHub Actions annotations")
+	if err := fs.Parse(args); err != nil {
+		return exitcode.Error
+	}
+	opt.Cwd = *cwd
+	opt.JSON = *jsonOut
+	opt.Annotate = *annotate
+	applyPRDefaults(&opt.Base, &opt.Head)
+
+	report, err := jevlint.Run(opt)
+	if err != nil {
+		return fail(stderr, *jsonOut, "jev-lint", err)
+	}
+	githubx.WriteOutput("errors", fmt.Sprintf("%d", report.Errors))
+	githubx.WriteOutput("warnings", fmt.Sprintf("%d", report.Warnings))
+	githubx.WriteOutput("findings", fmt.Sprintf("%d", len(report.Findings)))
+	if report.JevSkipped {
+		githubx.WriteOutput("jev-skipped", "true")
+	} else {
+		githubx.WriteOutput("jev-skipped", "false")
+	}
+	if *jsonOut {
+		_ = jsonout.Write(stdout, report)
+	} else {
+		printJev(stdout, report)
+	}
+	if !report.OK {
+		return exitcode.Findings
+	}
+	return exitcode.OK
+}
+
+func runPRBrief(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("pr-brief", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	opt := prbrief.Options{}
+	jsonOut := fs.Bool("json", false, "print JSON")
+	markdown := fs.Bool("markdown", false, "print Markdown only")
+	cwd := fs.String("cwd", ".", "working directory")
+	fs.StringVar(&opt.Base, "base", "origin/main", "base git ref")
+	fs.StringVar(&opt.Head, "head", "HEAD", "head git ref")
+	fs.StringVar(&opt.Title, "title", "", "override pull request title")
+	fs.StringVar(&opt.Body, "body", "", "override pull request body")
+	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
+	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
+	if err := fs.Parse(args); err != nil {
+		return exitcode.Error
+	}
+	opt.Cwd = *cwd
+	opt.JSON = *jsonOut
+	applyPRDefaults(&opt.Base, &opt.Head)
+
+	report, err := prbrief.Run(opt)
+	if err != nil {
+		return fail(stderr, *jsonOut, "pr-brief", err)
+	}
+	githubx.WriteOutput("files", fmt.Sprintf("%d", report.Brief.BlastRadius.FileCount))
+	if report.Comment != "" {
+		githubx.WriteOutput("comment", report.Comment)
+	} else {
+		githubx.WriteOutput("comment", "skipped")
+	}
+	if *jsonOut {
+		_ = jsonout.Write(stdout, report)
+	} else if *markdown {
+		fmt.Fprint(stdout, report.Brief.Markdown)
+	} else {
+		fmt.Fprint(stdout, report.Brief.Markdown)
+	}
+	return exitcode.OK
+}
+
+func applyPRDefaults(base, head *string) {
+	// Flags already default to origin/main and HEAD. GitHub Actions can override via env.
+	if os.Getenv("GITHUB_BASE_REF") != "" && *base == "origin/main" {
+		*base = "origin/" + os.Getenv("GITHUB_BASE_REF")
+	}
+}
+
+func printVisual(w io.Writer, report visualdiff.Report) {
+	fmt.Fprintf(w, "%s\n", term.Bold("visual-diff"))
+	if report.Error != "" {
+		fmt.Fprintf(w, "%s\n", term.Red(report.Error))
+	}
+	if len(report.Selected) > 0 {
+		fmt.Fprintf(w, "selected %d target(s)\n", len(report.Selected))
+		for _, s := range report.Selected {
+			fmt.Fprintf(w, "  %s\n", s.ID)
+		}
+	}
+	for _, r := range report.Results {
+		status := r.Status
+		switch r.Status {
+		case "pass":
+			status = term.Green(r.Status)
+		case "fail":
+			status = term.Red(r.Status)
+		default:
+			status = term.Yellow(r.Status)
+		}
+		fmt.Fprintf(w, "  %s  %s  %d px  %.3f%%\n", status, r.ID, r.DiffPixels, r.MismatchRatio*100)
+		if r.Message != "" {
+			fmt.Fprintf(w, "    %s\n", r.Message)
+		}
+	}
+	if report.Failures == 0 && report.Error == "" {
+		fmt.Fprintln(w, term.Green("pass"))
+	} else {
+		fmt.Fprintf(w, "%s (%d failure(s))\n", term.Red("fail"), report.Failures)
+	}
+}
+
+func printJev(w io.Writer, report jevlint.Report) {
+	fmt.Fprintf(w, "%s\n", term.Bold("jev-lint"))
+	if report.JevSkipped {
+		fmt.Fprintln(w, term.Dim("Jev skipped (no API key). Deterministic rules still ran."))
+	}
+	for _, f := range report.Findings {
+		sev := f.Severity
+		if f.Severity == "warning" {
+			sev = term.Yellow(f.Severity)
+		} else {
+			sev = term.Red(f.Severity)
+		}
+		loc := f.File
+		if f.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", f.File, f.Line)
+		}
+		fmt.Fprintf(w, "  %s  %s  %s  %s\n", sev, f.RuleID, loc, f.Message)
+	}
+	if report.OK {
+		fmt.Fprintf(w, "%s  %d warning(s)\n", term.Green("pass"), report.Warnings)
+	} else {
+		fmt.Fprintf(w, "%s  %d error(s), %d warning(s)\n", term.Red("fail"), report.Errors, report.Warnings)
+	}
+}
+
+func fail(stderr io.Writer, jsonOut bool, command string, err error) int {
+	if jsonOut {
+		_ = jsonout.Write(stderr, struct {
+			OK      bool   `json:"ok"`
+			Command string `json:"command"`
+			Error   string `json:"error"`
+		}{OK: false, Command: command, Error: err.Error()})
+	} else {
+		fmt.Fprintln(stderr, err.Error())
+	}
+	return exitcode.Error
+}
+
+func HasANSI(s string) bool {
+	return strings.Contains(s, "\033[")
+}

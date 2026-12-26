@@ -1,0 +1,26 @@
+version: 1
+forbidden:
+  - id: no-moment
+    pattern: "from ['\"]moment['\"]"
+    message: Use a maintained date library instead of moment.
+    paths: ["**/*.{ts,tsx,js,jsx}"]
+layers:
+  - name: actions
+    paths: ["actions/**"]
+    cannot_import: ["apps/**"]
+    message: Actions must stay self-contained and must not import app code.
+pairs:
+  - id: action-docs
+    when_changed: ["actions/*/action.yml"]
+    require_changed: ["actions/*/README.md", "README.md"]
+    message: Action metadata changes should include a README update.
+    severity: warning
+jev:
+  model: jev-latest
+  rules:
+    - id: swallowed-errors
+      type: noul
+      instructions: Does this change swallow errors silently?
+      message: This change appears to swallow errors silently.
+      fail_threshold: 0.85
+      warn_threshold: 0.65

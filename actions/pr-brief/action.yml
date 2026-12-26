@@ -1,0 +1,65 @@
+name: PR brief
+description: Posts a deterministic Why / How pull request brief from metadata, commits, blast radius, and changed files.
+author: Lior Heber
+branding:
+  icon: book-open
+  color: green
+inputs:
+  base:
+    description: Base git ref or SHA.
+    required: false
+    default: ""
+  head:
+    description: Head git ref or SHA.
+    required: false
+    default: ""
+  title:
+    description: Override pull request title. Defaults to the event payload.
+    required: false
+    default: ""
+  body:
+    description: Override pull request body. Defaults to the event payload.
+    required: false
+    default: ""
+  version:
+    description: ci-kit release tag to download. Empty builds from this repository.
+    required: false
+    default: ""
+  github-token:
+    description: Token used to post a sticky pull request comment.
+    required: false
+    default: ${{ github.token }}
+outputs:
+  files:
+    description: Number of changed files analyzed.
+    value: ${{ steps.brief.outputs.files }}
+  comment:
+    description: posted, updated, or skipped.
+    value: ${{ steps.brief.outputs.comment }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+      run: |
+        bin="$(bash "${GITHUB_ACTION_PATH}/../../scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Run pr-brief
+      id: brief
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        args=(pr-brief --comment)
+        if [[ -n "${{ inputs.base }}" ]]; then
+          args+=(--base "${{ inputs.base }}")
+        elif [[ -n "${{ github.event.pull_request.base.sha }}" ]]; then
+          args+=(--base "${{ github.event.pull_request.base.sha }}")
+        fi
+        if [[ -n "${{ inputs.head }}" ]]; then args+=(--head "${{ inputs.head }}"); fi
+        if [[ -n "${{ inputs.title }}" ]]; then args+=(--title "${{ inputs.title }}"); fi
+        if [[ -n "${{ inputs.body }}" ]]; then args+=(--body "${{ inputs.body }}"); fi
+        "${{ steps.install.outputs.bin }}" "${args[@]}"

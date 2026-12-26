@@ -1,0 +1,10 @@
+/ci-kit
+/dist/
+coverage.out
+coverage.html
+.visual-diff/
+tmp/
+*.log
+.env
+.env.*
+.DS_Store

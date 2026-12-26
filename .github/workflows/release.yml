@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          go build -trimpath -ldflags "-s -w -X github.com/liorheber/ci-kit/internal/version.Version=${GITHUB_REF_NAME#v} -X github.com/liorheber/ci-kit/internal/version.Commit=${GITHUB_SHA}" -o "ci-kit_${{ matrix.goos }}_${{ matrix.goarch }}" ./cmd/ci-kit
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: ci-kit_${{ matrix.goos }}_${{ matrix.goarch }}
+          generate_release_notes: true

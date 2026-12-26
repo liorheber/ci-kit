@@ -1,0 +1,247 @@
+package pngdiff
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"math"
+	"os"
+)
+
+type Result struct {
+	Width         int     `json:"width"`
+	Height        int     `json:"height"`
+	DiffPixels    int     `json:"diff_pixels"`
+	TotalPixels   int     `json:"total_pixels"`
+	MismatchRatio float64 `json:"mismatch_ratio"`
+}
+
+type Options struct {
+	Threshold   float64 // 0..1 color distance threshold, default 0.1
+	IncludeAA   bool    // if false, anti-aliased pixels are ignored
+	AATolerance int     // extra neighbor slack, default 1
+}
+
+func DefaultOptions() Options {
+	return Options{Threshold: 0.1, IncludeAA: false, AATolerance: 1}
+}
+
+func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error) {
+	base, err := readPNG(basePath)
+	if err != nil {
+		return Result{}, fmt.Errorf("read base png: %w", err)
+	}
+	head, err := readPNG(headPath)
+	if err != nil {
+		return Result{}, fmt.Errorf("read head png: %w", err)
+	}
+	if opt.Threshold <= 0 {
+		opt.Threshold = 0.1
+	}
+	width := max(base.Bounds().Dx(), head.Bounds().Dx())
+	height := max(base.Bounds().Dy(), head.Bounds().Dy())
+	basePad := pad(base, width, height)
+	headPad := pad(head, width, height)
+	diff := image.NewNRGBA(image.Rect(0, 0, width, height))
+
+	maxDelta := opt.Threshold * 35215.0 * opt.Threshold // pixelmatch-style YIQ max
+	if maxDelta < 1 {
+		maxDelta = 35215.0 * 0.1 * 0.1
+	}
+
+	diffPixels := 0
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			br, bg, bb, ba := rgbaAt(basePad, x, y)
+			hr, hg, hb, ha := rgbaAt(headPad, x, y)
+			delta := colorDelta(br, bg, bb, ba, hr, hg, hb, ha)
+			if delta > maxDelta {
+				aa := false
+				if !opt.IncludeAA {
+					aa = antialiased(basePad, x, y, width, height, opt.AATolerance) ||
+						antialiased(headPad, x, y, width, height, opt.AATolerance)
+				}
+				if !aa {
+					diffPixels++
+					diff.SetNRGBA(x, y, color.NRGBA{R: 255, G: 0, B: 80, A: 255})
+					continue
+				}
+				diff.SetNRGBA(x, y, color.NRGBA{R: 255, G: 220, B: 0, A: 255})
+				continue
+			}
+			// faded grayscale of the base image
+			gray := uint8((int(br) + int(bg) + int(bb)) / 3)
+			diff.SetNRGBA(x, y, color.NRGBA{R: gray, G: gray, B: gray, A: 80})
+		}
+	}
+
+	if diffPath != "" {
+		if err := writePNG(diffPath, diff); err != nil {
+			return Result{}, err
+		}
+	}
+	total := width * height
+	ratio := 0.0
+	if total > 0 {
+		ratio = float64(diffPixels) / float64(total)
+	}
+	return Result{
+		Width:         width,
+		Height:        height,
+		DiffPixels:    diffPixels,
+		TotalPixels:   total,
+		MismatchRatio: ratio,
+	}, nil
+}
+
+func WriteSolid(path string, width, height int, c color.NRGBA) error {
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	return writePNG(path, img)
+}
+
+func WritePixel(path string, width, height int, bg, fg color.NRGBA, fx, fy int) error {
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.SetNRGBA(x, y, bg)
+		}
+	}
+	if fx >= 0 && fy >= 0 && fx < width && fy < height {
+		img.SetNRGBA(fx, fy, fg)
+	}
+	return writePNG(path, img)
+}
+
+func readPNG(path string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		return nil, err
+	}
+	return img, nil
+}
+
+func writePNG(path string, img image.Image) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return png.Encode(f, img)
+}
+
+func pad(src image.Image, width, height int) *image.NRGBA {
+	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
+	b := src.Bounds()
+	for y := 0; y < b.Dy() && y < height; y++ {
+		for x := 0; x < b.Dx() && x < width; x++ {
+			r, g, bl, a := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			dst.SetNRGBA(x, y, color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(bl >> 8), A: uint8(a >> 8)})
+		}
+	}
+	return dst
+}
+
+func rgbaAt(img *image.NRGBA, x, y int) (uint8, uint8, uint8, uint8) {
+	c := img.NRGBAAt(x, y)
+	return c.R, c.G, c.B, c.A
+}
+
+func colorDelta(r1, g1, b1, a1, r2, g2, b2, a2 uint8) float64 {
+	dr := float64(r1) - float64(r2)
+	dg := float64(g1) - float64(g2)
+	db := float64(b1) - float64(b2)
+	da := float64(a1) - float64(a2)
+	if a1 == 0 && a2 == 0 {
+		return 0
+	}
+	// YIQ-ish perceptual distance used by pixelmatch
+	y := dr*0.29889531 + dg*0.58662247 + db*0.11448223
+	i := dr*0.59597799 - dg*0.27417610 - db*0.32180189
+	q := dr*0.21147017 - dg*0.52261711 + db*0.31114694
+	delta := 0.5053*y*y + 0.299*i*i + 0.1957*q*q
+	if da != 0 {
+		delta += da * da * 0.2
+	}
+	return delta
+}
+
+func antialiased(img *image.NRGBA, x, y, width, height, tolerance int) bool {
+	if tolerance < 0 {
+		tolerance = 0
+	}
+	r0, g0, b0, _ := rgbaAt(img, x, y)
+	var zeroes int
+	var minX, minY, maxX, maxY int
+	minDelta, maxDelta := math.MaxFloat64, -math.MaxFloat64
+	for dy := -1; dy <= 1; dy++ {
+		for dx := -1; dx <= 1; dx++ {
+			if dx == 0 && dy == 0 {
+				continue
+			}
+			nx, ny := x+dx, y+dy
+			if nx < 0 || ny < 0 || nx >= width || ny >= height {
+				continue
+			}
+			r1, g1, b1, _ := rgbaAt(img, nx, ny)
+			delta := colorDelta(r0, g0, b0, 255, r1, g1, b1, 255)
+			if delta == 0 {
+				zeroes++
+			} else if delta < minDelta {
+				minDelta = delta
+				minX, minY = nx, ny
+			} else if delta > maxDelta {
+				maxDelta = delta
+				maxX, maxY = nx, ny
+			}
+		}
+	}
+	if zeroes == 0 || zeroes > 2+tolerance {
+		return false
+	}
+	if minDelta == math.MaxFloat64 || maxDelta == -math.MaxFloat64 {
+		return false
+	}
+	return hasManySiblings(img, minX, minY, width, height) && hasManySiblings(img, maxX, maxY, width, height)
+}
+
+func hasManySiblings(img *image.NRGBA, x, y, width, height int) bool {
+	r0, g0, b0, _ := rgbaAt(img, x, y)
+	zeroes := 0
+	for dy := -1; dy <= 1; dy++ {
+		for dx := -1; dx <= 1; dx++ {
+			if dx == 0 && dy == 0 {
+				continue
+			}
+			nx, ny := x+dx, y+dy
+			if nx < 0 || ny < 0 || nx >= width || ny >= height {
+				continue
+			}
+			r1, g1, b1, _ := rgbaAt(img, nx, ny)
+			if r0 == r1 && g0 == g1 && b0 == b1 {
+				zeroes++
+			}
+			if zeroes > 2 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

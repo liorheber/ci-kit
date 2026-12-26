@@ -1,0 +1,86 @@
+name: Jev lint
+description: Deterministic PR rules first, then optional Jev System One questions with calibrated thresholds.
+author: Lior Heber
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  config:
+    description: Path to the rules YAML file. Defaults to .ci-kit.yml or .github/jev-lint.yml.
+    required: false
+    default: ""
+  api-key:
+    description: API key for POST /v1/systemone. If empty, only deterministic rules run.
+    required: false
+    default: ""
+  base-url:
+    description: System One compatible base URL. Defaults to https://api.typesafe.ai.
+    required: false
+    default: ""
+  model:
+    description: Decision model id. Defaults to jev-latest.
+    required: false
+    default: ""
+  base:
+    description: Base git ref or SHA. Defaults to the pull request base SHA.
+    required: false
+    default: ""
+  head:
+    description: Head git ref or SHA. Defaults to HEAD.
+    required: false
+    default: ""
+  fail-on-warning:
+    description: Fail the job when only warnings are found.
+    required: false
+    default: "false"
+  version:
+    description: ci-kit release tag to download. Empty builds from this repository.
+    required: false
+    default: ""
+  github-token:
+    description: Token used to post a sticky pull request comment.
+    required: false
+    default: ${{ github.token }}
+outputs:
+  errors:
+    description: Number of error findings.
+    value: ${{ steps.lint.outputs.errors }}
+  warnings:
+    description: Number of warning findings.
+    value: ${{ steps.lint.outputs.warnings }}
+  findings:
+    description: Total findings.
+    value: ${{ steps.lint.outputs.findings }}
+  jev-skipped:
+    description: Whether Jev rules were skipped because no API key was configured.
+    value: ${{ steps.lint.outputs.jev-skipped }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+      run: |
+        bin="$(bash "${GITHUB_ACTION_PATH}/../../scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Run jev-lint
+      id: lint
+      shell: bash
+      env:
+        JEV_API_KEY: ${{ inputs.api-key }}
+        JEV_BASE_URL: ${{ inputs.base-url }}
+        JEV_MODEL: ${{ inputs.model }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        args=(jev-lint --comment --annotate)
+        if [[ -n "${{ inputs.config }}" ]]; then args+=(--config "${{ inputs.config }}"); fi
+        if [[ -n "${{ inputs.base }}" ]]; then
+          args+=(--base "${{ inputs.base }}")
+        elif [[ -n "${{ github.event.pull_request.base.sha }}" ]]; then
+          args+=(--base "${{ github.event.pull_request.base.sha }}")
+        fi
+        if [[ -n "${{ inputs.head }}" ]]; then args+=(--head "${{ inputs.head }}"); fi
+        if [[ "${{ inputs.fail-on-warning }}" == "true" ]]; then args+=(--fail-on-warning); fi
+        "${{ steps.install.outputs.bin }}" "${args[@]}"

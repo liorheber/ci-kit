@@ -1,0 +1,442 @@
+package visualdiff
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/liorheber/ci-kit/internal/chrome"
+	"github.com/liorheber/ci-kit/internal/config"
+	"github.com/liorheber/ci-kit/internal/githubx"
+	"github.com/liorheber/ci-kit/internal/gitx"
+	"github.com/liorheber/ci-kit/internal/globx"
+	"github.com/liorheber/ci-kit/internal/pngdiff"
+)
+
+type Options struct {
+	Cwd             string
+	Base            string
+	Head            string
+	All             bool
+	BaseDir         string
+	HeadDir         string
+	BaseURL         string
+	HeadURL         string
+	BasePNG         string
+	HeadPNG         string
+	StorybookIndex  string
+	ConfigPath      string
+	UIGlobs         []string
+	FallbackURL     string
+	Threshold       float64
+	MaxDiffPixels   int
+	MaxDiffRatio    float64
+	IncludeAA       bool
+	ViewportWidth   int
+	ViewportHeight  int
+	WaitMS          int
+	MaxStories      int
+	OutputDir       string
+	FailOnDiff      bool
+	FailOnNoTargets bool
+	DryRun          bool
+	ChromePath      string
+	Comment         bool
+	Token           string
+	JSON            bool
+}
+
+type TargetResult struct {
+	ID            string  `json:"id"`
+	Title         string  `json:"title"`
+	Status        string  `json:"status"`
+	DiffPixels    int     `json:"diff_pixels"`
+	TotalPixels   int     `json:"total_pixels"`
+	MismatchRatio float64 `json:"mismatch_ratio"`
+	BasePNG       string  `json:"base_png,omitempty"`
+	HeadPNG       string  `json:"head_png,omitempty"`
+	DiffPNG       string  `json:"diff_png,omitempty"`
+	Message       string  `json:"message,omitempty"`
+}
+
+type Report struct {
+	OK             bool           `json:"ok"`
+	Command        string         `json:"command"`
+	Base           string         `json:"base"`
+	Head           string         `json:"head"`
+	ChangedFiles   []string       `json:"changed_files"`
+	ChangedUIFiles []string       `json:"changed_ui_files"`
+	Selected       []StoryTarget  `json:"selected"`
+	Results        []TargetResult `json:"results"`
+	Failures       int            `json:"failures"`
+	OutputDir      string         `json:"output_dir"`
+	Comment        string         `json:"comment,omitempty"`
+	Error          string         `json:"error,omitempty"`
+}
+
+func Run(opt Options) (Report, error) {
+	if opt.Cwd == "" {
+		opt.Cwd = "."
+	}
+	if opt.Base == "" {
+		opt.Base = "origin/main"
+	}
+	if opt.Head == "" {
+		opt.Head = "HEAD"
+	}
+	if opt.Threshold == 0 {
+		opt.Threshold = 0.1
+	}
+	if opt.ViewportWidth == 0 {
+		opt.ViewportWidth = 1280
+	}
+	if opt.ViewportHeight == 0 {
+		opt.ViewportHeight = 720
+	}
+	if opt.MaxStories == 0 {
+		opt.MaxStories = 40
+	}
+	if opt.OutputDir == "" {
+		opt.OutputDir = ".visual-diff"
+	}
+	if !filepath.IsAbs(opt.OutputDir) {
+		opt.OutputDir = filepath.Join(opt.Cwd, opt.OutputDir)
+	}
+
+	report := Report{
+		Command:        "visual-diff",
+		OutputDir:      opt.OutputDir,
+		ChangedFiles:   []string{},
+		ChangedUIFiles: []string{},
+		Selected:       []StoryTarget{},
+		Results:        []TargetResult{},
+	}
+
+	// Direct PNG compare path: no git or Chrome required.
+	if opt.BasePNG != "" && opt.HeadPNG != "" {
+		return runPNGPair(opt, report)
+	}
+
+	headSHA, err := gitx.ResolveSHA(opt.Cwd, opt.Head)
+	if err != nil {
+		return report, fmt.Errorf("resolve head %s: %w", opt.Head, err)
+	}
+	baseSHA, err := gitx.ResolveSHA(opt.Cwd, opt.Base)
+	if err != nil {
+		return report, fmt.Errorf("resolve base %s: %w", opt.Base, err)
+	}
+	if mb, err := gitx.MergeBase(opt.Cwd, baseSHA, headSHA); err == nil {
+		baseSHA = mb
+	}
+	report.Base = baseSHA
+	report.Head = headSHA
+
+	changed, err := gitx.ListChangedFiles(opt.Cwd, baseSHA, headSHA)
+	if err != nil {
+		return report, err
+	}
+	cfg, _, err := config.Load(opt.Cwd, opt.ConfigPath)
+	if err != nil {
+		return report, err
+	}
+	uiGlobs := opt.UIGlobs
+	if len(uiGlobs) == 0 {
+		uiGlobs = cfg.Visual.UIGlobs
+	}
+	if len(uiGlobs) == 0 {
+		uiGlobs = []string{"**/*.tsx", "**/*.jsx", "**/*.vue", "**/*.svelte", "**/*.css", "**/*.scss"}
+	}
+
+	var changedPaths []string
+	var changedUI []string
+	for _, f := range changed {
+		changedPaths = append(changedPaths, f.Path)
+		report.ChangedFiles = append(report.ChangedFiles, f.Path)
+		if f.Status != gitx.StatusDeleted && globx.MatchAny(f.Path, uiGlobs) {
+			changedUI = append(changedUI, f.Path)
+		}
+	}
+	report.ChangedUIFiles = changedUI
+
+	indexPath := firstExisting(opt.Cwd, append([]string{opt.StorybookIndex}, indexCandidates(opt)...)...)
+	var stories []StoryTarget
+	if indexPath != "" {
+		stories, err = LoadStorybookIndex(indexPath)
+		if err != nil {
+			return report, fmt.Errorf("storybook index: %w", err)
+		}
+	}
+
+	targets := SelectTargets(SelectOptions{
+		ChangedFiles: changedPaths,
+		UIGlobs:      uiGlobs,
+		Stories:      stories,
+		Mapping:      cfg.Visual,
+		All:          opt.All,
+		RepoRoot:     opt.Cwd,
+	})
+	if len(targets) == 0 && opt.FallbackURL != "" {
+		targets = []StoryTarget{{ID: "fallback", Title: opt.FallbackURL, Name: opt.FallbackURL, URLPath: opt.FallbackURL}}
+	}
+	if len(targets) > opt.MaxStories {
+		targets = targets[:opt.MaxStories]
+	}
+	if targets == nil {
+		targets = []StoryTarget{}
+	}
+	report.Selected = targets
+
+	if opt.FailOnNoTargets && len(changedUI) > 0 && len(targets) == 0 {
+		report.OK = false
+		report.Error = "changed UI files but no matching stories or URLs"
+		return report, nil
+	}
+
+	if opt.DryRun {
+		report.OK = true
+		return report, nil
+	}
+
+	if err := os.MkdirAll(opt.OutputDir, 0o755); err != nil {
+		return report, err
+	}
+
+	baseURL, headURL, closers, err := resolveServers(opt)
+	if err != nil {
+		return report, err
+	}
+	defer func() {
+		for _, c := range closers {
+			c()
+		}
+	}()
+
+	if len(targets) > 0 && (baseURL == "" || headURL == "") {
+		return report, fmt.Errorf("provide --head-url and --base-url, --head-dir and --base-dir, or --base-png and --head-png")
+	}
+
+	if len(targets) > 0 {
+		if _, err := chrome.Find(opt.ChromePath); err != nil {
+			return report, err
+		}
+	}
+
+	for _, target := range targets {
+		safe := sanitize(target.ID)
+		baseShot := filepath.Join(opt.OutputDir, safe+".base.png")
+		headShot := filepath.Join(opt.OutputDir, safe+".head.png")
+		diffShot := filepath.Join(opt.OutputDir, safe+".diff.png")
+		result := TargetResult{ID: target.ID, Title: target.Title, BasePNG: baseShot, HeadPNG: headShot, DiffPNG: diffShot}
+		if err := chrome.Capture(chrome.CaptureOptions{ChromePath: opt.ChromePath, URL: joinURL(baseURL, target.URLPath), OutPath: baseShot, Width: opt.ViewportWidth, Height: opt.ViewportHeight, WaitMS: opt.WaitMS}); err != nil {
+			result.Status = "error"
+			result.Message = err.Error()
+			report.Results = append(report.Results, result)
+			continue
+		}
+		if err := chrome.Capture(chrome.CaptureOptions{ChromePath: opt.ChromePath, URL: joinURL(headURL, target.URLPath), OutPath: headShot, Width: opt.ViewportWidth, Height: opt.ViewportHeight, WaitMS: opt.WaitMS}); err != nil {
+			result.Status = "error"
+			result.Message = err.Error()
+			report.Results = append(report.Results, result)
+			continue
+		}
+		diff, err := pngdiff.DiffFiles(baseShot, headShot, diffShot, pngdiff.Options{Threshold: opt.Threshold, IncludeAA: opt.IncludeAA})
+		if err != nil {
+			result.Status = "error"
+			result.Message = err.Error()
+			report.Results = append(report.Results, result)
+			continue
+		}
+		result.DiffPixels = diff.DiffPixels
+		result.TotalPixels = diff.TotalPixels
+		result.MismatchRatio = diff.MismatchRatio
+		if exceeds(diff.DiffPixels, diff.MismatchRatio, opt.MaxDiffPixels, opt.MaxDiffRatio) {
+			result.Status = "fail"
+		} else {
+			result.Status = "pass"
+		}
+		report.Results = append(report.Results, result)
+	}
+
+	failures := 0
+	for _, r := range report.Results {
+		if r.Status != "pass" {
+			failures++
+		}
+	}
+	report.Failures = failures
+	report.OK = failures == 0
+	if opt.Comment {
+		md := githubx.WrapSticky("visual-diff", Markdown(report))
+		report.Comment = githubx.MaybeComment("visual-diff", md, opt.Token)
+	}
+	return report, nil
+}
+
+func runPNGPair(opt Options, report Report) (Report, error) {
+	if err := os.MkdirAll(opt.OutputDir, 0o755); err != nil {
+		return report, err
+	}
+	diffShot := filepath.Join(opt.OutputDir, "pair.diff.png")
+	diff, err := pngdiff.DiffFiles(opt.BasePNG, opt.HeadPNG, diffShot, pngdiff.Options{Threshold: opt.Threshold, IncludeAA: opt.IncludeAA})
+	if err != nil {
+		return report, err
+	}
+	status := "pass"
+	if exceeds(diff.DiffPixels, diff.MismatchRatio, opt.MaxDiffPixels, opt.MaxDiffRatio) {
+		status = "fail"
+	}
+	report.Results = []TargetResult{{
+		ID: "png-pair", Title: "png-pair", Status: status,
+		DiffPixels: diff.DiffPixels, TotalPixels: diff.TotalPixels, MismatchRatio: diff.MismatchRatio,
+		BasePNG: opt.BasePNG, HeadPNG: opt.HeadPNG, DiffPNG: diffShot,
+	}}
+	if status != "pass" {
+		report.Failures = 1
+	}
+	report.OK = status == "pass"
+	report.Selected = []StoryTarget{{ID: "png-pair", Title: "png-pair", Name: "png-pair"}}
+	return report, nil
+}
+
+func Markdown(report Report) string {
+	var b strings.Builder
+	b.WriteString("## Visual diff\n\n")
+	if len(report.Results) == 0 {
+		b.WriteString("No visual targets matched the changed UI files.\n")
+	} else if report.Failures == 0 {
+		fmt.Fprintf(&b, "All %d target(s) matched the base screenshots.\n", len(report.Results))
+	} else {
+		fmt.Fprintf(&b, "%d of %d target(s) differ from base.\n", report.Failures, len(report.Results))
+	}
+	if len(report.ChangedUIFiles) > 0 {
+		b.WriteString("\nChanged UI files: ")
+		for i, f := range report.ChangedUIFiles {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString("`")
+			b.WriteString(f)
+			b.WriteString("`")
+		}
+		b.WriteString("\n")
+	}
+	if len(report.Results) > 0 {
+		b.WriteString("\n| Target | Status | Diff pixels | Mismatch |\n| --- | --- | --- | --- |\n")
+		for _, r := range report.Results {
+			fmt.Fprintf(&b, "| `%s` | %s | %d | %.3f%% |\n", r.ID, r.Status, r.DiffPixels, r.MismatchRatio*100)
+		}
+	}
+	if report.Error != "" {
+		b.WriteString("\n")
+		b.WriteString(report.Error)
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func exceeds(diffPixels int, ratio float64, maxPixels int, maxRatio float64) bool {
+	if maxPixels <= 0 && maxRatio <= 0 {
+		return diffPixels > 0
+	}
+	if maxPixels > 0 && diffPixels > maxPixels {
+		return true
+	}
+	if maxRatio > 0 && ratio > maxRatio {
+		return true
+	}
+	return false
+}
+
+func resolveServers(opt Options) (string, string, []func(), error) {
+	var closers []func()
+	baseURL, headURL := opt.BaseURL, opt.HeadURL
+	if headURL == "" && opt.HeadDir != "" {
+		url, closeFn, err := serveStatic(abs(opt.Cwd, opt.HeadDir))
+		if err != nil {
+			return "", "", nil, err
+		}
+		closers = append(closers, closeFn)
+		headURL = url
+	}
+	if baseURL == "" && opt.BaseDir != "" {
+		url, closeFn, err := serveStatic(abs(opt.Cwd, opt.BaseDir))
+		if err != nil {
+			for _, c := range closers {
+				c()
+			}
+			return "", "", nil, err
+		}
+		closers = append(closers, closeFn)
+		baseURL = url
+	}
+	return baseURL, headURL, closers, nil
+}
+
+func serveStatic(dir string) (string, func(), error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, err
+	}
+	srv := &http.Server{Handler: http.FileServer(http.Dir(dir)), ReadHeaderTimeout: 5 * time.Second}
+	go srv.Serve(ln)
+	url := "http://" + ln.Addr().String()
+	return url, func() { _ = srv.Close(); _ = ln.Close() }, nil
+}
+
+func joinURL(base, urlPath string) string {
+	if strings.HasPrefix(urlPath, "http://") || strings.HasPrefix(urlPath, "https://") || strings.HasPrefix(urlPath, "file://") {
+		return urlPath
+	}
+	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(urlPath, "/")
+}
+
+func sanitize(id string) string {
+	var b strings.Builder
+	for _, r := range id {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "target"
+	}
+	return b.String()
+}
+
+func abs(cwd, p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(cwd, p)
+}
+
+func firstExisting(cwd string, paths ...string) string {
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		full := p
+		if !filepath.IsAbs(full) {
+			full = filepath.Join(cwd, p)
+		}
+		if _, err := os.Stat(full); err == nil {
+			return full
+		}
+	}
+	return ""
+}
+
+func indexCandidates(opt Options) []string {
+	var out []string
+	if opt.HeadDir != "" {
+		out = append(out, FindStoryIndex(abs(opt.Cwd, opt.HeadDir))...)
+	}
+	out = append(out, "storybook-static/index.json", "storybook-static/stories.json")
+	return out
+}

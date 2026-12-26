@@ -1,0 +1,168 @@
+package jevlint
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/liorheber/ci-kit/internal/config"
+	"github.com/liorheber/ci-kit/internal/diffparse"
+	"github.com/liorheber/ci-kit/internal/githubx"
+	"github.com/liorheber/ci-kit/internal/gitx"
+)
+
+type Options struct {
+	Cwd           string
+	Base          string
+	Head          string
+	ConfigPath    string
+	APIKey        string
+	BaseURL       string
+	Model         string
+	FailOnWarning bool
+	Comment       bool
+	Token         string
+	JSON          bool
+	Annotate      bool
+	Client        HTTPDoer
+}
+
+type Report struct {
+	OK          bool      `json:"ok"`
+	Command     string    `json:"command"`
+	Config      string    `json:"config,omitempty"`
+	Base        string    `json:"base"`
+	Head        string    `json:"head"`
+	Findings    []Finding `json:"findings"`
+	Errors      int       `json:"errors"`
+	Warnings    int       `json:"warnings"`
+	JevSkipped  bool      `json:"jev_skipped"`
+	JevRequests int       `json:"jev_requests"`
+	Comment     string    `json:"comment,omitempty"`
+	Error       string    `json:"error,omitempty"`
+}
+
+func Run(opt Options) (Report, error) {
+	if opt.Cwd == "" {
+		opt.Cwd = "."
+	}
+	if opt.Base == "" {
+		opt.Base = "origin/main"
+	}
+	if opt.Head == "" {
+		opt.Head = "HEAD"
+	}
+	report := Report{Command: "jev-lint"}
+
+	headSHA, err := gitx.ResolveSHA(opt.Cwd, opt.Head)
+	if err != nil {
+		return report, fmt.Errorf("resolve head %s: %w", opt.Head, err)
+	}
+	baseSHA, err := gitx.ResolveSHA(opt.Cwd, opt.Base)
+	if err != nil {
+		return report, fmt.Errorf("resolve base %s: %w", opt.Base, err)
+	}
+	if mb, err := gitx.MergeBase(opt.Cwd, baseSHA, headSHA); err == nil {
+		baseSHA = mb
+	}
+	report.Base = baseSHA
+	report.Head = headSHA
+
+	cfg, cfgPath, err := config.Load(opt.Cwd, opt.ConfigPath)
+	if err != nil {
+		return report, err
+	}
+	if cfgPath == "" && opt.ConfigPath != "" {
+		return report, fmt.Errorf("rules file not found: %s", opt.ConfigPath)
+	}
+	report.Config = cfgPath
+
+	changed, err := gitx.ListChangedFiles(opt.Cwd, baseSHA, headSHA)
+	if err != nil {
+		return report, err
+	}
+	diffs, err := diffparse.Load(opt.Cwd, baseSHA, headSHA)
+	if err != nil {
+		return report, err
+	}
+
+	findings, err := Lint(Input{
+		Rules:        cfg,
+		Diffs:        diffs,
+		ChangedFiles: changed,
+		ReadFile:     func(p string) (string, error) { return ReadWorkspaceFile(opt.Cwd, p) },
+		FileSize:     func(p string) (int, int, error) { return FileStats(opt.Cwd, p) },
+	})
+	if err != nil {
+		return report, err
+	}
+
+	apiKey := firstNonEmpty(opt.APIKey, os.Getenv("JEV_API_KEY"), os.Getenv("TYPESAFE_API_KEY"))
+	baseURL := firstNonEmpty(opt.BaseURL, os.Getenv("JEV_BASE_URL"), cfg.Jev.BaseURL)
+	model := firstNonEmpty(opt.Model, os.Getenv("JEV_MODEL"), cfg.Jev.Model)
+	jev, err := Evaluate(cfg.Jev, BuildState(changed, diffs), apiKey, baseURL, model, opt.Client)
+	if err != nil {
+		return report, err
+	}
+	report.JevSkipped = jev.Skipped
+	report.JevRequests = jev.Requests
+	findings = append(findings, jev.Findings...)
+	if findings == nil {
+		findings = []Finding{}
+	}
+	report.Findings = findings
+
+	errors, warnings := 0, 0
+	for _, f := range findings {
+		if f.Severity == "warning" {
+			warnings++
+		} else {
+			errors++
+		}
+		if opt.Annotate {
+			githubx.Annotate(f.Severity, f.File, f.Line, "["+f.RuleID+"] "+f.Message)
+		}
+	}
+	report.Errors = errors
+	report.Warnings = warnings
+	report.OK = errors == 0 && !(opt.FailOnWarning && warnings > 0)
+
+	if opt.Comment {
+		md := githubx.WrapSticky("jev-lint", Markdown(report))
+		report.Comment = githubx.MaybeComment("jev-lint", md, opt.Token)
+	}
+	return report, nil
+}
+
+func Markdown(report Report) string {
+	var b strings.Builder
+	b.WriteString("## Jev lint\n\n")
+	if report.Errors == 0 && report.Warnings == 0 {
+		b.WriteString("No rule violations in changed files.\n")
+	} else {
+		fmt.Fprintf(&b, "%d error(s), %d warning(s) in changed files.\n", report.Errors, report.Warnings)
+	}
+	if report.JevSkipped {
+		b.WriteString("\nJev decision-model rules were skipped because no API key was configured. Deterministic rules still ran.\n")
+	}
+	if len(report.Findings) > 0 {
+		b.WriteString("\n| Severity | Rule | File | Line | Message |\n| --- | --- | --- | --- | --- |\n")
+		for _, f := range report.Findings {
+			line := ""
+			if f.Line > 0 {
+				line = fmt.Sprintf("%d", f.Line)
+			}
+			fmt.Fprintf(&b, "| %s | `%s` | `%s` | %s | %s |\n", f.Severity, f.RuleID, f.File, line, strings.ReplaceAll(f.Message, "|", "\\|"))
+		}
+	}
+	return b.String()
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}

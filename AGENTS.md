@@ -1,0 +1,41 @@
+# Agents
+
+`ci-kit` is a single Go binary. Prefer `--json`. Do not scrape human output.
+
+## Install
+
+```bash
+go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
+```
+
+## Discover
+
+```bash
+ci-kit schema
+ci-kit schema visual-diff
+ci-kit schema jev-lint
+ci-kit schema pr-brief
+```
+
+## Run
+
+```bash
+ci-kit jev-lint --json --base origin/main
+ci-kit pr-brief --json --base origin/main
+ci-kit visual-diff --json --dry-run --base origin/main
+ci-kit visual-diff --json --base origin/main --base-dir storybook-base --head-dir storybook-head
+```
+
+## Exit codes
+
+- `0` pass
+- `1` findings, or a visual diff exceeded the threshold
+- `2` invalid config or runtime error
+
+`--json` writes one JSON object to stdout and no ANSI. Errors with `--json` write `{"ok":false,"command":"...","error":"..."}` to stderr.
+
+## Config
+
+`ci-kit init` writes `.ci-kit.yml`. `jev-lint` also reads `.github/jev-lint.yml`.
+
+Skill file: [`skills/ci-kit/SKILL.md`](skills/ci-kit/SKILL.md).

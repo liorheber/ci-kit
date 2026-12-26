@@ -1,0 +1,152 @@
+name: Visual diff
+description: PR-scoped visual regression using git diff, Storybook or static URLs, system Chrome, and a pure-Go pixel diff.
+author: Lior Heber
+branding:
+  icon: eye
+  color: purple
+inputs:
+  base-dir:
+    description: Static build of the base branch, usually Storybook output.
+    required: false
+    default: ""
+  head-dir:
+    description: Static build of the head branch, usually Storybook output.
+    required: false
+    default: ""
+  base-url:
+    description: Already running base URL. Used when base-dir is omitted.
+    required: false
+    default: ""
+  head-url:
+    description: Already running head URL. Used when head-dir is omitted.
+    required: false
+    default: ""
+  storybook-index:
+    description: Path to Storybook index.json or stories.json.
+    required: false
+    default: ""
+  config:
+    description: Optional mapping file. Defaults to .ci-kit.yml when present.
+    required: false
+    default: ""
+  ui-globs:
+    description: Globs that mark UI files whose changes should trigger screenshots.
+    required: false
+    default: ""
+  fallback-url:
+    description: URL path to capture when no stories match.
+    required: false
+    default: ""
+  threshold:
+    description: Color distance threshold, 0 to 1.
+    required: false
+    default: "0.1"
+  max-diff-pixels:
+    description: Allowed differing pixels before a target fails.
+    required: false
+    default: "0"
+  max-diff-ratio:
+    description: Allowed mismatch ratio before a target fails.
+    required: false
+    default: "0"
+  viewport-width:
+    description: Screenshot viewport width.
+    required: false
+    default: "1280"
+  viewport-height:
+    description: Screenshot viewport height.
+    required: false
+    default: "720"
+  wait-ms:
+    description: Extra wait after navigation before the screenshot.
+    required: false
+    default: "150"
+  max-stories:
+    description: Maximum number of targets to capture.
+    required: false
+    default: "40"
+  output-dir:
+    description: Directory for base, head, and diff PNGs.
+    required: false
+    default: .visual-diff
+  fail-on-diff:
+    description: Fail the job when any target differs.
+    required: false
+    default: "true"
+  fail-on-no-targets:
+    description: Fail when UI files changed but no stories or URLs matched.
+    required: false
+    default: "true"
+  all:
+    description: Capture every story, skipping change scoping.
+    required: false
+    default: "false"
+  base:
+    description: Base git ref or SHA.
+    required: false
+    default: ""
+  head:
+    description: Head git ref or SHA.
+    required: false
+    default: ""
+  version:
+    description: ci-kit release tag to download. Empty builds from this repository.
+    required: false
+    default: ""
+  github-token:
+    description: Token used to post a sticky pull request comment.
+    required: false
+    default: ${{ github.token }}
+outputs:
+  targets:
+    description: Number of captured targets.
+    value: ${{ steps.diff.outputs.targets }}
+  failures:
+    description: Number of targets that differed or errored.
+    value: ${{ steps.diff.outputs.failures }}
+  output-dir:
+    description: Directory containing screenshot artifacts.
+    value: ${{ steps.diff.outputs.output-dir }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+      run: |
+        bin="$(bash "${GITHUB_ACTION_PATH}/../../scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Run visual-diff
+      id: diff
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        args=(visual-diff --comment --output-dir "${{ inputs.output-dir }}")
+        if [[ -n "${{ inputs.base-dir }}" ]]; then args+=(--base-dir "${{ inputs.base-dir }}"); fi
+        if [[ -n "${{ inputs.head-dir }}" ]]; then args+=(--head-dir "${{ inputs.head-dir }}"); fi
+        if [[ -n "${{ inputs.base-url }}" ]]; then args+=(--base-url "${{ inputs.base-url }}"); fi
+        if [[ -n "${{ inputs.head-url }}" ]]; then args+=(--head-url "${{ inputs.head-url }}"); fi
+        if [[ -n "${{ inputs.storybook-index }}" ]]; then args+=(--storybook-index "${{ inputs.storybook-index }}"); fi
+        if [[ -n "${{ inputs.config }}" ]]; then args+=(--config "${{ inputs.config }}"); fi
+        if [[ -n "${{ inputs.ui-globs }}" ]]; then args+=(--ui-globs "${{ inputs.ui-globs }}"); fi
+        if [[ -n "${{ inputs.fallback-url }}" ]]; then args+=(--fallback-url "${{ inputs.fallback-url }}"); fi
+        args+=(--threshold "${{ inputs.threshold }}")
+        args+=(--max-diff-pixels "${{ inputs.max-diff-pixels }}")
+        args+=(--max-diff-ratio "${{ inputs.max-diff-ratio }}")
+        args+=(--viewport-width "${{ inputs.viewport-width }}")
+        args+=(--viewport-height "${{ inputs.viewport-height }}")
+        args+=(--wait-ms "${{ inputs.wait-ms }}")
+        args+=(--max-stories "${{ inputs.max-stories }}")
+        if [[ "${{ inputs.fail-on-diff }}" != "true" ]]; then args+=(--fail-on-diff=false); fi
+        if [[ "${{ inputs.fail-on-no-targets }}" != "true" ]]; then args+=(--fail-on-no-targets=false); fi
+        if [[ "${{ inputs.all }}" == "true" ]]; then args+=(--all); fi
+        if [[ -n "${{ inputs.base }}" ]]; then
+          args+=(--base "${{ inputs.base }}")
+        elif [[ -n "${{ github.event.pull_request.base.sha }}" ]]; then
+          args+=(--base "${{ github.event.pull_request.base.sha }}")
+        fi
+        if [[ -n "${{ inputs.head }}" ]]; then args+=(--head "${{ inputs.head }}"); fi
+        "${{ steps.install.outputs.bin }}" "${args[@]}"

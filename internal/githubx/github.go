@@ -1,0 +1,269 @@
+package githubx
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+type Repo struct {
+	Owner string
+	Name  string
+}
+
+type PullRequest struct {
+	Owner   string
+	Repo    string
+	Number  int
+	Title   string
+	Body    string
+	BaseSHA string
+	HeadSHA string
+	BaseRef string
+	HeadRef string
+	Labels  []string
+	Author  string
+}
+
+func Token(explicit string) string {
+	for _, v := range []string{explicit, os.Getenv("GITHUB_TOKEN"), os.Getenv("INPUT_GITHUB_TOKEN"), os.Getenv("GH_TOKEN")} {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func ReadRepo() *Repo {
+	full := os.Getenv("GITHUB_REPOSITORY")
+	if full == "" || !strings.Contains(full, "/") {
+		return nil
+	}
+	parts := strings.SplitN(full, "/", 2)
+	if parts[0] == "" || parts[1] == "" {
+		return nil
+	}
+	return &Repo{Owner: parts[0], Name: parts[1]}
+}
+
+func ReadPullRequest() *PullRequest {
+	repo := ReadRepo()
+	eventPath := os.Getenv("GITHUB_EVENT_PATH")
+	if repo == nil || eventPath == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(eventPath)
+	if err != nil {
+		return nil
+	}
+	var payload struct {
+		PullRequest *struct {
+			Number int    `json:"number"`
+			Title  string `json:"title"`
+			Body   string `json:"body"`
+			User   *struct {
+				Login string `json:"login"`
+			} `json:"user"`
+			Base *struct {
+				SHA string `json:"sha"`
+				Ref string `json:"ref"`
+			} `json:"base"`
+			Head *struct {
+				SHA string `json:"sha"`
+				Ref string `json:"ref"`
+			} `json:"head"`
+			Labels []struct {
+				Name string `json:"name"`
+			} `json:"labels"`
+		} `json:"pull_request"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.PullRequest == nil {
+		return nil
+	}
+	pr := payload.PullRequest
+	out := &PullRequest{
+		Owner:  repo.Owner,
+		Repo:   repo.Name,
+		Number: pr.Number,
+		Title:  pr.Title,
+		Body:   pr.Body,
+	}
+	if pr.User != nil {
+		out.Author = pr.User.Login
+	}
+	if pr.Base != nil {
+		out.BaseSHA = pr.Base.SHA
+		out.BaseRef = pr.Base.Ref
+	}
+	if pr.Head != nil {
+		out.HeadSHA = pr.Head.SHA
+		out.HeadRef = pr.Head.Ref
+	}
+	for _, label := range pr.Labels {
+		if label.Name != "" {
+			out.Labels = append(out.Labels, label.Name)
+		}
+	}
+	return out
+}
+
+func Marker(id string) string {
+	return "<!-- ci-kit:" + id + " -->"
+}
+
+func WrapSticky(id, body string) string {
+	return Marker(id) + "\n" + strings.TrimSpace(body) + "\n"
+}
+
+type comment struct {
+	ID   int    `json:"id"`
+	Body string `json:"body"`
+}
+
+func UpsertStickyComment(token, owner, repo string, issue int, markerID, body string) (string, error) {
+	client := &http.Client{Timeout: 20 * time.Second}
+	marker := Marker(markerID)
+	listURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues/%d/comments?per_page=100", owner, repo, issue)
+	req, err := http.NewRequest(http.MethodGet, listURL, nil)
+	if err != nil {
+		return "", err
+	}
+	auth(req, token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("list comments: HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+	}
+	var comments []comment
+	if err := json.Unmarshal(raw, &comments); err != nil {
+		return "", err
+	}
+	payload, _ := json.Marshal(map[string]string{"body": body})
+	for _, c := range comments {
+		if strings.Contains(c.Body, marker) {
+			url := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues/comments/%d", owner, repo, c.ID)
+			if err := doJSON(client, http.MethodPatch, url, token, payload); err != nil {
+				return "", err
+			}
+			return "updated", nil
+		}
+	}
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues/%d/comments", owner, repo, issue)
+	if err := doJSON(client, http.MethodPost, url, token, payload); err != nil {
+		return "", err
+	}
+	return "posted", nil
+}
+
+func MaybeComment(markerID, body, token string) string {
+	token = Token(token)
+	pr := ReadPullRequest()
+	repo := ReadRepo()
+	if token == "" || pr == nil || repo == nil || pr.Number == 0 {
+		return "skipped"
+	}
+	status, err := UpsertStickyComment(token, repo.Owner, repo.Name, pr.Number, markerID, body)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return status
+}
+
+func Annotate(severity, file string, line int, message string) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		return
+	}
+	fmt.Fprintln(os.Stderr, FormatAnnotation(severity, file, line, message))
+}
+
+func WriteOutput(key, value string) {
+	path := os.Getenv("GITHUB_OUTPUT")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s=%s\n", key, value)
+}
+
+func FormatAnnotation(severity, file string, line int, message string) string {
+	kind := "error"
+	if severity == "warning" {
+		kind = "warning"
+	}
+	var b strings.Builder
+	b.WriteString("::")
+	b.WriteString(kind)
+	if file != "" {
+		b.WriteString(" file=")
+		b.WriteString(escapeProp(file))
+		if line > 0 {
+			b.WriteString(",line=")
+			b.WriteString(fmt.Sprintf("%d", line))
+		}
+	}
+	b.WriteString("::")
+	b.WriteString(escapeData(message))
+	return b.String()
+}
+
+func auth(req *http.Request, token string) {
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "ci-kit")
+}
+
+func doJSON(client *http.Client, method, url, token string, payload []byte) error {
+	req, err := http.NewRequest(method, url, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	auth(req, token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("%s %s: HTTP %d: %s", method, url, resp.StatusCode, truncate(string(raw), 300))
+	}
+	return nil
+}
+
+func escapeProp(s string) string {
+	s = strings.ReplaceAll(s, "%", "%25")
+	s = strings.ReplaceAll(s, "\r", "%0D")
+	s = strings.ReplaceAll(s, "\n", "%0A")
+	s = strings.ReplaceAll(s, ":", "%3A")
+	s = strings.ReplaceAll(s, ",", "%2C")
+	return s
+}
+
+func escapeData(s string) string {
+	s = strings.ReplaceAll(s, "%", "%25")
+	s = strings.ReplaceAll(s, "\r", "%0D")
+	s = strings.ReplaceAll(s, "\n", "%0A")
+	return s
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}

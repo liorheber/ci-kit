@@ -1,0 +1,40 @@
+name: ci-kit
+description: Stateless CI tools for visual diffs, Jev lint, and PR briefs.
+author: Lior Heber
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  command:
+    description: visual-diff, jev-lint, or pr-brief.
+    required: true
+  version:
+    description: ci-kit release tag to download. Empty builds from this repository.
+    required: false
+    default: ""
+  github-token:
+    description: Token used to post a sticky pull request comment.
+    required: false
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+      run: |
+        bin="$(bash "${GITHUB_ACTION_PATH}/scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Run ci-kit
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        cmd="${{ inputs.command }}"
+        args=("$cmd" --json --comment)
+        if [[ -n "${{ github.event.pull_request.base.sha }}" ]]; then
+          args+=(--base "${{ github.event.pull_request.base.sha }}")
+        fi
+        "${{ steps.install.outputs.bin }}" "${args[@]}"

@@ -1,0 +1,60 @@
+package prbrief
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/liorheber/ci-kit/internal/gitx"
+)
+
+func TestWhyHowAndBlastRadius(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "src/auth/session.go"), "package auth\nfunc Session() {}\n")
+	mustWrite(t, filepath.Join(root, "src/api/handler.go"), "package api\nimport \"example/src/auth\"\nfunc Handle() { auth.Session() }\n")
+	mustWrite(t, filepath.Join(root, "migrations/001.sql"), "alter table users add column x int;\n")
+
+	brief := Analyze(Input{
+		Title:   "fix: expire sessions",
+		Body:    "Fixes #42\n\nSessions were not expiring.",
+		Author:  "lior",
+		BaseRef: "main",
+		HeadRef: "fix-sessions",
+		Commits: []Commit{{SHA: "abc", Subject: "fix: expire sessions", Body: "Closes #42"}},
+		Files: []gitx.ChangedFile{
+			{Path: "src/auth/session.go", Status: gitx.StatusModified},
+			{Path: "migrations/001.sql", Status: gitx.StatusAdded},
+		},
+		Root: root,
+	})
+	if !strings.Contains(brief.Markdown, "Why this happened") || !strings.Contains(brief.Markdown, "How it's happening") {
+		t.Fatalf("missing headings:\n%s", brief.Markdown)
+	}
+	if brief.Classification != "bugfix" {
+		t.Fatalf("classification=%s", brief.Classification)
+	}
+	if len(brief.Issues) != 1 || brief.Issues[0] != 42 {
+		t.Fatalf("issues=%v", brief.Issues)
+	}
+	if brief.BlastRadius.ImporterCount < 1 {
+		t.Fatalf("expected importer of session.go, got %#v", brief.BlastRadius)
+	}
+	joined := strings.Join(brief.Risks, "\n")
+	if !strings.Contains(joined, "migration") && !strings.Contains(joined, "Schema") {
+		t.Fatalf("expected migration risk, got %v", brief.Risks)
+	}
+	if !strings.Contains(joined, "Auth") && !strings.Contains(joined, "security") {
+		t.Fatalf("expected auth risk, got %v", brief.Risks)
+	}
+}
+
+func mustWrite(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
