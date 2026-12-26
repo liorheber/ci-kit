@@ -6,12 +6,16 @@ import (
 	"strings"
 
 	"github.com/liorheber/ci-kit/internal/config"
+	"github.com/liorheber/ci-kit/internal/llm"
 )
 
 const (
-	ProviderTypeSafe = "typesafe"
-	ProviderVercel   = "vercel"
-	ProviderCustom   = "custom"
+	ProviderOpenAI    = "openai"
+	ProviderAnthropic = "anthropic"
+	WireStructured    = "structured"
+	ProviderTypeSafe  = "typesafe"
+	ProviderVercel    = "vercel"
+	ProviderCustom    = "custom"
 
 	WireSystemOne = "systemone"
 	WireEvaluate  = "evaluate"
@@ -51,18 +55,35 @@ func ResolveEndpoint(in ResolveInput) (Endpoint, error) {
 	}
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	switch provider {
-	case ProviderTypeSafe, ProviderVercel, ProviderCustom:
+	case ProviderTypeSafe, ProviderVercel, ProviderCustom, ProviderOpenAI, ProviderAnthropic:
 	default:
-		return Endpoint{}, fmt.Errorf("unknown provider %q; use typesafe, vercel, or custom", provider)
+		return Endpoint{}, fmt.Errorf("unknown provider %q; use typesafe, vercel, openai, anthropic, or custom", provider)
 	}
 
-	apiKeyEnv := firstNonEmpty(in.APIKeyEnv, in.Config.APIKeyEnv)
+	// Repository config must not select arbitrary secrets from the runner.
+	apiKeyEnv := strings.TrimSpace(in.APIKeyEnv)
 	apiKey := strings.TrimSpace(in.APIKey)
 	if apiKey == "" && apiKeyEnv != "" {
 		apiKey = strings.TrimSpace(os.Getenv(apiKeyEnv))
 	}
 	if apiKey == "" {
 		apiKey = keyForProvider(provider)
+	}
+
+	if provider == ProviderOpenAI || provider == ProviderAnthropic {
+		// Existing Jev environment overrides are not LLM credentials or endpoints.
+		if in.BaseURL != "" {
+			return Endpoint{}, fmt.Errorf("--base-url is not supported for %s", provider)
+		}
+		if in.ZeroDataRetention || in.Config.ZeroDataRetention || truthy(os.Getenv("CI_KIT_ZERO_DATA_RETENTION")) {
+			return Endpoint{}, fmt.Errorf("gateway zero data retention is not available for %s", provider)
+		}
+		defaults := map[string]string{ProviderOpenAI: llm.OpenAIModel, ProviderAnthropic: llm.AnthropicModel}
+		configured := in.Config.Model
+		if configured == DefaultTypeSafeModel || configured == DefaultVercelModel {
+			configured = ""
+		}
+		return Endpoint{Provider: provider, Wire: WireStructured, Model: firstNonEmpty(in.Model, os.Getenv("CI_KIT_MODEL"), configured, defaults[provider]), APIKey: apiKey, APIKeyEnv: apiKeyEnv, URL: llm.Endpoint(provider)}, nil
 	}
 
 	baseURL := firstNonEmpty(in.BaseURL, os.Getenv("JEV_BASE_URL"), os.Getenv("CI_KIT_BASE_URL"))
@@ -109,6 +130,10 @@ func detectProvider() string {
 
 func keyForProvider(provider string) string {
 	switch provider {
+	case ProviderOpenAI:
+		return strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+	case ProviderAnthropic:
+		return strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY"))
 	case ProviderVercel:
 		return firstNonEmpty(os.Getenv("AI_GATEWAY_API_KEY"), os.Getenv("JEV_API_KEY"))
 	case ProviderCustom:
