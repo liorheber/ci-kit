@@ -5,9 +5,12 @@ import (
 
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
+	"github.com/liorheber/ci-kit/internal/review"
 )
 
 type Options struct {
+	Review  review.Options
+	Repo    string
 	Cwd     string
 	Base    string
 	Head    string
@@ -19,16 +22,20 @@ type Options struct {
 }
 
 type Report struct {
-	OK      bool   `json:"ok"`
-	Command string `json:"command"`
-	Base    string `json:"base"`
-	Head    string `json:"head"`
-	Brief   Brief  `json:"brief"`
-	Comment string `json:"comment,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Analysis *review.Analysis `json:"analysis,omitempty"`
+	OK       bool             `json:"ok"`
+	Command  string           `json:"command"`
+	Base     string           `json:"base"`
+	Head     string           `json:"head"`
+	Brief    Brief            `json:"brief"`
+	Comment  string           `json:"comment,omitempty"`
+	Error    string           `json:"error,omitempty"`
 }
 
 func Run(opt Options) (Report, error) {
+	if err := opt.Review.Validate(); err != nil {
+		return Report{}, err
+	}
 	if opt.Cwd == "" {
 		opt.Cwd = "."
 	}
@@ -40,6 +47,10 @@ func Run(opt Options) (Report, error) {
 	}
 	report := Report{Command: "pr-brief", OK: true}
 
+	repo, err := repository(opt.Cwd, opt.Repo)
+	if err != nil {
+		return report, err
+	}
 	headSHA, err := gitx.ResolveSHA(opt.Cwd, opt.Head)
 	if err != nil {
 		return report, fmt.Errorf("resolve head %s: %w", opt.Head, err)
@@ -86,7 +97,11 @@ func Run(opt Options) (Report, error) {
 		title = commits[len(commits)-1].Subject
 	}
 
-	brief := Analyze(Input{
+	index, err := impact(opt.Cwd, headSHA, files)
+	if err != nil {
+		return report, err
+	}
+	brief := analyze(Input{
 		Title:   title,
 		Body:    body,
 		Labels:  labels,
@@ -96,11 +111,35 @@ func Run(opt Options) (Report, error) {
 		Commits: commits,
 		Files:   files,
 		Root:    opt.Cwd,
-	})
+	}, index)
+	if err := buildPlan(opt.Cwd, repo, baseSHA, headSHA, files, index, &brief); err != nil {
+		return report, err
+	}
+	if opt.Review.AI && len(brief.ReviewPlan) != 0 {
+		report.Analysis = review.Analyze(opt.Review, "pr-brief", modelEvidence(brief))
+	}
+	brief.Markdown = Render(brief) + report.Analysis.Render(true)
 	report.Brief = brief
 	if opt.Comment {
 		md := githubx.WrapSticky("pr-brief", brief.Markdown)
 		report.Comment = githubx.MaybeComment("pr-brief", md, opt.Token)
 	}
 	return report, nil
+}
+
+// Whitelist only facts needed to prioritize a review. Never serialize Brief,
+// which also contains user text, commit bodies and generated links.
+func modelEvidence(b Brief) any {
+	var focus []map[string]any
+	for _, item := range b.ReviewPlan[:min(10, len(b.ReviewPlan))] {
+		facts := map[string]any{
+			"kind": item.Reason, "line": item.Line, "side": item.Side, "status": item.Status,
+			"test_status": item.TestStatus, "tests": len(item.Tests), "callers": len(item.Callers),
+		}
+		if len(item.Path) <= 180 && safePath.MatchString(item.Path) && !review.Sensitive(item.Path) {
+			facts["path"] = item.Path
+		}
+		focus = append(focus, facts)
+	}
+	return map[string]any{"files": b.BlastRadius.FileCount, "scan_limited": b.ScanLimited, "test_gaps": b.TestGaps, "focus": focus}
 }

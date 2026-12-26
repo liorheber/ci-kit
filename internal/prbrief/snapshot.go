@@ -1,0 +1,215 @@
+package prbrief
+
+import (
+	"bytes"
+	"fmt"
+	"go/parser"
+	"go/token"
+	"os/exec"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/liorheber/ci-kit/internal/gitx"
+	"github.com/liorheber/ci-kit/internal/imports"
+)
+
+// Use the selected commit, even with a dirty worktree or a detached CI merge.
+// Only regular blobs are read. Feeding object IDs to cat-file avoids interpreting
+// paths as options or rev expressions and costs one process for the whole tree.
+func scanHead(cwd, head string, visit func(string, string)) (limited bool, err error) {
+	tree, err := gitx.Run(cwd, "ls-tree", "-rzl", "--full-tree", head)
+	if err != nil {
+		return false, err
+	}
+	var ids strings.Builder
+	var paths []string
+	budget := 32 << 20
+	for _, record := range strings.Split(tree, "\x00") {
+		meta, name, ok := strings.Cut(record, "\t")
+		if !ok || !imports.IsCodeFile(name) || ignored(name) {
+			continue
+		}
+		fields := strings.Fields(meta)
+		if len(fields) != 4 || !strings.HasPrefix(fields[0], "100") {
+			continue
+		}
+		size, err := strconv.Atoi(fields[3])
+		if err != nil || size > 512<<10 || size > budget {
+			limited = true
+			continue
+		}
+		budget -= size
+		ids.WriteString(fields[2] + "\n")
+		paths = append(paths, name)
+	}
+	if len(paths) == 0 {
+		return limited, nil
+	}
+	cmd := exec.Command("git", "cat-file", "--batch=%(objectsize)")
+	cmd.Dir, cmd.Stdin = cwd, strings.NewReader(ids.String())
+	data, err := cmd.Output()
+	if err != nil {
+		return false, fmt.Errorf("read head blobs: %w", err)
+	}
+	for _, name := range paths {
+		header, rest, ok := bytes.Cut(data, []byte("\n"))
+		size, err := strconv.Atoi(string(header))
+		if !ok || err != nil || size < 0 || size >= len(rest) {
+			return false, fmt.Errorf("invalid git blob for %q", name)
+		}
+		visit(name, string(rest[:size]))
+		data = rest[size+1:]
+	}
+	return limited, nil
+}
+
+func ignored(name string) bool {
+	for _, dir := range strings.Split(path.Dir(name), "/") {
+		switch dir {
+		case "node_modules", "vendor", "dist":
+			return true
+		}
+	}
+	return false
+}
+
+type Reference struct {
+	Assertion string          `json:"assertion,omitempty"`
+	Path      string          `json:"path"`
+	Line      int             `json:"line,omitempty"`
+	URL       string          `json:"url,omitempty"`
+	Kind      string          `json:"kind"`
+	Status    gitx.FileStatus `json:"status"`
+}
+
+// Separate broad, legacy importer guesses (including symbol matches) from
+// the narrower direct references used to recommend a review order.
+type impactIndex struct {
+	changed   map[string]gitx.FileStatus
+	modules   map[string][]string
+	packages  map[string][]string
+	refs      map[string][]Reference
+	importers []string
+	limited   bool
+}
+
+func stem(name string) string { return strings.TrimSuffix(name, path.Ext(name)) }
+
+func impact(cwd, head string, files []gitx.ChangedFile) (*impactIndex, error) {
+	i := &impactIndex{
+		changed: map[string]gitx.FileStatus{}, modules: map[string][]string{}, packages: map[string][]string{},
+		refs: map[string][]Reference{}, importers: []string{},
+	}
+	changed := map[string]struct{}{}
+	for _, f := range files {
+		changed[f.Path] = struct{}{}
+		i.changed[f.Path] = f.Status
+		if !imports.IsCodeFile(f.Path) || isTest(f.Path) {
+			continue
+		}
+		i.modules[stem(f.Path)] = append(i.modules[stem(f.Path)], f.Path)
+		if path.Ext(f.Path) == ".go" {
+			dir := path.Dir(f.Path)
+			i.packages[dir] = append(i.packages[dir], f.Path)
+		} else if path.Base(stem(f.Path)) == "index" {
+			dir := path.Dir(f.Path)
+			i.modules[dir] = append(i.modules[dir], f.Path)
+		}
+	}
+	if len(changed) == 0 {
+		return i, nil
+	}
+	idx := newImporterIndex(changed)
+	limited, err := scanHead(cwd, head, func(name, src string) {
+		refs := extractRefs(name, src)
+		if _, ok := changed[name]; !ok && idx.matchesRefs(name, refs, src) {
+			i.importers = append(i.importers, name)
+		}
+		var examples map[string]assertion
+		if isTest(name) && path.Ext(name) != ".go" {
+			examples = assertions(src)
+		}
+		i.record(name, refs, examples)
+	})
+	i.limited = i.limited || limited
+	for _, f := range files {
+		if isTest(f.Path) && f.Status == gitx.StatusDeleted {
+			i.record(f.Path, nil, nil)
+		}
+	}
+	sort.Strings(i.importers)
+	return i, err
+}
+
+func extractRefs(name, src string) []imports.Ref {
+	if path.Ext(name) != ".go" {
+		return imports.Extract(name, src)
+	}
+	// Go import blocks can contain blank lines and aliases. Use physical lines
+	// even when the source contains a //line directive.
+	fset := token.NewFileSet()
+	file, _ := parser.ParseFile(fset, name, src, parser.ImportsOnly)
+	var refs []imports.Ref
+	if file != nil {
+		for _, imp := range file.Imports {
+			if spec, err := strconv.Unquote(imp.Path.Value); err == nil {
+				refs = append(refs, imports.Ref{Specifier: spec, Line: fset.PositionFor(imp.Pos(), false).Line, Kind: "import"})
+			}
+		}
+	}
+	return refs
+}
+
+func (i *impactIndex) record(name string, refs []imports.Ref, examples map[string]assertion) {
+	status := i.changed[name]
+	if status == "" {
+		status = "unchanged"
+	}
+	seen := map[string]bool{}
+	add := func(targets []string, kind string, line int, example assertion) {
+		if example.line > 0 {
+			line = example.line
+		}
+		for _, target := range targets {
+			if seen[target] || target == name {
+				continue
+			}
+			seen[target] = true
+			if len(i.refs[target]) >= 200 {
+				i.limited = true
+				continue
+			}
+			i.refs[target] = append(i.refs[target], Reference{Path: name, Line: line, Kind: kind, Status: status, Assertion: example.text})
+		}
+	}
+	for _, ref := range refs {
+		if path.Ext(name) == ".go" {
+			spec := ref.Specifier
+			for spec != "" {
+				if targets := i.packages[spec]; len(targets) > 0 {
+					add(targets, "package", ref.Line, assertion{})
+					break
+				}
+				_, spec, _ = strings.Cut(spec, "/")
+			}
+		} else if strings.HasPrefix(ref.Specifier, ".") {
+			target := imports.Resolve(name, ref.Specifier)
+			if imports.IsCodeFile(target) {
+				target = stem(target)
+			}
+			add(i.modules[target], "import", ref.Line, examples[ref.Specifier])
+		}
+	}
+	if isTest(name) {
+		base := stem(name)
+		for _, suffix := range []string{"_test", ".spec", ".test"} {
+			base = strings.TrimSuffix(base, suffix)
+		}
+		if path.Base(path.Dir(base)) == "__tests__" {
+			base = path.Join(path.Dir(path.Dir(base)), path.Base(base))
+		}
+		add(i.modules[base], "paired", 0, assertion{})
+	}
+}
