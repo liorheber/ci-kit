@@ -26,3 +26,24 @@ func TestHelpExits0(t *testing.T) {
 		t.Fatalf("code=%d", code)
 	}
 }
+
+func TestInvalidWeightedConfigExits2(t *testing.T) {
+	dir := t.TempDir()
+	initGitRepo(t, dir)
+	write(t, dir, "a.go", "package a\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	write(t, dir, ".ci-kit.yml", `
+version: 1
+jev_rules:
+  - id: bad
+    questions:
+      - question: ""
+        weight: 1
+`)
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"jev-lint", "--cwd", dir, "--base", "HEAD", "--json"}, &stdout, &stderr)
+	if code != exitcode.Error {
+		t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr.String(), stdout.String())
+	}
+}

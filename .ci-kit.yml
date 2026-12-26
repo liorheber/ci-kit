@@ -1,22 +1,53 @@
 version: 1
+
+# Dogfood presets for this Go CLI, plus repo-specific guards.
+presets:
+  - go
+  - security
+  - ci-workflows
+
+disable:
+  # Command packages may terminate on invalid flags; keep the library panic rule off for cmd/.
+  - go-panic-library
+
 forbidden:
-  - id: no-moment
-    pattern: "from ['\"]moment['\"]"
-    message: Use a maintained date library instead of moment.
-    paths: ["**/*.{ts,tsx,js,jsx}"]
+  - id: no-cook-dir
+    pattern: "."
+    message: Do not commit a cook/ working folder.
+    paths: ["cook/**"]
+  - id: no-ioutil
+    pattern: '"io/ioutil"'
+    message: io/ioutil is deprecated; use io or os.
+    paths: ["**/*.go"]
+
 layers:
-  - name: actions
-    paths: ["actions/**"]
-    cannot_import: ["apps/**"]
-    message: Actions must stay self-contained and must not import app code.
+  - name: internal
+    paths: ["internal/**"]
+    cannot_import: ["cmd/**"]
+    message: internal packages must not import cmd.
+
 pairs:
   - id: action-docs
-    when_changed: ["actions/*/action.yml"]
+    when_changed: ["actions/*/action.yml", "action.yml"]
     require_changed: ["actions/*/README.md", "README.md"]
     message: Action metadata changes should include a README update.
     severity: warning
+  - id: cli-docs
+    when_changed: ["cmd/**", "internal/cli/**"]
+    require_changed: ["README.md", "docs/**", "skills/**"]
+    message: CLI changes should include a README, docs, or skill update.
+    severity: warning
+
+limits:
+  - id: max-file-lines
+    max_lines: 900
+    paths: ["**/*.go"]
+    severity: warning
+    message: Changed Go file exceeds the line-count guard.
+
+# Optional Jev rules. They run when TYPESAFE_API_KEY, JEV_API_KEY, or AI_GATEWAY_API_KEY is set
+# and skip cleanly on fork PRs where those secrets are unavailable.
 jev:
-  model: jev-latest
   rules:
     - id: swallowed-errors
       type: noul
@@ -24,3 +55,12 @@ jev:
       message: This change appears to swallow errors silently.
       fail_threshold: 0.85
       warn_threshold: 0.65
+    - id: missing-tests-for-behavior
+      description: Flag behavior changes that land without tests
+      fail_threshold: 0.80
+      warn_threshold: 0.55
+      questions:
+        - question: Does this diff change runtime behavior of ci-kit commands or lint evaluation?
+          weight: 0.55
+        - question: Does this PR lack a unit or httptest covering the changed behavior?
+          weight: 0.45

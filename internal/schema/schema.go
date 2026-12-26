@@ -64,7 +64,11 @@ func All() map[string]CommandSchema {
 				{Name: "errors", Type: "integer", Doc: "error finding count"},
 				{Name: "warnings", Type: "integer", Doc: "warning finding count"},
 				{Name: "jev_skipped", Type: "boolean", Doc: "true when System One rules were skipped"},
-				{Name: "jev_requests", Type: "integer", Doc: "number of POST /v1/systemone calls"},
+				{Name: "jev_requests", Type: "integer", Doc: "number of POST /v1/systemone or POST /v1/evaluate calls"},
+				{Name: "jev_provider", Type: "string", Doc: "typesafe, vercel, or custom"},
+				{Name: "jev_wire", Type: "string", Doc: "systemone or evaluate"},
+				{Name: "jev_model", Type: "string", Doc: "decision model id that answered"},
+				{Name: "jev_results", Type: "object[]", Doc: "per-rule composite score plus question, weight, probability, invert, and value"},
 			},
 		},
 		"pr-brief": {
@@ -89,6 +93,8 @@ func All() map[string]CommandSchema {
 				{Name: "ok", Type: "boolean", Doc: "true when scaffolding finished"},
 				{Name: "wrote", Type: "string[]", Doc: "files created"},
 				{Name: "skipped", Type: "string[]", Doc: "files left in place"},
+				{Name: "presets", Type: "string[]", Doc: "presets selected from the repository layout"},
+				{Name: "detected", Type: "string[]", Doc: "stack signals that selected those presets"},
 			},
 		},
 		"version": {

@@ -2,8 +2,8 @@
 
 Pull request linter with two layers:
 
-1. **Deterministic rules** run first, at zero model cost. They check only changed files and lines for forbidden patterns, layer boundaries, deprecated tokens, paired-file requirements, and file-size guards.
-2. **Jev / System One rules** run only when an API key is configured. The command sends the pull request diff once as shared `state` and asks a batch of typed `noul`, `choice`, or `score` questions in one `POST /v1/systemone` call.
+1. **Deterministic rules** run first, at zero model cost. They check only changed files and lines for forbidden patterns, layer boundaries, deprecated tokens, paired-file requirements, and file-size guards. Built-in presets (`go`, `typescript`, `security`, `migrations`, `ci-workflows`) load from `presets:` in `.ci-kit.yml`.
+2. **Jev / decision-model rules** run only when an API key is configured. The command sends the pull request diff once as shared `state` and asks a batch of typed questions in one `POST /v1/systemone` or `POST /v1/evaluate` call.
 
 If no key is set, deterministic rules still run and Jev is skipped.
 
@@ -28,10 +28,12 @@ jobs:
       - uses: liorheber/ci-kit/actions/jev-lint@v0.2.0
         with:
           github-token: ${{ github.token }}
-          api-key: ${{ secrets.JEV_API_KEY }}
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
 ```
 
-`api-key` is optional. You can also set `JEV_API_KEY`. Point `base-url` at any `/v1/systemone`-compatible endpoint. The default model is `jev-latest`.
+`api-key` is optional. Direct TypeSafe uses `TYPESAFE_API_KEY` or `JEV_API_KEY`. Vercel AI Gateway uses `AI_GATEWAY_API_KEY` and `POST /v1/evaluate` unless `base-url` points at `/typesafe`. The default TypeSafe model is `jev-latest`. The default Gateway model is `typesafe-ai/jev-1.16.0`.
 
 ## Config
 
@@ -39,28 +41,13 @@ Create `.ci-kit.yml` with `ci-kit init`, or keep `.github/jev-lint.yml`:
 
 ```yaml
 version: 1
+presets: [go, security]
 forbidden:
   - id: no-moment
     pattern: "from ['\"]moment['\"]"
     message: Use a maintained date library instead of moment.
     paths: ["src/**"]
-layers:
-  - name: ui
-    paths: ["src/ui/**"]
-    cannot_import: ["src/db/**"]
-    message: UI modules cannot import the database layer.
-pairs:
-  - id: schema-docs
-    when_changed: ["**/schema.sql", "**/openapi.yaml"]
-    require_changed: ["docs/**", "**/*.md"]
-    message: Schema or API changes require a docs update.
-limits:
-  - id: max-file-lines
-    max_lines: 800
-    paths: ["**/*.go"]
-    severity: warning
 jev:
-  model: jev-latest
   rules:
     - id: swallowed-errors
       type: noul
@@ -68,4 +55,16 @@ jev:
       message: This change appears to swallow errors silently.
       fail_threshold: 0.85
       warn_threshold: 0.65
+jev_rules:
+  - id: risky-migration
+    description: Flag unsafe schema changes without a safe rollout path
+    fail_threshold: 0.75
+    warn_threshold: 0.50
+    questions:
+      - question: "Does this diff alter or drop an existing database column or table?"
+        weight: 0.50
+      - question: "Does this change lack a safe default or backfill for existing rows?"
+        weight: 0.35
+      - question: "Is a rollback plan or migration test missing from this PR?"
+        weight: 0.15
 ```

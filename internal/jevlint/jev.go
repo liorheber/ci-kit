@@ -16,8 +16,8 @@ import (
 
 const (
 	MaxQuestionsPerRequest = 64
-	DefaultBaseURL         = "https://api.typesafe.ai"
-	DefaultModel           = "jev-latest"
+	DefaultBaseURL         = DefaultTypeSafeURL
+	DefaultModel           = DefaultTypeSafeModel
 	maxStateChars          = 80000
 )
 
@@ -28,14 +28,25 @@ type Question struct {
 }
 
 type Request struct {
-	Model     string              `json:"model"`
-	State     PullRequestState    `json:"state"`
-	Questions map[string]Question `json:"questions"`
+	Model           string              `json:"model"`
+	State           PullRequestState    `json:"state"`
+	Questions       map[string]Question `json:"questions"`
+	ProviderOptions *providerOptions    `json:"providerOptions,omitempty"`
+}
+
+type providerOptions struct {
+	Gateway gatewayOptions `json:"gateway"`
+}
+
+type gatewayOptions struct {
+	ZeroDataRetention bool `json:"zeroDataRetention"`
 }
 
 type Answer struct {
 	Type          string             `json:"type"`
 	Noul          *float64           `json:"noul,omitempty"`
+	Probability   *float64           `json:"probability,omitempty"`
+	Boolean       *bool              `json:"boolean,omitempty"`
 	Choice        string             `json:"choice,omitempty"`
 	Score         *float64           `json:"score,omitempty"`
 	Confidence    *float64           `json:"confidence,omitempty"`
@@ -61,15 +72,42 @@ type PullRequestState struct {
 	Truncated bool `json:"truncated"`
 }
 
+type QuestionScore struct {
+	Key         string  `json:"key"`
+	Question    string  `json:"question"`
+	Weight      float64 `json:"weight"`
+	Probability float64 `json:"probability"`
+	Invert      bool    `json:"invert,omitempty"`
+	Value       float64 `json:"value"`
+}
+
+type RuleEval struct {
+	RuleID    string          `json:"rule_id"`
+	Score     float64         `json:"score"`
+	Severity  string          `json:"severity,omitempty"`
+	Questions []QuestionScore `json:"questions,omitempty"`
+}
+
 type EvalResult struct {
-	Findings []Finding `json:"findings"`
-	Skipped  bool      `json:"skipped"`
-	Requests int       `json:"requests"`
-	Model    string    `json:"model,omitempty"`
+	Findings []Finding  `json:"findings"`
+	Results  []RuleEval `json:"results,omitempty"`
+	Skipped  bool       `json:"skipped"`
+	Requests int        `json:"requests"`
+	Model    string     `json:"model,omitempty"`
+	Provider string     `json:"provider,omitempty"`
+	Wire     string     `json:"wire,omitempty"`
 }
 
 type HTTPDoer interface {
 	Do(req *http.Request) (*http.Response, error)
+}
+
+type pendingQuestion struct {
+	Key      string
+	Rule     config.JevRule
+	Index    int
+	Question config.JevQuestion
+	Single   bool
 }
 
 func SystemOneURL(baseURL string) string {
@@ -79,6 +117,9 @@ func SystemOneURL(baseURL string) string {
 	}
 	if strings.HasSuffix(trimmed, "/v1") {
 		return trimmed + "/systemone"
+	}
+	if strings.HasSuffix(trimmed, "/typesafe") {
+		return trimmed + "/v1/systemone"
 	}
 	return trimmed + "/v1/systemone"
 }
@@ -129,39 +170,44 @@ func BuildState(files []gitx.ChangedFile, diffs []diffparse.FileDiff) PullReques
 }
 
 func Evaluate(cfg config.JevConfig, state PullRequestState, apiKey, baseURL, model string, client HTTPDoer) (EvalResult, error) {
-	apiKey = strings.TrimSpace(apiKey)
+	ep, err := ResolveEndpoint(ResolveInput{
+		APIKey:  apiKey,
+		BaseURL: baseURL,
+		Model:   model,
+		Config:  cfg,
+	})
+	if err != nil {
+		return EvalResult{}, err
+	}
+	return EvaluateEndpoint(cfg, state, ep, client)
+}
+
+func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint, client HTTPDoer) (EvalResult, error) {
+	apiKey := strings.TrimSpace(ep.APIKey)
 	if apiKey == "" || len(cfg.Rules) == 0 {
-		return EvalResult{Skipped: true}, nil
+		return EvalResult{Skipped: true, Provider: ep.Provider, Wire: ep.Wire}, nil
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	if baseURL == "" {
-		baseURL = cfg.BaseURL
-	}
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
-	}
-	if model == "" {
-		model = cfg.Model
-	}
-	if model == "" {
-		model = DefaultModel
-	}
-	url := SystemOneURL(baseURL)
-	var findings []Finding
+	pending := flattenQuestions(cfg.Rules, ep.Wire)
+	answers := map[string]Answer{}
 	requests := 0
 	answeredModel := ""
-	for _, chunk := range chunkRules(cfg.Rules, MaxQuestionsPerRequest) {
+	for _, chunk := range chunkPending(pending, MaxQuestionsPerRequest) {
 		questions := map[string]Question{}
-		for _, rule := range chunk {
-			questions[rule.ID] = toQuestion(rule)
+		for _, item := range chunk {
+			questions[item.Key] = toWireQuestion(item, ep.Wire)
 		}
-		body, err := json.Marshal(Request{Model: model, State: state, Questions: questions})
+		payload := Request{Model: ep.Model, State: state, Questions: questions}
+		if ep.ZeroDataRetention {
+			payload.ProviderOptions = &providerOptions{Gateway: gatewayOptions{ZeroDataRetention: true}}
+		}
+		body, err := json.Marshal(payload)
 		if err != nil {
 			return EvalResult{}, err
 		}
-		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+		req, err := http.NewRequest(http.MethodPost, ep.URL, bytes.NewReader(body))
 		if err != nil {
 			return EvalResult{}, err
 		}
@@ -177,22 +223,122 @@ func Evaluate(cfg config.JevConfig, state PullRequestState, apiKey, baseURL, mod
 		if resp.StatusCode >= 300 {
 			return EvalResult{}, fmt.Errorf("Jev request failed (%d): %s", resp.StatusCode, truncate(string(raw), 400))
 		}
-		var payload Response
-		if err := json.Unmarshal(raw, &payload); err != nil {
+		var decoded Response
+		if err := json.Unmarshal(raw, &decoded); err != nil {
 			return EvalResult{}, fmt.Errorf("Jev response: %w", err)
 		}
-		if payload.Answers == nil {
+		if decoded.Answers == nil {
 			return EvalResult{}, fmt.Errorf("Jev response did not include an answers object")
 		}
-		answeredModel = payload.Model
-		findings = append(findings, findingsFromAnswers(chunk, payload.Answers)...)
+		answeredModel = decoded.Model
+		for key, answer := range decoded.Answers {
+			answers[key] = normalizeAnswer(answer)
+		}
 	}
-	return EvalResult{Findings: findings, Requests: requests, Model: answeredModel}, nil
+	findings, results := scoreRules(cfg.Rules, pending, answers)
+	return EvalResult{
+		Findings: findings,
+		Results:  results,
+		Requests: requests,
+		Model:    answeredModel,
+		Provider: ep.Provider,
+		Wire:     ep.Wire,
+	}, nil
 }
 
-func toQuestion(rule config.JevRule) Question {
-	q := Question{Type: rule.Type, Instructions: rule.Instructions, Criteria: rule.Criteria}
-	return q
+func flattenQuestions(rules []config.JevRule, wire string) []pendingQuestion {
+	_ = wire
+	var out []pendingQuestion
+	for _, rule := range rules {
+		if rule.MultiQuestion() {
+			for i, q := range rule.Questions {
+				out = append(out, pendingQuestion{
+					Key:      fmt.Sprintf("%s__q%d", rule.ID, i),
+					Rule:     rule,
+					Index:    i,
+					Question: q,
+				})
+			}
+			continue
+		}
+		out = append(out, pendingQuestion{
+			Key:    rule.ID,
+			Rule:   rule,
+			Index:  0,
+			Single: true,
+			Question: config.JevQuestion{
+				Question: rule.Instructions,
+				Weight:   1,
+			},
+		})
+	}
+	return out
+}
+
+func toWireQuestion(item pendingQuestion, wire string) Question {
+	rule := item.Rule
+	qType := rule.Type
+	if item.Single {
+		if qType == "" {
+			qType = "noul"
+		}
+	} else {
+		qType = "noul"
+	}
+	if wire == WireEvaluate {
+		switch qType {
+		case "noul", "boolean":
+			qType = "boolean"
+		}
+	}
+	instructions := item.Question.Question
+	if item.Single {
+		instructions = rule.Instructions
+	}
+	return Question{Type: qType, Instructions: instructions, Criteria: rule.Criteria}
+}
+
+func normalizeAnswer(answer Answer) Answer {
+	if answer.Noul == nil && answer.Probability != nil {
+		answer.Noul = answer.Probability
+	}
+	if answer.Noul == nil && answer.Boolean != nil {
+		v := 0.0
+		if *answer.Boolean {
+			v = 1
+		}
+		answer.Noul = &v
+	}
+	if answer.Confidence == nil && answer.Choice != "" && len(answer.Probabilities) > 0 {
+		if p, ok := answer.Probabilities[answer.Choice]; ok {
+			answer.Confidence = &p
+		}
+	}
+	if answer.Confidence == nil && answer.Score != nil && len(answer.Probabilities) > 0 {
+		maxP := 0.0
+		for _, p := range answer.Probabilities {
+			if p > maxP {
+				maxP = p
+			}
+		}
+		answer.Confidence = &maxP
+	}
+	if answer.Type == "boolean" {
+		answer.Type = "noul"
+	}
+	return answer
+}
+
+func chunkPending(items []pendingQuestion, size int) [][]pendingQuestion {
+	var chunks [][]pendingQuestion
+	for i := 0; i < len(items); i += size {
+		end := i + size
+		if end > len(items) {
+			end = len(items)
+		}
+		chunks = append(chunks, items[i:end])
+	}
+	return chunks
 }
 
 func chunkRules(rules []config.JevRule, size int) [][]config.JevRule {
@@ -217,6 +363,106 @@ func gate(value, fail, warn float64) string {
 	return ""
 }
 
+func scoreRules(rules []config.JevRule, pending []pendingQuestion, answers map[string]Answer) ([]Finding, []RuleEval) {
+	byRule := map[string][]pendingQuestion{}
+	for _, item := range pending {
+		byRule[item.Rule.ID] = append(byRule[item.Rule.ID], item)
+	}
+	var findings []Finding
+	var results []RuleEval
+	for _, rule := range rules {
+		items := byRule[rule.ID]
+		if rule.MultiQuestion() {
+			eval, finding := scoreWeighted(rule, items, answers)
+			results = append(results, eval)
+			if finding != nil {
+				findings = append(findings, *finding)
+			}
+			continue
+		}
+		singleFindings := findingsFromAnswers([]config.JevRule{rule}, answers)
+		findings = append(findings, singleFindings...)
+		if answer, ok := answers[rule.ID]; ok {
+			eval := RuleEval{RuleID: rule.ID}
+			if p, ok := probabilityOf(answer); ok {
+				eval.Score = p
+				eval.Questions = []QuestionScore{{
+					Key: rule.ID, Question: rule.Instructions, Weight: 1, Probability: p, Value: p,
+				}}
+			}
+			if len(singleFindings) > 0 {
+				eval.Severity = singleFindings[0].Severity
+			}
+			results = append(results, eval)
+		}
+	}
+	return findings, results
+}
+
+func scoreWeighted(rule config.JevRule, items []pendingQuestion, answers map[string]Answer) (RuleEval, *Finding) {
+	eval := RuleEval{RuleID: rule.ID}
+	var weightSum, weighted float64
+	for _, item := range items {
+		answer, ok := answers[item.Key]
+		if !ok {
+			finding := Finding{RuleID: rule.ID, Severity: "error", Message: "Jev returned no answer for " + item.Key}
+			eval.Severity = "error"
+			return eval, &finding
+		}
+		prob, ok := probabilityOf(answer)
+		if !ok {
+			finding := Finding{RuleID: rule.ID, Severity: "error", Message: "Jev answer for " + item.Key + " was not a noul/boolean probability"}
+			eval.Severity = "error"
+			return eval, &finding
+		}
+		value := prob
+		if item.Question.Invert {
+			value = 1 - prob
+		}
+		weight := item.Question.Weight
+		if weight <= 0 {
+			weight = 1
+		}
+		eval.Questions = append(eval.Questions, QuestionScore{
+			Key:         item.Key,
+			Question:    item.Question.Question,
+			Weight:      weight,
+			Probability: prob,
+			Invert:      item.Question.Invert,
+			Value:       value,
+		})
+		weightSum += weight
+		weighted += weight * value
+	}
+	if weightSum == 0 {
+		finding := Finding{RuleID: rule.ID, Severity: "error", Message: "weighted rule " + rule.ID + " has no positive weights"}
+		eval.Severity = "error"
+		return eval, &finding
+	}
+	eval.Score = weighted / weightSum
+	sev := gate(eval.Score, rule.FailThreshold, rule.WarnThreshold)
+	eval.Severity = sev
+	if sev == "" {
+		return eval, nil
+	}
+	finding := Finding{
+		RuleID:   rule.ID,
+		Severity: sev,
+		Message:  fmt.Sprintf("%s (score %.3f)", rule.Message, eval.Score),
+	}
+	return eval, &finding
+}
+
+func probabilityOf(answer Answer) (float64, bool) {
+	if answer.Noul != nil {
+		return *answer.Noul, true
+	}
+	if answer.Probability != nil {
+		return *answer.Probability, true
+	}
+	return 0, false
+}
+
 func findingsFromAnswers(rules []config.JevRule, answers map[string]Answer) []Finding {
 	var findings []Finding
 	for _, rule := range rules {
@@ -225,9 +471,10 @@ func findingsFromAnswers(rules []config.JevRule, answers map[string]Answer) []Fi
 			findings = append(findings, Finding{RuleID: rule.ID, Severity: "error", Message: "Jev returned no answer for " + rule.ID})
 			continue
 		}
+		answer = normalizeAnswer(answer)
 		switch rule.Type {
-		case "noul":
-			if (answer.Type != "" && answer.Type != "noul") || answer.Noul == nil {
+		case "noul", "boolean", "":
+			if (answer.Type != "" && answer.Type != "noul" && answer.Type != "boolean") || answer.Noul == nil {
 				findings = append(findings, Finding{RuleID: rule.ID, Severity: "error", Message: "Jev answer for " + rule.ID + " was not a noul"})
 				continue
 			}

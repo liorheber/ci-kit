@@ -3,6 +3,7 @@ package initcmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/liorheber/ci-kit/internal/config"
 )
@@ -13,11 +14,13 @@ type Options struct {
 }
 
 type Result struct {
-	OK      bool     `json:"ok"`
-	Command string   `json:"command"`
-	Wrote   []string `json:"wrote"`
-	Skipped []string `json:"skipped"`
-	Error   string   `json:"error,omitempty"`
+	OK       bool     `json:"ok"`
+	Command  string   `json:"command"`
+	Wrote    []string `json:"wrote"`
+	Skipped  []string `json:"skipped"`
+	Presets  []string `json:"presets,omitempty"`
+	Detected []string `json:"detected,omitempty"`
+	Error    string   `json:"error,omitempty"`
 }
 
 const workflowYAML = `name: ci-kit
@@ -39,7 +42,10 @@ jobs:
       - uses: liorheber/ci-kit/actions/jev-lint@v0.2.0
         with:
           github-token: ${{ github.token }}
-          api-key: ${{ secrets.JEV_API_KEY }}
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
+          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
 
   pr-brief:
     runs-on: ubuntu-latest
@@ -52,16 +58,96 @@ jobs:
           github-token: ${{ github.token }}
 `
 
+func Detect(cwd string) (presets []string, detected []string) {
+	has := func(rel string) bool {
+		_, err := os.Stat(filepath.Join(cwd, rel))
+		return err == nil
+	}
+	add := func(preset, reason string) {
+		for _, existing := range presets {
+			if existing == preset {
+				detected = append(detected, reason)
+				return
+			}
+		}
+		presets = append(presets, preset)
+		detected = append(detected, reason)
+	}
+
+	if has("go.mod") {
+		add("go", "go.mod")
+	}
+	if has("package.json") {
+		add("typescript", "package.json")
+	}
+	if hasMigrations(cwd) {
+		add("migrations", "SQL or migration files")
+	}
+	if has(".github/workflows") {
+		add("ci-workflows", ".github/workflows")
+	}
+	if hasStorybook(cwd) {
+		detected = append(detected, "Storybook config")
+	}
+	add("security", "baseline security preset")
+	return presets, detected
+}
+
+func hasMigrations(cwd string) bool {
+	candidates := []string{"migrations", "migrate", "db/migrations", "db/migrate", "sql"}
+	for _, rel := range candidates {
+		if info, err := os.Stat(filepath.Join(cwd, rel)); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	found := false
+	_ = filepath.Walk(cwd, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info == nil {
+			return nil
+		}
+		if info.IsDir() {
+			base := info.Name()
+			if base == ".git" || base == "node_modules" || base == "vendor" || base == "dist" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(strings.ToLower(info.Name()), ".sql") {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+func hasStorybook(cwd string) bool {
+	candidates := []string{
+		".storybook",
+		"storybook",
+		".storybook/main.ts",
+		".storybook/main.js",
+		"storybook/main.ts",
+	}
+	for _, rel := range candidates {
+		if _, err := os.Stat(filepath.Join(cwd, rel)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func Run(opt Options) (Result, error) {
 	if opt.Cwd == "" {
 		opt.Cwd = "."
 	}
-	result := Result{OK: true, Command: "init", Wrote: []string{}, Skipped: []string{}}
+	presets, detected := Detect(opt.Cwd)
+	result := Result{OK: true, Command: "init", Wrote: []string{}, Skipped: []string{}, Presets: presets, Detected: detected}
 	files := []struct {
 		path    string
 		content string
 	}{
-		{".ci-kit.yml", config.DefaultYAML()},
+		{".ci-kit.yml", config.ScaffoldYAML(presets)},
 		{filepath.Join(".github", "workflows", "ci-kit.yml"), workflowYAML},
 	}
 	for _, file := range files {
@@ -86,6 +172,9 @@ func Run(opt Options) (Result, error) {
 
 func Human(result Result) string {
 	out := "ci-kit init\n"
+	if len(result.Presets) > 0 {
+		out += "  presets " + strings.Join(result.Presets, ", ") + "\n"
+	}
 	for _, p := range result.Wrote {
 		out += "  wrote " + p + "\n"
 	}

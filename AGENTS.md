@@ -36,6 +36,10 @@ ci-kit visual-diff --json --base origin/main --base-dir storybook-base --head-di
 
 ## Config
 
-`ci-kit init` writes `.ci-kit.yml`. `jev-lint` also reads `.github/jev-lint.yml`.
+`ci-kit init` inspects the repo and writes `.ci-kit.yml` with matching presets. `jev-lint` also reads `.github/jev-lint.yml`.
+
+Jev keys: `TYPESAFE_API_KEY` or `JEV_API_KEY` for TypeSafe; `AI_GATEWAY_API_KEY` for Vercel AI Gateway. No key skips model rules and still runs deterministic checks.
+
+Mine rules deterministic-first from `AGENTS.md` and review history. Use weighted `jev_rules` only for combined judgment calls.
 
 Skill file: [`skills/ci-kit/SKILL.md`](skills/ci-kit/SKILL.md).

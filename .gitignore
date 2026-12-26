@@ -1,5 +1,6 @@
 /ci-kit
 /dist/
+cook/
 coverage.out
 coverage.html
 .visual-diff/
