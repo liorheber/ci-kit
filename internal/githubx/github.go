@@ -2,6 +2,8 @@ package githubx
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -173,7 +175,7 @@ func MaybeComment(markerID, body, token string) string {
 	}
 	status, err := UpsertStickyComment(token, repo.Owner, repo.Name, pr.Number, markerID, body)
 	if err != nil {
-		msg := err.Error()
+		msg := singleLine(err.Error())
 		if strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403") {
 			return "skipped"
 		}
@@ -190,6 +192,9 @@ func Annotate(severity, file string, line int, message string) {
 }
 
 func WriteOutput(key, value string) {
+	if !validOutputKey(key) {
+		return
+	}
 	path := os.Getenv("GITHUB_OUTPUT")
 	if path == "" {
 		return
@@ -199,7 +204,40 @@ func WriteOutput(key, value string) {
 		return
 	}
 	defer f.Close()
+	if strings.ContainsAny(value, "\r\n") {
+		delim, err := outputDelimiter(value)
+		if err != nil {
+			return
+		}
+		fmt.Fprintf(f, "%s<<%s\n%s\n%s\n", key, delim, value, delim)
+		return
+	}
 	fmt.Fprintf(f, "%s=%s\n", key, value)
+}
+
+func validOutputKey(key string) bool {
+	if key == "" || strings.Contains(key, "<<") {
+		return false
+	}
+	for _, r := range key {
+		if r == '=' || r == '\r' || r == '\n' || r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func outputDelimiter(value string) (string, error) {
+	var buf [16]byte
+	for {
+		if _, err := rand.Read(buf[:]); err != nil {
+			return "", err
+		}
+		delim := "ci_kit_" + hex.EncodeToString(buf[:])
+		if !strings.Contains(value, delim) {
+			return delim, nil
+		}
+	}
 }
 
 func FormatAnnotation(severity, file string, line int, message string) string {
@@ -265,7 +303,15 @@ func escapeData(s string) string {
 	return s
 }
 
+func singleLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
 func truncate(s string, n int) string {
+	s = singleLine(s)
+	if n <= 0 {
+		return ""
+	}
 	if len(s) <= n {
 		return s
 	}
