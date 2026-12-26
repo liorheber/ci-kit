@@ -1,0 +1,18 @@
+{
+  "button--loading": {
+    "changed": 0,
+    "total": 422400
+  },
+  "button--primary": {
+    "changed": 61545,
+    "total": 422400
+  },
+  "card--default": {
+    "changed": 18232,
+    "total": 422400
+  },
+  "cart--empty": {
+    "changed": 0,
+    "total": 422400
+  }
+}
