@@ -2,6 +2,8 @@
 
 Static marketing and demo site for [ci-kit](https://github.com/liorheber/ci-kit). Vite, React, TypeScript, and Tailwind. No server and no database.
 
+Production: [https://ci-kit.com](https://ci-kit.com)
+
 ## Develop
 
 ```bash

@@ -1,69 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-type Mode = "before" | "after" | "diff" | "slider";
-
-function drawScene(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  variant: "before" | "after",
-) {
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = "#10141a";
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.fillStyle = "#171c24";
-  roundRect(ctx, 18, 18, width - 36, height - 36, 12);
-  ctx.fill();
-  ctx.strokeStyle = "#2c3544";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  ctx.fillStyle = "#9aa194";
-  ctx.font = "500 12px Geist Variable, sans-serif";
-  ctx.fillText("Workspace settings", 36, 48);
-
-  ctx.fillStyle = "#eceee8";
-  ctx.font = "600 22px Geist Variable, sans-serif";
-  ctx.fillText("Save button", 36, 82);
-
-  ctx.fillStyle = "#9aa194";
-  ctx.font = "400 13px Geist Variable, sans-serif";
-  wrapText(
-    ctx,
-    "Primary action used on billing, invites, and profile forms.",
-    36,
-    108,
-    width - 80,
-    18,
-  );
-
-  const loading = variant === "after";
-  const btnW = loading ? 168 : 148;
-  const btnH = 40;
-  const btnX = 36;
-  const btnY = 168;
-  ctx.fillStyle = loading ? "#c9842a" : "#2f6fed";
-  roundRect(ctx, btnX, btnY, btnW, btnH, 8);
-  ctx.fill();
-
-  ctx.fillStyle = "#f7f4ee";
-  ctx.font = "600 14px Geist Variable, sans-serif";
-  if (loading) {
-    ctx.beginPath();
-    ctx.arc(btnX + 22, btnY + btnH / 2, 7, 0, Math.PI * 1.6);
-    ctx.strokeStyle = "#f7f4ee";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillText("Saving", btnX + 40, btnY + 25);
-  } else {
-    ctx.fillText("Save changes", btnX + 28, btnY + 25);
-  }
-
-  ctx.fillStyle = "#9aa194";
-  ctx.font = "400 12px Geist Mono Variable, monospace";
-  ctx.fillText("button--primary", 36, height - 36);
-}
+type Mode = "before" | "after" | "diff" | "curtain";
 
 function roundRect(
   ctx: CanvasRenderingContext2D,
@@ -82,47 +19,85 @@ function roundRect(
   ctx.closePath();
 }
 
-function wrapText(
+function drawScene(
   ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-  lineHeight: number,
+  width: number,
+  height: number,
+  variant: "before" | "after",
 ) {
-  const words = text.split(" ");
-  let line = "";
-  let yy = y;
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > maxWidth) {
-      ctx.fillText(line, x, yy);
-      line = word;
-      yy += lineHeight;
-    } else {
-      line = test;
-    }
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#efe8d8";
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.fillStyle = "#f7f2e8";
+  roundRect(ctx, 16, 16, width - 32, height - 32, 10);
+  ctx.fill();
+  ctx.strokeStyle = "#d9d0be";
+  ctx.stroke();
+
+  ctx.fillStyle = "#8a8172";
+  ctx.font = "500 11px Geist Mono Variable, monospace";
+  ctx.fillText("ACME  /  BILLING", 34, 44);
+
+  ctx.fillStyle = "#1a1814";
+  ctx.font = "650 26px Bricolage Grotesque Variable, sans-serif";
+  ctx.fillText("Invite a teammate", 34, 78);
+
+  ctx.fillStyle = "#6f675c";
+  ctx.font = "400 13px Bricolage Grotesque Variable, sans-serif";
+  ctx.fillText("They get access to this workspace after they accept.", 34, 102);
+
+  ctx.fillStyle = "#fffdf8";
+  roundRect(ctx, 34, 122, width - 68, 40, 6);
+  ctx.fill();
+  ctx.strokeStyle = "#d2c8b4";
+  ctx.stroke();
+  ctx.fillStyle = "#8a8172";
+  ctx.font = "400 13px Bricolage Grotesque Variable, sans-serif";
+  ctx.fillText("alex@acme.test", 48, 147);
+
+  const loading = variant === "after";
+  const btnW = loading ? 156 : 132;
+  ctx.fillStyle = loading ? "#9a3412" : "#1a1814";
+  roundRect(ctx, 34, 180, btnW, 40, 6);
+  ctx.fill();
+  ctx.fillStyle = "#fffaf2";
+  ctx.font = "600 14px Bricolage Grotesque Variable, sans-serif";
+  if (loading) {
+    ctx.beginPath();
+    ctx.arc(54, 200, 7, 0, Math.PI * 1.55);
+    ctx.strokeStyle = "#fffaf2";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillText("Sending", 70, 205);
+  } else {
+    ctx.fillText("Send invite", 54, 205);
   }
-  ctx.fillText(line, x, yy);
+
+  ctx.fillStyle = "#8a8172";
+  ctx.font = "400 11px Geist Mono Variable, monospace";
+  ctx.fillText(loading ? "button--loading" : "button--primary", 34, height - 32);
 }
 
 function pixelDiff(a: ImageData, b: ImageData) {
   const out = new ImageData(a.width, a.height);
   let changed = 0;
   for (let i = 0; i < a.data.length; i += 4) {
-    const dr = Math.abs(a.data[i] - b.data[i]);
-    const dg = Math.abs(a.data[i + 1] - b.data[i + 1]);
-    const db = Math.abs(a.data[i + 2] - b.data[i + 2]);
-    if (dr + dg + db > 18) {
-      out.data[i] = 255;
-      out.data[i + 1] = 61;
-      out.data[i + 2] = 138;
+    const delta =
+      Math.abs(a.data[i] - b.data[i]) +
+      Math.abs(a.data[i + 1] - b.data[i + 1]) +
+      Math.abs(a.data[i + 2] - b.data[i + 2]);
+    if (delta > 18) {
+      const heat = Math.min(255, 90 + delta);
+      out.data[i] = heat;
+      out.data[i + 1] = Math.round(heat * 0.38);
+      out.data[i + 2] = 28;
       out.data[i + 3] = 255;
       changed += 1;
     } else {
-      out.data[i] = Math.round(b.data[i] * 0.28);
-      out.data[i + 1] = Math.round(b.data[i + 1] * 0.28);
-      out.data[i + 2] = Math.round(b.data[i + 2] * 0.28);
+      out.data[i] = Math.round(b.data[i] * 0.55);
+      out.data[i + 1] = Math.round(b.data[i + 1] * 0.52);
+      out.data[i + 2] = Math.round(b.data[i + 2] * 0.48);
       out.data[i + 3] = 255;
     }
   }
@@ -138,10 +113,11 @@ export function ButtonCanvas({
   const beforeRef = useRef<ImageData | null>(null);
   const afterRef = useRef<ImageData | null>(null);
   const diffRef = useRef<ImageData | null>(null);
-  const [mode, setMode] = useState<Mode>("slider");
-  const [split, setSplit] = useState(22);
+  const [mode, setMode] = useState<Mode>("curtain");
+  const [split, setSplit] = useState(34);
   const [stats, setStats] = useState({ changed: 0, ratio: 0 });
   const [ready, setReady] = useState(0);
+  const drag = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,60 +129,15 @@ export function ButtonCanvas({
     };
   }, []);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const width = 520;
-    const height = 280;
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
-
-    drawScene(ctx, width, height, "before");
-    beforeRef.current = ctx.getImageData(0, 0, width, height);
-    drawScene(ctx, width, height, "after");
-    afterRef.current = ctx.getImageData(0, 0, width, height);
-    const diff = pixelDiff(beforeRef.current, afterRef.current);
-    diffRef.current = diff.image;
-    const next = {
-      changed: diff.changed,
-      ratio: diff.changed / diff.total,
-    };
-    setStats(next);
-    onStats?.(next);
-    paintCanvas(canvas, mode, split);
-  }, [ready, onStats, mode, split]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    paintCanvas(canvas, mode, split);
-  }, [mode, split, stats.changed, ready]);
-
-  function paintCanvas(
-    canvas: HTMLCanvasElement,
-    nextMode: Mode,
-    nextSplit: number,
-  ) {
+  function paint(canvas: HTMLCanvasElement, nextMode: Mode, nextSplit: number) {
     const ctx = canvas.getContext("2d");
     const before = beforeRef.current;
     const after = afterRef.current;
     const diff = diffRef.current;
     if (!ctx || !before || !after || !diff) return;
-
-    if (nextMode === "before") {
-      ctx.putImageData(before, 0, 0);
-      return;
-    }
-    if (nextMode === "after") {
-      ctx.putImageData(after, 0, 0);
-      return;
-    }
-    if (nextMode === "diff") {
-      ctx.putImageData(diff, 0, 0);
-      return;
-    }
+    if (nextMode === "before") return ctx.putImageData(before, 0, 0);
+    if (nextMode === "after") return ctx.putImageData(after, 0, 0);
+    if (nextMode === "diff") return ctx.putImageData(diff, 0, 0);
 
     ctx.putImageData(before, 0, 0);
     const cut = Math.round((nextSplit / 100) * canvas.width);
@@ -222,8 +153,38 @@ export function ButtonCanvas({
       }
     }
     ctx.putImageData(slice, cut, 0);
-    ctx.fillStyle = "#d7f25a";
-    ctx.fillRect(cut, 0, 2, canvas.height);
+    ctx.fillStyle = "#ff5a1f";
+    ctx.fillRect(cut - 1, 0, 2, canvas.height);
+  }
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const width = 560;
+    const height = 280;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+    drawScene(ctx, width, height, "before");
+    beforeRef.current = ctx.getImageData(0, 0, width, height);
+    drawScene(ctx, width, height, "after");
+    afterRef.current = ctx.getImageData(0, 0, width, height);
+    const diff = pixelDiff(beforeRef.current, afterRef.current);
+    diffRef.current = diff.image;
+    const next = { changed: diff.changed, ratio: diff.changed / diff.total };
+    setStats(next);
+    onStats?.(next);
+    paint(canvas, mode, split);
+  }, [ready, onStats, mode, split]);
+
+  function setFromPointer(clientX: number) {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const pct = ((clientX - rect.left) / rect.width) * 100;
+    setSplit(Math.max(2, Math.min(98, pct)));
+    setMode("curtain");
   }
 
   return (
@@ -231,19 +192,17 @@ export function ButtonCanvas({
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {(
           [
-            ["slider", "Slider"],
+            ["curtain", "Curtain"],
             ["before", "Before"],
             ["after", "After"],
-            ["diff", "Pixel diff"],
+            ["diff", "Heatmap"],
           ] as const
         ).map(([id, label]) => (
           <button
             key={id}
             type="button"
             onClick={() => setMode(id)}
-            className={`rounded-md px-2.5 py-1 text-xs ${
-              mode === id ? "tab-active" : "hairline text-mute"
-            }`}
+            className={`rounded-sm px-2.5 py-1 text-xs ${mode === id ? "tab-active" : "hairline text-mute"}`}
           >
             {label}
           </button>
@@ -252,27 +211,25 @@ export function ButtonCanvas({
           {stats.changed.toLocaleString()} px, {(stats.ratio * 100).toFixed(3)}%
         </span>
       </div>
-      <div className="overflow-hidden rounded-xl border border-line bg-ink">
+      <div className="overflow-hidden rounded-sm border border-line bg-[#efe8d8]">
         <canvas
           ref={canvasRef}
-          className="block h-auto w-full"
-          aria-label="Button story before, after, and pixel diff"
+          className="block h-auto w-full cursor-ew-resize touch-none"
+          aria-label="Invite form before, after, and pixel heatmap"
+          onPointerDown={(e) => {
+            drag.current = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setFromPointer(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (drag.current) setFromPointer(e.clientX);
+          }}
+          onPointerUp={() => {
+            drag.current = false;
+          }}
         />
       </div>
-      {mode === "slider" ? (
-        <label className="mt-3 flex items-center gap-3 text-xs text-mute">
-          Before
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={split}
-            onChange={(e) => setSplit(Number(e.target.value))}
-            className="w-full"
-          />
-          After
-        </label>
-      ) : null}
+      <p className="mt-2 text-xs text-mute">Drag the curtain across the invite form.</p>
     </div>
   );
 }

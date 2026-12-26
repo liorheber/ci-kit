@@ -1,4 +1,5 @@
 export const REPO = "https://github.com/liorheber/ci-kit";
+export const SITE = "https://ci-kit.com";
 
 export const INSTALL = {
   go: `go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
