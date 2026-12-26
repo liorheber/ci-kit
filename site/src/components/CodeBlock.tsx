@@ -1,16 +1,45 @@
+import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "./CopyButton";
 
-export function CodeBlock({ code, title }: { code: string; title?: string }) {
+function Workflow({ code }: { code: string }) {
+  return code.split(/([\w-]+:|@main)/g).map((token, index) => {
+    if (token.endsWith(":"))
+      return (
+        <span key={index} className="yaml-key">
+          {token}
+        </span>
+      );
+    if (token.startsWith("@"))
+      return (
+        <span key={index} className="revision">
+          {token}
+        </span>
+      );
+    return token;
+  });
+}
+
+export function CodeBlock({ code, title }: { code: string; title: string }) {
+  const pre = useRef<HTMLPreElement>(null);
+  const [overflows, setOverflows] = useState(false);
+
+  useEffect(() => {
+    const block = pre.current!;
+    const measure = () => setOverflows(block.scrollWidth > block.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(block);
+    document.fonts.ready.then(measure);
+    return () => observer.disconnect();
+  }, [code]);
+
   return (
-    <div className="panel overflow-hidden rounded-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
-        <span className="mono truncate text-[11px] text-mute">{title ?? "snippet"}</span>
-        <CopyButton value={code} />
-      </div>
-      <pre className="code-scroll mono overflow-x-auto p-4 text-[12.5px] leading-6 text-paper">
-        <code>{code}</code>
+    <div className={title === "Workflow step" ? "snippet job-step" : "snippet"}>
+      <div className="snippet-title mono">{title}</div>
+      <pre ref={pre} tabIndex={0} className={overflows ? "overflows" : undefined}>
+        <code>{title.endsWith(".yml") || title.startsWith("Workflow") ? <Workflow code={code} /> : code}</code>
       </pre>
-      <div className="mono border-t border-line px-3 py-1.5 text-[10px] text-mute sm:hidden">Swipe sideways for the full snippet</div>
+      {overflows && <div className="scroll-hint">↔ Scroll for full lines</div>}
+      <CopyButton key={code} value={code} />
     </div>
   );
 }
