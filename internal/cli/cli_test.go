@@ -130,6 +130,256 @@ func TestUnknownCommandExit2(t *testing.T) {
 	}
 }
 
+func TestSubcommandHelpExitsZero(t *testing.T) {
+	commands := []string{"version", "schema", "init", "visual-diff", "jev-lint", "pr-brief"}
+	for _, cmd := range commands {
+		for _, flagName := range []string{"--help", "-h"} {
+			t.Run(cmd+" "+flagName, func(t *testing.T) {
+				var stdout, stderr bytes.Buffer
+				code := Run([]string{cmd, flagName}, &stdout, &stderr)
+				if code != exitcode.OK {
+					t.Fatalf("%s %s: code=%d stdout=%q stderr=%q", cmd, flagName, code, stdout.String(), stderr.String())
+				}
+				if !strings.Contains(stdout.String(), "Usage of "+cmd) {
+					t.Fatalf("%s %s: expected help on stdout, got %q", cmd, flagName, stdout.String())
+				}
+				if stderr.Len() != 0 {
+					t.Fatalf("%s %s: expected empty stderr, got %q", cmd, flagName, stderr.String())
+				}
+			})
+		}
+	}
+}
+
+func TestLeadingGlobalFlags(t *testing.T) {
+	dir := t.TempDir()
+	initGitRepo(t, dir)
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return null }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return 1 }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "feat: update button")
+
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{"json version", []string{"--json", "version"}},
+		{"cwd version", []string{"--cwd", dir, "version"}},
+		{"json schema", []string{"--json", "schema", "visual-diff"}},
+		{"cwd schema", []string{"--cwd", dir, "schema", "visual-diff"}},
+		{"json cwd init", []string{"--json", "--cwd", dir, "init"}},
+		{"cwd json visual-diff", []string{"--cwd", dir, "--json", "visual-diff", "--dry-run", "--base", "main", "--head", "HEAD"}},
+		{"cwd json jev-lint", []string{"--cwd", dir, "--json", "jev-lint", "--base", "main", "--head", "HEAD"}},
+		{"cwd json pr-brief", []string{"--cwd", dir, "--json", "pr-brief", "--base", "main", "--head", "HEAD"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := Run(tc.args, &stdout, &stderr)
+			if code != exitcode.OK {
+				t.Fatalf("args=%v code=%d stdout=%s stderr=%s", tc.args, code, stdout.String(), stderr.String())
+			}
+			if stderr.Len() != 0 {
+				t.Fatalf("args=%v unexpected stderr=%q", tc.args, stderr.String())
+			}
+		})
+	}
+}
+
+func TestJSONFlagAndSchemaErrors(t *testing.T) {
+	commands := []string{"version", "schema", "init", "visual-diff", "jev-lint", "pr-brief"}
+	for _, cmd := range commands {
+		variants := [][]string{
+			{cmd, "--json", "--unknown-flag"},
+			{cmd, "--unknown-flag", "--json"},
+			{"--json", cmd, "--unknown-flag"},
+		}
+		for _, args := range variants {
+			t.Run(strings.Join(args, " "), func(t *testing.T) {
+				var stdout, stderr bytes.Buffer
+				code := Run(args, &stdout, &stderr)
+				if code != exitcode.Error {
+					t.Fatalf("args=%v code=%d stderr=%q", args, code, stderr.String())
+				}
+				if stdout.Len() != 0 {
+					t.Fatalf("args=%v expected empty stdout, got %q", args, stdout.String())
+				}
+				if HasANSI(stderr.String()) {
+					t.Fatalf("args=%v stderr contained ANSI: %q", args, stderr.String())
+				}
+				var env struct {
+					OK      bool   `json:"ok"`
+					Command string `json:"command"`
+					Error   string `json:"error"`
+				}
+				if err := json.Unmarshal(stderr.Bytes(), &env); err != nil {
+					t.Fatalf("args=%v invalid JSON stderr=%q: %v", args, stderr.String(), err)
+				}
+				if env.OK || env.Command != cmd || env.Error == "" {
+					t.Fatalf("args=%v unexpected envelope=%+v", args, env)
+				}
+			})
+		}
+	}
+
+	for _, args := range [][]string{{"schema", "--json", "nope"}, {"--json", "schema", "nope"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := Run(args, &stdout, &stderr)
+			if code != exitcode.Error {
+				t.Fatalf("args=%v code=%d stderr=%q", args, code, stderr.String())
+			}
+			if stdout.Len() != 0 {
+				t.Fatalf("args=%v expected empty stdout, got %q", args, stdout.String())
+			}
+			var env struct {
+				OK      bool   `json:"ok"`
+				Command string `json:"command"`
+				Error   string `json:"error"`
+			}
+			if err := json.Unmarshal(stderr.Bytes(), &env); err != nil {
+				t.Fatalf("args=%v invalid JSON stderr=%q: %v", args, stderr.String(), err)
+			}
+			if env.OK || env.Command != "schema" || env.Error == "" {
+				t.Fatalf("args=%v unexpected envelope=%+v", args, env)
+			}
+		})
+	}
+}
+
+func TestInitTwiceReturnsNotOKAndExit2(t *testing.T) {
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"init", "--cwd", dir, "--json"}, &stdout, &stderr)
+	if code != exitcode.OK {
+		t.Fatalf("first init code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"init", "--cwd", dir, "--json"}, &stdout, &stderr)
+	if code != exitcode.Error {
+		t.Fatalf("second init expected exit 2, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	var payload struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("second init invalid JSON stdout=%q: %v", stdout.String(), err)
+	}
+	if payload.OK || payload.Error == "" {
+		t.Fatalf("second init expected ok=false with error, got %+v", payload)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"init", "--cwd", dir, "--json", "--force"}, &stdout, &stderr)
+	if code != exitcode.OK {
+		t.Fatalf("forced init expected exit 0, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestVisualDiffDryRunWithoutStorybookIndexExitsZero(t *testing.T) {
+	dir := t.TempDir()
+	initGitRepo(t, dir)
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return null }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return 1 }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change button")
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"visual-diff", "--cwd", dir, "--json", "--dry-run", "--base", "main", "--head", "HEAD"}, &stdout, &stderr)
+	if code != exitcode.OK {
+		t.Fatalf("expected exit 0, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	var payload struct {
+		OK             bool     `json:"ok"`
+		ChangedUIFiles []string `json:"changed_ui_files"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("invalid JSON stdout=%q: %v", stdout.String(), err)
+	}
+	if !payload.OK || len(payload.ChangedUIFiles) != 1 {
+		t.Fatalf("unexpected payload=%+v", payload)
+	}
+}
+
+func TestVisualDiffRuntimeErrorExitsTwoEvenWithFailOnDiffFalse(t *testing.T) {
+	falseBin, err := exec.LookPath("false")
+	if err != nil {
+		t.Skip("false binary not found")
+	}
+	dir := t.TempDir()
+	baseDir := filepath.Join(dir, "base")
+	headDir := filepath.Join(dir, "head")
+	write(t, baseDir, "iframe.html", "<html><body>base</body></html>")
+	write(t, headDir, "iframe.html", "<html><body>head</body></html>")
+	initGitRepo(t, dir)
+	write(t, dir, "src/ui/Button.tsx", "export const n = 1\n")
+	write(t, dir, "index.json", `{"entries":{"button--primary":{"type":"story","id":"button--primary","title":"Button","importPath":"./src/ui/Button.tsx"}}}`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export const n = 2\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change")
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{
+		"visual-diff", "--cwd", dir, "--base", "main", "--head", "HEAD",
+		"--base-dir", baseDir, "--head-dir", headDir, "--storybook-index", "index.json",
+		"--output-dir", filepath.Join(dir, "out"), "--chrome-path", falseBin,
+		"--fail-on-diff=false", "--json",
+	}, &stdout, &stderr)
+	if code != exitcode.Error {
+		t.Fatalf("expected exit 2 on Chrome runtime error, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	var payload struct {
+		OK     bool `json:"ok"`
+		Errors int  `json:"errors"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("invalid JSON stdout=%q: %v", stdout.String(), err)
+	}
+	if payload.OK || payload.Errors != 1 {
+		t.Fatalf("unexpected payload=%+v", payload)
+	}
+
+	// Verify pixel diff above threshold still exits 1 with --fail-on-diff=true and 0 with --fail-on-diff=false.
+	basePNG := filepath.Join(dir, "base.png")
+	headPNG := filepath.Join(dir, "head.png")
+	bg := color.NRGBA{R: 10, G: 20, B: 30, A: 255}
+	fg := color.NRGBA{R: 250, G: 10, B: 10, A: 255}
+	if err := pngdiff.WriteSolid(basePNG, 12, 12, bg); err != nil {
+		t.Fatal(err)
+	}
+	if err := pngdiff.WritePixel(headPNG, 12, 12, bg, fg, 2, 2); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"visual-diff", "--base-png", basePNG, "--head-png", headPNG, "--output-dir", filepath.Join(dir, "out1"), "--json", "--include-aa", "--fail-on-diff=true"}, &stdout, &stderr)
+	if code != exitcode.Findings {
+		t.Fatalf("expected exit 1 for pixel diff with --fail-on-diff=true, got %d", code)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"visual-diff", "--base-png", basePNG, "--head-png", headPNG, "--output-dir", filepath.Join(dir, "out2"), "--json", "--include-aa", "--fail-on-diff=false"}, &stdout, &stderr)
+	if code != exitcode.OK {
+		t.Fatalf("expected exit 0 for pixel diff with --fail-on-diff=false, got %d", code)
+	}
+}
+
 func initGitRepo(t *testing.T, dir string) {
 	t.Helper()
 	git(t, dir, "init")

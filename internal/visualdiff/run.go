@@ -73,6 +73,7 @@ type Report struct {
 	Selected       []StoryTarget  `json:"selected"`
 	Results        []TargetResult `json:"results"`
 	Failures       int            `json:"failures"`
+	Errors         int            `json:"errors,omitempty"`
 	OutputDir      string         `json:"output_dir"`
 	Comment        string         `json:"comment,omitempty"`
 	Error          string         `json:"error,omitempty"`
@@ -190,14 +191,14 @@ func Run(opt Options) (Report, error) {
 	}
 	report.Selected = targets
 
-	if opt.FailOnNoTargets && len(changedUI) > 0 && len(targets) == 0 {
-		report.OK = false
-		report.Error = "changed UI files but no matching stories or URLs"
+	if opt.DryRun {
+		report.OK = true
 		return report, nil
 	}
 
-	if opt.DryRun {
-		report.OK = true
+	if opt.FailOnNoTargets && len(changedUI) > 0 && len(targets) == 0 {
+		report.OK = false
+		report.Error = "changed UI files but no matching stories or URLs"
 		return report, nil
 	}
 
@@ -262,13 +263,18 @@ func Run(opt Options) (Report, error) {
 	}
 
 	failures := 0
+	errors := 0
 	for _, r := range report.Results {
+		if r.Status == "error" {
+			errors++
+		}
 		if r.Status != "pass" {
 			failures++
 		}
 	}
 	report.Failures = failures
-	report.OK = failures == 0
+	report.Errors = errors
+	report.OK = failures == 0 && errors == 0
 	if opt.Comment {
 		md := githubx.WrapSticky("visual-diff", Markdown(report))
 		report.Comment = githubx.MaybeComment("visual-diff", md, opt.Token)
