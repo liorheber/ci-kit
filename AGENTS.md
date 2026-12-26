@@ -15,6 +15,7 @@ ci-kit schema
 ci-kit schema visual-diff
 ci-kit schema jev-lint
 ci-kit schema pr-brief
+ci-kit schema ci-doctor
 ```
 
 ## Run
@@ -22,6 +23,8 @@ ci-kit schema pr-brief
 ```bash
 ci-kit jev-lint --json --base origin/main
 ci-kit pr-brief --json --base origin/main
+ci-kit ci-doctor --json --run https://github.com/OWNER/REPO/actions/runs/123
+ci-kit ci-doctor --json --repo OWNER/REPO --history
 ci-kit visual-diff --json --dry-run --base origin/main
 ci-kit visual-diff --json --base origin/main --base-dir storybook-base --head-dir storybook-head
 ```
