@@ -25,7 +25,7 @@ func For(command string) (any, error) {
 	}
 	schema, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use visual-diff, jev-lint, pr-brief, ci-doctor, init, version, or schema", command)
+		return nil, fmt.Errorf("unknown command %q; use visual-diff, lint (alias jev-lint), pr-brief, ci-doctor, init, version, or schema", command)
 	}
 	return schema, nil
 }
@@ -36,6 +36,7 @@ func All() map[string]CommandSchema {
 		"1": "findings or visual diff exceeded threshold",
 		"2": "invalid config or runtime error",
 	}
+	review := Field{Name: "analysis", Type: "object", Doc: "optional advisory review, llm and decision providers, review_score (0–1), advice (focus, rationale, verification), skipped reason or provider errors"}
 	return map[string]CommandSchema{
 		"visual-diff": {
 			Command:   "visual-diff",
@@ -48,10 +49,34 @@ func All() map[string]CommandSchema {
 				{Name: "changed_files", Type: "string[]", Doc: "paths changed against base"},
 				{Name: "changed_ui_files", Type: "string[]", Doc: "changed files matching UI globs"},
 				{Name: "selected", Type: "object[]", Doc: "stories or URLs selected for capture"},
-				{Name: "results", Type: "object[]", Doc: "per-target status, diff_pixels, mismatch_ratio, artifact paths"},
+				{Name: "results", Type: "object[]", Doc: "per-target status, diff_pixels, mismatch_ratio, total_pixels, width, height, size_change, ignored_aa_pixels, region_count, regions, base_png, head_png, diff_png, focus_png"},
+				{Name: "results[].regions", Type: "object[]", Doc: "largest changed regions with x, y, width, height, diff_pixels and position"},
+				{Name: "threshold", Type: "number", Doc: "color distance threshold"},
+				{Name: "max_diff_pixels", Type: "integer", Doc: "allowed pixel count"},
+				{Name: "max_diff_ratio", Type: "number", Doc: "allowed changed fraction"},
+				{Name: "include_aa", Type: "boolean", Doc: "count anti-aliasing differences"},
+				{Name: "omitted_targets", Type: "integer", Doc: "targets omitted by the capture limit"},
+				review,
 				{Name: "failures", Type: "integer", Doc: "count of fail or error targets"},
 				{Name: "errors", Type: "integer", Doc: "count of runtime capture or diff errors"},
 				{Name: "output_dir", Type: "string", Doc: "directory of base/head/diff PNGs"},
+			},
+		},
+		"lint": {
+			Command: "lint", ExitCodes: exits, Fields: []Field{
+				{Name: "ok", Type: "boolean", Doc: "true when the configured policy passes"},
+				{Name: "command", Type: "string", Doc: "lint"},
+				{Name: "base", Type: "string", Doc: "resolved comparison base SHA"},
+				{Name: "head", Type: "string", Doc: "resolved head SHA"},
+				{Name: "config", Type: "string", Doc: "loaded config path, if any"},
+				{Name: "changed_files", Type: "integer", Doc: "number of changed files"},
+				{Name: "deterministic_rules", Type: "integer", Doc: "number of loaded local checks"},
+				{Name: "findings", Type: "object[]", Doc: "rule_id, severity, kind, file, line, message, evidence, remediation and optional url"},
+				{Name: "errors", Type: "integer", Doc: "number of error findings"},
+				{Name: "warnings", Type: "integer", Doc: "number of warning findings"},
+				{Name: "decision", Type: "object", Doc: "provider, model, wire, rules, requests, skipped, skip_reason, truncated and results with scores and weighted questions"},
+				{Name: "trace", Type: "object[]", Doc: "with --explain, rule_id, kind, status, files, findings, optional reason, witness and thresholds"},
+				{Name: "comment", Type: "string", Doc: "GitHub comment status when requested"},
 			},
 		},
 		"jev-lint": {
@@ -65,9 +90,9 @@ func All() map[string]CommandSchema {
 				{Name: "errors", Type: "integer", Doc: "error finding count"},
 				{Name: "warnings", Type: "integer", Doc: "warning finding count"},
 				{Name: "jev_skipped", Type: "boolean", Doc: "true when System One rules were skipped"},
-				{Name: "jev_requests", Type: "integer", Doc: "number of POST /v1/systemone or POST /v1/evaluate calls"},
-				{Name: "jev_provider", Type: "string", Doc: "typesafe, vercel, or custom"},
-				{Name: "jev_wire", Type: "string", Doc: "systemone or evaluate"},
+				{Name: "jev_requests", Type: "integer", Doc: "number of decision requests"},
+				{Name: "jev_provider", Type: "string", Doc: "typesafe, vercel, openai, anthropic or custom"},
+				{Name: "jev_wire", Type: "string", Doc: "systemone, evaluate or structured"},
 				{Name: "jev_model", Type: "string", Doc: "decision model id that answered"},
 				{Name: "jev_results", Type: "object[]", Doc: "per-rule composite score plus question, weight, probability, invert, and value"},
 			},
@@ -84,6 +109,10 @@ func All() map[string]CommandSchema {
 				{Name: "brief.groups", Type: "object[]", Doc: "changed files grouped by module"},
 				{Name: "brief.risks", Type: "string[]", Doc: "high-risk zones"},
 				{Name: "brief.checklist", Type: "string[]", Doc: "focused review checklist"},
+				{Name: "brief.review_plan", Type: "object[]", Doc: "ordered path, status, line, side, url, reason, check, optional command, callers, tests, test_status"},
+				{Name: "brief.test_gaps", Type: "integer", Doc: "potential gaps in changed tests, not measured code coverage"},
+				{Name: "brief.scan_limited", Type: "boolean", Doc: "true if the evidence scan was limited"},
+				review,
 				{Name: "brief.markdown", Type: "string", Doc: "Why / How markdown"},
 			},
 		},

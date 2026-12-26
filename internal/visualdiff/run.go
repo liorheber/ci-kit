@@ -3,6 +3,7 @@ package visualdiff
 import (
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -19,6 +20,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/gitx"
 	"github.com/liorheber/ci-kit/internal/globx"
 	"github.com/liorheber/ci-kit/internal/pngdiff"
+	"github.com/liorheber/ci-kit/internal/review"
 )
 
 var (
@@ -27,6 +29,7 @@ var (
 )
 
 type Options struct {
+	Review          review.Options
 	Cwd             string
 	Base            string
 	Head            string
@@ -60,6 +63,8 @@ type Options struct {
 }
 
 type TargetResult struct {
+	pngdiff.Spatial
+	FocusPNG      string  `json:"focus_png,omitempty"`
 	ID            string  `json:"id"`
 	Title         string  `json:"title"`
 	Status        string  `json:"status"`
@@ -73,22 +78,40 @@ type TargetResult struct {
 }
 
 type Report struct {
-	OK             bool           `json:"ok"`
-	Command        string         `json:"command"`
-	Base           string         `json:"base"`
-	Head           string         `json:"head"`
-	ChangedFiles   []string       `json:"changed_files"`
-	ChangedUIFiles []string       `json:"changed_ui_files"`
-	Selected       []StoryTarget  `json:"selected"`
-	Results        []TargetResult `json:"results"`
-	Failures       int            `json:"failures"`
-	Errors         int            `json:"errors,omitempty"`
-	OutputDir      string         `json:"output_dir"`
-	Comment        string         `json:"comment,omitempty"`
-	Error          string         `json:"error,omitempty"`
+	Analysis       *review.Analysis `json:"analysis,omitempty"`
+	MaxDiffPixels  int              `json:"max_diff_pixels"`
+	MaxDiffRatio   float64          `json:"max_diff_ratio"`
+	Threshold      float64          `json:"threshold"`
+	IncludeAA      bool             `json:"include_aa"`
+	OmittedTargets int              `json:"omitted_targets,omitempty"`
+	OK             bool             `json:"ok"`
+	Command        string           `json:"command"`
+	Base           string           `json:"base"`
+	Head           string           `json:"head"`
+	ChangedFiles   []string         `json:"changed_files"`
+	ChangedUIFiles []string         `json:"changed_ui_files"`
+	Selected       []StoryTarget    `json:"selected"`
+	Results        []TargetResult   `json:"results"`
+	Failures       int              `json:"failures"`
+	Errors         int              `json:"errors,omitempty"`
+	OutputDir      string           `json:"output_dir"`
+	Comment        string           `json:"comment,omitempty"`
+	Error          string           `json:"error,omitempty"`
 }
 
 func Run(opt Options) (Report, error) {
+	if err := opt.Review.Validate(); err != nil {
+		return Report{}, err
+	}
+	if opt.MaxStories < 0 || opt.MaxDiffPixels < 0 {
+		return Report{}, fmt.Errorf("max-stories and max-diff-pixels must be nonnegative")
+	}
+	if math.IsNaN(opt.MaxDiffRatio) || opt.MaxDiffRatio < 0 || opt.MaxDiffRatio > 1 || math.IsNaN(opt.Threshold) || opt.Threshold < 0 || opt.Threshold > 1 {
+		return Report{}, fmt.Errorf("threshold and max-diff-ratio must be between 0 and 1")
+	}
+	if (opt.BasePNG == "") != (opt.HeadPNG == "") {
+		return Report{}, fmt.Errorf("provide both --base-png and --head-png")
+	}
 	if opt.Cwd == "" {
 		opt.Cwd = "."
 	}
@@ -118,6 +141,10 @@ func Run(opt Options) (Report, error) {
 	}
 
 	report := Report{
+		Threshold:      opt.Threshold,
+		MaxDiffPixels:  opt.MaxDiffPixels,
+		MaxDiffRatio:   opt.MaxDiffRatio,
+		IncludeAA:      opt.IncludeAA,
 		Command:        "visual-diff",
 		OutputDir:      opt.OutputDir,
 		ChangedFiles:   []string{},
@@ -128,6 +155,11 @@ func Run(opt Options) (Report, error) {
 
 	// Direct PNG compare path: no git or Chrome required.
 	if opt.BasePNG != "" && opt.HeadPNG != "" {
+		report.Selected = []StoryTarget{{ID: "png-pair", Title: "png-pair", Name: "png-pair"}}
+		if opt.DryRun {
+			report.OK = true
+			return report, nil
+		}
 		return runPNGPair(opt, report)
 	}
 
@@ -198,6 +230,7 @@ func Run(opt Options) (Report, error) {
 		targets = []StoryTarget{{ID: "fallback", Title: opt.FallbackURL, Name: opt.FallbackURL, URLPath: opt.FallbackURL}}
 	}
 	if len(targets) > opt.MaxStories {
+		report.OmittedTargets = len(targets) - opt.MaxStories
 		targets = targets[:opt.MaxStories]
 	}
 	if targets == nil {
@@ -254,11 +287,12 @@ func Run(opt Options) (Report, error) {
 		results := make([]TargetResult, len(targets))
 		sem := make(chan struct{}, captureConcurrency())
 		var wg sync.WaitGroup
+		names := artifactNames(targets)
 		for i, target := range targets {
 			wg.Add(1)
 			go func(idx int, target StoryTarget) {
 				defer wg.Done()
-				results[idx] = captureAndDiffTarget(target, opt, chromeBin, baseURL, headURL, baseSrv, headSrv, baseStoryIDs, sem)
+				results[idx] = captureAndDiffTarget(target, opt, names[idx], chromeBin, baseURL, headURL, baseSrv, headSrv, baseStoryIDs, sem)
 			}(i, target)
 		}
 		wg.Wait()
@@ -278,6 +312,7 @@ func Run(opt Options) (Report, error) {
 	report.Failures = failures
 	report.Errors = errors
 	report.OK = failures == 0 && errors == 0
+	report.analyze(opt.Review)
 	if opt.Comment {
 		md := githubx.WrapSticky("visual-diff", Markdown(report))
 		report.Comment = githubx.MaybeComment("visual-diff", md, opt.Token)
@@ -296,12 +331,14 @@ func captureConcurrency() int {
 	return n
 }
 
-func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, headURL string, baseSrv, headSrv *staticServer, baseStoryIDs map[string]struct{}, sem chan struct{}) TargetResult {
-	safe := sanitize(target.ID)
+func captureAndDiffTarget(target StoryTarget, opt Options, safe, chromeBin, baseURL, headURL string, baseSrv, headSrv *staticServer, baseStoryIDs map[string]struct{}, sem chan struct{}) TargetResult {
 	baseShot := filepath.Join(opt.OutputDir, safe+".base.png")
 	headShot := filepath.Join(opt.OutputDir, safe+".head.png")
 	diffShot := filepath.Join(opt.OutputDir, safe+".diff.png")
 	result := TargetResult{ID: target.ID, Title: target.Title, BasePNG: baseShot, HeadPNG: headShot, DiffPNG: diffShot}
+	// An error or newly added story must never reuse an earlier comparison.
+	_ = os.Remove(filepath.Join(opt.OutputDir, safe+".focus.png"))
+	_ = os.Remove(diffShot)
 
 	headTargetURL, err := joinURL(headURL, target.URLPath)
 	if err != nil {
@@ -313,7 +350,6 @@ func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, h
 	if baseStoryIDs != nil && isStoryTarget(target) {
 		if _, existsInBase := baseStoryIDs[target.ID]; !existsInBase {
 			_ = os.Remove(baseShot)
-			_ = os.Remove(diffShot)
 			result.BasePNG = ""
 			result.DiffPNG = ""
 			if err := probeTargetURL(headTargetURL, headSrv != nil); err != nil {
@@ -422,96 +458,85 @@ func captureAndDiffTarget(target StoryTarget, opt Options, chromeBin, baseURL, h
 		return result
 	}
 
-	diff, err := pngdiff.DiffFiles(baseShot, headShot, diffShot, pngdiff.Options{Threshold: opt.Threshold, IncludeAA: opt.IncludeAA})
-	if err != nil {
+	// Limit concurrent image buffers as well as browser processes.
+	sem <- struct{}{}
+	defer func() { <-sem }()
+	if err := result.compare(opt); err != nil {
 		result.Status = "error"
 		result.Message = err.Error()
-		return result
-	}
-	result.DiffPixels = diff.DiffPixels
-	result.TotalPixels = diff.TotalPixels
-	result.MismatchRatio = diff.MismatchRatio
-	if exceeds(diff.DiffPixels, diff.MismatchRatio, opt.MaxDiffPixels, opt.MaxDiffRatio) {
-		result.Status = "fail"
-	} else {
-		result.Status = "pass"
 	}
 	return result
+}
+
+func (r *TargetResult) compare(opt Options) error {
+	focus := strings.TrimSuffix(r.DiffPNG, ".diff.png") + ".focus.png"
+	diff, err := pngdiff.DiffFiles(r.BasePNG, r.HeadPNG, r.DiffPNG, pngdiff.Options{
+		Threshold: opt.Threshold, IncludeAA: opt.IncludeAA, Spatial: &r.Spatial, FocusPath: focus,
+	})
+	if err != nil {
+		return err
+	}
+	r.DiffPixels = diff.DiffPixels
+	r.TotalPixels = diff.TotalPixels
+	r.MismatchRatio = diff.MismatchRatio
+	if diff.DiffPixels > 0 {
+		r.FocusPNG = focus
+	} else if err := os.Remove(focus); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("clear previous focus PNG: %w", err)
+	}
+	r.Status = "pass"
+	if exceeds(diff.DiffPixels, diff.MismatchRatio, opt.MaxDiffPixels, opt.MaxDiffRatio) {
+		r.Status = "fail"
+	}
+	return nil
 }
 
 func runPNGPair(opt Options, report Report) (Report, error) {
 	if err := os.MkdirAll(opt.OutputDir, 0o755); err != nil {
 		return report, err
 	}
-	diffShot := filepath.Join(opt.OutputDir, "pair.diff.png")
-	diff, err := pngdiff.DiffFiles(opt.BasePNG, opt.HeadPNG, diffShot, pngdiff.Options{Threshold: opt.Threshold, IncludeAA: opt.IncludeAA})
-	if err != nil {
+	pair := TargetResult{ID: "png-pair", Title: "png-pair", BasePNG: abs(opt.Cwd, opt.BasePNG), HeadPNG: abs(opt.Cwd, opt.HeadPNG), DiffPNG: filepath.Join(opt.OutputDir, "pair.diff.png")}
+	for _, file := range []string{pair.BasePNG, pair.HeadPNG} {
+		input, err := os.Stat(file)
+		if err != nil {
+			continue
+		}
+		for _, name := range []string{"pair.diff.png", "pair.focus.png"} {
+			if output, err := os.Stat(filepath.Join(opt.OutputDir, name)); err == nil && os.SameFile(input, output) {
+				return report, fmt.Errorf("input PNG would be overwritten by %s, choose a different --output-dir", name)
+			}
+		}
+	}
+	if err := pair.compare(opt); err != nil {
 		return report, err
 	}
-	status := "pass"
-	if exceeds(diff.DiffPixels, diff.MismatchRatio, opt.MaxDiffPixels, opt.MaxDiffRatio) {
-		status = "fail"
-	}
-	report.Results = []TargetResult{{
-		ID: "png-pair", Title: "png-pair", Status: status,
-		DiffPixels: diff.DiffPixels, TotalPixels: diff.TotalPixels, MismatchRatio: diff.MismatchRatio,
-		BasePNG: opt.BasePNG, HeadPNG: opt.HeadPNG, DiffPNG: diffShot,
-	}}
-	if status != "pass" {
+	report.Results = []TargetResult{pair}
+	if pair.Status != "pass" {
 		report.Failures = 1
 	}
-	report.OK = status == "pass"
-	report.Selected = []StoryTarget{{ID: "png-pair", Title: "png-pair", Name: "png-pair"}}
+	report.OK = pair.Status == "pass"
+	report.analyze(opt.Review)
 	return report, nil
 }
 
-func Markdown(report Report) string {
-	var b strings.Builder
-	b.WriteString("## Visual diff\n\n")
-	if len(report.Results) == 0 {
-		b.WriteString("No visual targets matched the changed UI files.\n")
-	} else if report.Failures == 0 {
-		newCount := 0
-		for _, r := range report.Results {
-			if r.Status == "new" {
-				newCount++
-			}
+// URLs and story IDs can collide once sanitized or on case-insensitive
+// filesystems. Assign distinct output names before launching any goroutines.
+func artifactNames(targets []StoryTarget) []string {
+	names := make([]string, len(targets))
+	seen := map[string]bool{}
+	for i, t := range targets {
+		base := sanitize(t.ID)
+		if len(base) > 160 {
+			base = base[:160]
 		}
-		if newCount == 0 {
-			fmt.Fprintf(&b, "All %d target(s) matched the base screenshots.\n", len(report.Results))
-		} else {
-			fmt.Fprintf(&b, "All %d target(s) passed (%d new, %d matched base).\n", len(report.Results), newCount, len(report.Results)-newCount)
+		name := base
+		for j := 2; seen[strings.ToLower(name)]; j++ {
+			name = fmt.Sprintf("%s-%d", base, j)
 		}
-	} else {
-		fmt.Fprintf(&b, "%d of %d target(s) differ from base.\n", report.Failures, len(report.Results))
+		seen[strings.ToLower(name)] = true
+		names[i] = name
 	}
-	if len(report.ChangedUIFiles) > 0 {
-		b.WriteString("\nChanged UI files: ")
-		for i, f := range report.ChangedUIFiles {
-			if i > 0 {
-				b.WriteString(", ")
-			}
-			b.WriteString(githubx.EscapeInlineCode(f))
-		}
-		b.WriteString("\n")
-	}
-	if len(report.Results) > 0 {
-		b.WriteString("\n| Target | Status | Diff pixels | Mismatch |\n| --- | --- | --- | --- |\n")
-		for _, r := range report.Results {
-			fmt.Fprintf(&b, "| %s | %s | %d | %.3f%% |\n",
-				githubx.EscapeInlineCodeTableCell(r.ID),
-				githubx.EscapeInlineCodeTableCell(r.Status),
-				r.DiffPixels,
-				r.MismatchRatio*100,
-			)
-		}
-	}
-	if report.Error != "" {
-		b.WriteString("\n")
-		b.WriteString(githubx.EscapeMarkdownText(report.Error))
-		b.WriteString("\n")
-	}
-	return b.String()
+	return names
 }
 
 func exceeds(diffPixels int, ratio float64, maxPixels int, maxRatio float64) bool {

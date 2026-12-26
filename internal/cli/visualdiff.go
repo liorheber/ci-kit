@@ -1,15 +1,17 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"os"
+
 	"github.com/liorheber/ci-kit/internal/exitcode"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/globx"
 	"github.com/liorheber/ci-kit/internal/jsonout"
-	"github.com/liorheber/ci-kit/internal/term"
 	"github.com/liorheber/ci-kit/internal/visualdiff"
-	"io"
 )
 
 func runVisualDiff(args []string, global globalFlags, stdout, stderr io.Writer) int {
@@ -45,8 +47,17 @@ func runVisualDiff(args []string, global globalFlags, stdout, stderr io.Writer) 
 	fs.StringVar(&opt.ChromePath, "chrome-path", "", "Chrome or Chromium executable")
 	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
 	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
+	markdown := fs.Bool("markdown", false, "print a Markdown report")
+	summary := fs.Bool("summary", false, "append Markdown to GITHUB_STEP_SUMMARY")
+	opt.Review.Flags(fs)
 	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
 		return code
+	}
+	if fs.NArg() != 0 || (*jsonOut && *markdown) {
+		return fail(stderr, *jsonOut, "visual-diff", errors.New("use named flags and select at most one of --json and --markdown"))
+	}
+	if *summary && os.Getenv("GITHUB_STEP_SUMMARY") == "" {
+		return fail(stderr, *jsonOut, "visual-diff", errors.New("--summary requires GITHUB_STEP_SUMMARY"))
 	}
 	opt.Cwd = *cwd
 	opt.JSON = *jsonOut
@@ -59,13 +70,28 @@ func runVisualDiff(args []string, global globalFlags, stdout, stderr io.Writer) 
 	if err != nil {
 		return fail(stderr, *jsonOut, "visual-diff", err)
 	}
+	if *summary {
+		f, err := os.OpenFile(os.Getenv("GITHUB_STEP_SUMMARY"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		if err != nil {
+			return fail(stderr, *jsonOut, "visual-diff", err)
+		}
+		_, err = io.WriteString(f, visualdiff.Markdown(report))
+		if err = errors.Join(err, f.Close()); err != nil {
+			return fail(stderr, *jsonOut, "visual-diff", err)
+		}
+	}
 	githubx.WriteOutput("targets", fmt.Sprintf("%d", len(report.Results)))
 	githubx.WriteOutput("failures", fmt.Sprintf("%d", report.Failures))
 	githubx.WriteOutput("output-dir", report.OutputDir)
 	if *jsonOut {
-		_ = jsonout.Write(stdout, report)
+		err = jsonout.Write(stdout, report)
+	} else if *markdown {
+		_, err = io.WriteString(stdout, visualdiff.Markdown(report))
 	} else {
-		printVisual(stdout, report)
+		_, err = io.WriteString(stdout, visualdiff.Human(report))
+	}
+	if err != nil {
+		return fail(stderr, *jsonOut, "visual-diff", err)
 	}
 	if report.Errors > 0 {
 		return exitcode.Error
@@ -77,37 +103,4 @@ func runVisualDiff(args []string, global globalFlags, stdout, stderr io.Writer) 
 		return exitcode.Findings
 	}
 	return exitcode.OK
-}
-
-func printVisual(w io.Writer, report visualdiff.Report) {
-	fmt.Fprintf(w, "%s\n", term.Bold("visual-diff"))
-	if report.Error != "" {
-		fmt.Fprintf(w, "%s\n", term.Red(report.Error))
-	}
-	if len(report.Selected) > 0 {
-		fmt.Fprintf(w, "selected %d target(s)\n", len(report.Selected))
-		for _, s := range report.Selected {
-			fmt.Fprintf(w, "  %s\n", s.ID)
-		}
-	}
-	for _, r := range report.Results {
-		status := r.Status
-		switch r.Status {
-		case "pass":
-			status = term.Green(r.Status)
-		case "fail":
-			status = term.Red(r.Status)
-		default:
-			status = term.Yellow(r.Status)
-		}
-		fmt.Fprintf(w, "  %s  %s  %d px  %.3f%%\n", status, r.ID, r.DiffPixels, r.MismatchRatio*100)
-		if r.Message != "" {
-			fmt.Fprintf(w, "    %s\n", r.Message)
-		}
-	}
-	if report.Failures == 0 && report.Error == "" {
-		fmt.Fprintln(w, term.Green("pass"))
-	} else {
-		fmt.Fprintf(w, "%s (%d failure(s))\n", term.Red("fail"), report.Failures)
-	}
 }
