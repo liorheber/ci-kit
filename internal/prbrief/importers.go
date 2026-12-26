@@ -117,6 +117,7 @@ func (idx *importerIndex) findImporters(root string) []string {
 		workers = maxImporterWorkers
 	}
 
+	resolver := imports.NewResolver(root)
 	jobs := make(chan candidateFile, workers*4)
 	results := make([][]string, workers)
 
@@ -132,7 +133,7 @@ func (idx *importerIndex) findImporters(root string) []string {
 				if err != nil {
 					continue
 				}
-				if idx.matchesFile(job.rel, string(raw)) {
+				if idx.matchesFile(job.rel, string(raw), resolver) {
 					matched = append(matched, job.rel)
 				}
 			}
@@ -183,11 +184,17 @@ func (idx *importerIndex) findImporters(root string) []string {
 	return out
 }
 
-func (idx *importerIndex) matchesFile(rel, src string) bool {
+func (idx *importerIndex) matchesFile(rel, src string, resolver *imports.Resolver) bool {
 	for _, ref := range imports.Extract(rel, src) {
-		resolved := globx.Normalize(imports.Resolve(rel, ref.Specifier))
-		if idx.matchesChanged(resolved) || idx.matchesChangedPackage(ref.Specifier) {
+		if idx.matchesChangedPackage(ref.Specifier) {
 			return true
+		}
+		targets, _ := resolver.Resolve(rel, ref.Specifier)
+		for _, target := range targets {
+			resolved := globx.Normalize(target)
+			if idx.matchesChanged(resolved) {
+				return true
+			}
 		}
 	}
 	if idx.symbols == nil {
