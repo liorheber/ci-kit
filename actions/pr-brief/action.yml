@@ -52,14 +52,20 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_TITLE: ${{ inputs.title }}
+        INPUT_BODY: ${{ inputs.body }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
         args=(pr-brief --comment)
-        if [[ -n "${{ inputs.base }}" ]]; then
-          args+=(--base "${{ inputs.base }}")
-        elif [[ -n "${{ github.event.pull_request.base.sha }}" ]]; then
-          args+=(--base "${{ github.event.pull_request.base.sha }}")
+        if [[ -n "$INPUT_BASE" ]]; then
+          args+=(--base "$INPUT_BASE")
+        elif [[ -n "$PR_BASE_SHA" ]]; then
+          args+=(--base "$PR_BASE_SHA")
         fi
-        if [[ -n "${{ inputs.head }}" ]]; then args+=(--head "${{ inputs.head }}"); fi
-        if [[ -n "${{ inputs.title }}" ]]; then args+=(--title "${{ inputs.title }}"); fi
-        if [[ -n "${{ inputs.body }}" ]]; then args+=(--body "${{ inputs.body }}"); fi
-        "${{ steps.install.outputs.bin }}" "${args[@]}"
+        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        if [[ -n "$INPUT_TITLE" ]]; then args+=(--title "$INPUT_TITLE"); fi
+        if [[ -n "$INPUT_BODY" ]]; then args+=(--body "$INPUT_BODY"); fi
+        "$CI_KIT_BIN" "${args[@]}"

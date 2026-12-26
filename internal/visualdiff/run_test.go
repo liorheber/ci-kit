@@ -244,7 +244,7 @@ func TestRunConcurrentOrderingConcurrencyAndErrors(t *testing.T) {
 	md := Markdown(report)
 	lastIdx := -1
 	for _, w := range want {
-		rowPrefix := fmt.Sprintf("| `%s` | %s |", w.id, w.status)
+		rowPrefix := fmt.Sprintf("| `%s` | `%s` |", w.id, w.status)
 		idx := strings.Index(md, rowPrefix)
 		if idx < 0 {
 			t.Fatalf("markdown missing row %q:\n%s", rowPrefix, md)
@@ -253,6 +253,99 @@ func TestRunConcurrentOrderingConcurrencyAndErrors(t *testing.T) {
 			t.Fatalf("markdown row %q out of order:\n%s", rowPrefix, md)
 		}
 		lastIdx = idx
+	}
+}
+
+func TestJoinURL(t *testing.T) {
+	valid := []struct {
+		base    string
+		urlPath string
+		want    string
+	}{
+		{"http://127.0.0.1:8080", "/iframe.html?id=button--primary&viewMode=story", "http://127.0.0.1:8080/iframe.html?id=button--primary&viewMode=story"},
+		{"http://127.0.0.1:8080", "/iframe.html?id=button--primary&viewMode=story#top", "http://127.0.0.1:8080/iframe.html?id=button--primary&viewMode=story#top"},
+		{"http://127.0.0.1:8080/", "iframe.html?id=foo", "http://127.0.0.1:8080/iframe.html?id=foo"},
+		{"http://127.0.0.1:8080", "iframe.html?id=foo", "http://127.0.0.1:8080/iframe.html?id=foo"},
+		{"https://preview.example.test/storybook/", "iframe.html?id=card--default#section", "https://preview.example.test/storybook/iframe.html?id=card--default#section"},
+		{"https://preview.example.test", "/", "https://preview.example.test/"},
+	}
+	for _, tc := range valid {
+		got, err := joinURL(tc.base, tc.urlPath)
+		if err != nil {
+			t.Fatalf("joinURL(%q, %q) unexpected error: %v", tc.base, tc.urlPath, err)
+		}
+		if got != tc.want {
+			t.Fatalf("joinURL(%q, %q) = %q, want %q", tc.base, tc.urlPath, got, tc.want)
+		}
+	}
+
+	invalid := []struct {
+		name    string
+		base    string
+		urlPath string
+	}{
+		{"empty path", "http://127.0.0.1:8080", ""},
+		{"file scheme", "http://127.0.0.1:8080", "file:///etc/passwd"},
+		{"uppercase FILE scheme", "http://127.0.0.1:8080", "FILE:///etc/passwd"},
+		{"http scheme", "http://127.0.0.1:8080", "http://127.0.0.1:9999/ssrf"},
+		{"https scheme", "http://127.0.0.1:8080", "https://evil.example/ssrf"},
+		{"uppercase HTTP scheme", "http://127.0.0.1:8080", "HTTP://evil.example/ssrf"},
+		{"data scheme", "http://127.0.0.1:8080", "data:text/html,hi"},
+		{"javascript scheme", "http://127.0.0.1:8080", "javascript:alert(1)"},
+		{"scheme-relative", "http://127.0.0.1:8080", "//evil.example/path"},
+		{"backslash trick", "http://127.0.0.1:8080", `/\evil.example`},
+		{"leading whitespace", "http://127.0.0.1:8080", " http://evil.example"},
+		{"non-http base", "file:///tmp", "/iframe.html"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := joinURL(tc.base, tc.urlPath); err == nil {
+				t.Fatalf("joinURL(%q, %q) = %q, expected error", tc.base, tc.urlPath, got)
+			}
+		})
+	}
+}
+
+func TestRunRejectsUnsafeFallbackURLAndStoryPaths(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return null }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return 1 }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change button")
+
+	for _, bad := range []string{
+		"file:///etc/passwd",
+		"FILE:///etc/passwd",
+		"http://127.0.0.1:9999/ssrf",
+		"https://evil.example/path",
+		"//evil.example/path",
+		`/\evil.example`,
+	} {
+		if _, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD", DryRun: true, FallbackURL: bad}); err == nil {
+			t.Fatalf("expected error for fallback-url %q", bad)
+		}
+	}
+
+	// Valid relative fallback-url succeeds in dry-run.
+	rep, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD", DryRun: true, FallbackURL: "/iframe.html?id=button--primary#top"})
+	if err != nil {
+		t.Fatalf("unexpected error for valid fallback-url: %v", err)
+	}
+	if len(rep.Selected) != 1 || rep.Selected[0].URLPath != "/iframe.html?id=button--primary#top" {
+		t.Fatalf("selected=%#v", rep.Selected)
+	}
+
+	// Unsafe path in .ci-kit.yml is rejected by Run.
+	write(t, dir, ".ci-kit.yml", "version: 1\nvisual_diff:\n  stories:\n    - files: [\"src/ui/Button.tsx\"]\n      paths:\n        - \"file:///etc/passwd\"\n")
+	if _, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD", DryRun: true}); err == nil {
+		t.Fatal("expected error for file:// path in .ci-kit.yml")
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,6 +117,9 @@ type CaptureOptions struct {
 }
 
 func Capture(opt CaptureOptions) error {
+	if err := validateCaptureURL(opt.URL); err != nil {
+		return err
+	}
 	bin := opt.ResolvedPath
 	if bin == "" {
 		var err error
@@ -209,6 +213,24 @@ func moveFile(src, dst string) error {
 		return err
 	}
 	return os.Remove(src)
+}
+
+func validateCaptureURL(rawURL string) error {
+	if rawURL == "" || strings.TrimSpace(rawURL) != rawURL {
+		return fmt.Errorf("invalid capture URL %q", rawURL)
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid capture URL %q: %w", rawURL, err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("unsupported capture URL scheme %q: only http and https are allowed", u.Scheme)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("invalid capture URL %q: host is required", rawURL)
+	}
+	return nil
 }
 
 func truncate(s string, n int) string {
