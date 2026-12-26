@@ -1,12 +1,20 @@
 import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import "@fontsource-variable/bricolage-grotesque";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./index.css";
 import App from "./App";
 
-createRoot(document.getElementById("root")!).render(
+const root = document.getElementById("root")!;
+const path = window.location.pathname.replace(/(?:\/index)?\.html$/, "").replace(/\/+$/, "") || "/";
+const app = (
   <StrictMode>
-    <App />
-  </StrictMode>,
+    <App path={path} />
+  </StrictMode>
 );
+
+if (root.hasChildNodes()) {
+  hydrateRoot(root, app);
+} else {
+  createRoot(root).render(app);
+}

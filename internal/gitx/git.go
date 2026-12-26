@@ -133,6 +133,20 @@ func mapStatus(code string) FileStatus {
 	}
 }
 
+var diffConfigArgs = []string{
+	"-c", "diff.mnemonicPrefix=false",
+	"-c", "diff.noprefix=false",
+	"-c", "core.quotePath=false",
+}
+
+func runDiff(cwd string, args ...string) (string, error) {
+	full := make([]string, 0, len(diffConfigArgs)+1+len(args))
+	full = append(full, diffConfigArgs...)
+	full = append(full, "diff")
+	full = append(full, args...)
+	return Run(cwd, full...)
+}
+
 func ListChangedFiles(cwd, base, head string) ([]ChangedFile, error) {
 	if err := validateRef(base); err != nil {
 		return nil, err
@@ -140,10 +154,10 @@ func ListChangedFiles(cwd, base, head string) ([]ChangedFile, error) {
 	if err := validateRef(head); err != nil {
 		return nil, err
 	}
-	out, err := Run(cwd, "diff", "--name-status", "-M", "--end-of-options", base+"..."+head, "--")
+	out, err := runDiff(cwd, "--name-status", "-M", "--end-of-options", base+"..."+head, "--")
 	if err != nil {
 		// Fall back to two-dot if three-dot fails (unrelated histories).
-		out, err = Run(cwd, "diff", "--name-status", "-M", "--end-of-options", base, head, "--")
+		out, err = runDiff(cwd, "--name-status", "-M", "--end-of-options", base, head, "--")
 		if err != nil {
 			return nil, err
 		}
@@ -182,9 +196,9 @@ func UnifiedDiff(cwd, base, head string) (string, error) {
 	if err := validateRef(head); err != nil {
 		return "", err
 	}
-	out, err := Run(cwd, "diff", "--no-color", "--no-ext-diff", "-M", "--end-of-options", base+"..."+head, "--")
+	out, err := runDiff(cwd, "--no-color", "--no-ext-diff", "-M", "--end-of-options", base+"..."+head, "--")
 	if err != nil {
-		out, err = Run(cwd, "diff", "--no-color", "--no-ext-diff", "-M", "--end-of-options", base, head, "--")
+		out, err = runDiff(cwd, "--no-color", "--no-ext-diff", "-M", "--end-of-options", base, head, "--")
 	}
 	return out, err
 }

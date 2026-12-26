@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/liorheber/ci-kit/internal/cidoctor"
 	"github.com/liorheber/ci-kit/internal/gitx"
 	"github.com/liorheber/ci-kit/internal/initcmd"
 	"github.com/liorheber/ci-kit/internal/jevlint"
@@ -19,7 +20,7 @@ import (
 )
 
 func TestForKnownAndUnknown(t *testing.T) {
-	wantCommands := []string{"visual-diff", "jev-lint", "pr-brief", "init", "version", "schema", "error"}
+	wantCommands := []string{"visual-diff", "jev-lint", "pr-brief", "ci-doctor", "init", "version", "schema", "error"}
 	for _, cmd := range wantCommands {
 		got, err := For(cmd)
 		if err != nil {
@@ -82,6 +83,43 @@ func TestAllFieldsDocumentedAndNoStaleDocs(t *testing.T) {
 }
 
 func TestSchemaMatchesMarshaledStructs(t *testing.T) {
+	var doctorAnalysis cidoctor.Analysis
+	if err := json.Unmarshal([]byte(`{
+		"source": "internal/app.go:42",
+		"rules": "fix",
+		"jev": {"provider": "typesafe", "model": "jev-latest", "error": "timeout"},
+		"scores": {"retry": 0.1, "fix": 0.9},
+		"llm": {"provider": "openai", "model": "gpt-4o", "error": "rate limited"},
+		"diagnosis": {"cause": "nil deref", "recommendation": "fix", "suggested_fix": "check nil", "verification": "go test ./..."},
+		"skipped": "none"
+	}`), &doctorAnalysis); err != nil {
+		t.Fatalf("unmarshal cidoctor.Analysis: %v", err)
+	}
+	sampleIncident := cidoctor.Incident{
+		Run:             101,
+		Attempt:         1,
+		Number:          12,
+		WorkflowID:      55,
+		Workflow:        "CI",
+		Event:           "pull_request",
+		Branch:          "feature",
+		SHA:             "abcdef1234567890abcdef1234567890abcdef12",
+		Date:            "2026-01-01T00:00:00Z",
+		JobID:           202,
+		Job:             "test",
+		Step:            "Run tests",
+		Category:        "test",
+		Signal:          "TestFoo",
+		Decision:        "fix",
+		Action:          "none",
+		PR:              28,
+		Note:            "flaky timeout",
+		Outcome:         "retry_passed",
+		Followup:        102,
+		FollowupAttempt: 2,
+		FollowupSHA:     "1234567890abcdef1234567890abcdef12345678",
+	}
+
 	populated := map[string]any{
 		"visual-diff": visualdiff.Report{
 			OK:             true,
@@ -196,6 +234,50 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 			},
 			Comment: "updated",
 			Error:   "sample error",
+		},
+		"ci-doctor": cidoctor.Report{
+			Analysis: &doctorAnalysis,
+			Inline:   true,
+			Memory: &cidoctor.Memory{
+				Expiring: []cidoctor.Incident{sampleIncident},
+				Outcomes: cidoctor.Outcomes{
+					RetryPassed: 1,
+					RetryFailed: 0,
+					LaterPassed: 2,
+					Unresolved:  1,
+					Notes:       []cidoctor.Lesson{{Outcome: "retry_passed", Note: "flaky timeout"}},
+				},
+				Pruned:    1,
+				URL:       "https://github.com/owner/repo/tree/ci-doctor-history",
+				Recorded:  true,
+				Incidents: []cidoctor.Incident{sampleIncident},
+			},
+			OK:         false,
+			Command:    "ci-doctor",
+			Repo:       "owner/repo",
+			RunID:      101,
+			URL:        "https://github.com/owner/repo/actions/runs/101",
+			Workflow:   "CI",
+			Attempt:    1,
+			Branch:     "feature",
+			SHA:        "abcdef1234567890abcdef1234567890abcdef12",
+			Conclusion: "failure",
+			Decision:   "fix",
+			Reason:     "Deterministic test failure detected.",
+			Findings: []cidoctor.Finding{{
+				JobID:    202,
+				Job:      "test",
+				Step:     "Run tests",
+				URL:      "https://github.com/owner/repo/actions/runs/101/job/202",
+				Category: "test",
+				Decision: "fix",
+				Evidence: "--- FAIL: TestFoo",
+				Advice:   "Fix the failing test before retrying.",
+				Files:    []string{"internal/app_test.go"},
+			}},
+			Action: "none",
+			Next:   "Fix the test and push a new commit.",
+			PRURL:  "https://github.com/owner/repo/pull/29",
 		},
 		"init": initcmd.Result{
 			OK:       false,
@@ -444,6 +526,17 @@ func TestEmptySlicesMarshalAsEmptyArraysNotNull(t *testing.T) {
 		t.Fatalf("initcmd.Run second: %v", err)
 	}
 	assertNoNullsAndValidArrays(t, "init", initSecond)
+
+	// 6. ci-doctor with a saved log
+	logPath := filepath.Join(t.TempDir(), "failure.log")
+	if err := os.WriteFile(logPath, []byte("##[error]HTTP 503 Service Unavailable\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doctorReport, err := cidoctor.Run(cidoctor.Options{Log: logPath})
+	if err != nil {
+		t.Fatalf("cidoctor.Run: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "ci-doctor", doctorReport)
 }
 
 func assertNoNullsAndValidArrays(t *testing.T, cmd string, payload any) {

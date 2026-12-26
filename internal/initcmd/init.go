@@ -1,6 +1,7 @@
 package initcmd
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,8 +10,10 @@ import (
 )
 
 type Options struct {
-	Cwd   string
-	Force bool
+	Cwd                    string
+	Force                  bool
+	CIDoctor, Remember, AI bool
+	RetentionDays          int
 }
 
 type Result struct {
@@ -143,14 +146,31 @@ func Run(opt Options) (Result, error) {
 	if opt.Cwd == "" {
 		opt.Cwd = "."
 	}
-	presets, detected := Detect(opt.Cwd)
-	result := Result{OK: true, Command: "init", Wrote: []string{}, Skipped: []string{}, Presets: presets, Detected: detected}
-	files := []struct {
-		path    string
-		content string
-	}{
-		{".ci-kit.yml", config.ScaffoldYAML(presets)},
-		{filepath.Join(".github", "workflows", "ci-kit.yml"), workflowYAML},
+	type scaffold struct{ path, content string }
+	var files []scaffold
+	result := Result{OK: true, Command: "init", Wrote: []string{}, Skipped: []string{}}
+	if opt.AI && !opt.CIDoctor {
+		return Result{}, errors.New("--ai requires --ci-doctor")
+	}
+	if opt.RetentionDays < 0 || opt.RetentionDays > 36500 || opt.RetentionDays != 0 && (!opt.CIDoctor || !opt.Remember) {
+		return Result{}, errors.New("--retention-days requires --ci-doctor --remember and a value from 0 to 36500")
+	}
+	if opt.CIDoctor {
+		body, names, err := doctorWorkflow(opt)
+		if err != nil {
+			return Result{}, err
+		}
+		result.Detected = names
+		files = []scaffold{{doctorFile, body}}
+	} else {
+		if opt.Remember {
+			return Result{}, errors.New("--remember requires --ci-doctor")
+		}
+		result.Presets, result.Detected = Detect(opt.Cwd)
+		files = []scaffold{
+			{".ci-kit.yml", config.ScaffoldYAML(result.Presets)},
+			{filepath.Join(".github", "workflows", "ci-kit.yml"), workflowYAML},
+		}
 	}
 	for _, file := range files {
 		full := filepath.Join(opt.Cwd, file.path)
@@ -186,6 +206,8 @@ func Human(result Result) string {
 	}
 	if result.Error != "" {
 		out += result.Error + "\n"
+	} else if len(result.Wrote) == 1 && result.Wrote[0] == doctorFile {
+		out += "  workflows " + strings.Join(result.Detected, ", ") + "\nReview the workflow names and permissions, then commit the file on the default branch.\n"
 	} else {
 		out += "Next: edit .ci-kit.yml, then run ci-kit jev-lint or ci-kit pr-brief.\n"
 	}

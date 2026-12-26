@@ -1,31 +1,36 @@
 # ci-kit site
 
-Static marketing and demo site for [ci-kit](https://github.com/liorheber/ci-kit). Vite, React, TypeScript, and Tailwind. No server and no database.
+[ci-kit.com](https://ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage and eight guides are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
 
-Production: [https://ci-kit.com](https://ci-kit.com)
+## Develop and test
 
-## Develop
+Run these commands from `site/`.
 
 ```bash
-cd site
-npm install
+npm ci
 npm run dev
 ```
 
-## Build
+`npm test` builds the site, checks the exported routes and fragments, and verifies the starter ZIP against the documentation. Use `npm run preview` to inspect the production output.
+
+## Update the site
+
+- Edit the guides in `src/docs.ts`. The article headings also feed the section navigation and local search.
+- Edit the starter workflows and example lint rule in `src/workflows.ts`. The ci-doctor setup lives in `src/doctor.ts`. Before updating `ACTION_REF` in `src/data.ts`, verify the four action paths and inputs at the new version. The action ref selects the ci-kit implementation. The comparison base defaults to the PR target and can be overridden in Setup.
+- Keep the example checkout changes consistent across the walkthrough, tool demos and guides. The lint and brief demos use client-side examples. The CI doctor demo uses fictional logs and run history in `src/components/DoctorDemo.tsx` and never contacts GitHub. The visual demo uses screenshots and measurements captured by ci-kit.
+
+### Regenerate checkout screenshots
+
+Only this maintenance step needs the ci-kit executable and Chrome or Chromium. The script uses the tiny Storybook-compatible fixture in `scripts/checkout.html`, renders both versions, and saves the CLI results to `public/checkout/` and `src/checkout.json`.
 
 ```bash
-cd site
-npm run build
+CI_KIT_BIN=/path/to/ci-kit node scripts/fixtures.mjs
 ```
+
+The script uses `ci-kit` on the shell path if `CI_KIT_BIN` is unset. Review the generated images and pixel counts together.
 
 ## Vercel
 
-Create a Vercel project from `liorheber/ci-kit` with:
+Set the root directory to `site`, the framework to Vite, the build command to `npm run build` and the output directory to `dist`. The build writes each article, its metadata and the sitemap. Keep direct requests to `/docs` and its child routes mapped to the generated HTML.
 
-- Root Directory: `site`
-- Framework: Vite
-- Build Command: `npm run build`
-- Output Directory: `dist`
-
-The Go module at the repository root is unused by this site.
+Kit’s six pixel-art poses are drawn in `scripts/kit-sprites.mjs`. Run `npm run sprites` after editing the tiles to rebuild `public/kit.png`. Each pose has an opening gesture and a looping idle animation.
