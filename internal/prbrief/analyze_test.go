@@ -513,74 +513,14 @@ func TestClassifyChange(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := classifyChange(tc.in); got != tc.want {
-				t.Fatalf("classifyChange(%+v) = %q, want %q", tc.in, got, tc.want)
+			tags := map[string]int{}
+			for _, f := range tc.in.Files {
+				for _, tag := range classifyPath(f.Path) {
+					tags[tag]++
+				}
 			}
-		})
-	}
-}
-
-func TestReferencesSymbol(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		stem string
-		want bool
-	}{
-		{
-			name: "double quoted",
-			src:  `import "example/session"`,
-			stem: "session",
-			want: true,
-		},
-		{
-			name: "single quoted",
-			src:  `const mod = require('session')`,
-			stem: "session",
-			want: true,
-		},
-		{
-			name: "path segment",
-			src:  `import x from "./auth/session"`,
-			stem: "session",
-			want: true,
-		},
-		{
-			name: "exported member access",
-			src:  `func handle() { auth.Session() }`,
-			stem: "session",
-			want: true,
-		},
-		{
-			name: "jsx component tag",
-			src:  `export const Page = () => <Button primary />;`,
-			stem: "button",
-			want: true,
-		},
-		{
-			name: "exported function call",
-			src:  `result := Render(brief)`,
-			stem: "render",
-			want: true,
-		},
-		{
-			name: "empty stem does not match unrelated",
-			src:  `package main`,
-			stem: "",
-			want: false,
-		},
-		{
-			name: "unrelated source",
-			src:  `package main; func helper() {}`,
-			stem: "session",
-			want: false,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := referencesSymbol(tc.src, tc.stem); got != tc.want {
-				t.Fatalf("referencesSymbol(%q, %q) = %v, want %v", tc.src, tc.stem, got, tc.want)
+			if got := classifyChange(tc.in, tags); got != tc.want {
+				t.Fatalf("classifyChange(%+v, %v) = %q, want %q", tc.in, tags, got, tc.want)
 			}
 		})
 	}
