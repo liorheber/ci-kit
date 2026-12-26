@@ -330,6 +330,43 @@ func TestFindImportersSinglePassFallbackRegression(t *testing.T) {
 	}
 }
 
+func TestFindImportersMultiLineTSAliasedGoAndNoFalseGoStrings(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "tsconfig.json"), `{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  }
+}
+`)
+	mustWrite(t, filepath.Join(root, "src/core/engine.ts"), "export function runEngine() {}\n")
+	mustWrite(t, filepath.Join(root, "internal/store/loader.go"), "package store\nfunc Load() {}\n")
+
+	mustWrite(t, filepath.Join(root, "src/app/multiline.ts"), "import {\n  runEngine,\n} from '../core/engine'\nexport const x = runEngine\n")
+	mustWrite(t, filepath.Join(root, "src/app/aliased.ts"), "import {\n  runEngine,\n} from '@/core/engine'\nexport const y = runEngine\n")
+	mustWrite(t, filepath.Join(root, "cmd/worker/main.go"), "package main\n\nimport (\n\tst \"github.com/acme/project/internal/store\"\n)\n\nfunc main() { st.Load() }\n")
+	mustWrite(t, filepath.Join(root, "cmd/unrelated/main.go"), "package main\n\nvar notes = []string{\n\t\"github.com/acme/project/internal/store\",\n}\n")
+
+	brief := Analyze(Input{
+		Title: "feat: update engine and store",
+		Files: []gitx.ChangedFile{
+			{Path: "src/core/engine.ts", Status: gitx.StatusModified},
+			{Path: "internal/store/loader.go", Status: gitx.StatusModified},
+		},
+		Root: root,
+	})
+	want := []string{
+		"cmd/worker/main.go",
+		"src/app/aliased.ts",
+		"src/app/multiline.ts",
+	}
+	if !reflect.DeepEqual(brief.BlastRadius.Importers, want) {
+		t.Fatalf("BlastRadius.Importers:\n got: %#v\nwant: %#v", brief.BlastRadius.Importers, want)
+	}
+}
+
 func buildBenchmarkRepo(tb testing.TB, fileCount int) (string, []string) {
 	tb.Helper()
 	root := tb.TempDir()

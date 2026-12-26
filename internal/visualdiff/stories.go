@@ -163,7 +163,7 @@ func SelectTargets(opt SelectOptions) []StoryTarget {
 
 func filterUI(files, globs []string) []string {
 	if len(globs) == 0 {
-		globs = []string{"**/*.tsx", "**/*.jsx", "**/*.vue", "**/*.svelte", "**/*.css", "**/*.scss"}
+		globs = []string{"**/*.tsx", "**/*.jsx", "**/*.vue", "**/*.svelte", "**/*.css", "**/*.scss", "**/*.less"}
 	}
 	var out []string
 	for _, f := range files {
@@ -179,11 +179,6 @@ func storyAffected(story StoryTarget, uiChanged []string, affected map[string]st
 		importPath := strings.TrimPrefix(story.ImportPath, "./")
 		if _, ok := affected[importPath]; ok {
 			return true
-		}
-		for _, filePath := range uiChanged {
-			if storyMatchesFile(story, filePath) {
-				return true
-			}
 		}
 	}
 	for _, filePath := range uiChanged {
@@ -211,7 +206,7 @@ func storyMatchesFile(story StoryTarget, filePath string) bool {
 		}
 	}
 	stem := componentStem(normalized)
-	if stem == "" {
+	if stem == "" || isGenericStem(stem) {
 		return false
 	}
 	return strings.Contains(strings.ToLower(story.ID), stem) || strings.Contains(strings.ToLower(story.Title), stem)
@@ -222,7 +217,23 @@ func componentStem(filePath string) string {
 	base = strings.TrimSuffix(base, path.Ext(base))
 	base = strings.TrimSuffix(base, ".stories")
 	base = strings.TrimSuffix(base, ".story")
+	base = strings.TrimSuffix(base, ".module")
 	return strings.ToLower(base)
+}
+
+func isGenericStem(stem string) bool {
+	if len(stem) < 3 {
+		return true
+	}
+	switch stem {
+	case "index", "styles", "style", "types", "type", "utils", "util",
+		"helpers", "helper", "constants", "const", "config", "common",
+		"shared", "main", "app", "page", "layout", "theme", "tokens",
+		"reset", "global", "globals", "base", "default":
+		return true
+	default:
+		return false
+	}
 }
 
 func isStyle(filePath string) bool {
@@ -306,14 +317,15 @@ func buildImportGraph(root string) importGraph {
 		}
 		return nil
 	})
+	resolver := imports.NewResolver(root)
 	for _, f := range codeFiles {
 		raw, err := os.ReadFile(f.abs)
 		if err != nil {
 			continue
 		}
 		for _, ref := range imports.Extract(f.rel, string(raw)) {
-			resolved := imports.Resolve(f.rel, ref.Specifier)
-			candidates := resolveCandidates(walked, resolved)
+			targets, isLocal := resolver.Resolve(f.rel, ref.Specifier)
+			candidates := resolveTargetCandidates(walked, targets, isLocal)
 			for _, cand := range candidates {
 				g.forward[f.rel] = append(g.forward[f.rel], cand)
 				g.reverse[cand] = append(g.reverse[cand], f.rel)
@@ -323,15 +335,36 @@ func buildImportGraph(root string) importGraph {
 	return g
 }
 
-func resolveCandidates(walked map[string]struct{}, resolved string) []string {
+func resolveTargetCandidates(walked map[string]struct{}, targets []string, isLocal bool) []string {
+	var matched []string
+	seen := map[string]struct{}{}
+	for _, resolved := range targets {
+		for _, cand := range resolveCandidates(walked, resolved, isLocal) {
+			if _, ok := seen[cand]; ok {
+				continue
+			}
+			seen[cand] = struct{}{}
+			matched = append(matched, cand)
+		}
+	}
+	if len(matched) > 0 {
+		return matched
+	}
+	if len(targets) > 0 && targets[0] != "" && !strings.Contains(targets[0], "://") {
+		return []string{globx.Normalize(targets[0])}
+	}
+	return nil
+}
+
+func resolveCandidates(walked map[string]struct{}, resolved string, isLocal bool) []string {
 	if resolved == "" || strings.Contains(resolved, "://") {
 		return nil
 	}
-	if !strings.HasPrefix(resolved, ".") && !pathExists(walked, resolved) {
+	if !isLocal && !pathExists(walked, resolved) {
 		// bare specifier: still record the raw path for suffix matching
 		return []string{resolved}
 	}
-	exts := []string{"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".vue", ".svelte", ".css"}
+	exts := []string{"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".vue", ".svelte", ".css", ".scss", ".less"}
 	var out []string
 	for _, ext := range exts {
 		cand := globx.Normalize(resolved + ext)
@@ -339,14 +372,11 @@ func resolveCandidates(walked map[string]struct{}, resolved string) []string {
 			out = append(out, cand)
 		}
 	}
-	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx"} {
+	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
 		cand := globx.Normalize(path.Join(resolved, "index"+ext))
 		if _, ok := walked[cand]; ok {
 			out = append(out, cand)
 		}
-	}
-	if len(out) == 0 {
-		out = append(out, globx.Normalize(resolved))
 	}
 	return out
 }
