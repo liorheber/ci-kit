@@ -213,12 +213,14 @@ func runInit(args []string, global globalFlags, stdout, stderr io.Writer) int {
 	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
 	cwd := fs.String("cwd", global.cwd, "working directory")
 	force := fs.Bool("force", false, "overwrite existing files")
+	ai := fs.Bool("ai", false, "wire model secrets into the CI doctor watchdog")
+	days := fs.Int("retention-days", 0, "remove old followed-up CI history records with --ci-doctor --remember")
 	doctor := fs.Bool("ci-doctor", false, "scaffold only a GitHub Actions failure watchdog")
 	remember := fs.Bool("remember", false, "allow the watchdog to record outcomes on a separate history branch")
 	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
 		return code
 	}
-	result, err := initcmd.Run(initcmd.Options{Cwd: *cwd, Force: *force, CIDoctor: *doctor, Remember: *remember})
+	result, err := initcmd.Run(initcmd.Options{Cwd: *cwd, Force: *force, CIDoctor: *doctor, Remember: *remember, AI: *ai, RetentionDays: *days})
 	if err != nil {
 		return fail(stderr, *jsonOut, "init", err)
 	}

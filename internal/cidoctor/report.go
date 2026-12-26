@@ -23,7 +23,7 @@ var categories = map[string]string{
 
 func (r Report) Render(markdown bool) string {
 	if r.Conclusion == "history" {
-		return renderIncidents(r.Repo, r.Memory.Incidents, markdown, true)
+		return r.Memory.cleanupSummary() + renderIncidents(r.Repo, r.Memory.Incidents, markdown, true)
 	}
 	var b strings.Builder
 	title := map[string]string{"none": "Workflow passed", "review": "Review required", "rerun": "Retry failed jobs once", "fix": "Fix before retrying"}[r.Decision]
@@ -100,10 +100,12 @@ func (r Report) Render(markdown bool) string {
 			fmt.Fprintln(&b, "  Files  "+files)
 		}
 	}
+	r.Analysis.render(&b, markdown)
 	if r.PRURL != "" {
 		fmt.Fprintf(&b, "\nReview the changes at %s\n", r.PRURL)
 	}
 	if r.Memory != nil {
+		fmt.Fprint(&b, r.Memory.cleanupSummary())
 		if len(r.Memory.Incidents) > 0 {
 			fmt.Fprintln(&b)
 			fmt.Fprint(&b, renderIncidents(r.Repo, r.Memory.Incidents, markdown, false))

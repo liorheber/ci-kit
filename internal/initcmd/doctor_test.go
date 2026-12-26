@@ -66,3 +66,37 @@ func TestDoctorWithoutWorkflows(t *testing.T) {
 		t.Fatal(body, err)
 	}
 }
+
+func TestDoctorAISetup(t *testing.T) {
+	for _, write := range []bool{true, false} {
+		opt := Options{Cwd: t.TempDir(), CIDoctor: true, AI: true, Remember: write}
+		if write {
+			opt.RetentionDays = 90
+		}
+		body, _, err := doctorWorkflow(opt)
+		var workflow struct {
+			Jobs struct {
+				Diagnose struct {
+					If    string
+					Steps []struct{ With map[string]string }
+				}
+			}
+		}
+		if err != nil || yaml.Unmarshal([]byte(body), &workflow) != nil {
+			t.Fatal(err, body)
+		}
+		job := workflow.Jobs.Diagnose
+		if len(job.Steps) != 2 || !strings.Contains(job.If, "head_repository.full_name == github.repository") {
+			t.Fatal(body)
+		}
+		inputs := job.Steps[1].With
+		if inputs["ai"] != "true" || inputs["apply"] != "" || (inputs["retention-days"] == "90") != write {
+			t.Fatal(inputs)
+		}
+		for _, key := range []string{"openai", "anthropic", "typesafe", "ai-gateway"} {
+			if !strings.Contains(inputs[key+"-api-key"], "secrets.") {
+				t.Fatal(inputs)
+			}
+		}
+	}
+}
