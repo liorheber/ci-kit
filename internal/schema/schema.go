@@ -65,6 +65,8 @@ func All() map[string]CommandSchema {
 				{Name: "errors", Type: "integer", Doc: "error finding count"},
 				{Name: "warnings", Type: "integer", Doc: "warning finding count"},
 				{Name: "jev_skipped", Type: "boolean", Doc: "true when System One rules were skipped"},
+				{Name: "jev_skip_reason", Type: "string", Doc: "reason System One rules were skipped, when jev_skipped is true"},
+				{Name: "jev_truncated", Type: "boolean", Doc: "true when the diff payload was truncated before Jev evaluation"},
 				{Name: "jev_requests", Type: "integer", Doc: "number of POST /v1/systemone or POST /v1/evaluate calls"},
 				{Name: "jev_provider", Type: "string", Doc: "typesafe, vercel, or custom"},
 				{Name: "jev_wire", Type: "string", Doc: "systemone or evaluate"},

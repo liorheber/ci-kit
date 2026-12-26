@@ -30,22 +30,24 @@ type Options struct {
 }
 
 type Report struct {
-	OK          bool       `json:"ok"`
-	Command     string     `json:"command"`
-	Config      string     `json:"config,omitempty"`
-	Base        string     `json:"base"`
-	Head        string     `json:"head"`
-	Findings    []Finding  `json:"findings"`
-	Errors      int        `json:"errors"`
-	Warnings    int        `json:"warnings"`
-	JevSkipped  bool       `json:"jev_skipped"`
-	JevRequests int        `json:"jev_requests"`
-	JevProvider string     `json:"jev_provider,omitempty"`
-	JevWire     string     `json:"jev_wire,omitempty"`
-	JevModel    string     `json:"jev_model,omitempty"`
-	JevResults  []RuleEval `json:"jev_results,omitempty"`
-	Comment     string     `json:"comment,omitempty"`
-	Error       string     `json:"error,omitempty"`
+	OK            bool       `json:"ok"`
+	Command       string     `json:"command"`
+	Config        string     `json:"config,omitempty"`
+	Base          string     `json:"base"`
+	Head          string     `json:"head"`
+	Findings      []Finding  `json:"findings"`
+	Errors        int        `json:"errors"`
+	Warnings      int        `json:"warnings"`
+	JevSkipped    bool       `json:"jev_skipped"`
+	JevSkipReason string     `json:"jev_skip_reason,omitempty"`
+	JevTruncated  bool       `json:"jev_truncated,omitempty"`
+	JevRequests   int        `json:"jev_requests"`
+	JevProvider   string     `json:"jev_provider,omitempty"`
+	JevWire       string     `json:"jev_wire,omitempty"`
+	JevModel      string     `json:"jev_model,omitempty"`
+	JevResults    []RuleEval `json:"jev_results,omitempty"`
+	Comment       string     `json:"comment,omitempty"`
+	Error         string     `json:"error,omitempty"`
 }
 
 func Run(opt Options) (Report, error) {
@@ -119,11 +121,14 @@ func Run(opt Options) (Report, error) {
 	report.JevWire = ep.Wire
 	report.JevModel = ep.Model
 
-	jev, err := EvaluateEndpoint(cfg.Jev, BuildState(changed, diffs), ep, opt.Client)
+	state := BuildState(changed, diffs)
+	jev, err := EvaluateEndpoint(cfg.Jev, state, ep, opt.Client)
 	if err != nil {
 		return report, err
 	}
 	report.JevSkipped = jev.Skipped
+	report.JevSkipReason = jev.SkipReason
+	report.JevTruncated = jev.Truncated
 	report.JevRequests = jev.Requests
 	report.JevResults = jev.Results
 	if jev.Model != "" {
@@ -166,7 +171,14 @@ func Markdown(report Report) string {
 		fmt.Fprintf(&b, "%d error(s), %d warning(s) in changed files.\n", report.Errors, report.Warnings)
 	}
 	if report.JevSkipped {
-		b.WriteString("\nJev decision-model rules were skipped because no API key was configured. Deterministic rules still ran.\n")
+		reason := report.JevSkipReason
+		if reason == "" {
+			reason = "no API key configured"
+		}
+		fmt.Fprintf(&b, "\nJev decision-model rules were skipped (%s). Deterministic rules still ran.\n", githubx.EscapeMarkdownInline(reason))
+	}
+	if report.JevTruncated {
+		b.WriteString("\nNote: the pull request diff exceeded the Jev payload size limit and was truncated before evaluation.\n")
 	}
 	if len(report.JevResults) > 0 {
 		b.WriteString("\n### Decision-model scores\n\n")

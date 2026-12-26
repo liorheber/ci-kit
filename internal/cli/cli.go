@@ -426,9 +426,16 @@ func printVisual(w io.Writer, report visualdiff.Report) {
 func printJev(w io.Writer, report jevlint.Report) {
 	fmt.Fprintf(w, "%s\n", term.Bold("jev-lint"))
 	if report.JevSkipped {
-		fmt.Fprintln(w, term.Dim("Jev skipped (no API key). Deterministic rules still ran."))
+		reason := report.JevSkipReason
+		if reason == "" {
+			reason = "no API key configured"
+		}
+		fmt.Fprintln(w, term.Dim("Jev skipped ("+reason+"). Deterministic rules still ran."))
 	} else if report.JevProvider != "" {
 		fmt.Fprintf(w, "%s\n", term.Dim("Jev provider "+report.JevProvider+" via "+report.JevWire))
+	}
+	if report.JevTruncated {
+		fmt.Fprintln(w, term.Yellow("Warning: diff was truncated before Jev evaluation."))
 	}
 	for _, result := range report.JevResults {
 		fmt.Fprintf(w, "  score  %s  %.3f", result.RuleID, result.Score)

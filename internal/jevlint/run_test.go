@@ -182,6 +182,26 @@ func TestMarkdownEscapesUntrustedFields(t *testing.T) {
 	}
 }
 
+func TestMarkdownShowsSkipReasonAndTruncated(t *testing.T) {
+	noRulesMD := Markdown(Report{
+		JevSkipped:    true,
+		JevSkipReason: "no Jev rules configured",
+	})
+	if !strings.Contains(noRulesMD, "no Jev rules configured") {
+		t.Fatalf("expected empty-rules skip reason in markdown:\n%s", noRulesMD)
+	}
+	if strings.Contains(noRulesMD, "API key") {
+		t.Fatalf("empty-rules skip should not blame missing API key:\n%s", noRulesMD)
+	}
+
+	truncMD := Markdown(Report{
+		JevTruncated: true,
+	})
+	if !strings.Contains(truncMD, "truncated") {
+		t.Fatalf("expected truncation notice in markdown:\n%s", truncMD)
+	}
+}
+
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
