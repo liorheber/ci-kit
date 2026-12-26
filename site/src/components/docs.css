@@ -159,3 +159,8 @@ html:has(.help[open]) { overflow: hidden; }
 @media (hover: none) and (pointer: coarse) {
   .doc-search kbd { display: none; }
 }
+.doc-example .vd-report, .doc-example .brief-demo .demo-panel:first-child { background: white; }
+.doc-example .vd-viewer, .doc-example .brief-inspect { border-top: 1px solid var(--color-line); }
+.doc-report summary { color: var(--color-signal); font-weight: 590; cursor: pointer; padding-block: 6px; }
+.doc-report .snippet { margin-top: 8px; }
+.doc-report pre { max-height: min(420px, 60vh); }

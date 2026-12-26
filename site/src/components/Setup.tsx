@@ -1,6 +1,18 @@
 import { strToU8, zipSync } from "fflate";
 import { useEffect, useMemo, useState } from "react";
-import { LINT_RULE, tools, defaults, methods, setupFile, validBranch, type Method, type Check } from "../workflows";
+import { providers } from "../doctor";
+import {
+  policy,
+  type Options,
+  LINT_RULE,
+  tools,
+  defaults,
+  methods,
+  setupFile,
+  validBranch,
+  type Method,
+  type Check,
+} from "../workflows";
 import { DoctorSetup } from "./DoctorSetup";
 import { CodeBlock } from "./CodeBlock";
 import { Guide } from "./Guide";
@@ -8,10 +20,10 @@ import { Arrow, Terminal, ToolIcon } from "./Icons";
 import "./setup.css";
 
 // Standalone downloads can lose a leading dot. Keep the exact paths inside the archive.
-function WorkflowDownload({ workflow, lint }: { workflow: string; lint: boolean }) {
+function WorkflowDownload({ workflow, lint }: { workflow: string; lint?: string }) {
   const url = useMemo(() => {
     const files: Record<string, Uint8Array> = { ".github/workflows/ci-kit.yml": strToU8(workflow + "\n") };
-    if (lint) files[".ci-kit.yml"] = strToU8(LINT_RULE + "\n");
+    if (lint) files[".ci-kit.yml"] = strToU8(lint + "\n");
     // A fixed local time keeps the prerendered and hydrated ZIP bytes identical.
     const bytes = zipSync(files, { level: 0, mtime: new Date(2026, 0, 1) });
     return "data:application/zip;base64," + btoa(String.fromCharCode(...bytes));
@@ -35,10 +47,10 @@ function hint(method: Method, checks: Check[]) {
       return "You’ll need an npm lockfile and a build-storybook script. This dry run lists affected stories before you take screenshots.";
     return "Build Storybook into storybook-head first. The agent uses its index to list affected stories.";
   }
-  if (checks.includes("jev-lint")) {
+  if (checks.includes("lint")) {
     if (method === "GitHub Actions" && checks.includes("pr-brief"))
       return "The brief runs first, so reviewers can still read it if a debug log fails the check.";
-    return "Try adding console.log(cart) to a TypeScript file. The rule checks new lines and leaves existing logs alone.";
+    return "Try adding console.log(total) in price.ts. The rule checks new lines and leaves existing logs alone.";
   }
   return "The brief follows imports to find callers outside the diff. Check those files before you merge.";
 }
@@ -47,15 +59,19 @@ export function Setup() {
   const [doctor, setDoctor] = useState(false);
   const [method, setMethod] = useState<Method>("GitHub Actions");
   const [checks, setChecks] = useState<Check[]>(defaults);
+  const [options, setOptions] = useState<Options>({});
   const [branch, setBranch] = useState("");
   const [showRule, setShowRule] = useState(false);
 
   useEffect(() => {
     function selectFromHash() {
-      const tool = tools.find(({ name }) => location.hash === `#start/${name}`);
+      const tool = tools.find(
+        ({ name }) => location.hash.replace(/^#start\/jev-lint$/, "#start/lint") === `#start/${name}`,
+      );
       const diagnose = location.hash === "#start/ci-doctor";
       if (!tool && !diagnose && location.hash !== "#start") return;
       setDoctor(diagnose);
+      setOptions({});
       setChecks(tool ? [tool.name] : defaults);
       setMethod("GitHub Actions");
       setShowRule(false);
@@ -73,11 +89,14 @@ export function Setup() {
     if (location.hash.startsWith("#start/")) history.replaceState(history.state, "", "#start");
   }
 
-  const hasLint = checks.includes("jev-lint");
+  const hasLint = checks.includes("lint");
   const hasVisual = checks.includes("visual-diff");
   const valid = validBranch(branch);
-  const main = setupFile(method, checks, valid ? branch : "");
-  const rule = { title: ".ci-kit.yml", code: LINT_RULE };
+  const main = setupFile(method, checks, valid ? branch : "", options);
+  const rule = {
+    title: ".ci-kit.yml",
+    code: method === "GitHub Actions" && options.lint ? policy(options.lint) : LINT_RULE,
+  };
   const file = showRule ? rule : main;
   const actions = method === "GitHub Actions";
   const local = method === "Local CLI";
@@ -85,6 +104,7 @@ export function Setup() {
   return (
     <section className="setup" id="start" aria-labelledby="setup-title">
       <span className="anchor" id="start/ci-doctor" />
+      <span className="anchor" id="start/jev-lint" />
       {tools.map(({ name }) => (
         <span className="anchor" id={`start/${name}`} key={name} />
       ))}
@@ -154,6 +174,70 @@ export function Setup() {
                   );
                 })}
               </fieldset>
+              {actions && (
+                <div className="action-options">
+                  {checks.map((name) => (
+                    <label key={name}>
+                      {name} provider
+                      <select
+                        value={options[name] || ""}
+                        onChange={(event) => {
+                          setShowRule(false);
+                          setOptions({ ...options, [name]: event.target.value || undefined });
+                        }}
+                      >
+                        <option value="">Local checks · no key</option>
+                        {Object.entries(providers).map(([key, { name: label }]) => (
+                          <option key={key} value={key}>
+                            {label} ·{" "}
+                            {name === "lint"
+                              ? key === "typesafe" || key === "vercel"
+                                ? "Jev"
+                                : "Boolean"
+                              : key === "typesafe"
+                                ? "Jev"
+                                : key === "vercel"
+                                  ? "Advice + Jev"
+                                  : "Advice"}
+                          </option>
+                        ))}
+                        {name === "lint" && <option value="custom">Custom decision endpoint</option>}
+                      </select>
+                    </label>
+                  ))}
+                  <label className="comment-choice">
+                    <input
+                      type="checkbox"
+                      checked={!!options.comments}
+                      onChange={(e) => {
+                        setOptions({ ...options, comments: e.target.checked });
+                        setShowRule(false);
+                      }}
+                    />
+                    Update sticky PR comments
+                  </label>
+                  <p className="base-help">
+                    {options.comments
+                      ? "Each check updates one comment with pull-requests: write."
+                      : "Read-only token. Results stay in the workflow."}
+                    {(options.comments || checks.some((name) => options[name])) &&
+                      " Jobs with secrets or writes skip forks. Run them only on trusted code."}
+                  </p>
+                  {checks.some((name) => options[name]) && (
+                    <p className="base-help">
+                      Set the referenced secrets in GitHub.
+                      {hasLint && options.lint && " Lint sends diff content. Decisions can block."}
+                      {hasLint &&
+                        options.lint === "custom" &&
+                        " Set DECISION_BASE_URL in trusted repository variables."}
+                      {options["pr-brief"] &&
+                        checks.includes("pr-brief") &&
+                        " PR Brief shares limited paths and change metadata."}
+                      {hasVisual && options["visual-diff"] && " Visual Diff shares only failure measurements."}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="base-select">
                 <label htmlFor="base-branch">Base branch</label>
                 <input
@@ -194,8 +278,8 @@ export function Setup() {
               <p className="setup-direction">
                 {actions ? (
                   <>
-                    Extract the ZIP at the repo root. Review and commit {hasLint ? "both files" : "the workflow"}, then
-                    open a pull request.
+                    Extract the ZIP at the repo root. {hasLint && "Merge the rules into any existing policy. "}Review
+                    and commit the files, then open a pull request.
                   </>
                 ) : local ? (
                   <>Run these commands at the repo root after committing your changes.</>
@@ -254,7 +338,7 @@ export function Setup() {
                   </div>
                 )}
                 <CodeBlock code={file.code} title={file.title} key={file.code} />
-                {actions && valid && <WorkflowDownload workflow={main.code} lint={hasLint} />}
+                {actions && valid && <WorkflowDownload workflow={main.code} lint={hasLint ? rule.code : undefined} />}
               </div>
             </div>
           </div>

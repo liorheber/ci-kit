@@ -38,6 +38,12 @@ try {
     const html = pageTemplate(page).replace(root, () => `<div id="root">${render(page.path)}</div>`);
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, "index.html"), html);
+    // Serve the same document and canonical metadata for bookmarked legacy fragments.
+    if (page.path === "/docs/lint") {
+      await mkdir("dist/docs/jev-lint", { recursive: true });
+      await writeFile("dist/docs/jev-lint/index.html", html);
+      await writeFile("dist/docs/jev-lint.html", html);
+    }
     // Vite preview resolves /docs to docs.html and /docs/ to docs/index.html.
     if (page.path !== "/") await writeFile(`${directory}.html`, html);
   }

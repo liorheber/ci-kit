@@ -55,7 +55,7 @@ const illustrations = {
       <path fill="#63d751" d="M9 19v-2h2v-1h1v-1h2v-1h2v5z"/>
     </>
   ),
-  "jev-lint": (
+  "lint": (
     <>
       <path d="M10 1h4v1h3v1h3v1h2v9h-1v2h-1v2h-2v2h-2v1h-2v1h-1v1h-2v-1h-1v-1H8v-1H6v-2H4v-2H3v-2H2V4h2V3h3V2h3z"/>
       <path fill="#1bb579" d="M10 2h4v1h3v1h3v1h1v8h-1v2h-1v1h-2v2h-2v1h-2v1h-2v-1H9v-1H7v-2H5v-1H4v-2H3V5h1V4h3V3h3z"/>

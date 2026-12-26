@@ -36,15 +36,24 @@ type rawTSConfig struct {
 // NewResolver loads tsconfig.json or jsconfig.json from root (if present) and
 // returns a Resolver capable of resolving relative and aliased imports.
 func NewResolver(root string) *Resolver {
-	r := &Resolver{}
 	if root == "" {
-		return r
+		return &Resolver{}
 	}
+	return NewResolverFromReader(func(name string) ([]byte, error) {
+		if filepath.IsAbs(name) {
+			return os.ReadFile(name)
+		}
+		return os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+	})
+}
+
+// NewResolverFromReader loads both the root config and any inherited configs
+// through read. A reader for a Git tree can reject paths outside that tree.
+func NewResolverFromReader(read func(string) ([]byte, error)) *Resolver {
+	r := &Resolver{}
 	for _, name := range []string{"tsconfig.json", "jsconfig.json"} {
-		cfgPath := filepath.Join(root, name)
-		if _, err := os.Stat(cfgPath); err == nil {
-			visited := map[string]struct{}{}
-			baseDir, hasBaseURL, rawPaths := loadTSConfigFile(root, cfgPath, visited, 0)
+		if raw, err := read(name); err == nil {
+			baseDir, hasBaseURL, rawPaths := loadTSConfigFile(read, name, raw, map[string]struct{}{})
 			r.baseDir = baseDir
 			r.hasBaseURL = hasBaseURL
 			r.rules = compilePathRules(baseDir, rawPaths)
@@ -54,23 +63,12 @@ func NewResolver(root string) *Resolver {
 	return r
 }
 
-func loadTSConfigFile(root, cfgPath string, visited map[string]struct{}, depth int) (string, bool, map[string][]string) {
-	if depth > 5 {
+func loadTSConfigFile(read func(string) ([]byte, error), name string, raw []byte, visited map[string]struct{}) (string, bool, map[string][]string) {
+	if _, seen := visited[name]; seen || len(visited) > 5 {
 		return ".", false, nil
 	}
-	absPath, err := filepath.Abs(cfgPath)
-	if err != nil {
-		return ".", false, nil
-	}
-	if _, ok := visited[absPath]; ok {
-		return ".", false, nil
-	}
-	visited[absPath] = struct{}{}
+	visited[name] = struct{}{}
 
-	raw, err := os.ReadFile(absPath)
-	if err != nil {
-		return ".", false, nil
-	}
 	var cfg rawTSConfig
 	if err := json.Unmarshal([]byte(stripJSONC(string(raw))), &cfg); err != nil {
 		return ".", false, nil
@@ -82,25 +80,23 @@ func loadTSConfigFile(root, cfgPath string, visited map[string]struct{}, depth i
 
 	if cfg.Extends != "" && (strings.HasPrefix(cfg.Extends, ".") || strings.HasPrefix(cfg.Extends, "/")) {
 		parentPath := cfg.Extends
-		if !filepath.IsAbs(parentPath) {
-			parentPath = filepath.Join(filepath.Dir(absPath), parentPath)
+		if !path.IsAbs(parentPath) {
+			parentPath = path.Join(path.Dir(name), parentPath)
 		}
-		if _, err := os.Stat(parentPath); err != nil && !strings.HasSuffix(parentPath, ".json") {
+		parent, err := read(parentPath)
+		if err != nil && !strings.HasSuffix(parentPath, ".json") {
 			parentPath += ".json"
+			parent, err = read(parentPath)
 		}
-		pBaseDir, pHasBaseURL, pPaths := loadTSConfigFile(root, parentPath, visited, depth+1)
-		baseDir = pBaseDir
-		hasBaseURL = pHasBaseURL
-		for k, v := range pPaths {
-			paths[k] = append([]string{}, v...)
+		if err == nil {
+			baseDir, hasBaseURL, paths = loadTSConfigFile(read, parentPath, parent, visited)
+			if paths == nil {
+				paths = map[string][]string{}
+			}
 		}
 	}
 
-	cfgDirRel := "."
-	if rel, err := filepath.Rel(root, filepath.Dir(absPath)); err == nil {
-		cfgDirRel = path.Clean(strings.ReplaceAll(rel, "\\", "/"))
-	}
-
+	cfgDirRel := path.Dir(name)
 	if cfg.CompilerOptions.BaseURL != "" {
 		baseDir = joinRepoPath(cfgDirRel, cfg.CompilerOptions.BaseURL)
 		hasBaseURL = true
