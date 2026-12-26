@@ -2,6 +2,7 @@ package schema
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"sort"
 )
@@ -12,7 +13,38 @@ type Field struct {
 	Doc  string `json:"doc"`
 }
 
+type Flag struct {
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Default any    `json:"default"`
+	Doc     string `json:"doc"`
+}
+
+func (c *CommandSchema) DescribeFlags(fs *flag.FlagSet) {
+	fs.VisitAll(func(f *flag.Flag) {
+		getter, ok := f.Value.(flag.Getter)
+		if !ok {
+			return
+		}
+		v := getter.Get()
+		typ := "string"
+		switch v.(type) {
+		case int, int64:
+			typ = "integer"
+		case float64:
+			typ = "number"
+		case bool:
+			typ = "boolean"
+		}
+		c.Flags = append(c.Flags, Flag{Name: "--" + f.Name, Type: typ, Default: v, Doc: f.Usage})
+	})
+}
+
 type CommandSchema struct {
+	Flags     []Flag            `json:"flags,omitempty"`
+	Docs      string            `json:"docs,omitempty"`
+	Example   string            `json:"example,omitempty"`
+	AliasFor  string            `json:"alias_for,omitempty"`
 	Command   string            `json:"command"`
 	ExitCodes map[string]string `json:"exit_codes"`
 	Fields    []Field           `json:"fields"`
@@ -25,7 +57,7 @@ func For(command string) (any, error) {
 	}
 	schema, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use visual-diff, jev-lint, pr-brief, ci-doctor, init, version, or schema", command)
+		return nil, fmt.Errorf("unknown command %q; use visual-diff, lint (alias jev-lint), pr-brief, ci-doctor, init, version, or schema", command)
 	}
 	return schema, nil
 }
@@ -36,8 +68,10 @@ func All() map[string]CommandSchema {
 		"1": "findings or visual diff exceeded threshold",
 		"2": "invalid config or runtime error",
 	}
+	review := Field{Name: "analysis", Type: "object", Doc: "optional advisory review, llm and decision providers, review_score (0–1), advice (focus, rationale, verification), skipped reason or provider errors"}
 	return map[string]CommandSchema{
 		"visual-diff": {
+			Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/visual-diff.md", Example: "ci-kit visual-diff --json --dry-run --base origin/main",
 			Command:   "visual-diff",
 			ExitCodes: exits,
 			Fields: []Field{
@@ -48,13 +82,41 @@ func All() map[string]CommandSchema {
 				{Name: "changed_files", Type: "string[]", Doc: "paths changed against base"},
 				{Name: "changed_ui_files", Type: "string[]", Doc: "changed files matching UI globs"},
 				{Name: "selected", Type: "object[]", Doc: "stories or URLs selected for capture"},
-				{Name: "results", Type: "object[]", Doc: "per-target status, diff_pixels, mismatch_ratio, artifact paths"},
+				{Name: "results", Type: "object[]", Doc: "per-target status, diff_pixels, mismatch_ratio, total_pixels, width, height, size_change, ignored_aa_pixels, region_count, regions, base_png, head_png, diff_png, focus_png"},
+				{Name: "results[].regions", Type: "object[]", Doc: "largest changed regions with x, y, width, height, diff_pixels, position and optional shift (dx, dy)"},
+				{Name: "results[].regions[].shift", Type: "object", Doc: "optional dx, dy translation in pixels for matched foreground content"},
+				{Name: "threshold", Type: "number", Doc: "color distance threshold"},
+				{Name: "max_diff_pixels", Type: "integer", Doc: "allowed pixel count"},
+				{Name: "max_diff_ratio", Type: "number", Doc: "allowed changed fraction"},
+				{Name: "include_aa", Type: "boolean", Doc: "count anti-aliasing differences"},
+				{Name: "omitted_targets", Type: "integer", Doc: "targets omitted by the capture limit"},
+				review,
 				{Name: "failures", Type: "integer", Doc: "count of fail or error targets"},
 				{Name: "errors", Type: "integer", Doc: "count of runtime capture or diff errors"},
 				{Name: "output_dir", Type: "string", Doc: "directory of base/head/diff PNGs"},
 			},
 		},
+		"lint": {
+			Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/lint.md", Example: "ci-kit lint --json --offline --explain --base origin/main",
+			Command: "lint", ExitCodes: exits, Fields: []Field{
+				{Name: "ok", Type: "boolean", Doc: "true when the configured policy passes"},
+				{Name: "command", Type: "string", Doc: "lint"},
+				{Name: "base", Type: "string", Doc: "resolved comparison base SHA"},
+				{Name: "head", Type: "string", Doc: "resolved head SHA"},
+				{Name: "config", Type: "string", Doc: "loaded config path, if any"},
+				{Name: "changed_files", Type: "integer", Doc: "number of changed files"},
+				{Name: "deterministic_rules", Type: "integer", Doc: "number of loaded local checks"},
+				{Name: "findings", Type: "object[]", Doc: "rule_id, severity, kind, file, line, message, evidence, remediation and optional url"},
+				{Name: "errors", Type: "integer", Doc: "number of error findings"},
+				{Name: "warnings", Type: "integer", Doc: "number of warning findings"},
+				{Name: "decision", Type: "object", Doc: "provider, model, wire, rules, requests, skipped, skip_reason, truncated and results with scores and weighted questions"},
+				{Name: "trace", Type: "object[]", Doc: "with --explain, rule_id, kind, status, files, findings, optional reason, witness and thresholds"},
+				{Name: "comment", Type: "string", Doc: "GitHub comment status when requested"},
+			},
+		},
 		"jev-lint": {
+			AliasFor: "lint",
+			Docs:     "https://github.com/liorheber/ci-kit/blob/main/docs/lint.md", Example: "ci-kit jev-lint --json --base origin/main",
 			Command:   "jev-lint",
 			ExitCodes: exits,
 			Fields: []Field{
@@ -65,29 +127,40 @@ func All() map[string]CommandSchema {
 				{Name: "errors", Type: "integer", Doc: "error finding count"},
 				{Name: "warnings", Type: "integer", Doc: "warning finding count"},
 				{Name: "jev_skipped", Type: "boolean", Doc: "true when System One rules were skipped"},
-				{Name: "jev_requests", Type: "integer", Doc: "number of POST /v1/systemone or POST /v1/evaluate calls"},
-				{Name: "jev_provider", Type: "string", Doc: "typesafe, vercel, or custom"},
-				{Name: "jev_wire", Type: "string", Doc: "systemone or evaluate"},
+				{Name: "jev_requests", Type: "integer", Doc: "number of decision requests"},
+				{Name: "jev_provider", Type: "string", Doc: "typesafe, vercel, openai, anthropic or custom"},
+				{Name: "jev_wire", Type: "string", Doc: "systemone, evaluate or structured"},
 				{Name: "jev_model", Type: "string", Doc: "decision model id that answered"},
 				{Name: "jev_results", Type: "object[]", Doc: "per-rule composite score plus question, weight, probability, invert, and value"},
 			},
 		},
 		"pr-brief": {
+			Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/pr-brief.md", Example: "ci-kit pr-brief --json --base origin/main",
 			Command:   "pr-brief",
 			ExitCodes: exits,
 			Fields: []Field{
 				{Name: "ok", Type: "boolean", Doc: "true when the brief was produced"},
 				{Name: "command", Type: "string", Doc: "pr-brief"},
+				{Name: "base", Type: "string", Doc: "resolved comparison base SHA"},
+				{Name: "head", Type: "string", Doc: "resolved head SHA"},
+				{Name: "comment", Type: "string", Doc: "comment status when requested"},
 				{Name: "brief.classification", Type: "string", Doc: "feature, bugfix, refactor, infra, migration, or docs"},
 				{Name: "brief.issues", Type: "integer[]", Doc: "linked issue numbers"},
 				{Name: "brief.blast_radius", Type: "object", Doc: "file counts, tags, importer_count, importers"},
 				{Name: "brief.groups", Type: "object[]", Doc: "changed files grouped by module"},
 				{Name: "brief.risks", Type: "string[]", Doc: "high-risk zones"},
 				{Name: "brief.checklist", Type: "string[]", Doc: "focused review checklist"},
+				{Name: "brief.review_plan", Type: "object[]", Doc: "ordered path, status, side, reason, check, callers, tests and optional line, url, command and test_status"},
+				{Name: "brief.review_plan[].tests", Type: "object[]", Doc: "path, kind, status and optional line, url and assertion for a related test"},
+				{Name: "brief.review_plan[].callers", Type: "object[]", Doc: "path, kind, status and optional line and url for each reference"},
+				{Name: "brief.test_gaps", Type: "integer", Doc: "potential gaps in changed tests, not measured code coverage"},
+				{Name: "brief.scan_limited", Type: "boolean", Doc: "true if the evidence scan was limited"},
+				review,
 				{Name: "brief.markdown", Type: "string", Doc: "Why / How markdown"},
 			},
 		},
 		"ci-doctor": {
+			Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/ci-doctor.md", Example: "ci-kit ci-doctor --json --log failed-step.log",
 			Command:   "ci-doctor",
 			ExitCodes: map[string]string{"0": "workflow succeeded or history listed", "1": "failure log or non-successful run, including after a requested action", "2": "invalid arguments or runtime error"},
 			Fields: []Field{

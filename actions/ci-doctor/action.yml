@@ -51,7 +51,7 @@ inputs:
     description: Existing remote branch with a tested fix. Disables reruns.
     default: ""
   version:
-    description: Release tag. Leave empty to build the action source with Go.
+    description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
     default: ""
   github-token:
     description: Token for the repository containing the failed workflow.
@@ -74,6 +74,7 @@ runs:
       shell: bash
       env:
         CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
       run: |
         bin="$(bash "$GITHUB_ACTION_PATH/../../scripts/action-install.sh")"
         echo "bin=$bin" >> "$GITHUB_OUTPUT"

@@ -131,7 +131,7 @@ func TestUnknownCommandExit2(t *testing.T) {
 }
 
 func TestSubcommandHelpExitsZero(t *testing.T) {
-	commands := []string{"version", "schema", "init", "visual-diff", "jev-lint", "pr-brief"}
+	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief"}
 	for _, cmd := range commands {
 		for _, flagName := range []string{"--help", "-h"} {
 			t.Run(cmd+" "+flagName, func(t *testing.T) {
@@ -191,7 +191,7 @@ func TestLeadingGlobalFlags(t *testing.T) {
 }
 
 func TestJSONFlagAndSchemaErrors(t *testing.T) {
-	commands := []string{"version", "schema", "init", "visual-diff", "jev-lint", "pr-brief"}
+	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief"}
 	for _, cmd := range commands {
 		variants := [][]string{
 			{cmd, "--json", "--unknown-flag"},
@@ -405,5 +405,38 @@ func write(t *testing.T, dir, rel, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDiscoverToolFlagsWithoutRunning(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "fixture-should-never-leak")
+	t.Setenv("GITHUB_TOKEN", "fixture-should-never-leak")
+	var out, stderr bytes.Buffer
+	code := Run([]string{"schema"}, &out, &stderr)
+	var commands map[string]struct {
+		Flags []struct {
+			Name, Type string
+			Default    any
+		}
+		Docs, Example string
+		AliasFor      string `json:"alias_for"`
+	}
+	if code != 0 || json.Unmarshal(out.Bytes(), &commands) != nil || strings.Contains(out.String(), "fixture-should-never-leak") {
+		t.Fatal(code, stderr.String())
+	}
+	if commands["jev-lint"].AliasFor != "lint" {
+		t.Fatal("missing migration path")
+	}
+	for name, flag := range map[string]string{"lint": "--offline", "pr-brief": "--ai", "visual-diff": "--max-stories", "ci-doctor": "--remember"} {
+		c := commands[name]
+		found := false
+		for _, f := range c.Flags {
+			if f.Name == flag && f.Type != "" && f.Default != nil {
+				found = true
+			}
+		}
+		if !found || !strings.HasPrefix(c.Example, "ci-kit "+name+" --json") || !strings.HasSuffix(c.Docs, name+".md") {
+			t.Error("incomplete command discovery", name)
+		}
 	}
 }
