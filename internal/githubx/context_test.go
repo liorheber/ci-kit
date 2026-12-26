@@ -143,6 +143,9 @@ func TestWriteOutputMultilineHeredoc(t *testing.T) {
 			if got != tc.value {
 				t.Fatalf("parsed value = %q, want %q (delim=%q)", got, tc.value, delim)
 			}
+			if strings.Contains(string(raw), "\ninjected=marker\n") && !strings.Contains(tc.value, "injected=marker") {
+				t.Fatalf("multiline output leaked an unframed assignment: %q", raw)
+			}
 		})
 	}
 }

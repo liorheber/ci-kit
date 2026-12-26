@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/liorheber/ci-kit/internal/config"
@@ -77,5 +79,82 @@ func TestSystemOneURL(t *testing.T) {
 	}
 	if SystemOneURL("https://example.test/v1") != "https://example.test/v1/systemone" {
 		t.Fatal("v1 suffix")
+	}
+}
+
+func TestEvaluateEndpointRejectsUnsafeURLs(t *testing.T) {
+	cfg := config.JevConfig{
+		Rules: []config.JevRule{
+			{ID: "r1", Type: "noul", Instructions: "q?", Message: "m", FailThreshold: 0.85, WarnThreshold: 0.65},
+		},
+	}
+	cases := []string{
+		"http://evil.example.test/v1/systemone",
+		"http://169.254.169.254/latest/meta-data",
+		"https://user:pass@api.typesafe.ai/v1/systemone",
+		"https:///v1/systemone",
+		"file:///etc/passwd",
+	}
+	for _, rawURL := range cases {
+		ep := Endpoint{Provider: ProviderTypeSafe, Wire: WireSystemOne, URL: rawURL, Model: "jev-latest", APIKey: "secret-key"}
+		if _, err := EvaluateEndpoint(cfg, PullRequestState{}, ep, nil); err == nil {
+			t.Fatalf("expected EvaluateEndpoint to reject %q", rawURL)
+		}
+	}
+}
+
+func TestDefaultHTTPClientRefusesRedirects(t *testing.T) {
+	var targetHits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/steal", http.StatusTemporaryRedirect)
+	}))
+	defer redirector.Close()
+
+	cfg := config.JevConfig{
+		Rules: []config.JevRule{
+			{ID: "r1", Type: "noul", Instructions: "q?", Message: "m", FailThreshold: 0.85, WarnThreshold: 0.65},
+		},
+	}
+	ep := Endpoint{Provider: ProviderTypeSafe, Wire: WireSystemOne, URL: redirector.URL + "/v1/systemone", Model: "jev-latest", APIKey: "secret-key"}
+	_, err := EvaluateEndpoint(cfg, PullRequestState{}, ep, nil)
+	if err == nil {
+		t.Fatal("expected redirect to be rejected")
+	}
+	if !strings.Contains(err.Error(), "redirect") {
+		t.Fatalf("expected redirect error, got: %v", err)
+	}
+	if targetHits.Load() != 0 {
+		t.Fatalf("expected redirect target to receive 0 requests, got %d", targetHits.Load())
+	}
+}
+
+func TestEvaluateEndpointDoesNotEchoErrorBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+		_, _ = w.Write([]byte("SENSITIVE_RESPONSE_BODY_MARKER"))
+	}))
+	defer srv.Close()
+
+	cfg := config.JevConfig{
+		Rules: []config.JevRule{
+			{ID: "r1", Type: "noul", Instructions: "q?", Message: "m", FailThreshold: 0.85, WarnThreshold: 0.65},
+		},
+	}
+	ep := Endpoint{Provider: ProviderTypeSafe, Wire: WireSystemOne, URL: srv.URL + "/v1/systemone", Model: "jev-latest", APIKey: "secret-key"}
+	_, err := EvaluateEndpoint(cfg, PullRequestState{}, ep, srv.Client())
+	if err == nil {
+		t.Fatal("expected HTTP 418 error")
+	}
+	if strings.Contains(err.Error(), "SENSITIVE_RESPONSE_BODY_MARKER") {
+		t.Fatalf("error message should not echo raw response body: %v", err)
+	}
+	if !strings.Contains(err.Error(), "418") {
+		t.Fatalf("expected HTTP status code in error, got: %v", err)
 	}
 }

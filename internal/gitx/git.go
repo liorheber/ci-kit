@@ -5,7 +5,39 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"unicode"
 )
+
+func validateRef(ref string) error {
+	if ref == "" {
+		return fmt.Errorf("invalid git ref: empty ref")
+	}
+	if strings.HasPrefix(ref, "-") {
+		return fmt.Errorf("invalid git ref %q: must not start with '-'", ref)
+	}
+	for _, r := range ref {
+		if r == '\x00' {
+			return fmt.Errorf("invalid git ref %q: must not contain NUL byte", ref)
+		}
+		if unicode.IsSpace(r) {
+			return fmt.Errorf("invalid git ref %q: must not contain whitespace", ref)
+		}
+	}
+	return nil
+}
+
+func isHexSHA(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
 
 type Error struct {
 	Args   []string
@@ -36,15 +68,28 @@ func Run(cwd string, args ...string) (string, error) {
 }
 
 func ResolveSHA(cwd, ref string) (string, error) {
-	out, err := Run(cwd, "rev-parse", ref)
+	if err := validateRef(ref); err != nil {
+		return "", err
+	}
+	out, err := Run(cwd, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out), nil
+	sha := strings.TrimSpace(out)
+	if !isHexSHA(sha) {
+		return "", fmt.Errorf("git rev-parse returned invalid SHA %q for ref %q", sha, ref)
+	}
+	return sha, nil
 }
 
 func MergeBase(cwd, base, head string) (string, error) {
-	out, err := Run(cwd, "merge-base", base, head)
+	if err := validateRef(base); err != nil {
+		return "", err
+	}
+	if err := validateRef(head); err != nil {
+		return "", err
+	}
+	out, err := Run(cwd, "merge-base", "--end-of-options", base, head)
 	if err != nil {
 		return "", err
 	}
@@ -89,10 +134,16 @@ func mapStatus(code string) FileStatus {
 }
 
 func ListChangedFiles(cwd, base, head string) ([]ChangedFile, error) {
-	out, err := Run(cwd, "diff", "--name-status", "-M", base+"..."+head)
+	if err := validateRef(base); err != nil {
+		return nil, err
+	}
+	if err := validateRef(head); err != nil {
+		return nil, err
+	}
+	out, err := Run(cwd, "diff", "--name-status", "-M", "--end-of-options", base+"..."+head, "--")
 	if err != nil {
 		// Fall back to two-dot if three-dot fails (unrelated histories).
-		out, err = Run(cwd, "diff", "--name-status", "-M", base, head)
+		out, err = Run(cwd, "diff", "--name-status", "-M", "--end-of-options", base, head, "--")
 		if err != nil {
 			return nil, err
 		}
@@ -125,15 +176,24 @@ func ListChangedFiles(cwd, base, head string) ([]ChangedFile, error) {
 }
 
 func UnifiedDiff(cwd, base, head string) (string, error) {
-	out, err := Run(cwd, "diff", "--no-color", "--no-ext-diff", "-M", base+"..."+head)
+	if err := validateRef(base); err != nil {
+		return "", err
+	}
+	if err := validateRef(head); err != nil {
+		return "", err
+	}
+	out, err := Run(cwd, "diff", "--no-color", "--no-ext-diff", "-M", "--end-of-options", base+"..."+head, "--")
 	if err != nil {
-		out, err = Run(cwd, "diff", "--no-color", "--no-ext-diff", "-M", base, head)
+		out, err = Run(cwd, "diff", "--no-color", "--no-ext-diff", "-M", "--end-of-options", base, head, "--")
 	}
 	return out, err
 }
 
 func ShowFile(cwd, ref, filePath string) (string, error) {
-	return Run(cwd, "show", ref+":"+filePath)
+	if err := validateRef(ref); err != nil {
+		return "", err
+	}
+	return Run(cwd, "show", "--end-of-options", ref+":"+filePath)
 }
 
 type Commit struct {
@@ -144,7 +204,13 @@ type Commit struct {
 }
 
 func ListCommits(cwd, base, head string) ([]Commit, error) {
-	out, err := Run(cwd, "log", "--format=%H%x1f%s%x1f%b%x1f%an%x1e", base+".."+head)
+	if err := validateRef(base); err != nil {
+		return nil, err
+	}
+	if err := validateRef(head); err != nil {
+		return nil, err
+	}
+	out, err := Run(cwd, "log", "--format=%H%x1f%s%x1f%b%x1f%an%x1e", "--end-of-options", base+".."+head, "--")
 	if err != nil {
 		return nil, err
 	}

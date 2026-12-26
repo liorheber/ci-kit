@@ -2,6 +2,10 @@
 
 Stateless CI tools by Lior Heber. One Go binary, three commands: changed-code visual diffs, deterministic plus Jev lint, and Why-then-How pull request briefs.
 
+Website: [https://ci-kit.com](https://ci-kit.com)
+
+Support: [Buy Me a Coffee](https://buymeacoffee.com/liorheber)
+
 Buy tools that need durable state: production error tracking, long-lived visual review history, identity, billing. Build the checks that are already a function of the pull request. Those checks belong next to the code, they fail the same way on every runner, and they do not create a second source of truth.
 
 `ci-kit` is that second category. Prefer git diff, import scanning, and pixel math over a hosted dashboard. `jev-lint` runs `$0` changed-line rules first, then optionally asks a System One decision model typed questions. `pr-brief` needs no API key.
@@ -9,7 +13,7 @@ Buy tools that need durable state: production error tracking, long-lived visual 
 ## 10-second start
 
 ```bash
-go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
+curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
 ci-kit init
 ci-kit jev-lint --base origin/main
 ci-kit pr-brief --base origin/main
@@ -17,19 +21,32 @@ ci-kit pr-brief --base origin/main
 
 ## Install
 
-**Go**
-
-```bash
-go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
-```
-
-**Release binary**
+**Release binary** (recommended; no Go toolchain required)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
 ```
 
-Linux and macOS, amd64 and arm64. `visual-diff` screenshots with system Chrome or Chromium. If the browser is missing, the command exits with an install hint.
+Linux and macOS, amd64 and arm64. Prebuilt single binary. `visual-diff` screenshots with system Chrome or Chromium. If the browser is missing, the command exits with an install hint.
+
+**GitHub Action**
+
+```yaml
+- uses: liorheber/ci-kit@v0
+  with:
+    command: jev-lint
+    github-token: ${{ github.token }}
+```
+
+**Agent `SKILL.md`**
+
+Agents: read [`skills/ci-kit/SKILL.md`](skills/ci-kit/SKILL.md). Prefer `--json` and `ci-kit schema <command>` before parsing.
+
+**From source**
+
+```bash
+go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
+```
 
 ## Commands
 
@@ -57,7 +74,7 @@ ci-kit visual-diff --all --base-dir storybook-base --head-dir storybook-head
 ci-kit visual-diff --json --dry-run --base origin/main
 ```
 
-`--dry-run` reports selected stories without launching Chrome. `--base-png` / `--head-png` diffs two PNGs directly.
+`--dry-run` reports selected stories without launching Chrome, even when UI files changed and no Storybook index is present. `--base-png` / `--head-png` diffs two PNGs directly. `--help` prints command flags and exits 0.
 
 ### jev-lint
 
@@ -103,7 +120,7 @@ If `AI_GATEWAY_API_KEY` is set, `jev-lint` auto-selects the Vercel provider. If 
 ci-kit jev-lint --provider custom --base-url https://eval.examplecorp.com --api-key-env EVAL_API_KEY
 ```
 
-`--base-url` may point at `/v1/systemone` (TypeSafe format) or `/v1/evaluate` (Gateway format).
+`--base-url` may point at `/v1/systemone` (TypeSafe format) or `/v1/evaluate` (Gateway format). Repository `.ci-kit.yml` cannot redirect `jev.base_url`; use `--base-url` or `JEV_BASE_URL`.
 
 ### Weighted multi-question rules
 

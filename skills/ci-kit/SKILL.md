@@ -7,6 +7,10 @@ description: Run ci-kit visual-diff, jev-lint, and pr-brief with --json. Use whe
 
 Install: `go install github.com/liorheber/ci-kit/cmd/ci-kit@latest`
 
+Docs: [https://ci-kit.com](https://ci-kit.com)
+
+Leading `--json` and `--cwd` flags are accepted before the subcommand. `--help` exits 0.
+
 Always pass `--json`. Read `ci-kit schema <command>` before parsing.
 
 1. `ci-kit pr-brief --json --base origin/main` for Why / How, blast radius, and risk zones.

@@ -50,6 +50,7 @@ func All() map[string]CommandSchema {
 				{Name: "selected", Type: "object[]", Doc: "stories or URLs selected for capture"},
 				{Name: "results", Type: "object[]", Doc: "per-target status, diff_pixels, mismatch_ratio, artifact paths"},
 				{Name: "failures", Type: "integer", Doc: "count of fail or error targets"},
+				{Name: "errors", Type: "integer", Doc: "count of runtime capture or diff errors"},
 				{Name: "output_dir", Type: "string", Doc: "directory of base/head/diff PNGs"},
 			},
 		},

@@ -1,12 +1,18 @@
 package visualdiff
 
 import (
+	"errors"
+	"fmt"
 	"image/color"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/liorheber/ci-kit/internal/chrome"
 	"github.com/liorheber/ci-kit/internal/pngdiff"
 )
 
@@ -65,8 +71,363 @@ func TestPNGPairIdenticalPasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.OK || report.Failures != 0 {
+	if !report.OK || report.Failures != 0 || report.Errors != 0 {
 		t.Fatalf("report=%#v", report)
+	}
+}
+
+func TestDryRunWithoutStorybookIndexSucceeds(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return null }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return 1 }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change button")
+
+	report, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD", DryRun: true, FailOnNoTargets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.OK || report.Error != "" {
+		t.Fatalf("expected dry-run OK without storybook index, got %#v", report)
+	}
+	if len(report.ChangedUIFiles) != 1 || report.ChangedUIFiles[0] != "src/ui/Button.tsx" {
+		t.Fatalf("changed_ui_files=%#v", report.ChangedUIFiles)
+	}
+	if len(report.Selected) != 0 {
+		t.Fatalf("expected 0 selected targets, got %#v", report.Selected)
+	}
+
+	nonDry, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD", DryRun: false, FailOnNoTargets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nonDry.OK || nonDry.Error == "" {
+		t.Fatalf("expected non-dry-run FailOnNoTargets error, got %#v", nonDry)
+	}
+}
+
+func TestTargetRuntimeErrorTrackedSeparately(t *testing.T) {
+	falseBin, err := exec.LookPath("false")
+	if err != nil {
+		t.Skip("false binary not found")
+	}
+	dir := t.TempDir()
+	baseDir := filepath.Join(dir, "base")
+	headDir := filepath.Join(dir, "head")
+	write(t, baseDir, "iframe.html", "<html><body>base</body></html>")
+	write(t, headDir, "iframe.html", "<html><body>head</body></html>")
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/Button.tsx", "export const n = 1\n")
+	write(t, dir, "index.json", `{"entries":{"button--primary":{"type":"story","id":"button--primary","title":"Button","importPath":"./src/ui/Button.tsx"}}}`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export const n = 2\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change")
+
+	report, err := Run(Options{
+		Cwd: dir, Base: "main", Head: "HEAD",
+		BaseDir: baseDir, HeadDir: headDir, StorybookIndex: "index.json",
+		OutputDir: filepath.Join(dir, "out"), ChromePath: falseBin,
+		FailOnNoTargets: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.OK {
+		t.Fatalf("expected report.OK=false, got %#v", report)
+	}
+	if report.Errors != 1 || report.Failures != 1 {
+		t.Fatalf("expected errors=1 failures=1, got errors=%d failures=%d", report.Errors, report.Failures)
+	}
+	if len(report.Results) != 1 || report.Results[0].Status != "error" {
+		t.Fatalf("results=%#v", report.Results)
+	}
+}
+
+func TestRunConcurrentOrderingConcurrencyAndErrors(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/App.tsx", "export const v = 1\n")
+	write(t, dir, "storybook-static/index.json", `{
+  "entries": {
+    "s0--default": {"type":"story","id":"s0--default","title":"S0","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s1--default": {"type":"story","id":"s1--default","title":"S1","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s2--default": {"type":"story","id":"s2--default","title":"S2","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s3--default": {"type":"story","id":"s3--default","title":"S3","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s4--default": {"type":"story","id":"s4--default","title":"S4","name":"Default","importPath":"./src/ui/App.tsx"},
+    "s5--default": {"type":"story","id":"s5--default","title":"S5","name":"Default","importPath":"./src/ui/App.tsx"}
+  }
+}`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/App.tsx", "export const v = 2\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change")
+
+	origFind := findChromeFunc
+	origCapture := captureFunc
+	t.Cleanup(func() {
+		findChromeFunc = origFind
+		captureFunc = origCapture
+	})
+
+	const fakeBin = "/fake/resolved/chrome"
+	var findCalls atomic.Int32
+	findChromeFunc = func(explicit string) (string, error) {
+		findCalls.Add(1)
+		return fakeBin, nil
+	}
+
+	var inFlight atomic.Int32
+	var maxInFlight atomic.Int32
+	var badResolvedPath atomic.Int32
+
+	green := color.NRGBA{R: 10, G: 200, B: 20, A: 255}
+	red := color.NRGBA{R: 220, G: 10, B: 10, A: 255}
+	blue := color.NRGBA{R: 10, G: 20, B: 220, A: 255}
+
+	captureFunc = func(opt chrome.CaptureOptions) error {
+		if opt.ResolvedPath != fakeBin {
+			badResolvedPath.Add(1)
+		}
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		defer inFlight.Add(-1)
+
+		isBase := strings.HasPrefix(opt.URL, "http://base.test/")
+		switch {
+		case strings.Contains(opt.URL, "s0--default"):
+			time.Sleep(60 * time.Millisecond)
+			return pngdiff.WriteSolid(opt.OutPath, 8, 8, green)
+		case strings.Contains(opt.URL, "s1--default"):
+			time.Sleep(45 * time.Millisecond)
+			if isBase {
+				return pngdiff.WriteSolid(opt.OutPath, 8, 8, green)
+			}
+			return pngdiff.WriteSolid(opt.OutPath, 8, 8, red)
+		case strings.Contains(opt.URL, "s2--default"):
+			time.Sleep(35 * time.Millisecond)
+			if isBase {
+				return errors.New("base capture failed")
+			}
+			return pngdiff.WriteSolid(opt.OutPath, 8, 8, green)
+		case strings.Contains(opt.URL, "s3--default"):
+			time.Sleep(25 * time.Millisecond)
+			if isBase {
+				return pngdiff.WriteSolid(opt.OutPath, 8, 8, green)
+			}
+			return errors.New("head capture failed")
+		case strings.Contains(opt.URL, "s4--default"):
+			time.Sleep(15 * time.Millisecond)
+			if isBase {
+				return errors.New("base error preferred")
+			}
+			return errors.New("head error secondary")
+		case strings.Contains(opt.URL, "s5--default"):
+			time.Sleep(5 * time.Millisecond)
+			return pngdiff.WriteSolid(opt.OutPath, 8, 8, blue)
+		default:
+			return fmt.Errorf("unexpected URL: %s", opt.URL)
+		}
+	}
+
+	outDir := filepath.Join(dir, "out")
+	report, err := Run(Options{
+		Cwd:       dir,
+		Base:      "main",
+		Head:      "HEAD",
+		All:       true,
+		BaseURL:   "http://base.test",
+		HeadURL:   "http://head.test",
+		OutputDir: outDir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := findCalls.Load(); got != 1 {
+		t.Fatalf("findChromeFunc called %d times, want 1", got)
+	}
+	if bad := badResolvedPath.Load(); bad != 0 {
+		t.Fatalf("captureFunc received unexpected ResolvedPath %d times", bad)
+	}
+	limit := int32(captureConcurrency())
+	if got := maxInFlight.Load(); got > limit {
+		t.Fatalf("max in-flight captures = %d, exceeded limit %d", got, limit)
+	}
+	if limit > 1 && maxInFlight.Load() < 2 {
+		t.Fatalf("expected concurrent captures (>1), got max in-flight %d", maxInFlight.Load())
+	}
+
+	want := []struct {
+		id     string
+		status string
+		msg    string
+		hasDif bool
+	}{
+		{id: "s0--default", status: "pass", hasDif: true},
+		{id: "s1--default", status: "fail", hasDif: true},
+		{id: "s2--default", status: "error", msg: "base capture failed", hasDif: false},
+		{id: "s3--default", status: "error", msg: "head capture failed", hasDif: false},
+		{id: "s4--default", status: "error", msg: "base error preferred", hasDif: false},
+		{id: "s5--default", status: "pass", hasDif: true},
+	}
+
+	if len(report.Results) != len(want) {
+		t.Fatalf("len(Results)=%d, want %d", len(report.Results), len(want))
+	}
+	for i, w := range want {
+		got := report.Results[i]
+		if got.ID != w.id || got.ID != report.Selected[i].ID {
+			t.Fatalf("result[%d].ID = %q (selected=%q), want %q", i, got.ID, report.Selected[i].ID, w.id)
+		}
+		if got.Status != w.status {
+			t.Fatalf("result[%d] (%s) status = %q, want %q", i, w.id, got.Status, w.status)
+		}
+		if got.Message != w.msg {
+			t.Fatalf("result[%d] (%s) message = %q, want %q", i, w.id, got.Message, w.msg)
+		}
+		_, statErr := os.Stat(got.DiffPNG)
+		if w.hasDif && statErr != nil {
+			t.Fatalf("result[%d] (%s) expected diff PNG at %s: %v", i, w.id, got.DiffPNG, statErr)
+		}
+		if !w.hasDif && !os.IsNotExist(statErr) {
+			t.Fatalf("result[%d] (%s) expected diff PNG to be skipped, statErr=%v", i, w.id, statErr)
+		}
+	}
+	if report.Failures != 4 || report.OK {
+		t.Fatalf("unexpected summary: failures=%d ok=%v", report.Failures, report.OK)
+	}
+	if report.Errors != 3 {
+		t.Fatalf("expected errors=3, got %d", report.Errors)
+	}
+
+	md := Markdown(report)
+	lastIdx := -1
+	for _, w := range want {
+		rowPrefix := fmt.Sprintf("| `%s` | `%s` |", w.id, w.status)
+		idx := strings.Index(md, rowPrefix)
+		if idx < 0 {
+			t.Fatalf("markdown missing row %q:\n%s", rowPrefix, md)
+		}
+		if idx <= lastIdx {
+			t.Fatalf("markdown row %q out of order:\n%s", rowPrefix, md)
+		}
+		lastIdx = idx
+	}
+}
+
+func TestJoinURL(t *testing.T) {
+	valid := []struct {
+		base    string
+		urlPath string
+		want    string
+	}{
+		{"http://127.0.0.1:8080", "/iframe.html?id=button--primary&viewMode=story", "http://127.0.0.1:8080/iframe.html?id=button--primary&viewMode=story"},
+		{"http://127.0.0.1:8080", "/iframe.html?id=button--primary&viewMode=story#top", "http://127.0.0.1:8080/iframe.html?id=button--primary&viewMode=story#top"},
+		{"http://127.0.0.1:8080/", "iframe.html?id=foo", "http://127.0.0.1:8080/iframe.html?id=foo"},
+		{"http://127.0.0.1:8080", "iframe.html?id=foo", "http://127.0.0.1:8080/iframe.html?id=foo"},
+		{"https://preview.example.test/storybook/", "iframe.html?id=card--default#section", "https://preview.example.test/storybook/iframe.html?id=card--default#section"},
+		{"https://preview.example.test", "/", "https://preview.example.test/"},
+	}
+	for _, tc := range valid {
+		got, err := joinURL(tc.base, tc.urlPath)
+		if err != nil {
+			t.Fatalf("joinURL(%q, %q) unexpected error: %v", tc.base, tc.urlPath, err)
+		}
+		if got != tc.want {
+			t.Fatalf("joinURL(%q, %q) = %q, want %q", tc.base, tc.urlPath, got, tc.want)
+		}
+	}
+
+	invalid := []struct {
+		name    string
+		base    string
+		urlPath string
+	}{
+		{"empty path", "http://127.0.0.1:8080", ""},
+		{"file scheme", "http://127.0.0.1:8080", "file:///etc/passwd"},
+		{"uppercase FILE scheme", "http://127.0.0.1:8080", "FILE:///etc/passwd"},
+		{"http scheme", "http://127.0.0.1:8080", "http://127.0.0.1:9999/ssrf"},
+		{"https scheme", "http://127.0.0.1:8080", "https://evil.example/ssrf"},
+		{"uppercase HTTP scheme", "http://127.0.0.1:8080", "HTTP://evil.example/ssrf"},
+		{"data scheme", "http://127.0.0.1:8080", "data:text/html,hi"},
+		{"javascript scheme", "http://127.0.0.1:8080", "javascript:alert(1)"},
+		{"scheme-relative", "http://127.0.0.1:8080", "//evil.example/path"},
+		{"backslash trick", "http://127.0.0.1:8080", `/\evil.example`},
+		{"leading whitespace", "http://127.0.0.1:8080", " http://evil.example"},
+		{"non-http base", "file:///tmp", "/iframe.html"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := joinURL(tc.base, tc.urlPath); err == nil {
+				t.Fatalf("joinURL(%q, %q) = %q, expected error", tc.base, tc.urlPath, got)
+			}
+		})
+	}
+}
+
+func TestRunRejectsUnsafeFallbackURLAndStoryPaths(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return null }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return 1 }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change button")
+
+	for _, bad := range []string{
+		"file:///etc/passwd",
+		"FILE:///etc/passwd",
+		"http://127.0.0.1:9999/ssrf",
+		"https://evil.example/path",
+		"//evil.example/path",
+		`/\evil.example`,
+	} {
+		if _, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD", DryRun: true, FallbackURL: bad}); err == nil {
+			t.Fatalf("expected error for fallback-url %q", bad)
+		}
+	}
+
+	// Valid relative fallback-url succeeds in dry-run.
+	rep, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD", DryRun: true, FallbackURL: "/iframe.html?id=button--primary#top"})
+	if err != nil {
+		t.Fatalf("unexpected error for valid fallback-url: %v", err)
+	}
+	if len(rep.Selected) != 1 || rep.Selected[0].URLPath != "/iframe.html?id=button--primary#top" {
+		t.Fatalf("selected=%#v", rep.Selected)
+	}
+
+	// Unsafe path in .ci-kit.yml is rejected by Run.
+	write(t, dir, ".ci-kit.yml", "version: 1\nvisual_diff:\n  stories:\n    - files: [\"src/ui/Button.tsx\"]\n      paths:\n        - \"file:///etc/passwd\"\n")
+	if _, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD", DryRun: true}); err == nil {
+		t.Fatal("expected error for file:// path in .ci-kit.yml")
 	}
 }
 

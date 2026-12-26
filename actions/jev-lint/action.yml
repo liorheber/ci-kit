@@ -83,18 +83,28 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         TYPESAFE_API_KEY: ${{ env.TYPESAFE_API_KEY }}
         AI_GATEWAY_API_KEY: ${{ env.AI_GATEWAY_API_KEY }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_PROVIDER: ${{ inputs.provider }}
+        INPUT_API_KEY_ENV: ${{ inputs.api-key-env }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
         args=(jev-lint --comment --annotate)
-        if [[ -n "${{ inputs.config }}" ]]; then args+=(--config "${{ inputs.config }}"); fi
-        if [[ -n "${{ inputs.provider }}" ]]; then args+=(--provider "${{ inputs.provider }}"); fi
-        if [[ -n "${{ inputs.api-key-env }}" ]]; then args+=(--api-key-env "${{ inputs.api-key-env }}"); fi
-        if [[ -n "${{ inputs.base-url }}" ]]; then args+=(--base-url "${{ inputs.base-url }}"); fi
-        if [[ -n "${{ inputs.model }}" ]]; then args+=(--model "${{ inputs.model }}"); fi
-        if [[ -n "${{ inputs.base }}" ]]; then
-          args+=(--base "${{ inputs.base }}")
-        elif [[ -n "${{ github.event.pull_request.base.sha }}" ]]; then
-          args+=(--base "${{ github.event.pull_request.base.sha }}")
+        if [[ -n "$INPUT_CONFIG" ]]; then args+=(--config "$INPUT_CONFIG"); fi
+        if [[ -n "$INPUT_PROVIDER" ]]; then args+=(--provider "$INPUT_PROVIDER"); fi
+        if [[ -n "$INPUT_API_KEY_ENV" ]]; then args+=(--api-key-env "$INPUT_API_KEY_ENV"); fi
+        if [[ -n "$INPUT_BASE_URL" ]]; then args+=(--base-url "$INPUT_BASE_URL"); fi
+        if [[ -n "$INPUT_MODEL" ]]; then args+=(--model "$INPUT_MODEL"); fi
+        if [[ -n "$INPUT_BASE" ]]; then
+          args+=(--base "$INPUT_BASE")
+        elif [[ -n "$PR_BASE_SHA" ]]; then
+          args+=(--base "$PR_BASE_SHA")
         fi
-        if [[ -n "${{ inputs.head }}" ]]; then args+=(--head "${{ inputs.head }}"); fi
-        if [[ "${{ inputs.fail-on-warning }}" == "true" ]]; then args+=(--fail-on-warning); fi
-        "${{ steps.install.outputs.bin }}" "${args[@]}"
+        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        if [[ "$INPUT_FAIL_ON_WARNING" == "true" ]]; then args+=(--fail-on-warning); fi
+        "$CI_KIT_BIN" "${args[@]}"

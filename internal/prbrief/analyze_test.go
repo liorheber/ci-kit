@@ -49,6 +49,55 @@ func TestWhyHowAndBlastRadius(t *testing.T) {
 	}
 }
 
+func TestRenderEscapesUntrustedFields(t *testing.T) {
+	brief := Analyze(Input{
+		Title:   "Normal PR title",
+		Body:    "[spoofed link](https://example.invalid) <details><summary>marker</summary></details>\n# Spoofed Heading\n/approve\n@org/team",
+		Author:  "alice\n# evil @admin",
+		BaseRef: "main`[base](#x)`",
+		HeadRef: "`feat`",
+		Labels:  []string{"bug`[lbl](#x)`", "a\nb"},
+		Commits: []Commit{{SHA: "abc", Subject: "[commit-link](https://example.invalid)\n# injected"}},
+		Files: []gitx.ChangedFile{
+			{
+				Path:    "src/a`[file-link](#marker)`b.txt",
+				OldPath: "src/old`path`.txt",
+				Status:  gitx.StatusRenamed,
+			},
+			{
+				Path:   "dir[group](#x)/file.go",
+				Status: gitx.StatusAdded,
+			},
+		},
+	})
+	brief.BlastRadius.Importers = []string{"src/caller`[imp](#x)`.go"}
+	brief.BlastRadius.ImporterCount = 1
+	md := Render(brief)
+
+	for _, forbidden := range []string{
+		"[spoofed link](https://example.invalid)",
+		"<details><summary>marker</summary></details>",
+		"[commit-link](https://example.invalid)",
+		"`src/a`[file-link](#marker)`b.txt`",
+		"@org/team",
+		"@admin",
+		"\n# Spoofed Heading",
+		"\n/approve",
+		"\n# injected",
+		"### dir[group](#x)",
+	} {
+		if strings.Contains(md, forbidden) {
+			t.Fatalf("rendered markdown contained unescaped %q:\n%s", forbidden, md)
+		}
+	}
+	if !strings.Contains(md, "`` src/a`[file-link](#marker)`b.txt ``") {
+		t.Fatalf("expected multi-backtick code span for file path:\n%s", md)
+	}
+	if !strings.Contains(md, "`` `feat` ``") {
+		t.Fatalf("expected padded multi-backtick code span for head ref:\n%s", md)
+	}
+}
+
 func mustWrite(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

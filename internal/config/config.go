@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -203,6 +204,13 @@ func Parse(raw []byte) (File, error) {
 			return File{}, fmt.Errorf("forbidden[%d] needs pattern and message", i)
 		}
 	}
+	for i, story := range cfg.Visual.Stories {
+		for j, p := range story.Paths {
+			if err := ValidateRelativeURLPath(p); err != nil {
+				return File{}, fmt.Errorf("visual_diff.stories[%d].paths[%d] %q: %w", i, j, p, err)
+			}
+		}
+	}
 	if cfg.Jev.Provider != "" {
 		switch strings.ToLower(cfg.Jev.Provider) {
 		case "typesafe", "vercel", "custom":
@@ -211,7 +219,38 @@ func Parse(raw []byte) (File, error) {
 			return File{}, fmt.Errorf("jev.provider must be typesafe, vercel, or custom")
 		}
 	}
+	if trimmed := strings.TrimSpace(cfg.Jev.BaseURL); trimmed != "" {
+		canonical := strings.TrimRight(strings.ToLower(trimmed), "/")
+		if canonical != "https://api.typesafe.ai" {
+			return File{}, fmt.Errorf("jev.base_url is not allowed in repository config; use --base-url or JEV_BASE_URL instead")
+		}
+	}
 	return cfg, nil
+}
+
+// ValidateRelativeURLPath ensures raw is a non-empty relative URL path without
+// a URL scheme, host, scheme-relative prefix, backslashes, or leading/trailing whitespace.
+func ValidateRelativeURLPath(raw string) error {
+	if raw == "" {
+		return fmt.Errorf("must be a non-empty relative URL path")
+	}
+	if strings.TrimSpace(raw) != raw {
+		return fmt.Errorf("must not have leading or trailing whitespace")
+	}
+	if strings.Contains(raw, "\\") {
+		return fmt.Errorf("must not contain backslashes")
+	}
+	if strings.HasPrefix(raw, "//") {
+		return fmt.Errorf("must not start with //")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("invalid URL path: %w", err)
+	}
+	if u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil {
+		return fmt.Errorf("must be a relative URL path without a scheme or host")
+	}
+	return nil
 }
 
 func normalizeJevRules(rules []JevRule) error {
@@ -292,8 +331,7 @@ func Default() File {
 	return File{
 		Version: 1,
 		Jev: JevConfig{
-			BaseURL: "https://api.typesafe.ai",
-			Model:   "jev-latest",
+			Model: "jev-latest",
 		},
 	}
 }

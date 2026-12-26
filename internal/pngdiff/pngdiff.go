@@ -52,9 +52,20 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 
 	diffPixels := 0
 	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
-			br, bg, bb, ba := rgbaAt(basePad, x, y)
-			hr, hg, hb, ha := rgbaAt(headPad, x, y)
+		baseRow := basePad.Pix[y*basePad.Stride : y*basePad.Stride+width*4]
+		headRow := headPad.Pix[y*headPad.Stride : y*headPad.Stride+width*4]
+		diffRow := diff.Pix[y*diff.Stride : y*diff.Stride+width*4]
+		for x, off := 0, 0; x < width; x, off = x+1, off+4 {
+			br, bg, bb, ba := baseRow[off], baseRow[off+1], baseRow[off+2], baseRow[off+3]
+			hr, hg, hb, ha := headRow[off], headRow[off+1], headRow[off+2], headRow[off+3]
+			if br == hr && bg == hg && bb == hb && ba == ha {
+				gray := uint8((int(br) + int(bg) + int(bb)) / 3)
+				diffRow[off] = gray
+				diffRow[off+1] = gray
+				diffRow[off+2] = gray
+				diffRow[off+3] = 80
+				continue
+			}
 			delta := colorDelta(br, bg, bb, ba, hr, hg, hb, ha)
 			if delta > maxDelta {
 				aa := false
@@ -64,15 +75,24 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 				}
 				if !aa {
 					diffPixels++
-					diff.SetNRGBA(x, y, color.NRGBA{R: 255, G: 0, B: 80, A: 255})
+					diffRow[off] = 255
+					diffRow[off+1] = 0
+					diffRow[off+2] = 80
+					diffRow[off+3] = 255
 					continue
 				}
-				diff.SetNRGBA(x, y, color.NRGBA{R: 255, G: 220, B: 0, A: 255})
+				diffRow[off] = 255
+				diffRow[off+1] = 220
+				diffRow[off+2] = 0
+				diffRow[off+3] = 255
 				continue
 			}
 			// faded grayscale of the base image
 			gray := uint8((int(br) + int(bg) + int(bb)) / 3)
-			diff.SetNRGBA(x, y, color.NRGBA{R: gray, G: gray, B: gray, A: 80})
+			diffRow[off] = gray
+			diffRow[off+1] = gray
+			diffRow[off+2] = gray
+			diffRow[off+3] = 80
 		}
 	}
 
@@ -141,20 +161,98 @@ func writePNG(path string, img image.Image) error {
 }
 
 func pad(src image.Image, width, height int) *image.NRGBA {
-	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
-	b := src.Bounds()
-	for y := 0; y < b.Dy() && y < height; y++ {
-		for x := 0; x < b.Dx() && x < width; x++ {
-			r, g, bl, a := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
-			dst.SetNRGBA(x, y, color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(bl >> 8), A: uint8(a >> 8)})
+	target := image.Rect(0, 0, width, height)
+	switch img := src.(type) {
+	case *image.RGBA:
+		if img.Rect == target {
+			return &image.NRGBA{Pix: img.Pix, Stride: img.Stride, Rect: img.Rect}
+		}
+		dst := image.NewNRGBA(target)
+		copyW := min(img.Rect.Dx(), width)
+		copyH := min(img.Rect.Dy(), height)
+		if copyW <= 0 || copyH <= 0 {
+			return dst
+		}
+		rowBytes := copyW * 4
+		for y := 0; y < copyH; y++ {
+			srcOff := y * img.Stride
+			dstOff := y * dst.Stride
+			copy(dst.Pix[dstOff:dstOff+rowBytes], img.Pix[srcOff:srcOff+rowBytes])
+		}
+		return dst
+	case *image.NRGBA:
+		if img.Rect == target && isOpaqueNRGBA(img, width, height) {
+			return img
+		}
+		dst := image.NewNRGBA(target)
+		copyW := min(img.Rect.Dx(), width)
+		copyH := min(img.Rect.Dy(), height)
+		if copyW <= 0 || copyH <= 0 {
+			return dst
+		}
+		rowBytes := copyW * 4
+		for y := 0; y < copyH; y++ {
+			srcRow := img.Pix[y*img.Stride : y*img.Stride+rowBytes]
+			dstRow := dst.Pix[y*dst.Stride : y*dst.Stride+rowBytes]
+			for i := 0; i < rowBytes; i += 4 {
+				a := srcRow[i+3]
+				switch a {
+				case 0xff:
+					dstRow[i] = srcRow[i]
+					dstRow[i+1] = srcRow[i+1]
+					dstRow[i+2] = srcRow[i+2]
+					dstRow[i+3] = 0xff
+				case 0:
+					// dstRow is already zero-initialized.
+				default:
+					a32 := uint32(a)
+					dstRow[i] = uint8(((uint32(srcRow[i]) * 0x101 * a32) / 0xff) >> 8)
+					dstRow[i+1] = uint8(((uint32(srcRow[i+1]) * 0x101 * a32) / 0xff) >> 8)
+					dstRow[i+2] = uint8(((uint32(srcRow[i+2]) * 0x101 * a32) / 0xff) >> 8)
+					dstRow[i+3] = a
+				}
+			}
+		}
+		return dst
+	default:
+		dst := image.NewNRGBA(target)
+		b := src.Bounds()
+		copyW := min(b.Dx(), width)
+		copyH := min(b.Dy(), height)
+		if copyW <= 0 || copyH <= 0 {
+			return dst
+		}
+		for y := 0; y < copyH; y++ {
+			dstRow := dst.Pix[y*dst.Stride : y*dst.Stride+copyW*4]
+			for x := 0; x < copyW; x++ {
+				r, g, bl, a := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
+				off := x * 4
+				dstRow[off] = uint8(r >> 8)
+				dstRow[off+1] = uint8(g >> 8)
+				dstRow[off+2] = uint8(bl >> 8)
+				dstRow[off+3] = uint8(a >> 8)
+			}
+		}
+		return dst
+	}
+}
+
+func isOpaqueNRGBA(img *image.NRGBA, width, height int) bool {
+	rowBytes := width * 4
+	for y := 0; y < height; y++ {
+		row := img.Pix[y*img.Stride : y*img.Stride+rowBytes]
+		for i := 3; i < rowBytes; i += 4 {
+			if row[i] != 0xff {
+				return false
+			}
 		}
 	}
-	return dst
+	return true
 }
 
 func rgbaAt(img *image.NRGBA, x, y int) (uint8, uint8, uint8, uint8) {
-	c := img.NRGBAAt(x, y)
-	return c.R, c.G, c.B, c.A
+	off := y*img.Stride + x*4
+	return img.Pix[off], img.Pix[off+1], img.Pix[off+2], img.Pix[off+3]
 }
 
 func colorDelta(r1, g1, b1, a1, r2, g2, b2, a2 uint8) float64 {

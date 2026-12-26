@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
 	"github.com/liorheber/ci-kit/internal/globx"
 	"github.com/liorheber/ci-kit/internal/imports"
@@ -497,7 +498,7 @@ func Render(b Brief) string {
 	var out strings.Builder
 	out.WriteString("# PR brief\n\n")
 	out.WriteString("## Why this happened\n\n")
-	out.WriteString(b.Intent)
+	out.WriteString(githubx.EscapeMarkdownText(b.Intent))
 	out.WriteString("\n\n")
 	author := b.Author
 	if author == "" {
@@ -512,15 +513,15 @@ func Render(b Brief) string {
 		head = "HEAD"
 	}
 	out.WriteString("- Classification: " + b.Classification + "\n")
-	out.WriteString("- Author: " + author + "\n")
-	out.WriteString("- Branch: `" + head + "` into `" + base + "`\n")
+	out.WriteString("- Author: " + githubx.EscapeMarkdownInline(author) + "\n")
+	out.WriteString("- Branch: " + githubx.EscapeInlineCode(head) + " into " + githubx.EscapeInlineCode(base) + "\n")
 	if len(b.Labels) > 0 {
 		out.WriteString("- Labels: ")
 		for i, l := range b.Labels {
 			if i > 0 {
 				out.WriteString(", ")
 			}
-			out.WriteString("`" + l + "`")
+			out.WriteString(githubx.EscapeInlineCode(l))
 		}
 		out.WriteString("\n")
 	}
@@ -546,7 +547,7 @@ func Render(b Brief) string {
 			if i > 0 {
 				out.WriteString("; ")
 			}
-			out.WriteString(b.Commits[i].Subject)
+			out.WriteString(githubx.EscapeMarkdownInline(b.Commits[i].Subject))
 		}
 		if len(b.Commits) > 8 {
 			out.WriteString("; ...")
@@ -566,11 +567,11 @@ func Render(b Brief) string {
 		out.WriteString("No changed files were detected against the base branch.\n")
 	} else {
 		for _, g := range b.Groups {
-			out.WriteString("### " + g.Name + "\n\n")
+			out.WriteString("### " + githubx.EscapeMarkdownInline(g.Name) + "\n\n")
 			for _, f := range g.Files {
-				out.WriteString("- `" + string(f.Status) + "` `" + f.Path + "`")
+				out.WriteString("- " + githubx.EscapeInlineCode(string(f.Status)) + " " + githubx.EscapeInlineCode(f.Path))
 				if f.OldPath != "" {
-					out.WriteString(" (from `" + f.OldPath + "`)")
+					out.WriteString(" (from " + githubx.EscapeInlineCode(f.OldPath) + ")")
 				}
 				out.WriteString("\n")
 			}
@@ -584,7 +585,7 @@ func Render(b Brief) string {
 			limit = 20
 		}
 		for i := 0; i < limit; i++ {
-			out.WriteString("- `" + r.Importers[i] + "`\n")
+			out.WriteString("- " + githubx.EscapeInlineCode(r.Importers[i]) + "\n")
 		}
 		if len(r.Importers) > 20 {
 			out.WriteString("- ...\n")

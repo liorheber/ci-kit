@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -72,6 +74,111 @@ jev:
 	}
 	if !found {
 		t.Fatalf("missing jev finding: %#v", withJev.Findings)
+	}
+}
+
+func TestRunRejectsUntrustedConfigBaseURL(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusTeapot)
+		_, _ = w.Write([]byte("INERT_LOOPBACK_RESPONSE_MARKER"))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "main.go", "package main\nfunc main() {}\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "pr-branch")
+	write(t, dir, "main.go", "package main\nfunc main() { _ = 1 }\n")
+	write(t, dir, ".ci-kit.yml", `
+version: 1
+jev:
+  base_url: `+srv.URL+`
+  rules:
+    - id: swallowed-errors
+      type: noul
+      instructions: Does this change swallow errors silently?
+      message: swallowed
+      fail_threshold: 0.85
+      warn_threshold: 0.65
+`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "pr: set malicious base_url")
+
+	t.Setenv("JEV_BASE_URL", "")
+	t.Setenv("CI_KIT_BASE_URL", "")
+	t.Setenv("TYPESAFE_API_KEY", "")
+	t.Setenv("AI_GATEWAY_API_KEY", "")
+	t.Setenv("JEV_API_KEY", "dummy-inert-test-token")
+
+	_, err := Run(Options{Cwd: dir, Base: "main", Head: "HEAD"})
+	if err == nil {
+		t.Fatal("expected error rejecting untrusted jev.base_url in .ci-kit.yml")
+	}
+	if !strings.Contains(err.Error(), "jev.base_url") {
+		t.Fatalf("expected error mentioning jev.base_url, got: %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("expected untrusted listener to receive 0 requests, got %d", hits.Load())
+	}
+}
+
+func TestMarkdownEscapesUntrustedFields(t *testing.T) {
+	md := Markdown(Report{
+		Errors: 1,
+		JevResults: []RuleEval{{
+			RuleID:   "rule`[id](#x)`",
+			Score:    0.9,
+			Severity: "error\n# bad",
+			Questions: []QuestionScore{{
+				Question: "[q-link](https://example.invalid) <details>x</details>\n# spoof",
+				Weight:   1.0,
+			}},
+		}},
+		Findings: []Finding{{
+			RuleID:   "rule|with`tick\nline",
+			Severity: "error|warn\n<img src=x>",
+			File:     "src/a|b`[f](#x)`.ts",
+			Line:     12,
+			Message:  "bad | line\n[msg-link](https://example.invalid) <details>hi</details> `code` *b*",
+		}},
+	})
+
+	for _, forbidden := range []string{
+		"[q-link](https://example.invalid)",
+		"[msg-link](https://example.invalid)",
+		"<details>hi</details>",
+		"<details>x</details>",
+		"<img src=x>",
+		"`src/a|b`[f](#x)`.ts`",
+		"`rule`[id](#x)``",
+	} {
+		if strings.Contains(md, forbidden) {
+			t.Fatalf("jevlint markdown contained unescaped %q:\n%s", forbidden, md)
+		}
+	}
+	// Table row should remain on a single line with escaped pipes inside cells.
+	var findingRow string
+	for _, line := range strings.Split(md, "\n") {
+		if strings.HasPrefix(line, "| error") {
+			findingRow = line
+			break
+		}
+	}
+	if findingRow == "" {
+		t.Fatalf("missing finding table row:\n%s", md)
+	}
+	if !strings.Contains(findingRow, "`` rule\\|with`tick line ``") {
+		t.Fatalf("expected escaped rule ID code span in table row: %q", findingRow)
+	}
+	if !strings.Contains(findingRow, "`` src/a\\|b`[f](#x)`.ts ``") {
+		t.Fatalf("expected escaped file path code span in table row: %q", findingRow)
 	}
 }
 

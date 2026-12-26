@@ -46,7 +46,6 @@ type Endpoint struct {
 
 func ResolveEndpoint(in ResolveInput) (Endpoint, error) {
 	provider := firstNonEmpty(in.Provider, in.Config.Provider, os.Getenv("CI_KIT_PROVIDER"), os.Getenv("JEV_PROVIDER"))
-	explicitProvider := provider != ""
 	if provider == "" {
 		provider = detectProvider()
 	}
@@ -66,23 +65,15 @@ func ResolveEndpoint(in ResolveInput) (Endpoint, error) {
 		apiKey = keyForProvider(provider)
 	}
 
-	baseURL := firstNonEmpty(in.BaseURL, os.Getenv("JEV_BASE_URL"), os.Getenv("CI_KIT_BASE_URL"), in.Config.BaseURL)
-	if baseURL == "" || shouldReplaceDefaultURL(provider, baseURL, in.BaseURL != "" || os.Getenv("JEV_BASE_URL") != "" || os.Getenv("CI_KIT_BASE_URL") != "") {
-		if provider == ProviderCustom && baseURL == "" {
-			return Endpoint{}, fmt.Errorf("custom provider requires --base-url or jev.base_url")
-		}
-		if baseURL == "" || (!explicitProvider && provider == ProviderVercel && isTypeSafeDefaultURL(baseURL) && in.BaseURL == "") {
-			baseURL = defaultURL(provider, baseURL)
-		}
-		if provider == ProviderVercel && isTypeSafeDefaultURL(baseURL) && in.Config.BaseURL == "" && in.BaseURL == "" {
-			baseURL = DefaultVercelURL
-		}
-	}
-	if provider == ProviderCustom && strings.TrimSpace(baseURL) == "" {
-		return Endpoint{}, fmt.Errorf("custom provider requires --base-url or jev.base_url")
-	}
+	baseURL := firstNonEmpty(in.BaseURL, os.Getenv("JEV_BASE_URL"), os.Getenv("CI_KIT_BASE_URL"))
 	if baseURL == "" {
-		baseURL = defaultURL(provider, "")
+		if provider == ProviderCustom {
+			return Endpoint{}, fmt.Errorf("custom provider requires --base-url, JEV_BASE_URL, or CI_KIT_BASE_URL")
+		}
+		baseURL = defaultURL(provider)
+	}
+	if err := validateEndpointURL(baseURL, true); err != nil {
+		return Endpoint{}, err
 	}
 
 	model := firstNonEmpty(in.Model, os.Getenv("JEV_MODEL"), os.Getenv("CI_KIT_MODEL"), in.Config.Model)
@@ -127,12 +118,10 @@ func keyForProvider(provider string) string {
 	}
 }
 
-func defaultURL(provider, current string) string {
+func defaultURL(provider string) string {
 	switch provider {
 	case ProviderVercel:
 		return DefaultVercelURL
-	case ProviderCustom:
-		return current
 	default:
 		return DefaultTypeSafeURL
 	}
@@ -171,18 +160,6 @@ func endpointURL(baseURL, wire string) string {
 		return trimmed + "/v1/evaluate"
 	}
 	return SystemOneURL(trimmed)
-}
-
-func isTypeSafeDefaultURL(baseURL string) bool {
-	trimmed := strings.TrimRight(strings.ToLower(baseURL), "/")
-	return trimmed == "" || trimmed == DefaultTypeSafeURL || trimmed == DefaultTypeSafeURL+"/v1" || trimmed == DefaultTypeSafeURL+"/v1/systemone"
-}
-
-func shouldReplaceDefaultURL(provider, baseURL string, explicit bool) bool {
-	if explicit {
-		return false
-	}
-	return provider == ProviderVercel && isTypeSafeDefaultURL(baseURL)
 }
 
 func truthy(v string) bool {
