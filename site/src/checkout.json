@@ -1,18 +1,62 @@
 {
-  "button--loading": {
-    "changed": 0,
-    "total": 422400
-  },
-  "button--primary": {
-    "changed": 61545,
-    "total": 422400
-  },
-  "card--default": {
-    "changed": 18232,
-    "total": 422400
-  },
-  "cart--empty": {
-    "changed": 0,
-    "total": 422400
-  }
+  "max_diff_pixels": 0,
+  "max_diff_ratio": 0,
+  "threshold": 0.1,
+  "include_aa": false,
+  "ok": false,
+  "command": "visual-diff",
+  "base": "",
+  "head": "",
+  "changed_files": [],
+  "changed_ui_files": [],
+  "selected": [
+    {
+      "id": "png-pair",
+      "title": "png-pair",
+      "name": "png-pair",
+      "url_path": ""
+    }
+  ],
+  "results": [
+    {
+      "width": 430,
+      "height": 280,
+      "region_count": 2,
+      "regions": [
+        {
+          "shift": {
+            "dx": 36,
+            "dy": 0
+          },
+          "x": 36,
+          "y": 152,
+          "width": 165,
+          "height": 46,
+          "diff_pixels": 3875,
+          "position": "middle left"
+        },
+        {
+          "x": 93,
+          "y": 120,
+          "width": 17,
+          "height": 12,
+          "diff_pixels": 115,
+          "position": "middle left"
+        }
+      ],
+      "ignored_aa_pixels": 12,
+      "focus_png": "pair.focus.png",
+      "id": "png-pair",
+      "title": "png-pair",
+      "status": "fail",
+      "diff_pixels": 3990,
+      "total_pixels": 120400,
+      "mismatch_ratio": 0.03313953488372093,
+      "base_png": "before.png",
+      "head_png": "after.png",
+      "diff_png": "pair.diff.png"
+    }
+  ],
+  "failures": 1,
+  "output_dir": "."
 }
