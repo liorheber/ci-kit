@@ -46,12 +46,12 @@ limits:
     severity: warning
     message: Changed Go file exceeds the line-count guard.
 
-# Optional Jev rules. They run when TYPESAFE_API_KEY, JEV_API_KEY, or AI_GATEWAY_API_KEY is set
+# Optional decision rules. They run when TYPESAFE_API_KEY, JEV_API_KEY, or AI_GATEWAY_API_KEY is set
 # and skip cleanly on fork PRs where those secrets are unavailable.
-jev:
+decision:
   rules:
     - id: swallowed-errors
-      type: noul
+      type: boolean
       instructions: Does this change swallow errors silently?
       message: This change appears to swallow errors silently.
       fail_threshold: 0.85

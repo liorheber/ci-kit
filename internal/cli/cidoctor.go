@@ -13,7 +13,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/jsonout"
 )
 
-func runCIDoctor(args []string, global globalFlags, stdout, stderr io.Writer) int {
+func newCIDoctor(global globalFlags) commandSpec {
 	const command = "ci-doctor"
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	opt := cidoctor.Options{}
@@ -42,43 +42,42 @@ func runCIDoctor(args []string, global globalFlags, stdout, stderr io.Writer) in
 		fmt.Fprint(fs.Output(), "Usage: ci-kit ci-doctor (--run URL | --repo OWNER/REPO --run ID | --log FILE | --history --repo OWNER/REPO) [flags]\n\nRead-only unless --apply or --remember is set. A failed run still exits 1 after a request.\n\n")
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args, stdout, stderr, jsonOut); !ok {
-		return code
-	}
-	if fs.NArg() != 0 || (*jsonOut && *markdown) {
-		return fail(stderr, *jsonOut, command, errors.New("use named flags and select at most one of --json and --markdown"))
-	}
-	if *summary && os.Getenv("GITHUB_STEP_SUMMARY") == "" {
-		return fail(stderr, *jsonOut, command, errors.New("--summary requires GITHUB_STEP_SUMMARY"))
-	}
-	r, err := cidoctor.Run(opt)
-	if err != nil {
-		return fail(stderr, *jsonOut, command, err)
-	}
-	if *summary {
-		f, err := os.OpenFile(os.Getenv("GITHUB_STEP_SUMMARY"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		if *jsonOut && *markdown {
+			return fail(stderr, *jsonOut, command, errors.New("use named flags and select at most one of --json and --markdown"))
+		}
+		if *summary && os.Getenv("GITHUB_STEP_SUMMARY") == "" {
+			return fail(stderr, *jsonOut, command, errors.New("--summary requires GITHUB_STEP_SUMMARY"))
+		}
+		r, err := cidoctor.Run(opt)
 		if err != nil {
 			return fail(stderr, *jsonOut, command, err)
 		}
-		_, err = io.WriteString(f, r.Render(true))
-		closeErr := f.Close()
-		if err = errors.Join(err, closeErr); err != nil {
+		if *summary {
+			f, err := os.OpenFile(os.Getenv("GITHUB_STEP_SUMMARY"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+			if err != nil {
+				return fail(stderr, *jsonOut, command, err)
+			}
+			_, err = io.WriteString(f, r.Render(true))
+			closeErr := f.Close()
+			if err = errors.Join(err, closeErr); err != nil {
+				return fail(stderr, *jsonOut, command, err)
+			}
+		}
+		githubx.WriteOutput("decision", r.Decision)
+		githubx.WriteOutput("action", r.Action)
+		githubx.WriteOutput("pr-url", r.PRURL)
+		if *jsonOut {
+			err = jsonout.Write(stdout, r)
+		} else {
+			_, err = io.WriteString(stdout, r.Render(*markdown))
+		}
+		if err != nil {
 			return fail(stderr, *jsonOut, command, err)
 		}
-	}
-	githubx.WriteOutput("decision", r.Decision)
-	githubx.WriteOutput("action", r.Action)
-	githubx.WriteOutput("pr-url", r.PRURL)
-	if *jsonOut {
-		err = jsonout.Write(stdout, r)
-	} else {
-		_, err = io.WriteString(stdout, r.Render(*markdown))
-	}
-	if err != nil {
-		return fail(stderr, *jsonOut, command, err)
-	}
-	if !r.OK {
-		return exitcode.Findings
-	}
-	return exitcode.OK
+		if !r.OK {
+			return exitcode.Findings
+		}
+		return exitcode.OK
+	}}
 }

@@ -14,13 +14,15 @@ import (
 	"github.com/liorheber/ci-kit/internal/initcmd"
 	"github.com/liorheber/ci-kit/internal/jevlint"
 	"github.com/liorheber/ci-kit/internal/jsonout"
+	"github.com/liorheber/ci-kit/internal/pngdiff"
 	"github.com/liorheber/ci-kit/internal/prbrief"
+	"github.com/liorheber/ci-kit/internal/review"
 	"github.com/liorheber/ci-kit/internal/version"
 	"github.com/liorheber/ci-kit/internal/visualdiff"
 )
 
 func TestForKnownAndUnknown(t *testing.T) {
-	wantCommands := []string{"visual-diff", "jev-lint", "pr-brief", "ci-doctor", "init", "version", "schema", "error"}
+	wantCommands := []string{"visual-diff", "lint", "jev-lint", "pr-brief", "ci-doctor", "init", "version", "schema", "error"}
 	for _, cmd := range wantCommands {
 		got, err := For(cmd)
 		if err != nil {
@@ -120,8 +122,62 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 		FollowupSHA:     "1234567890abcdef1234567890abcdef12345678",
 	}
 
+	reviewScore := 0.72
+	sampleReview := &review.Analysis{
+		LLM:      &review.Provider{Name: "openai", Model: "gpt-4o", Error: "rate limited"},
+		Decision: &review.Provider{Name: "typesafe", Model: "jev-latest", Error: "timeout"},
+		Score:    &reviewScore,
+		Advice: &review.Advice{
+			Focus:        "Inspect checkout CTA alignment",
+			Rationale:    "Primary button shifted by 4px",
+			Verification: "Compare focus PNG against design tokens",
+		},
+		Skipped: "none",
+	}
+	sampleFinding := jevlint.Finding{
+		RuleID:      "no-moment",
+		Severity:    "error",
+		File:        "src/date.ts",
+		Line:        3,
+		Message:     "avoid moment",
+		Kind:        "forbidden",
+		Evidence:    `import moment from "moment"`,
+		Remediation: "Use date-fns or Temporal instead.",
+		URL:         "https://example.test/rules/no-moment",
+	}
+	sampleTrace := jevlint.RuleTrace{
+		RuleID:        "no-moment",
+		Kind:          "forbidden",
+		Status:        "matched",
+		Files:         1,
+		Findings:      1,
+		Reason:        "matched",
+		Witness:       "src/date.ts:3",
+		WarnThreshold: 0.5,
+		FailThreshold: 0.8,
+	}
+	sampleRuleEval := jevlint.RuleEval{
+		RuleID:   "risky-migration",
+		Score:    0.82,
+		Severity: "error",
+		Questions: []jevlint.QuestionScore{{
+			Key:         "risky-migration__q0",
+			Question:    "Does this drop a column?",
+			Weight:      0.5,
+			Probability: 0.9,
+			Invert:      true,
+			Value:       0.1,
+		}},
+	}
+
 	populated := map[string]any{
 		"visual-diff": visualdiff.Report{
+			Analysis:       sampleReview,
+			MaxDiffPixels:  10,
+			MaxDiffRatio:   0.01,
+			Threshold:      0.1,
+			IncludeAA:      true,
+			OmittedTargets: 2,
 			OK:             true,
 			Command:        "visual-diff",
 			Base:           "abc123",
@@ -136,6 +192,28 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 				URLPath:    "/iframe.html?id=button--primary&viewMode=story",
 			}},
 			Results: []visualdiff.TargetResult{{
+				Spatial: pngdiff.Spatial{
+					SizeChange: &pngdiff.SizeChange{
+						BaseWidth:  1280,
+						BaseHeight: 720,
+						HeadWidth:  1280,
+						HeadHeight: 760,
+					},
+					Width:       1280,
+					Height:      760,
+					RegionCount: 1,
+					Regions: []pngdiff.Region{{
+						Shift:      &pngdiff.Shift{DX: 4, DY: -2},
+						X:          10,
+						Y:          20,
+						Width:      100,
+						Height:     40,
+						DiffPixels: 12,
+						Position:   "top left",
+					}},
+					IgnoredAAPixels: 3,
+				},
+				FocusPNG:      "out/button.focus.png",
 				ID:            "button--primary",
 				Title:         "Button",
 				Status:        "fail",
@@ -153,19 +231,37 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 			Comment:   "updated",
 			Error:     "sample error",
 		},
+		"lint": jevlint.Report{
+			OK:                 false,
+			Command:            "lint",
+			Config:             ".ci-kit.yml",
+			Base:               "abc123",
+			Head:               "def456",
+			Findings:           []jevlint.Finding{sampleFinding},
+			Errors:             1,
+			Warnings:           2,
+			JevSkipped:         false,
+			JevRequests:        1,
+			JevProvider:        "typesafe",
+			JevWire:            "systemone",
+			JevModel:           "jev-latest",
+			JevResults:         []jevlint.RuleEval{sampleRuleEval},
+			SkipReason:         "none",
+			Truncated:          true,
+			DecisionRules:      1,
+			DeterministicRules: 3,
+			ChangedFiles:       2,
+			Trace:              []jevlint.RuleTrace{sampleTrace},
+			Comment:            "created",
+			Error:              "sample error",
+		},
 		"jev-lint": jevlint.Report{
-			OK:      false,
-			Command: "jev-lint",
-			Config:  ".ci-kit.yml",
-			Base:    "abc123",
-			Head:    "def456",
-			Findings: []jevlint.Finding{{
-				RuleID:   "no-moment",
-				Severity: "error",
-				File:     "src/date.ts",
-				Line:     3,
-				Message:  "avoid moment",
-			}},
+			OK:          false,
+			Command:     "jev-lint",
+			Config:      ".ci-kit.yml",
+			Base:        "abc123",
+			Head:        "def456",
+			Findings:    []jevlint.Finding{sampleFinding},
 			Errors:      1,
 			Warnings:    2,
 			JevSkipped:  false,
@@ -173,28 +269,47 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 			JevProvider: "typesafe",
 			JevWire:     "systemone",
 			JevModel:    "jev-latest",
-			JevResults: []jevlint.RuleEval{{
-				RuleID:   "risky-migration",
-				Score:    0.82,
-				Severity: "error",
-				Questions: []jevlint.QuestionScore{{
-					Key:         "risky-migration__q0",
-					Question:    "Does this drop a column?",
-					Weight:      0.5,
-					Probability: 0.9,
-					Invert:      true,
-					Value:       0.1,
-				}},
-			}},
-			Comment: "created",
-			Error:   "sample error",
+			JevResults:  []jevlint.RuleEval{sampleRuleEval},
+			Trace:       []jevlint.RuleTrace{sampleTrace},
+			Comment:     "created",
+			Error:       "sample error",
 		},
 		"pr-brief": prbrief.Report{
-			OK:      true,
-			Command: "pr-brief",
-			Base:    "abc123",
-			Head:    "def456",
+			Analysis: sampleReview,
+			OK:       true,
+			Command:  "pr-brief",
+			Base:     "abc123",
+			Head:     "def456",
 			Brief: prbrief.Brief{
+				ReviewPlan: []prbrief.ReviewItem{{
+					Path:   "src/auth/session.go",
+					Status: gitx.StatusModified,
+					Line:   42,
+					Side:   "head",
+					URL:    "https://github.com/owner/repo/blob/def456/src/auth/session.go#L42",
+					Reason: "Security-sensitive path with callers",
+					Check:  "Verify session expiration edge cases",
+					Callers: []prbrief.Reference{{
+						Assertion: "session.Expire(ctx)",
+						Path:      "src/api/handler.go",
+						Line:      18,
+						URL:       "https://github.com/owner/repo/blob/def456/src/api/handler.go#L18",
+						Kind:      "import",
+						Status:    gitx.StatusModified,
+					}},
+					Tests: []prbrief.Reference{{
+						Assertion: "if err != nil { t.Fatal(err) }",
+						Path:      "src/auth/session_test.go",
+						Line:      25,
+						URL:       "https://github.com/owner/repo/blob/def456/src/auth/session_test.go#L25",
+						Kind:      "test",
+						Status:    gitx.StatusModified,
+					}},
+					TestStatus: "updated",
+					Command:    "go test ./src/auth/...",
+				}},
+				TestGaps:       1,
+				ScanLimited:    true,
 				Title:          "fix: expire sessions",
 				Classification: "bugfix",
 				Intent:         "Fixes #42",
@@ -294,6 +409,15 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 			Commit:  "abc123",
 		},
 		"schema": CommandSchema{
+			Flags: []Flag{{
+				Name:    "--json",
+				Type:    "boolean",
+				Default: false,
+				Doc:     "print JSON",
+			}},
+			Docs:      "https://github.com/liorheber/ci-kit/blob/main/docs/lint.md",
+			Example:   "ci-kit lint --json --offline --explain --base origin/main",
+			AliasFor:  "lint",
 			Command:   "version",
 			ExitCodes: map[string]string{"0": "pass"},
 			Fields: []Field{{
@@ -448,6 +572,8 @@ func verifyJSONScalar(t *testing.T, cmd, path string, v any, wantType string) {
 		if _, ok := v.(float64); !ok {
 			t.Errorf("%s: field %q has JSON type %T, want number", cmd, path, v)
 		}
+	case "any":
+		// Any non-null JSON value matches.
 	default:
 		t.Errorf("%s: unexpected schema type %q for field %q", cmd, wantType, path)
 	}
@@ -491,7 +617,18 @@ func TestEmptySlicesMarshalAsEmptyArraysNotNull(t *testing.T) {
 	}
 	assertNoNullsAndValidArrays(t, "visual-diff", vdEmpty)
 
-	// 3. jev-lint with 0 findings
+	// 3. lint & jev-lint with 0 findings
+	lintReport, err := jevlint.Run(jevlint.Options{
+		Command: "lint",
+		Cwd:     repo,
+		Base:    "main",
+		Head:    "HEAD",
+	})
+	if err != nil {
+		t.Fatalf("jevlint.Run (lint): %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "lint", lintReport)
+
 	jlReport, err := jevlint.Run(jevlint.Options{
 		Cwd:  repo,
 		Base: "main",

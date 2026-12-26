@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline regression tests for checksum verification, trusted source-root
-# resolution, and pinned fallback in scripts/install.sh and scripts/action-install.sh.
+# resolution, and release selection in scripts/install.sh and scripts/action-install.sh.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -60,6 +60,11 @@ done
 if [[ "\$head_only" -eq 1 && "\$url" == */releases/latest ]]; then
   printf 'https://github.com/liorheber/ci-kit/releases/tag/${expected_tag}'
   exit 0
+fi
+
+if [[ "\$url" != */releases/download/${expected_tag}/* ]]; then
+  echo "unexpected asset URL: \$url" >&2
+  exit 22
 fi
 
 if [[ "\$url" == */checksums.txt ]]; then
@@ -172,6 +177,35 @@ ACTION_OK=$(CI_KIT_VERSION=v0.1.0 PATH="$FAKEBIN_MATCH:$PATH" \
 [[ "$ACTION_OK" == "$RUN_DIR/action-ok/ci-kit" ]] || fail "action-install.sh returned unexpected path: $ACTION_OK"
 [[ -x "$ACTION_OK" ]] || fail "action-install.sh did not install executable"
 
+# A release action must work with no usable Go compiler. A caller ref is irrelevant.
+printf '#!/bin/sh\nexit 123\n' > "$FAKEBIN_MATCH/go"
+chmod +x "$FAKEBIN_MATCH/go"
+for ref in v1.2.3 v1.2.3-rc.1; do
+  make_curl_shim "$FAKEBIN_MATCH" "$GOOD_BIN" match "$ref"
+  chosen=$(CI_KIT_ACTION_REF="$ref" GITHUB_REF=refs/tags/v9.9.9 PATH="$FAKEBIN_MATCH:$PATH" \
+    bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-$ref")
+  cmp "$chosen" "$GOOD_BIN" || fail "different executable for $ref"
+done
+chosen=$(CI_KIT_ACTION_REF=v1.0.0 CI_KIT_VERSION=v1.2.3-rc.1 PATH="$FAKEBIN_MATCH:$PATH" \
+  bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-override")
+cmp "$chosen" "$GOOD_BIN" || fail "explicit version lost to action ref"
+
+echo "== Windows Git Bash selects native .exe assets =="
+for cpu in AMD64 ARM64; do
+  fakewin="$RUN_DIR/fake-win-$cpu"
+  (asset="ci-kit_windows_$(echo "$cpu" | tr '[:upper:]' '[:lower:]').exe"
+   make_curl_shim "$fakewin" "$GOOD_BIN" match v1.2.3)
+  printf '#!/bin/sh\necho MINGW64_NT-10.0\n' > "$fakewin/uname"
+  chmod +x "$fakewin/uname"
+  export PROCESSOR_ARCHITEW6432="$cpu"
+  winbin=$(CI_KIT_ACTION_REF=v1.2.3 PATH="$fakewin:$PATH" bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action win-$cpu")
+  [[ "$winbin" == "$RUN_DIR/action win-$cpu/ci-kit.exe" ]] || fail "expected Windows executable"
+  cmp "$winbin" "$GOOD_BIN" || fail "unexpected Windows binary"
+  PATH="$fakewin:$PATH" CI_KIT_VERSION=v1.2.3 CI_KIT_INSTALL_DIR="$RUN_DIR/manual win-$cpu" sh "$ROOT/scripts/install.sh" >/dev/null
+  cmp "$RUN_DIR/manual win-$cpu/ci-kit.exe" "$GOOD_BIN" || fail "unexpected Windows install"
+  unset PROCESSOR_ARCHITEW6432
+done
+
 echo "== 5. action-install.sh builds from ci-kit source root and never from the caller workspace =="
 EMPTY_DIR="$RUN_DIR/no-gomod"
 mkdir -p "$EMPTY_DIR"
@@ -235,7 +269,7 @@ chmod +x "$FAKEBIN_GO/go"
 # Running the real script from a caller cwd with no go.mod must build ci-kit's own
 # source root (resolved from the script path), not attempt go install @latest.
 rm -f "$GO_LOG"
-ACTION_SOURCE=$(cd "$EMPTY_DIR" && PATH="$FAKEBIN_GO:$PATH" \
+ACTION_SOURCE=$(cd "$EMPTY_DIR" && CI_KIT_ACTION_REF=main PATH="$FAKEBIN_GO:$PATH" \
   bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-source")
 [[ -x "$ACTION_SOURCE" ]] || fail "action-install.sh did not build from ci-kit source root"
 [[ "$ACTION_SOURCE" == "$RUN_DIR/action-source/ci-kit" ]] || \
@@ -260,7 +294,7 @@ if grep -q "^PWD=$UNTRUSTED_DIR$" "$GO_LOG"; then
 fi
 [[ ! -e "$UNTRUSTED_CANARY" ]] || fail "untrusted workspace code was built"
 
-echo "== 6. Copied action-install.sh outside the repo rejects unpinned fallback and pins go install =="
+echo "== 6. Copied action-install.sh outside the repo rejects untrusted workspaces =="
 ISOLATED_ROOT="$RUN_DIR/isolated-action"
 mkdir -p "$ISOLATED_ROOT/scripts"
 cp "$ROOT/scripts/action-install.sh" "$ISOLATED_ROOT/scripts/action-install.sh"
@@ -286,15 +320,15 @@ fi
 [[ ! -e "$GO_LOG" ]] || fail "lookalike sibling module invoked go: $(cat "$GO_LOG")"
 rm -f "$ISOLATED_ROOT/go.mod"
 
-# With pinned CI_KIT_VERSION and no trusted source root, must use @v0.1.0.
+echo "== 7. Missing release binaries never fall back to source =="
 rm -f "$GO_LOG"
-ACTION_PINNED=$(cd "$EMPTY_DIR" && CI_KIT_VERSION=v0.1.0 PATH="$FAKEBIN_GO:$PATH" \
-  bash "$ISOLATED_ROOT/scripts/action-install.sh" "$RUN_DIR/action-pinned")
-[[ -x "$ACTION_PINNED" ]] || fail "action-install.sh did not install via pinned go install"
-grep -q '^ARGS=install github.com/liorheber/ci-kit/cmd/ci-kit@v0.1.0$' "$GO_LOG" || \
-  fail "unexpected go invocation: $(cat "$GO_LOG")"
-if grep -q '@latest' "$GO_LOG"; then
-  fail "action-install.sh used unpinned go install @latest: $(cat "$GO_LOG")"
+if CI_KIT_ACTION_REF=v0.1.0 PATH="$FAKEBIN_GO:$PATH" \
+  bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-missing-bin" >/dev/null 2>&1; then
+  fail "unavailable release silently fell back to Go"
 fi
+[[ ! -e "$GO_LOG" ]] || fail "missing release invoked go"
+CI_KIT_ACTION_REF=v0.1.0 CI_KIT_VERSION=source PATH="$FAKEBIN_GO:$PATH" \
+  bash "$ROOT/scripts/action-install.sh" "$RUN_DIR/action-force-source" >/dev/null
+[[ -x "$RUN_DIR/action-force-source/ci-kit" ]] || fail "explicit source override failed"
 
 echo "test-install ok"

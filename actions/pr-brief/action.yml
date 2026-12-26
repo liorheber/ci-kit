@@ -1,5 +1,5 @@
 name: PR brief
-description: Posts a deterministic Why / How pull request brief from metadata, commits, blast radius, and changed files.
+description: Post ranked source links, affected imports, related tests and focused verification steps on a pull request.
 author: Lior Heber
 branding:
   icon: book-open
@@ -21,8 +21,35 @@ inputs:
     description: Override pull request body. Defaults to the event payload.
     required: false
     default: ""
+  ai:
+    description: Send filtered review metadata for optional advice and priority scoring.
+    default: "false"
+  llm:
+    description: Advice provider. Choose auto, openai, anthropic, vercel or off.
+    default: "auto"
+  model:
+    description: Override the advice model.
+    default: ""
+  decision-provider:
+    description: Jev scoring provider. Choose auto, typesafe, vercel or off.
+    default: "auto"
+  decision-model:
+    description: Override the scoring model.
+    default: ""
+  openai-api-key:
+    description: OpenAI secret for advice.
+    default: ""
+  anthropic-api-key:
+    description: Anthropic secret for advice.
+    default: ""
+  typesafe-api-key:
+    description: TypeSafe or Jev secret for scoring.
+    default: ""
+  ai-gateway-api-key:
+    description: Vercel AI Gateway secret for advice and scoring.
+    default: ""
   version:
-    description: ci-kit release tag to download. Empty builds from this repository.
+    description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
     required: false
     default: ""
   github-token:
@@ -33,6 +60,9 @@ outputs:
   files:
     description: Number of changed files analyzed.
     value: ${{ steps.brief.outputs.files }}
+  test-gaps:
+    description: Number of changed source files without a matching test update.
+    value: ${{ steps.brief.outputs.test-gaps }}
   comment:
     description: posted, updated, or skipped.
     value: ${{ steps.brief.outputs.comment }}
@@ -44,6 +74,7 @@ runs:
       shell: bash
       env:
         CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
       run: |
         bin="$(bash "${GITHUB_ACTION_PATH}/../../scripts/action-install.sh")"
         echo "bin=$bin" >> "$GITHUB_OUTPUT"
@@ -56,6 +87,16 @@ runs:
         INPUT_HEAD: ${{ inputs.head }}
         INPUT_TITLE: ${{ inputs.title }}
         INPUT_BODY: ${{ inputs.body }}
+        AI: ${{ inputs.ai }}
+        LLM: ${{ inputs.llm }}
+        MODEL: ${{ inputs.model }}
+        DECISION_PROVIDER: ${{ inputs.decision-provider }}
+        DECISION_MODEL: ${{ inputs.decision-model }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        TYPESAFE_API_KEY: ${{ inputs.typesafe-api-key }}
+        AI_GATEWAY_API_KEY: ${{ inputs.ai-gateway-api-key }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
@@ -65,7 +106,16 @@ runs:
         elif [[ -n "$PR_BASE_SHA" ]]; then
           args+=(--base "$PR_BASE_SHA")
         fi
-        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        if [[ -n "$INPUT_HEAD" ]]; then
+          args+=(--head "$INPUT_HEAD")
+        elif [[ -n "$PR_HEAD_SHA" ]]; then
+          args+=(--head "$PR_HEAD_SHA")
+        fi
+        case "$AI" in
+          true) args+=(--ai --llm "$LLM" --model "$MODEL" --decision-provider "$DECISION_PROVIDER" --decision-model "$DECISION_MODEL") ;;
+          false) ;;
+          *) echo "ai must be true or false" >&2; exit 2 ;;
+        esac
         if [[ -n "$INPUT_TITLE" ]]; then args+=(--title "$INPUT_TITLE"); fi
         if [[ -n "$INPUT_BODY" ]]; then args+=(--body "$INPUT_BODY"); fi
         "$CI_KIT_BIN" "${args[@]}"

@@ -6,7 +6,11 @@ import "./index.css";
 import App from "./App";
 
 const root = document.getElementById("root")!;
-const path = window.location.pathname.replace(/(?:\/index)?\.html$/, "").replace(/\/+$/, "") || "/";
+const path =
+  window.location.pathname
+    .replace(/^\/docs\/jev-lint(?=\/|\.|$)/, "/docs/lint")
+    .replace(/(?:\/index)?\.html$/, "")
+    .replace(/\/+$/, "") || "/";
 const app = (
   <StrictMode>
     <App path={path} />

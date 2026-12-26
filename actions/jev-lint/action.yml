@@ -42,7 +42,7 @@ inputs:
     required: false
     default: "false"
   version:
-    description: ci-kit release tag to download. Empty builds from this repository.
+    description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
     required: false
     default: ""
   github-token:
@@ -70,6 +70,7 @@ runs:
       shell: bash
       env:
         CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
       run: |
         bin="$(bash "${GITHUB_ACTION_PATH}/../../scripts/action-install.sh")"
         echo "bin=$bin" >> "$GITHUB_OUTPUT"
@@ -97,7 +98,11 @@ runs:
         args=(jev-lint --comment --annotate)
         if [[ -n "$INPUT_CONFIG" ]]; then args+=(--config "$INPUT_CONFIG"); fi
         if [[ -n "$INPUT_PROVIDER" ]]; then args+=(--provider "$INPUT_PROVIDER"); fi
-        if [[ -n "$INPUT_API_KEY_ENV" ]]; then args+=(--api-key-env "$INPUT_API_KEY_ENV"); fi
+        if [[ -n "$INPUT_API_KEY_ENV" ]]; then
+          args+=(--api-key-env "$INPUT_API_KEY_ENV")
+        elif [[ -n "$INPUT_PROVIDER" && -n "$JEV_API_KEY" ]]; then
+          args+=(--api-key-env JEV_API_KEY)
+        fi
         if [[ -n "$INPUT_BASE_URL" ]]; then args+=(--base-url "$INPUT_BASE_URL"); fi
         if [[ -n "$INPUT_MODEL" ]]; then args+=(--model "$INPUT_MODEL"); fi
         if [[ -n "$INPUT_BASE" ]]; then

@@ -1,20 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { docs, type Block, type Doc } from "../docs";
+import { docs, matchWords, route, slug, searchDocs, type Block, type Doc } from "../docs";
 import { Arrow, ToolIcon } from "./Icons";
-import { LintResult } from "./JevLintDemo";
-import { MemoryExample } from "./DoctorDemo";
+import { LintDemo } from "./LintDemo";
+import { MemoryExample } from "./DoctorMemory";
 import { PrBriefDemo } from "./PrBriefDemo";
-import { Screenshot, ratio } from "./VisualDiffDemo";
+import { VisualDiffDemo } from "./VisualDiffDemo";
 import { CodeBlock } from "./CodeBlock";
 import { Guide } from "./Guide";
 import "./docs.css";
 
-const route = (doc: Doc) => (doc.id === "start" ? "/docs" : "/docs/" + doc.id);
-const slug = (heading: string) => heading.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const demos: Record<string, string> = {
   start: "how-it-works",
   "visual-diff": "visual-diff",
-  "jev-lint": "jev-lint",
+  lint: "lint",
   "pr-brief": "pr-brief",
   "ci-doctor": "ci-doctor",
   configuration: "start",
@@ -27,7 +25,7 @@ function rich(text: string) {
     if (part.startsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
     const link = part.match(/^\[(.+)\]\((.+)\)$/);
     return link ? (
-      <a key={i} href={link[2]}>
+      <a key={i} href={link[2]} download={link[2].startsWith("/checkout/") || undefined}>
         {link[1]}
       </a>
     ) : (
@@ -37,19 +35,16 @@ function rich(text: string) {
 }
 
 function Example({ name }: { name: string }) {
-  const [fixed, setFixed] = useState(false);
   if (name === "ci-doctor") return <MemoryExample />;
   return (
     <figure className="doc-example">
-      <figcaption>
-        Try it on PR #42 <span>Refresh checkout</span>
-      </figcaption>
-      {name === "visual-diff" && <Screenshot story="button--primary" />}
-      {name === "jev-lint" && (
-        <div className="demo-panel review-demo">
-          <LintResult fixed={fixed} setFixed={setFixed} />
-        </div>
+      {name !== "lint" && (
+        <figcaption>
+          Sample PR <span>10% loyalty discount</span>
+        </figcaption>
       )}
+      {name === "visual-diff" && <VisualDiffDemo />}
+      {name === "lint" && <LintDemo />}
       {name === "pr-brief" && <PrBriefDemo compact />}
     </figure>
   );
@@ -58,6 +53,13 @@ function Example({ name }: { name: string }) {
 function Content({ block }: { block: Block }) {
   if (typeof block === "string") return <p>{rich(block)}</p>;
   if ("example" in block) return <Example name={block.example} />;
+  if ("report" in block)
+    return (
+      <details className="doc-report">
+        <summary>Inspect the sample JSON</summary>
+        <CodeBlock title={block.report.command + ".json"} code={JSON.stringify(block.report, null, 2)} />
+      </details>
+    );
   if ("code" in block) return <CodeBlock title={block.title} code={block.code} />;
   if ("list" in block)
     return (
@@ -92,8 +94,7 @@ function Content({ block }: { block: Block }) {
 }
 
 function DocIcon({ id }: { id: string }) {
-  if (id === "visual-diff" || id === "jev-lint" || id === "pr-brief" || id === "ci-doctor")
-    return <ToolIcon name={id} />;
+  if (id === "visual-diff" || id === "lint" || id === "pr-brief" || id === "ci-doctor") return <ToolIcon name={id} />;
   const paths: Record<string, string> = {
     start: "M2 4q4-2 10 1 6-3 10-1v15q-4-2-10 1-6-3-10-1zM12 5v15",
     configuration: "M2 7h5m4 0h11M2 17h11m4 0h5M7 4h4v6H7zM13 14h4v6h-4z",
@@ -207,6 +208,7 @@ export function Docs({ path, ask, motion }: { path: string; ask: () => void; mot
         <Guide topic={doc.id} message={doc.tip} />
         {doc.sections.map(({ title, blocks }) => (
           <section key={title} id={slug(title)}>
+            {title === "Weight the evidence" && <span id="ask-a-model-about-a-migration" />}
             <h2>
               <a href={"#" + slug(title)}>{title}</a>
             </h2>
@@ -246,21 +248,19 @@ const contextual: Record<string, Question> = {
   ],
   "visual-diff": [
     "Why did the button fail?",
-    "The screenshot check compares each pixel. Switching from blue to green changed " +
-      ratio("button--primary") +
-      " of this image. Review the heatmap before adjusting the tolerance.",
+    "The button moved 36 px right. It accounts for 3,875 of the 3,990 changed pixels. Check its spacing before changing the limit.",
     "See the diff settings",
     "/docs/visual-diff#read-the-diff",
   ],
-  "jev-lint": [
-    "Why is the log on line 13 allowed?",
-    "The rule only checks lines added by this PR. Line 13 was already in the base commit. The new log on line 14 is the one to remove.",
+  lint: [
+    "Why did lint report two errors?",
+    "Line 2 adds a log and the pricing test stayed unchanged. Remove the log, add tests for members and guests, then commit and rerun with --offline --explain.",
     "Inspect the finding",
-    "/docs/jev-lint#follow-a-finding",
+    "/docs/lint#follow-a-finding",
   ],
   "pr-brief": [
     "Why review a file I didn’t change?",
-    "Checkout.tsx imports the edited button and cart helper. A small edit can change the behavior of either one on the checkout page. I’d test the page as a whole.",
+    "cart.ts imports price. The unchanged test expects price(20) to return 20. Check who should get the discount, then run the tests.",
     "Read the review plan",
     "/docs/pr-brief#plan-the-review",
   ],
@@ -285,32 +285,44 @@ const contextual: Record<string, Question> = {
 };
 const questions: Question[] = [
   [
+    "What does AI add to CI Doctor?",
+    "Rules identify known failures. An optional LLM explains the evidence and suggests a fix. Jev scores retry safety and the need for a code change independently. A disagreement sends the decision to a person.",
+    "Choose a provider",
+    "/docs/ci-doctor#choose-providers",
+  ],
+  [
     "Why did my GitHub Actions run fail?",
     "ci-doctor looks for clues in failed steps and recommends a retry, a fix or manual review. With memory enabled, it also shows what happened on similar runs in your repository.",
     "Investigate a sample failure",
     "/#ci-doctor",
   ],
   [
+    "Where does CI Doctor keep its memory?",
+    "Your repository owns the ci-doctor-history branch. Open its README to browse up to 100 failed steps, including retry outcomes and maintainer notes. Preview age-based cleanup before saving it.",
+    "Explore repository memory",
+    "/docs/ci-doctor#repository-memory",
+  ],
+  [
     "Which branch does ci-kit check?",
-    "GitHub checks out your pull request. The @main in the uses line selects ci-kit’s code. The comparison uses your PR target unless you choose a different base in setup.",
+    "GitHub checks out your pull request. The @v0.3.0 in the uses line selects ci-kit’s code. The comparison uses your PR target unless you choose a different base in setup.",
     "Choose a base branch",
     "/#start",
   ],
   [
     "Which check should I start with?",
-    "Start with pr-brief. It uses your Git history to draft a summary and a checklist. Add jev-lint when you know which mistakes you want to catch.",
+    "Start with pr-brief. It uses your Git history to draft a summary and a checklist. Add lint when you know which mistakes you want to catch.",
     "Explore the brief",
     "/#pr-brief",
   ],
   [
     "Do I need an API key?",
-    "All four tools work without an AI key. GitHub log access requires a token. Only weighted Jev questions need a model provider.",
+    "All four tools work without an AI key. GitHub log access requires a token. CI Doctor’s deeper investigation and weighted lint rules use optional model providers.",
     "Try a local rule",
-    "/#jev-lint",
+    "/#lint",
   ],
   [
     "How do I catch a UI regression?",
-    "Build Storybook for the base branch and the PR. I’ll show you which stories to compare and where the pixels changed. Look at the heatmap to decide if a change was intentional.",
+    "Build Storybook for the base branch and the PR. I’ll show you which stories to compare and where the pixels changed. Look at the focus crop to decide if a change was intentional.",
     "Compare screenshots",
     "/#visual-diff",
   ],
@@ -333,15 +345,6 @@ const questions: Question[] = [
     "/docs/agents",
   ],
 ];
-const catalog = docs.flatMap((doc) =>
-  doc.sections.map((section) => ({
-    doc,
-    title: section.title,
-    href: route(doc) + "#" + slug(section.title),
-    keywords: [doc.title, doc.id, section.title, JSON.stringify(section.blocks)].join(" ").toLowerCase(),
-  })),
-);
-
 export function Help({
   dialog,
   topic,
@@ -354,21 +357,8 @@ export function Help({
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<Question>();
   const input = useRef<HTMLInputElement>(null);
-  const words = query
-    .toLowerCase()
-    .replace(/[?.,!]/g, " ")
-    .trim()
-    .split(/\s+/);
-  const matches = (text: string) => words.every((word) => text.includes(word));
-  const results = query.trim()
-    ? catalog
-        .filter((item) => matches(item.keywords))
-        .sort((a, b) => {
-          const priority = (item: typeof a) =>
-            Number(matches([item.doc.id, item.doc.title, item.title].join(" ").toLowerCase()));
-          return priority(b) - priority(a);
-        })
-    : [];
+  const matches = matchWords(query);
+  const results = searchDocs(query);
   const featured = contextual[topic ?? ""];
   const suggestions = featured ? [featured, ...questions] : questions;
   const matchingQuestions = suggestions.filter((item) => matches(item[0].toLowerCase()));

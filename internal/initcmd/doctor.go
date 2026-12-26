@@ -89,11 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Never check out the triggering branch in this privileged workflow.
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version: '1.22'
-          cache: false
-      - uses: liorheber/ci-kit/actions/ci-doctor@main
+      - uses: liorheber/ci-kit/actions/ci-doctor@v0.3.0
         with:
           memory: %s
 %s`, header, encoded, permissions, condition, memory, inputs), names, nil
