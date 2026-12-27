@@ -185,18 +185,22 @@ def main():
             kind = type(member)
             if kind is staticmethod or kind is classmethod:
                 fn = member.__func__
+            elif simple and sequence and kind is property:
+                fn = member.fget
             elif simple and kind is FunctionType:
                 fn = member
             else:
                 continue
             if not local(fn, cls.__name__ + "." + name, filename):
                 continue
-            wrapped = wrap(fn, path, cls, kind)
-            if kind is FunctionType:
+            # Record a property read as its own receiver call. A sequence
+            # then replays preceding mutations before reading the value.
+            if kind in (FunctionType, property):
                 methods = True
-                setattr(cls, name, wrapped)
+                wrapped = wrap(fn, path, cls, FunctionType)
+                setattr(cls, name, member.getter(wrapped) if kind is property else wrapped)
             else:
-                setattr(cls, name, kind(wrapped))
+                setattr(cls, name, kind(wrap(fn, path, cls, kind)))
         if methods:
             cls.__init__ = constructor(cls, init)
 

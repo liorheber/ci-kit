@@ -3,6 +3,7 @@ package prove
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"time"
 )
 
@@ -98,8 +99,13 @@ func (run *comparison) minimize() {
 			}
 			seen[key] = true
 			attempts++
-			for n := 0; n < 2; n++ {
-				result, reason := pair(ctx, run.roots, t, []Input{in})
+			// Check the initial replay seed and both confirmation seeds.
+			checks := 2
+			if filepath.Ext(t.Path) == ".py" {
+				checks++
+			}
+			for n := 0; n < checks; n++ {
+				result, reason := pair(pairedContext(ctx, n), run.roots, t, []Input{in})
 				if reason != "" || ctx.Err() != nil {
 					return false
 				}

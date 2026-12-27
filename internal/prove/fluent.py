@@ -32,8 +32,9 @@ def method_effects(fn):
     # Only infer an observation for a direct field getter. Other public
     # methods may themselves mutate the receiver or talk to an external API.
     getter = None
-    if operation and len(fn.body) == 1 and isinstance(fn.body[0], ast.Return):
-        result = fn.body[0].value
+    body = fn.body[1:] if ast.get_docstring(fn, clean=False) is not None else fn.body
+    if operation and len(body) == 1 and isinstance(body[0], ast.Return):
+        result = body[0].value
         if isinstance(result, ast.Attribute) and isinstance(result.value, ast.Name) and result.value.id == receiver:
             getter = result.attr
     return reads, writes, fluent, operation, getter

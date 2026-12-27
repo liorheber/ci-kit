@@ -920,6 +920,8 @@ def evaluate(module, name, case, session, scope):
 
 def execute(path, name, inputs):
     trace = ChangedLineTrace(request.get("trace"))
+    import random
+    random.seed(request.get("seed", 0))
     module = load_module(path)
     outcomes = []
     session = {} if any(c.get("step") for c in inputs) else None

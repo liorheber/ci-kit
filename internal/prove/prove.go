@@ -598,7 +598,7 @@ func (run *comparison) confirm(x candidate) {
 	c, in := x.coverage, x.input
 	t := Target{Path: c.Path, Name: c.Function}
 	for n := 0; n < 2; n++ {
-		check, reason := pair(withoutLineTrace(run.ctx), run.roots, t, []Input{in})
+		check, reason := pair(pairedContext(run.ctx, n+1), run.roots, t, []Input{in})
 		if reason != "" || encode(check[0][0]) != encode(x.before) || encode(check[1][0]) != encode(x.after) {
 			run.skip(t, "unstable_or_unconfirmed", 1)
 			return
