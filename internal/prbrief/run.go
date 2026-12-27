@@ -155,7 +155,7 @@ func modelEvidence(b Brief) any {
 		facts := map[string]any{
 			"target": i + 1, "lines_added": item.Added, "lines_removed": item.Removed,
 			"kind": item.Reason, "line": item.Line, "side": item.Side, "status": item.Status,
-			"test_status": item.TestStatus, "tests": len(item.Tests), "callers": len(item.Callers),
+			"test_status": item.TestStatus, "tests": len(item.Tests),
 		}
 		if item.method != "" {
 			facts["http_method_argument"] = item.method
@@ -166,11 +166,23 @@ func modelEvidence(b Brief) any {
 		if item.NearbyTest != nil {
 			facts["other_go_test_changed_in_directory"] = true
 		}
-		for _, caller := range item.Callers {
-			if caller.Status != "unchanged" {
-				facts["caller_changes"] = true
-				break
+		// Imports establish a dependency, not a call to a changed symbol.
+		packages := 0
+		for _, ref := range item.Callers {
+			if ref.Kind == "package" {
+				packages++
+				if ref.Status != "unchanged" {
+					facts["package_importer_changed"] = true
+				}
+			} else if ref.Status != "unchanged" {
+				facts["module_importer_changed"] = true
 			}
+		}
+		if packages > 0 {
+			facts["package_importers"] = packages
+		}
+		if n := len(item.Callers) - packages; n > 0 {
+			facts["module_importers"] = n
 		}
 		if len(item.Path) <= 180 && safePath.MatchString(item.Path) && !review.Sensitive(item.Path) {
 			facts["path"] = item.Path

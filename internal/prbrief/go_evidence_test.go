@@ -68,3 +68,22 @@ func TestOther(t *testing.T){ receiver.store() }`,
 		t.Fatal(md)
 	}
 }
+
+func TestPRBriefSeparatesImportsFromFunctionCalls(t *testing.T) {
+	b := Brief{ReviewPlan: []ReviewItem{
+		{Path: "pkg/util.go", Callers: []Reference{{Kind: "package", Status: "unchanged"}, {Kind: "package", Status: "modified"}}},
+		{Path: "widget.ts", Callers: []Reference{{Kind: "import", Status: "modified"}}},
+	}}
+	raw, err := json.Marshal(modelEvidence(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"package_importers":2`, `"package_importer_changed":true`, `"module_importers":1`, `"module_importer_changed":true`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("missing %s in %s", want, raw)
+		}
+	}
+	if strings.Contains(string(raw), "caller") {
+		t.Fatal(string(raw))
+	}
+}

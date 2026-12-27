@@ -6,8 +6,67 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync"
 	"testing"
 )
+
+// GitHub can store the review even when the runner loses the response.
+// A retry must discover both existing threads before deciding what to post.
+func TestPostReviewRetriesAfterLostResponse(t *testing.T) {
+	pr := &PullRequest{Owner: "team", Repo: "repo", Number: 5, HeadSHA: "current"}
+	lines := []ReviewLine{
+		{Path: "a.go", Line: 7, Side: "RIGHT", Body: Marker("lint-line") + "\nFirst"},
+		{Path: "b.go", Line: 9, Side: "RIGHT", Body: Marker("lint-line") + "\nSecond"},
+	}
+	type thread struct {
+		ReviewLine
+		User commentUser `json:"user"`
+	}
+	var mu sync.Mutex
+	var stored []thread
+	posts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/repos/team/repo/pulls/5/comments":
+			json.NewEncoder(w).Encode(stored)
+		case "/repos/team/repo/pulls/5":
+			fmt.Fprint(w, `{"head":{"sha":"current"}}`)
+		case "/user":
+			w.WriteHeader(http.StatusForbidden)
+		case "/repos/team/repo/pulls/5/reviews":
+			var submission struct{ Comments []ReviewLine }
+			if err := json.NewDecoder(r.Body).Decode(&submission); err != nil {
+				t.Error(err)
+				w.WriteHeader(400)
+				return
+			}
+			posts++
+			for _, line := range submission.Comments {
+				stored = append(stored, thread{line, commentUser{Login: defaultActionsBotLogin, Type: "Bot"}})
+			}
+			// Close the connection before sending a response.
+			panic(http.ErrAbortHandler)
+		default:
+			t.Errorf("unexpected route %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	send := func() error { return postReview(server.Client(), server.URL, pr, "token", lines) }
+	if err := send(); err == nil {
+		t.Fatal("expected a lost response")
+	}
+	if err := send(); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if posts != 1 || len(stored) != 2 || stored[0].ReviewLine != lines[0] || stored[1].ReviewLine != lines[1] {
+		t.Fatalf("posts %d, stored %+v", posts, stored)
+	}
+}
 
 func TestPostReviewBatchesAndReusesOnlyOwnedThreads(t *testing.T) {
 	pr := &PullRequest{Owner: "team", Repo: "repo", Number: 5, HeadSHA: "current"}
