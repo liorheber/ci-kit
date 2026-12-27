@@ -79,10 +79,15 @@ done
 
 Inspect both directories, then [build one image per revision](#different-dependencies-on-each-side).
 The helper accepts uv lock version 1 with up to 2,048 packages and 8,192
-dependency references per lock. It uses HTTPS wheel URLs only to identify
-filenames. Missing packages, ambiguous versions, conditional dependencies,
-Git sources, source-only distributions and unverified wheels stop staging.
-For those projects, use a [reviewed runtime lock](#projects-without-a-complete-lock).
+dependency references per lock. HTTPS wheel URLs supply filenames only.
+Each wheel is limited to 256 MiB, 1 GiB expanded and 100,000 entries.
+After verifying the hash, the helper checks the distribution name, version
+and unconditional `Requires-Dist` entries against each contributing lock.
+The image build runs `pip check` for the installed Python and platform.
+
+Missing packages, ambiguous versions, conditional lock edges, Git sources,
+source-only distributions and unverified wheels stop staging. For those
+projects, use a [reviewed runtime lock](#projects-without-a-complete-lock).
 Check that the image matches the lock’s Python and platform requirements.
 
 ## Projects without a complete lock

@@ -1,9 +1,11 @@
 """Exercise committed uv locks with synthetic workspace members and real wheels."""
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -67,11 +69,15 @@ class TestUv(unittest.TestCase):
         return '''
 version = 1
 revision = 3
+[manifest]
+members = ["app", "workspace"]
 [[package]]
 name = "app"
 version = "1"
 source = { virtual = "." }
 dependencies = [{name = "workspace"}]
+[package.metadata]
+requires-dist = [{name = "workspace"}]
 [package.dev-dependencies]
 test = [{name = "sample-check"}]
 
@@ -124,6 +130,53 @@ print(sample_client.value + sample_extra.value)
         self.stage("--uv-group", "unknown")
         self.assertTrue((self.stage("--uv-group", "test", ok=True) / self.dev.name).is_file())
 
+    @unittest.skipUnless(importlib.util.find_spec("ensurepip"), "Python venv with bundled pip required")
+    def test_install_offline(self):
+        # Mirror the runtime recipe in a temporary venv. The test constructs
+        # every wheel byte above, independent of the developer's environment.
+        output = self.stage(ok=True)
+        home, target = self.root / "home", self.root / "venv"
+        home.mkdir()
+
+        def run(*command):
+            result = subprocess.run(command, cwd=home, timeout=45, capture_output=True, check=True,
+                                    env={"HOME": str(home), "PATH": os.environ["PATH"],
+                                         "PIP_CONFIG_FILE": os.devnull, "PIP_NO_INDEX": "1"})
+            return result.stdout.strip()
+
+        run(sys.executable, "-I", "-B", "-m", "venv", target)
+        python = target / "bin/python3"
+        pip = [python, "-I", "-B", "-m", "pip", "--isolated", "--disable-pip-version-check", "--no-cache-dir"]
+        run(*pip, "install", "--no-index", "--no-deps", "--only-binary=:all:", *output.glob("*.whl"))
+        run(*pip, "check")
+        command = "import sample_client, sample_extra; print(sample_client.value + sample_extra.value)"
+        self.assertEqual(run(python, "-I", "-B", "-c", command), b"42")
+
+    def test_incomplete_edge_cannot_borrow_a_wheel(self):
+        self.compare(self.content(self.leaf).replace('dependencies = [{name = "sample-leaf"}]', ''))
+        self.stage()
+        self.stage("--revision", "head")
+        self.stage("--revision", "base", ok=True)
+
+    def test_bad_wheel_structure_even_when_hash_matches(self):
+        original = self.leaf.read_bytes()
+        marker = self.root / "untouched"
+        marker.write_text("keep")
+        link = zipfile.ZipInfo("linked")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        for entry in ("../../untouched", "/absolute.py", "x\\outside.py", "extra.dist-info/METADATA", link):
+            with self.subTest(entry=entry):
+                self.leaf.write_bytes(original)
+                with zipfile.ZipFile(self.leaf, "a") as archive:
+                    archive.writestr(entry, "../../untouched")
+                self.snapshot(self.content(self.leaf))
+                self.stage()
+                self.assertEqual(marker.read_text(), "keep")
+        # Re-labeling a distribution must not satisfy a different pin.
+        self.leaf.write_bytes(self.extra.read_bytes())
+        self.snapshot(self.content(self.leaf))
+        self.stage()
+
     def test_two_revisions(self):
         other = wheel(self.wheels, "sample_leaf", "2.0", "value = 64\n")
         self.compare(self.content(other))
@@ -170,6 +223,8 @@ print(sample_client.value + sample_extra.value)
     def test_unsupported_resolution_and_malformed_sources(self):
         lock = self.content(self.leaf)
         for invalid in (lock + registry(self.leaf), lock.replace("services/workspace", "../outside"),
+                        lock.replace('["app", "workspace"]', '["app", "unlisted"]'),
+                        lock.replace('dependencies = [{name = "workspace"}]', 'dependencies = []'),
                         lock.replace('extra = ["runtime"]', 'extra = ["missing"]'),
                         lock.replace('extra = ["runtime"]', 'marker = "python_version"'),
                         lock.replace('name = "sample-leaf"}', 'name = "sample-leaf", version = "2"}'),
