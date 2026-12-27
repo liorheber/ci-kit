@@ -108,7 +108,7 @@ if (typed && nodeModule.registerHooks) {
         return {format, source:js, shortCircuit:true};
       }
       if (stripped === source) return result;
-      const js = eraseTypeBindings(stripped, source, local);
+      const js = eraseTypeBindings(stripped, source, local, true);
       if (js !== stripped && result.format?.startsWith('module'))
         return {format:'module', source:js, shortCircuit:true};
       return result;

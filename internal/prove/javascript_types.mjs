@@ -88,7 +88,12 @@ function findAliases(source, origin = file) {
 // Require type syntax and no surviving reference, even in a template or
 // dynamic expression. Keep the module import itself for side effects.
 // Preserve columns for source maps and function signature recovery.
-function eraseTypeBindings(js, source, origin) {
+function eraseTypeBindings(js, source, origin, strippedInPlace = false) {
+  // In strip mode Node replaces type syntax with whitespace. Check the
+  // original token offsets, including nested generic arguments and mapped
+  // types. A transform can move tokens, so it needs explicit type syntax.
+  const original = js;
+  const aligned = strippedInPlace && original.length === source.length;
   const syntax = mask(source);
   let budget = 128;
   for (const {exposed, list, start} of localTypeImports(js, origin, request.resolveJS)) {
@@ -98,10 +103,20 @@ function eraseTypeBindings(js, source, origin) {
       if (--budget < 0) return js;
       if (!item || (exposed && !exposed.has(item[1]))) continue;
       const id = (item[2] || item[1]).replaceAll('$', '\\$');
-      if (!new RegExp(String.raw`(?:[:|&<]|\b(?:implements|extends|satisfies)\b)\s*${id}(?![\w$])`).test(syntax)) continue;
+      const symbol = String.raw`(?<![\w$])${id}(?![\w$])`;
+      if (aligned) {
+        let stripped = false;
+        for (const token of syntax.matchAll(new RegExp(symbol, 'g'))) {
+          if (/^\s+$/.test(original.slice(token.index, token.index + token[0].length))) {
+            stripped = true;
+            break;
+          }
+        }
+        if (!stripped) continue;
+      } else if (!new RegExp(String.raw`(?:[:|&<]|\b(?:implements|extends|satisfies)\b)\s*${id}(?![\w$])`).test(syntax)) continue;
       const offset = start + m.index;
       const erased = js.slice(0, offset) + m[0].replace(/[^\r\n]/g,' ') + js.slice(offset + m[0].length);
-      if (!new RegExp(String.raw`(?<![\w$])${id}(?![\w$])`).test(erased)) js = erased;
+      if (!new RegExp(symbol).test(erased)) js = erased;
     }
   }
   return js;

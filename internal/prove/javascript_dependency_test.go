@@ -324,6 +324,11 @@ export const rate = 3`,
 } from "./index.ts"
 interface Cost extends Price {}
 export function total<T extends Price>(x: T) {return x.cost * rate}`,
+		"pair.ts": `import {Price, rate} from "./index.ts"
+type Pair<T,U> = {left:T, right:U}
+export function cost(n: number) { return ({left:n, right:{cost:n}} as Pair<number, Price>).left * rate }`,
+		"unused.ts": `import {Unknown as Other} from "./index.ts"
+export function test(n: number) {return n}`,
 		"class.ts": `import {Price} from "./index.ts"
 export class Offer extends Price { cost() {return 0} }`,
 		"missing.ts": `import {Amount} from 'no-module'
@@ -346,7 +351,11 @@ export function absent(n: Amount) {return 3}`,
 	if err != nil || len(out) != 1 || encode(out[0].Value) != "12" {
 		t.Fatal(err, encode(out))
 	}
-	for _, file := range []string{"broken.ts", "missing.ts", "comment.ts", "class.ts"} {
+	out, err = jsRun(ctx, root, Target{Path: "pair.ts", Name: "cost"}, []Input{{Args: []any{4}}})
+	if err != nil || len(out) != 1 || encode(out[0].Value) != "12" {
+		t.Fatal(err, encode(out))
+	}
+	for _, file := range []string{"broken.ts", "missing.ts", "comment.ts", "class.ts", "unused.ts"} {
 		if _, err := jsTargets(ctx, root, file, []int{2}); err == nil {
 			t.Fatal("missing runtime import erased", file)
 		}
