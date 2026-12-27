@@ -2,6 +2,41 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R30 Python recheck
+
+Build `f588744` pairs Python’s default random generator across revisions and requires differences to reproduce under two additional seeds. It also records public property reads after method calls with `--sequence` and recognizes simple getters with docstrings.
+
+The sole R29 alert on the wider refactors now replayed unchanged with one comparison and no skips. That project retained both targets and went from 60 comparisons to 67. **All 27 wider Python refactors were rerun.** Nineteen finished unchanged, one was partial and seven were inconclusive. The runner made 711 comparisons and exercised 29/58 targets. No differences were reported. The JavaScript and Go results below are from R29.
+
+The 12 paired Python controls all finished unchanged offline. With 11 exact cached requests, 11 finished unchanged and one was partial with no eligible target. Both modes exercised 19/19 targets with zero reports. The six Python fixes repeated at 4/6 offline and 6/6 with prior selections. Five requests matched exactly and one case needed no extra input. All ten witnesses passed independent checks and pinned replays.
+
+The [pilot runner](../scripts/prove-shadow/README.md) now checks both image IDs and reports the combined share of noisy and unresolved controls. It also reports time with incomplete runs charged the full budget. [Linux CI](https://github.com/liorheber/ci-kit/actions/runs/52121405061) verified the runner with pinned Docker images.
+
+## R29 development results
+
+Build `a4ba1c7` ran on 14 previously studied fixes in isolated Linux VMs. Each hit required an independent check and a pinned replay. No new model requests were sent.
+
+| Language | Offline | With previously selected inputs | Source of extra inputs |
+| --- | ---: | ---: | --- |
+| Python | 4/6 | 6/6 | Five exact cached requests, one case with no eligible target |
+| JavaScript | 2/5 | 5/5 | Two exact cached requests, three prior proposals via `--chosen` |
+| Go | 1/3 | 3/3 | Three exact cached requests |
+| Total | 7/14 | 14/14 | Mixed input sources |
+
+Offline JavaScript detection rose from 1/5 to 2/5. On three fixes, request counters changed even though source excerpts and target names matched. The evaluator supplied earlier proposals explicitly for those three. The combined 14/14 measures reproducibility with known inputs. It cannot estimate fresh selection quality. There were no real TypeScript or Java fixes. The slowest two-pass comparison took 71.241 seconds on a shared host, including historical selection time and excluding queues, human review and independent verification.
+
+### Controls and project setup
+
+On 20 previously studied controls the default run finished all 20 unchanged. With cached inputs, 19 finished unchanged and one had no eligible model target. Both modes exercised 108/108 targets with zero reports. The 19 exact cached requests added 109 comparisons, from 4,691 to 4,800. Including queueing and historical selection time, the assisted median was 13.398 seconds and p95 was 19.231 seconds.
+
+Across the wider 100 controls, **38 finished unchanged, 21 were partial, 34 were inconclusive, six were excluded and one produced a report**. The reported difference involved random sampling and failed a fresh replay. Counting it and all unresolved cases leaves 62/100 against the conservative gate. Only 60 controls reached comparison. The observed median across 94 attempted runs was 2.779 seconds including queues. Charging incomplete runs two minutes puts the median at the full budget.
+
+- R29 made 7,994 comparisons and exercised 273/443 targets. On the same build, staging reviewed modules or setting the import layout let eight more Go projects compare 367 calls. All eight remained partial.
+- Missing dependencies blocked five Go, 11 JavaScript and three Python projects. Unsupported inputs or results appeared in 17 partial runs and six inconclusive runs. Skip reasons can overlap.
+- The wider sample includes the smaller control set. The quality of its labels varies. These counts describe execution coverage and outstanding work.
+
+[Linux CI](https://github.com/liorheber/ci-kit/actions/runs/52120464581) checked an unchanged edit and replayed two synthetic differences, including one caused by switching between pinned Docker images.
+
 ## R28 fixture recheck
 
 Build `516bf62` fixed fixture lifetime, invalid HTTP requests during setup, response key order, SQLite snapshot order and numeric fidelity in the shadow verifier. The Python evaluator repeated the same six development fixes. Offline exposed 4/6. Cached assistance exposed 6/6. All ten pinned replays matched independent checks. The same 12 paired Python controls produced no reports. Offline finished 12 unchanged on 531 comparisons. Cached assistance finished 11 unchanged and one partial on 585 comparisons. The full multi-language results below use R27.
@@ -253,7 +288,7 @@ The target and call counts and timings cover all ten PRs. Chosen inputs can add 
 
 ## Synthetic checks
 
-The [synthetic harness](../scripts/prove-trial/README.md) reproduced 12 expected witnesses. Of 24 controls, 23 were clean and one was inconclusive. These examples check implementation behavior and carry no weight in the real-project score.
+The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
 
 ## Verification references
 
@@ -261,6 +296,16 @@ R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d0
 
 | Record | SHA-256 |
 | --- | --- |
+| Linux arm64 R30 | `fb331c62de81751dd39c62efd8ba08c556fb4f95e1ae5929e02d840b6bfce9a3` |
+| Python controls R30 | `71b5359a2b37d94480e2353502c7769ed54afaf70ebb7a90b063500713541586` |
+| Python fixes R30 | `f7ff3ef4579040fc809df9a8574391b808620a11c08848c083809fa7981984e2` |
+| Linux arm64 R29 | `e1c41ed12e483080f1e6619b1123c31b073ab4e7fd913a54c52c492b39e67e2b` |
+| Python fixes R29 | `5260c55b1f2de92236240075c3a6fd4e523d7639d6705ed38561b51343eb656c` |
+| JavaScript fixes R29 | `cf6d395207097b93ac318c9e911bee4804143cbc1f510851b2be7fad8d69cd77` |
+| Go fixes R29 | `21c787ccd6e421f33a9f61aa3184a3e8f367cabef0a12b8e6ac828d0bc46cfad` |
+| Paired controls R29 | `79e0935603e6641549a1aa89012141d6c92c66fee2d33e0540423b1688b42c62` |
+| Wider refactors R29 | `cdab9e5cb40a849c2a592723310f4e6ef1da7ddca87da8946001482a65de8a89` |
+| Paired setup checks R29 | `bc23e5f23bce8462097d016e681e137d0eb7c5d7441cc3de7b9f933ec9d65e7a` |
 | Python controls R28 | `1ec4ac8ac0729ed8241515d28c8a0ef09735663c0036cd75acd1f170e8c93fe5` |
 | Python fixes R28 | `f53fa748e79738924725a8d22aa2da7fac59dfa692bd015bd3074d75ced99d6e` |
 | Linux arm64 R28 | `b9d3d5f136e0739320ca09144fdbbddbc40ed205d1564a2e4608edddebd7f6a5` |
