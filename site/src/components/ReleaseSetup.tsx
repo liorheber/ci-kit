@@ -2,15 +2,14 @@ import { useState } from "react";
 import { audiences, releaseCommand, releaseInstructions, type Audience } from "../release";
 import type { Method } from "../workflows";
 import { CodeBlock } from "./CodeBlock";
-import { Guide } from "./Guide";
+import { CopyButton } from "./CopyButton";
 import { Arrow } from "./Icons";
 import { Picker } from "./Picker";
 
 const hints = {
-  developers: "Developers see sources and rollout caveats. Check the linked changes before sharing the notes.",
-  customers:
-    "Customer notes hide PR and commit references. Check the wording for private details and confirm what shipped.",
-  internal: "Internal notes include routine maintenance, tests and CI work. Look for migration steps your team needs.",
+  developers: "Includes source links and rollout risks.",
+  customers: "Hides PR and commit references. Review for private details before sharing.",
+  internal: "Includes maintenance, tests and CI changes.",
 };
 
 export function ReleaseOptions({
@@ -29,6 +28,7 @@ export function ReleaseOptions({
       <div className="provider-field">
         <Picker label="Release audience" value={audience} items={audiences} onChange={select} />
       </div>
+      <p className="base-help" aria-live="polite">{hints[audience]}</p>
       <label className="comment-choice">
         <input type="checkbox" checked={check} onChange={(event) => setCheck(event.target.checked)} />
         Fail on release blockers or no entries
@@ -55,18 +55,18 @@ export function ReleaseSetup({ method }: { method: Method }) {
           <a href="/docs/cli">Install the CLI</a> in a checkout with full history and tags.{" "}
           {local
             ? "Use --since with the previous tag if HEAD is already tagged."
-            : "Add these instructions to AGENTS.md and supply the expected commit SHA."}
+            : "Paste the prompt and expected commit SHA into your agent. Save it in AGENTS.md for future reviews."}
         </p>
         <div className="action-options">
           <ReleaseOptions audience={audience} check={check} select={setAudience} setCheck={setCheck} />
         </div>
         <div className="setup-links">
+          {!local && (
+            <CopyButton key={audience + check} value={releaseInstructions(audience, check)} label="Copy agent prompt" />
+          )}
           <a className="text-link" href="/docs/release">
             Release guide <Arrow />
           </a>
-        </div>
-        <div aria-live="polite">
-          <Guide topic="release" message={hints[audience]} />
         </div>
       </div>
       <div className="setup-output release-commands">

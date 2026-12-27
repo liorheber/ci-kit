@@ -108,6 +108,7 @@ func Run(opt Options) (Report, error) {
 		}
 	}
 	r.prepare()
+	r.Review = r.reviewSteps()
 	r.Notes = r.markdown()
 	r.OK = !(opt.Check || opt.Draft) || r.Quality.Ready
 	if opt.Labels {

@@ -7,7 +7,7 @@
   padding: clamp(12px, 4cqw, 21px);
   border: 1px solid #d1c1ea;
   border-radius: 12px;
-  background: linear-gradient(165deg, #f0e7ff, #fbfaff 80%);
+  background: #f6f3ff;
 }
 .doctor-branch {
   display: flex;
@@ -41,9 +41,9 @@
 }
 .doctor-track button:first-child::before { left: 50%; }
 .doctor-track button:last-child::before { right: 50%; }
-.doctor-track button svg { color: #82edbf; }
-.doctor-track [data-outcome="failed"] svg { color: #ff929f; }
-.doctor-track [data-outcome="pending"] svg { color: #ffdd7e; }
+:is(.history-preview, .doctor-track) svg { color: #82edbf; }
+:is(.history-preview, .doctor-track) [data-outcome="failed"] svg { color: #ff929f; }
+:is(.history-preview, .doctor-track) [data-outcome="pending"] svg { color: #ffdd7e; }
 .doctor-track span { padding: 3px clamp(0px, 4cqw - 8px, 10px); border-radius: 6px; }
 .doctor-track button:hover span { background: var(--orchid); }
 .doctor-track button[aria-pressed="true"] span { background: var(--color-ink); color: white; }

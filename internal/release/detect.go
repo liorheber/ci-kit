@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/liorheber/ci-kit/internal/changefacts"
 	"github.com/liorheber/ci-kit/internal/diffparse"
 	"github.com/liorheber/ci-kit/internal/review"
 )
@@ -105,7 +106,7 @@ func isInternal(p string) bool {
 
 // Walk file boundaries in the same order as the raw diff. This keeps paths
 // with spaces and binary changes aligned, even without a unified hunk.
-func detect(ch *Change, r revision, files []fileEdit, patch, cwd string, preview bool) {
+func detect(ch *Change, r revision, files []fileEdit, patch, cwd string, preview bool, manifests *changefacts.Manifests) {
 	var signals signalSet
 	var paragraph docProposal
 	var subject map[string]bool
@@ -152,6 +153,21 @@ func detect(ch *Change, r revision, files []fileEdit, patch, cwd string, preview
 		var removedLine int
 		parsed := diffparse.ParseUnified(part)
 		if len(parsed) > 0 {
+			if !docs && !internal && !ch.Truncated {
+				before, after := r.parent, r.sha
+				if strings.HasPrefix(f.before, "000000") {
+					before = ""
+				}
+				if strings.HasPrefix(f.after, "000000") {
+					after = ""
+				}
+				ch.facts = append(ch.facts, manifests.Read(cwd, p, before, after)...)
+				for _, fact := range changefacts.Diff(p, r.parent, r.sha, parsed[0].Hunks) {
+					if fact.Kind != "export" {
+						ch.facts = append(ch.facts, fact)
+					}
+				}
+			}
 			for _, h := range parsed[0].Hunks {
 				if preview && len(ch.preview) < maxPreviewPoints {
 					if point, ok := actionFallback(p, r.sha, h); ok {
@@ -202,6 +218,7 @@ func detect(ch *Change, r revision, files []fileEdit, patch, cwd string, preview
 		}
 	}
 	signals.finish(ch)
+	ch.facts = changefacts.Select(changefacts.Reconcile(ch.facts), 8)
 	if preview && !ch.Truncated {
 		if !onlyDocs && !onlyInternal && paragraph.standalone(cwd) {
 			ch.proposal = &paragraph

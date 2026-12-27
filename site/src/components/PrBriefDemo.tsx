@@ -1,3 +1,4 @@
+import { Railway } from "./ToolScene";
 import { useState } from "react";
 import { CodeBlock } from "./CodeBlock";
 import { Guide } from "./Guide";
@@ -165,6 +166,7 @@ export function PrBriefDemo({ compact = false }: { compact?: boolean }) {
             {stop.action} <Arrow />
           </button>
         </div>
+        <Railway stop={index} />
       </div>
       <ReviewDetails />
       <Guide topic="pr-brief" message={stop.tip} mood={index === 0 ? "curious" : "guide"} />

@@ -6,9 +6,11 @@ import (
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
 	"github.com/liorheber/ci-kit/internal/review"
+	"github.com/liorheber/ci-kit/internal/rich"
 )
 
 type Options struct {
+	Output  rich.Options
 	Review  review.Options
 	Repo    string
 	Cwd     string
@@ -121,11 +123,19 @@ func Run(opt Options) (Report, error) {
 	}
 	brief.Markdown = render(brief, report.Analysis)
 	report.Brief = brief
-	if opt.Comment {
-		md := CommentMarkdown(brief, report.Analysis)
+	if opt.Comment || opt.Output.Summary || opt.Output.Dir != "" {
+		body := reviewTargets(brief, report.Analysis)
+		block, err := opt.Output.Write(opt.Cwd, opt.Token, report.Head, report.View(), body)
+		if err != nil {
+			return report, err
+		}
+		if !opt.Comment {
+			return report, nil
+		}
+		md := rich.Insert(CommentMarkdown(brief, report.Analysis), block)
 		report.Comment = githubx.CommentWithReport("pr-brief", md, opt.Token, githubx.ReportArtifact{
 			Head: report.Head, Name: "ci-kit-pr-brief", Label: "Browse review targets",
-			Render: func() string { return reviewTargets(brief, report.Analysis) },
+			Render: func() string { return body },
 		})
 	}
 	return report, nil

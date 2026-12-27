@@ -82,6 +82,9 @@ func render(r Report, md bool) string {
 	if r.DeterministicRules == 0 && r.JevSkipped {
 		title = "No lint checks ran"
 	}
+	if local, models, _ := r.coverage(); r.OK && len(r.Trace) > 0 && local+models == 0 {
+		title = "No lint checks ran"
+	}
 	if r.DeterministicRules+r.DecisionRules == 0 && r.SkipReason != "out_of_scope" {
 		title = "No lint rules configured"
 	}
@@ -110,7 +113,7 @@ func render(r Report, md bool) string {
 			scope += fmt.Sprintf(" · %d skipped", skipped)
 		}
 	}
-	fmt.Fprintf(&b, "%s · %s · %s\n", code(fmt.Sprintf("%.8s..%.8s", r.Base, r.Head)), count(r.ChangedFiles, "changed file"), scope)
+	fmt.Fprintf(&b, "%s · %s · %s\n", code(fmt.Sprintf("%.8s..%.8s", r.Base, r.Head)), r.fileSummary(), scope)
 	if md && (r.SkipReason != "no_rules" || r.DeterministicRules == 0) {
 		b.WriteString("\n")
 	}

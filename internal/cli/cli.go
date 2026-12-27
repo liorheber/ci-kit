@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/liorheber/ci-kit/internal/config"
 	"github.com/liorheber/ci-kit/internal/exitcode"
 	"github.com/liorheber/ci-kit/internal/initcmd"
 	"github.com/liorheber/ci-kit/internal/jsonout"
@@ -176,12 +177,17 @@ Commands:
   release       Prepare release notes, check migrations and manage drafts
   ci-doctor     Diagnose failed GitHub Actions jobs and propose a rerun or fix
   init          Set up PR checks or preview with init --dry-run
-  schema        Print the JSON output schema for a command
+  schema        Print command schemas or the YAML policy schema (schema config)
   version       Print version
 
 Global:
   --json        Machine-readable JSON, no ANSI
   --cwd DIR     Run as if started in DIR
+
+Review reports:
+  --report-dir DIR    Save Markdown and light and dark SVGs
+  --summary           Append a GitHub Actions job summary
+  --publish-assets    Embed SVGs with --comment on trusted PRs (except ci-doctor)
 
 Exit codes:
   0  pass
@@ -223,6 +229,10 @@ func runSchema(args []string, global globalFlags, stdout, stderr io.Writer) int 
 	if fs.NArg() > 1 {
 		return fail(stderr, *jsonOut, "schema", errors.New("provide one command name"))
 	}
+	if command == "config" {
+		fmt.Fprint(stdout, config.Schema)
+		return exitcode.OK
+	}
 	all := schema.All()
 	for name, desc := range all {
 		if command != "" && command != name {
@@ -238,7 +248,7 @@ func runSchema(args []string, global globalFlags, stdout, stderr io.Writer) int 
 	if command != "" {
 		desc, ok := all[command]
 		if !ok {
-			return fail(stderr, *jsonOut, "schema", fmt.Errorf("unknown command %q; use %s", command, strings.Join(schema.Commands(), ", ")))
+			return fail(stderr, *jsonOut, "schema", fmt.Errorf("unknown command %q; use %s", command, strings.Join(append(schema.Commands(), "config"), ", ")))
 		}
 		payload = desc
 	}

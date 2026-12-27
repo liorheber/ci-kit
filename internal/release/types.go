@@ -4,6 +4,7 @@ package release
 import (
 	"net/http"
 
+	"github.com/liorheber/ci-kit/internal/changefacts"
 	"github.com/liorheber/ci-kit/internal/review"
 )
 
@@ -23,6 +24,7 @@ type Scope struct {
 	PR    int    `json:"pr,omitempty"`
 }
 type Change struct {
+	facts           []changefacts.Fact
 	preview         []previewPoint
 	proposal        *docProposal
 	delta           string
@@ -75,18 +77,19 @@ type Quality struct {
 	Blockers     []Finding `json:"blockers"`
 }
 type Report struct {
-	Comment  string    `json:"comment,omitempty"`
-	Command  string    `json:"command"`
-	OK       bool      `json:"ok"`
-	Scope    Scope     `json:"scope"`
-	Tag      string    `json:"tag,omitempty"`
-	Audience string    `json:"audience"`
-	Changes  []Change  `json:"changes"`
-	Entries  []Entry   `json:"entries"`
-	Quality  Quality   `json:"quality"`
-	Notes    string    `json:"notes"`
-	Analysis *Analysis `json:"analysis,omitempty"`
-	Memory   *Memory   `json:"memory,omitempty"`
-	Actions  []string  `json:"actions"`
-	DraftURL string    `json:"draft_url,omitempty"`
+	Review   []ReviewStep `json:"review"`
+	Comment  string       `json:"comment,omitempty"`
+	Command  string       `json:"command"`
+	OK       bool         `json:"ok"`
+	Scope    Scope        `json:"scope"`
+	Tag      string       `json:"tag,omitempty"`
+	Audience string       `json:"audience"`
+	Changes  []Change     `json:"changes"`
+	Entries  []Entry      `json:"entries"`
+	Quality  Quality      `json:"quality"`
+	Notes    string       `json:"notes"`
+	Analysis *Analysis    `json:"analysis,omitempty"`
+	Memory   *Memory      `json:"memory,omitempty"`
+	Actions  []string     `json:"actions"`
+	DraftURL string       `json:"draft_url,omitempty"`
 }

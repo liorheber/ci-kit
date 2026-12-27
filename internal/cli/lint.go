@@ -6,16 +6,19 @@ import (
 	"io"
 	"os"
 
+	"github.com/liorheber/ci-kit/internal/config"
 	"github.com/liorheber/ci-kit/internal/exitcode"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/jevlint"
 	"github.com/liorheber/ci-kit/internal/jsonout"
+	"github.com/liorheber/ci-kit/internal/rich"
 	"github.com/liorheber/ci-kit/internal/term"
 )
 
 func newLint(command string, global globalFlags) commandSpec {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	opt := jevlint.Options{Command: command}
+	validateConfig := fs.Bool("validate-config", false, "validate the YAML policy against the embedded schema and exit without Git or network access")
 	markdown := fs.Bool("markdown", false, "print the GitHub report without requiring a token")
 	fs.BoolVar(&opt.Offline, "offline", false, "skip decision models, even if credentials are available")
 	fs.BoolVar(&opt.Explain, "explain", false, "trace rule coverage, skips, companion files and decision thresholds")
@@ -38,12 +41,35 @@ func newLint(command string, global globalFlags) commandSpec {
 	fs.BoolVar(&opt.Comment, "comment", false, commentHelp)
 	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
 	annotate := fs.Bool("annotate", os.Getenv("GITHUB_ACTIONS") == "true", "emit GitHub Actions annotations")
+	if command == "lint" {
+		opt.Output.Flags(fs, true)
+	}
 	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		if err := opt.Output.Validate(opt.Comment); err != nil {
+			return fail(stderr, *jsonOut, fs.Name(), err)
+		}
 		if *markdown && *jsonOut {
 			return fail(stderr, true, command, fmt.Errorf("choose --markdown or --json"))
 		}
+		if *validateConfig {
+			path, err := config.ValidateFile(*cwd, opt.ConfigPath)
+			if err != nil {
+				return fail(stderr, *jsonOut, command, err)
+			}
+			if *jsonOut {
+				if err := jsonout.Write(stdout, map[string]any{"ok": true, "command": command, "config": path, "valid": true}); err != nil {
+					return fail(stderr, true, command, err)
+				}
+			} else {
+				fmt.Fprintf(stdout, "Valid configuration in %s\n", path)
+			}
+			return exitcode.OK
+		}
 		opt.Cwd = *cwd
 		opt.JSON = *jsonOut
+		if *markdown && command == "lint" {
+			opt.Explain = true
+		}
 		opt.Annotate = *annotate && !*jsonOut
 		applyPRDefaults(&opt.Base, &opt.Head)
 
@@ -66,8 +92,10 @@ func newLint(command string, global globalFlags) commandSpec {
 			if err := jsonout.Write(stdout, report); err != nil {
 				return fail(stderr, true, command, err)
 			}
-		case *markdown:
+		case *markdown && command == "jev-lint":
 			fmt.Fprint(stdout, jevlint.Markdown(report))
+		case *markdown:
+			fmt.Fprint(stdout, rich.Insert(jevlint.Markdown(report), report.View().Overview()))
 		case command == "jev-lint" && !opt.Explain:
 			printJev(stdout, report)
 		default:

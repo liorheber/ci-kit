@@ -7,6 +7,23 @@ export function Arrow({ direction = "right" }: { direction?: "right" | "up" | "o
   );
 }
 
+export function DecisionIcon({ decision }: { decision: "review" | "rerun" | "fix" }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      {decision === "review" ? (
+        <>
+          <circle cx="8" cy="8" r="6" />
+          <path d="M12 12l6 6" />
+        </>
+      ) : decision === "rerun" ? (
+        <path d="M2 3v6h6M2 9a8 8 0 1 1 1 6" />
+      ) : (
+        <path d="M3 13 14 2l4 4L7 17H3zM11 5l4 4" />
+      )}
+    </svg>
+  );
+}
+
 export function GitHub() {
   return (
     <svg aria-hidden="true" width="21" height="21" viewBox="0 0 16 16" fill="currentColor">
@@ -28,7 +45,7 @@ export function Coffee() {
   );
 }
 
-const illustrations = {
+export const illustrations = {
   start: (
     <>
       <path d="M1 5h2V3h6v1h2v1h2V4h2V3h6v2h2v15h-8v1H9v-1H1z"/>
@@ -158,6 +175,18 @@ export function Heart() {
       <path fill="#e63940" d="M3 3h4v1h1v1h2V4h1V3h4v1h1v5h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1H8v-1H7v-1H6v-1H5v-1H4v-1H3V9H2V4h1z"/>
       <path fill="#ff7462" d="M3 3h4v1h1v1h2V4h1V3h3v5h-1v1h-1v1h-1v1h-1v1H7v-1H5v-1H4V9H3z"/>
       <path fill="white" d="M4 5h2v2H4z"/>
+    </svg>
+  );
+}
+
+export function FailureIcon() {
+  return (
+    <svg className="failed-icon" aria-hidden="true" viewBox="0 0 20 20" shapeRendering="crispEdges">
+      <path fill="currentColor" d="M5 0h10v1h2v2h2v2h1v10h-1v2h-2v2h-2v1H5v-1H3v-2H1v-2H0V5h1V3h2V1h2z"/>
+      <path fill="#b12b40" d="M5 1h10v1h2v2h1v1h1v10h-2v2h-2v2H5v-2H3v-2H1V5h1V4h2V2h1z"/>
+      <path fill="#f44e50" d="M5 1h10v1h2v2h1v9h-1v2h-2v1H5v-1H3v-2H1V5h1V4h2V2h1z"/>
+      <path fill="#ffaba1" d="M5 1h10v1H5zM3 3h2V2H3zM2 4h1v3H2z"/>
+      <path fill="white" d="M5 5h2v1h1v1h1v1h2V7h1V6h1V5h2v2h-1v1h-1v1h-1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1H9v1H8v1H7v1H5v-2h1v-1h1v-1h1V9H7V8H6V7H5z"/>
     </svg>
   );
 }

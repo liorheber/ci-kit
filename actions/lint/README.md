@@ -27,6 +27,8 @@ jobs:
 
 The source version groups findings by changed line in one review. The status comment summarizes results and keeps whole-PR findings separate. The pinned v0.4.0 example uses the older single comment. To try inline reviews from this checkout, use `./actions/lint` with `version: source`.
 
+For [file selection and ignores](../../docs/lint.md#choose-checks-from-changed-files), use a revision with that feature and set `version: source` on the action. Keep the action pinned to a trusted revision. Older binaries may silently ignore new policy keys. [Validate the YAML](../../docs/lint.md#validate-the-policy) using the same revision before enabling model requests.
+
 Set `comment: "false"` to run without comment writes and omit the write permission. Annotations and lint results still work on fork pull requests with a read-only token.
 
 ## Optional decisions
@@ -51,3 +53,7 @@ Use `anthropic`, `typesafe`, `vercel` or `custom` with the corresponding secret 
 Run `ci-kit lint --offline --markdown --explain --base origin/main` locally to preview the review. See the [configuration examples and migration guide](../../docs/lint.md#migration).
 
 [Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. For inline images, [configure trusted publishing](../../docs/reports.md#inline-images) before enabling `publish-assets: "true"`.

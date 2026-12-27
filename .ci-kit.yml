@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=./internal/config/ci-kit.schema.json
 version: 1
 
 # Dogfood presets for this Go CLI, plus repo-specific guards.

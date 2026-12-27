@@ -5,6 +5,7 @@ import (
 
 	"github.com/liorheber/ci-kit/internal/diffparse"
 	"github.com/liorheber/ci-kit/internal/githubx"
+	"github.com/liorheber/ci-kit/internal/rich"
 )
 
 // Only findings backed by an added line can start a review thread.
@@ -57,7 +58,7 @@ func splitReview(findings []Finding, diffs []diffparse.FileDiff) ([]githubx.Revi
 	return lines, rest
 }
 
-func postLint(r Report, diffs []diffparse.FileDiff, token string) string {
+func postLint(r Report, diffs []diffparse.FileDiff, token, block string) string {
 	token = githubx.Token(token)
 	pr := githubx.ReadPullRequest()
 	if token == "" || pr == nil || pr.Number <= 0 {
@@ -67,7 +68,7 @@ func postLint(r Report, diffs []diffparse.FileDiff, token string) string {
 	if body == "" {
 		return "skipped"
 	}
-	return githubx.CommentWithReport("jev-lint", body, token, githubx.ReportArtifact{
+	return githubx.CommentWithReport("jev-lint", rich.Insert(body, block), token, githubx.ReportArtifact{
 		Head: r.Head, Name: "ci-kit-lint", Label: "View rule coverage",
 		Render: func() string { return Markdown(r) },
 	})
