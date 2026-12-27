@@ -281,6 +281,16 @@ For a Go wrapper, name the stream fields and their declared types in `$streams`.
 {"path":"journal.go","function":"relay.Send","typed":true,"args":["paid"],"kwargs":{"$streams":{"ResponseWriter":"net/http.ResponseWriter","audit":"io.Writer"}}}
 ```
 
+### Compare Go output parameters
+
+Use `$out` for a pointer passed through `any` or an empty interface. For example, if `Read` accepts a string and a destination, this call passes a fresh `*int` initialized to zero.
+
+```jsonl
+{"path":"decode.go","function":"Read","typed":true,"args":["42",{"$out":"int"}]}
+```
+
+Choose `any`, `int`, `bool`, `string`, `object` (a string-keyed map) or `array` (a slice). Inspect `after.args` for mutations. Prove preserves the Go type of each captured value and skips cyclic or opaque data. It generates up to 16 destination calls for functions with a text, byte slice or reader input, one empty interface and a single error result.
+
 ### Read a Go channel
 
 When a function returns a single receive-capable channel, compare the emitted items in order. Prove generates up to 12 calls. For a reviewed input, request a drain explicitly.

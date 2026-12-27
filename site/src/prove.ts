@@ -89,7 +89,7 @@ export const proveDoc: Doc = {
       title: "Read the JSON",
       aliases: "replay exit codes coverage skips partial changed",
       blocks: [
-        "Check `status`, `compared`, `coverage[]` and `skipped[]`. A function with no comparisons remains untested. Compare `line_coverage[]` with the preview’s edited ranges for Python or, with `--explore`, JavaScript. Look for `verified_caller` when a public export reaches a private helper.",
+        "Check `status`, `compared`, `coverage[]` and `skipped[]`. A zero count means no direct comparison. In Go, `--explore` can show which caller entered that function on both sides in `coverage[].entered_via`. Compare `line_coverage[]` with the preview’s edited ranges for Python or, with `--explore`, JavaScript. Look for `verified_caller` when a public export reaches a private helper.",
         { title: "Inspect a difference", code: "jq '.changes[0] | {input, before, after, replay}' prove.json" },
         "Each confirmed difference reproduces twice in fresh processes. Verify the SHAs, input and isolation flags in `changes[].replay`. Run that command in the same checkout to repeat one call offline. Never pipe report text to a shell. Inputs and results can be sensitive.",
         {

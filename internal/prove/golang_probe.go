@@ -32,7 +32,7 @@ var ciKitFunctions = map[string]interface{}{
 var ciKitWebArg func(ciReflect.Type, []byte) (ciReflect.Value, func() interface{})
 var ciKitServeRequest func(ciReflect.Type, string) func(ciReflect.Value) interface{}
 %s
-` + goProbeCallbacks + goProbeStreams + goProbeChannels + `
+` + goProbeDestination + goProbeCallbacks + goProbeStreams + goProbeChannels + `
 func TestCIKitProbe(t *ciTesting.T) {
 	var request struct {
 		Name   string
@@ -479,6 +479,18 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 			typ = ft.In(n).Elem()
 		}
 		if typed && len(data) > 0 && data[0] == '{' {
+			if typ.Kind() == ciReflect.Interface && typ.NumMethod() == 0 {
+				var spec map[string]ciJSON.RawMessage
+				if ciJSON.Unmarshal(data, &spec) != nil { return nil }
+				if raw, present := spec["$out"]; present {
+					var key string
+					if len(spec) != 1 || ciJSON.Unmarshal(raw, &key) != nil { return nil }
+					dest := ciKitDestination(key)
+					if !dest.IsValid() { return nil }
+					args[i], values[i] = dest, ciKitReflected{dest.Elem()}
+					continue
+				}
+			}
 			if ciKitWebArg != nil {
 				if arg, snapshot := ciKitWebArg(typ, data); snapshot != nil {
 					args[i], snapshots[i], values[i] = arg, snapshot, snapshot()
