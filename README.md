@@ -72,6 +72,17 @@ ci-kit visual-diff --base origin/main --base-dir storybook-base --head-dir story
 ci-kit visual-diff --base-png before.png --head-png after.png --max-diff-ratio 0.001
 ```
 
+## Review reports
+
+All five tools can save a Markdown review with light and dark SVGs. Use a build from this checkout for these flags. The v0.4.0 binary predates them.
+
+```bash
+ci-kit pr-brief --json --base origin/main --report-dir tmp/reports
+ci-kit lint --json --offline --base origin/main --report-dir tmp/reports
+```
+
+Open `tmp/reports/pr-brief.md` to follow imports from affected files to related tests. Use `--summary` for a GitHub Actions job summary. PR comments include a Markdown overview by default. [Report examples, image publishing and permissions](docs/reports.md)
+
 ## Preview and customize
 
 ```bash

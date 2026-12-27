@@ -94,3 +94,7 @@ A draft must have selected notes and pass the readiness check. A manual edit sto
 - `ai` defaults to `false`. Select `llm`, `model`, `decision-provider` and `decision-model` with `ai: "true"`. Secrets use `openai-api-key`, `anthropic-api-key`, `typesafe-api-key` or `ai-gateway-api-key`. A verified AI-written draft needs both roles. See the [model contract](../../docs/release.md#optional-writing-and-classification).
 - `github-token` defaults to the job token. For a full version tag the action downloads a verified executable. `version` overrides the [binary selection](../../README.md#github-actions).
 - Use `steps.release.outputs.ready == 'true'` before consuming `notes`. Other outputs are `entries`, `blockers`, `labels` (comma-separated for PRs) and `draft-url`. Treat all output as data. Pass values through step environment variables instead of interpolating them into shell scripts.
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. For inline images, [configure trusted publishing](../../docs/reports.md#inline-images) before enabling `publish-assets: "true"`. Set `comment: "true"` and `pr` to the event’s pull request number.

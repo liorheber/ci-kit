@@ -37,7 +37,7 @@ jobs:
           if [[ "$TRUSTED" == true && -n "$AI_GATEWAY_API_KEY" ]]; then
             args=(--ai --llm vercel --model amazon/ergo-1.0 --decision-provider off)
           fi
-          ./ci-kit pr-brief "${args[@]}" --comment="$TRUSTED" --base "$BASE_SHA" --head "$HEAD_SHA"
+          ./ci-kit pr-brief "${args[@]}" --summary --comment="$TRUSTED" --base "$BASE_SHA" --head "$HEAD_SHA"
       - name: Review release impact
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -52,4 +52,4 @@ jobs:
         run: |
           args=(--offline)
           if [[ "$TRUSTED" == true ]]; then args=(--provider auto); fi
-          ./ci-kit lint --comment="$TRUSTED" --explain --annotate "${args[@]}" --base "$BASE_SHA" --head "$HEAD_SHA"
+          ./ci-kit lint --summary --comment="$TRUSTED" --explain --annotate "${args[@]}" --base "$BASE_SHA" --head "$HEAD_SHA"

@@ -82,6 +82,9 @@ func render(r Report, md bool) string {
 	if r.DeterministicRules == 0 && r.JevSkipped {
 		title = "No lint checks ran"
 	}
+	if local, models, _ := r.coverage(); r.OK && len(r.Trace) > 0 && local+models == 0 {
+		title = "No lint checks ran"
+	}
 	if r.DeterministicRules+r.DecisionRules == 0 && r.SkipReason != "out_of_scope" {
 		title = "No lint rules configured"
 	}

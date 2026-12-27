@@ -5,6 +5,15 @@ branding:
   icon: book-open
   color: green
 inputs:
+  report-dir:
+    description: Write Markdown and light and dark SVG previews to this directory.
+    default: ""
+  comment:
+    description: Post a sticky release preview for the matching pr input.
+    default: "false"
+  publish-assets:
+    description: Publish inline images to ci-kit-reports on trusted pull requests. Requires contents write and commenting.
+    default: "false"
   pr:
     description: PR number. Defaults to the pull request event. Leave empty on push for a release range.
     default: ${{ github.event.pull_request.number }}
@@ -72,6 +81,9 @@ inputs:
     description: Token for PR metadata and explicitly enabled GitHub operations.
     default: ${{ github.token }}
 outputs:
+  report-images:
+    description: Published images return published. A Markdown fallback returns fallback. Empty when disabled.
+    value: ${{ steps.release.outputs.report-images }}
   ready:
     description: Whether the selection has entries and no blockers.
     value: ${{ steps.release.outputs.ready }}
@@ -107,6 +119,9 @@ runs:
       shell: bash
       env:
         BIN: ${{ steps.install.outputs.bin }}
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_PUBLISH_ASSETS: ${{ inputs.publish-assets }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         OPENAI_API_KEY: ${{ inputs.openai-api-key }}
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
@@ -130,6 +145,9 @@ runs:
         DECISION_MODEL: ${{ inputs.decision-model }}
       run: |
         args=(release --summary --audience "$AUDIENCE")
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
+        if [[ "$INPUT_COMMENT" == true ]]; then args+=(--comment); fi
+        if [[ "$INPUT_PUBLISH_ASSETS" == true ]]; then args+=(--publish-assets); fi
         for value in "$AI" "$CHECK" "$LABELS" "$DRAFT"; do
           if [[ "$value" != true && "$value" != false ]]; then
             echo "Use true or false for ai, check, labels and draft." >&2

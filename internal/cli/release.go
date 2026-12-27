@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/jsonout"
 	"github.com/liorheber/ci-kit/internal/release"
+	"github.com/liorheber/ci-kit/internal/rich"
 )
 
 func newRelease(global globalFlags) commandSpec {
@@ -23,7 +23,8 @@ func newRelease(global globalFlags) commandSpec {
 	markdown := fs.Bool("markdown", false, "print only the release notes as Markdown")
 	report := fs.Bool("report", false, "print the review summary with evidence as Markdown")
 	comment := fs.Bool("comment", false, "update the release preview comment for the matching GitHub PR event")
-	summary := fs.Bool("summary", false, "append the review to GITHUB_STEP_SUMMARY")
+	var output rich.Options
+	output.Flags(fs, true)
 	fs.StringVar(&opt.Cwd, "cwd", global.cwd, "Git working directory")
 	fs.StringVar(&opt.Repo, "repo", "", "GitHub OWNER/REPO for PR lookup, links and writes")
 	fs.StringVar(&opt.Since, "since", "", "exclusive base ref (default nearest first-parent version tag)")
@@ -48,6 +49,9 @@ func newRelease(global globalFlags) commandSpec {
 		fs.PrintDefaults()
 	}
 	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		if err := output.Validate(*comment); err != nil {
+			return fail(stderr, *jsonOut, fs.Name(), err)
+		}
 		if *jsonOut && (*markdown || *report) || *markdown && *report {
 			return fail(stderr, *jsonOut, command, errors.New("select one of --json, --markdown or --report"))
 		}
@@ -60,9 +64,7 @@ func newRelease(global globalFlags) commandSpec {
 		if specifiedPR && opt.PR <= 0 {
 			return fail(stderr, *jsonOut, command, errors.New("--pr requires a positive number"))
 		}
-		if *summary && os.Getenv("GITHUB_STEP_SUMMARY") == "" {
-			return fail(stderr, *jsonOut, command, errors.New("--summary requires GITHUB_STEP_SUMMARY"))
-		}
+
 		if *comment {
 			event := githubx.ReadPullRequest()
 			if event == nil || opt.PR <= 0 || event.Number != opt.PR || (opt.Repo != "" && !strings.EqualFold(opt.Repo, event.Owner+"/"+event.Repo)) {
@@ -73,18 +75,15 @@ func newRelease(global globalFlags) commandSpec {
 		if err != nil {
 			return fail(stderr, *jsonOut, command, err)
 		}
-		if *summary {
-			f, e := os.OpenFile(os.Getenv("GITHUB_STEP_SUMMARY"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-			if e != nil {
-				return fail(stderr, *jsonOut, command, e)
-			}
-			_, e = io.WriteString(f, r.Summary())
-			if e = errors.Join(e, f.Close()); e != nil {
-				return fail(stderr, *jsonOut, command, e)
+		var block string
+		if *comment || *report || output.Dir != "" || output.Summary {
+			block, err = output.Write(opt.Cwd, opt.Token, r.Scope.Head, r.View(), r.Summary())
+			if err != nil {
+				return fail(stderr, *jsonOut, command, err)
 			}
 		}
 		if *comment {
-			r.Comment = githubx.CommentWithReport("release", r.CommentMarkdown(), opt.Token, githubx.ReportArtifact{
+			r.Comment = githubx.CommentWithReport("release", rich.Insert(r.CommentMarkdown(), block), opt.Token, githubx.ReportArtifact{
 				Head: r.Scope.Head, Name: "ci-kit-release", Label: "View release notes and sources",
 				Render: r.Summary,
 			})
@@ -108,7 +107,7 @@ func newRelease(global globalFlags) commandSpec {
 		case *markdown:
 			_, err = io.WriteString(stdout, r.Notes)
 		case *report:
-			_, err = io.WriteString(stdout, r.Summary())
+			_, err = io.WriteString(stdout, rich.Insert(r.Summary(), block))
 		default:
 			_, err = io.WriteString(stdout, r.Human())
 		}

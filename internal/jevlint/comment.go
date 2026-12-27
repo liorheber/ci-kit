@@ -8,8 +8,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/githubx"
 )
 
-// Only findings that were not posted inline belong in the status comment.
-func commentMarkdown(r Report, inline int) string {
+func (r Report) coverage() (int, int, int) {
 	local, decisions, skipped := r.DeterministicRules, r.DecisionRules, 0
 	if r.JevSkipped {
 		decisions, skipped = 0, decisions
@@ -28,6 +27,12 @@ func commentMarkdown(r Report, inline int) string {
 		}
 	}
 
+	return local, decisions, skipped
+}
+
+// Only findings that were not posted inline belong in the status comment.
+func commentMarkdown(r Report, inline int) string {
+	local, decisions, skipped := r.coverage()
 	title := "Passed"
 	switch {
 	case !r.OK:

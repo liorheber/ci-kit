@@ -9,6 +9,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/jsonout"
 	"github.com/liorheber/ci-kit/internal/prbrief"
+	"github.com/liorheber/ci-kit/internal/rich"
 )
 
 func newPRBrief(global globalFlags) commandSpec {
@@ -25,7 +26,11 @@ func newPRBrief(global globalFlags) commandSpec {
 	fs.StringVar(&opt.Body, "body", "", "override pull request body")
 	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
 	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
+	opt.Output.Flags(fs, true)
 	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		if err := opt.Output.Validate(opt.Comment); err != nil {
+			return fail(stderr, *jsonOut, fs.Name(), err)
+		}
 		if *jsonOut && *markdown {
 			return fail(stderr, true, "pr-brief", fmt.Errorf("choose either --json or --markdown"))
 		}
@@ -47,7 +52,7 @@ func newPRBrief(global globalFlags) commandSpec {
 		if *jsonOut {
 			err = jsonout.Write(stdout, report)
 		} else if *markdown {
-			_, err = fmt.Fprint(stdout, report.Brief.Markdown)
+			_, err = fmt.Fprint(stdout, rich.Insert(report.Brief.Markdown, report.View().Overview()))
 		} else {
 			_, err = fmt.Fprint(stdout, prbrief.Human(report))
 		}
