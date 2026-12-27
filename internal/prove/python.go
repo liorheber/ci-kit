@@ -14,6 +14,9 @@ import (
 //go:embed python.py
 var pythonSource string
 
+//go:embed structured.py
+var structuredSource string
+
 //go:embed branches.py
 var branchSource string
 
@@ -35,7 +38,7 @@ var sequenceSource string
 //go:embed constructor_examples.py
 var constructorSource string
 
-var pythonAdapter = constructorSource + "\n" + sequenceSource + "\n" + patternSource + "\n" + fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + pythonSource
+var pythonAdapter = constructorSource + "\n" + sequenceSource + "\n" + patternSource + "\n" + fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + structuredSource + "\n" + pythonSource
 
 type skipPythonTestsKey struct{}
 

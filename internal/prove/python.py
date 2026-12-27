@@ -408,7 +408,7 @@ def scales(body, constants):
                     yield magnitude + delta
 
 
-def probes(fn, method, lines, constants, patterns=None, subjects=None):
+def probes(fn, method, lines, constants, patterns=None, subjects=None, joint=False):
     pos = fn.args.posonlyargs + fn.args.args
     if method and "staticmethod" not in [getattr(d, "id", "") for d in getattr(fn, "decorator_list", ())]:
         pos = pos[1:]
@@ -447,6 +447,10 @@ def probes(fn, method, lines, constants, patterns=None, subjects=None):
     yield call(baseline, True)
     if subjects:
         for values in itertools.islice(text_variants(args, defaults, baseline, subjects), 36):
+            yield call(values)
+    if joint:
+        for chosen in structured_probes(fn, args, lines, constants):
+            values = [chosen.get(arg.arg, value) for arg, value in zip(args, baseline)]
             yield call(values)
     # Supplying every option at once replaces nonliteral defaults (such as
     # sentinels) with guesses. Exercise each independently by keyword.
@@ -690,7 +694,7 @@ def targets(path, functions, lines, constants, classes=None, tree=None):
     for name, (fn, initializer) in methods.items():
         unique = {}
         patterns, subjects = pattern_examples(tree, fn, constants) if tree else ({}, {})
-        ordinary = probes(fn, "." in name, lines, constants, patterns, subjects)
+        ordinary = probes(fn, "." in name, lines, constants, patterns, subjects, joint=True)
         # Keep a small share of valid format examples ahead of branch
         # guesses so a long list of constants cannot starve them.
         early = list(itertools.islice(ordinary, 12)) if patterns or subjects else []
