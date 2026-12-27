@@ -2,6 +2,40 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R28 fixture recheck
+
+Build `516bf62` fixed fixture lifetime, invalid HTTP requests during setup, response key order, SQLite snapshot order and numeric fidelity in the shadow verifier. The Python evaluator repeated the same six development fixes. Offline exposed 4/6. Cached assistance exposed 6/6. All ten pinned replays matched independent checks. The same 12 paired Python controls produced no reports. Offline finished 12 unchanged on 531 comparisons. Cached assistance finished 11 unchanged and one partial on 585 comparisons. The full multi-language results below use R27.
+
+## R27 development results
+
+The frozen build at `b734202` repeated the 14 fixes and 20 paired refactors below in isolated Linux VMs. These projects informed development. The [final check](#final-check) remains open.
+
+| Arm | Fixes exposed | Controls reporting changes | Unresolved controls |
+| --- | ---: | ---: | ---: |
+| Offline | 6/14 | 0/20 | 0/20 |
+| One cached Claude CLI round | 14/14 | 0/20 | 1/20 |
+
+Offline hits were 4/6 Python, 1/5 JavaScript and 1/3 Go. The assisted run exposed all 14 with pinned replays and independent checks. Thirteen requests matched previously approved requests byte for byte. One case had no eligible target. The upper median was 12.705 seconds and the maximum was 38.390 seconds, including the original selection costs. These times exclude manual review, queues and independent verification. This sample contains no real TypeScript or Java fixes. It measures repeatability with cached proposals. It does not measure a fresh model or Jev’s ranking precision.
+
+Both control arms exercised 108/108 targets. Offline made 4,691 comparisons. The assisted run made 4,800 and had one partial result with no eligible model target. All 19 eligible selections came from approved cached requests. The control p50/p95 times were 1.85/3.18 seconds offline and 10.13/14.12 seconds assisted, including queueing. The assisted maximum was 38.505 seconds.
+
+On the 12 Python controls, `--explore` added 26 comparisons and reached one more edited line on each side. All 12 remained unchanged. On the six Python fixes, the flag added no calls and left offline detection at 4/6. The [shadow runner](../scripts/prove-shadow/README.md) checks deployment and replay on a separate cohort. [Linux CI](https://github.com/liorheber/ci-kit/actions/runs/52117820615) verified a Docker replay and one equivalent edit using synthetic inputs.
+
+### Wider refactor sample
+
+R26 reran 94 of the previous 100 controls offline. Six screening exclusions remain unresolved. There were 36 unchanged, 12 partial and 46 inconclusive runs. No differences were reported on the 48 controls with comparisons. Missing modules blocked 35. The runner compared 6,894 calls and exercised 197/440 targets. Only 30 of the 94 controls passed independent checks on both revisions. These labels are insufficient for a production noise estimate. Treating partial and excluded controls as unresolved leaves **64/100 unresolved**.
+
+R27 repeated those 94 runs with previously reviewed import settings on five Go and three JavaScript projects. All eight cleared the missing-module error. Four reached comparison. The other 86 kept their previous status. These options were selected from prior evidence, so the results measure assisted project setup.
+
+| R27 outcomes | Count |
+| --- | ---: |
+| Unchanged | 38 |
+| Partial | 14 |
+| Inconclusive | 42 |
+| Excluded | 6 |
+
+None of the 52 controls with comparisons reported a change. The runner exercised 219/443 targets and made 7,476 comparisons. Missing modules still blocked 27 controls. Of 30 independently confirmed refactors, 28 were unchanged, one partial and one inconclusive. The overall conservative count is **62/100 unresolved**. On the 52 comparable controls, VM wall time was 2.58 seconds at the median, 20.10 seconds at p95 and 43.85 seconds maximum. Quick setup failures cannot establish typical production latency.
+
 ## R26 development results
 
 These projects informed development. They cannot establish detection, noise or latency on unseen PRs. See the [final check](#final-check) for the required sample.
@@ -227,6 +261,16 @@ R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d0
 
 | Record | SHA-256 |
 | --- | --- |
+| Python controls R28 | `1ec4ac8ac0729ed8241515d28c8a0ef09735663c0036cd75acd1f170e8c93fe5` |
+| Python fixes R28 | `f53fa748e79738924725a8d22aa2da7fac59dfa692bd015bd3074d75ced99d6e` |
+| Linux arm64 R28 | `b9d3d5f136e0739320ca09144fdbbddbc40ed205d1564a2e4608edddebd7f6a5` |
+| Linux arm64 R27 | `b3fe41ed09071f61186d9e238781fd44da02e81ed18dfcca82623910bc017b7a` |
+| Python fixes R27 | `cb0729ba344c3feab2a07f461ada056509da4d0d0cc610f274c3cc5b110b39c1` |
+| JavaScript fixes R27 | `3467b661cd59d7edad1980400589e6ab4bf67fcfe486aa967ba381f5e63dfe70` |
+| Go fixes R27 | `0d38284366e6096a73726f1f8c57863ab410a188ff20b0c75e8c630e92c65b13` |
+| Supplemental controls R27 | `f08cd6c46c99afffaf9730f794f1b56024fcede3fdd14be09cb59cb668497785` |
+| Wider refactors with reviewed import settings R27 | `57087372dbdb728e63ed58ea67c9142f7a699b085e5a1e9e67171bd02c4e95d2` |
+| Wider default refactors R26 | `87e64b6ff8bf77732c95de81b95dfa4b6d9b3b65c44618df71996a0856b38625` |
 | Linux arm64 R26 | `65fce02624acd3bf5851e3b70b534a848373635c48653c542470d1424aef9e4c` |
 | Supplemental controls R26 | `f697cf8072ffe0f880fab2210cfa0082cb95f996db32bb19e4449ad66fb5087a` |
 | Linux arm64 R25 | `9cda4d5a9b61bfda4d1f0aa4579df4550eb4ba2b6757c8eee67531d72ebeb317` |
