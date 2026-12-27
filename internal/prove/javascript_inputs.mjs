@@ -723,7 +723,7 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
   add(seed);
   if (arity < sets.length) add(seed.slice(0, arity));
   if (!construct) searchExamples(params, js, sets, add);
-  // Exercise boundaries in each argument, equal arguments, then pairs.
+  recordExamples(params, js, seed, construct, add);
   for (let i = 0; i < Math.max(0, ...sets.map(s => s.length)); i++) {
     if (cases.size >= 96) break;
     const row = sets.map(s => s[i % s.length]);

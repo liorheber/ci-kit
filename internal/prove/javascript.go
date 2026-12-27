@@ -21,6 +21,9 @@ var jsPackageSource string
 //go:embed javascript_inputs.mjs
 var jsInputs string
 
+//go:embed javascript_records.mjs
+var jsRecords string
+
 //go:embed javascript_discovery.mjs
 var jsDiscoverySource string
 
@@ -36,7 +39,7 @@ var jsTraceSource string
 //go:embed javascript_runner.mjs
 var jsRunner string
 
-var jsAdapter = jsTypes + "\n" + jsMain + "\n" + jsInputs + "\n" + jsTraceSource + "\n" + jsPackageSource + "\n" + jsDiscoverySource + "\n" + jsPipe
+var jsAdapter = jsTypes + "\n" + jsMain + "\n" + jsInputs + "\n" + jsRecords + "\n" + jsTraceSource + "\n" + jsPackageSource + "\n" + jsDiscoverySource + "\n" + jsPipe
 var jsWatchdog = "const adapterURL = new URL('data:text/javascript;base64," +
 	base64.StdEncoding.EncodeToString([]byte(jsAdapter)) + "');\n" + jsRunner + "\n" + jsPipe
 
