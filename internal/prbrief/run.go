@@ -117,8 +117,9 @@ func Run(opt Options) (Report, error) {
 	}
 	if opt.Review.AI && len(brief.ReviewPlan) != 0 {
 		report.Analysis = review.Analyze(opt.Review, "pr-brief", modelEvidence(brief))
+		validateTarget(report.Analysis, len(brief.ReviewPlan))
 	}
-	brief.Markdown = Render(brief) + report.Analysis.Render(true)
+	brief.Markdown = render(brief, report.Analysis)
 	report.Brief = brief
 	if opt.Comment {
 		md := githubx.WrapSticky("pr-brief", brief.Markdown)
@@ -127,14 +128,43 @@ func Run(opt Options) (Report, error) {
 	return report, nil
 }
 
+const maxModelTargets = 10
+
+// Resolve the choice against the same ordered list sent to the provider.
+// Never use a generated path, line number or link for navigation.
+func validateTarget(a *review.Analysis, count int) {
+	if a.Advice == nil {
+		return
+	}
+	n := a.Advice.Target
+	if n == 0 {
+		a.Skipped = "No specific review focus suggested."
+	} else if n < 0 || n > min(count, maxModelTargets) {
+		a.LLM.Error = "unknown review target"
+	} else {
+		return
+	}
+	a.Advice = nil
+}
+
 // Whitelist only facts needed to prioritize a review. Never serialize Brief,
 // which also contains user text, commit bodies and generated links.
 func modelEvidence(b Brief) any {
 	var focus []map[string]any
-	for _, item := range b.ReviewPlan[:min(10, len(b.ReviewPlan))] {
+	for i, item := range b.ReviewPlan[:min(maxModelTargets, len(b.ReviewPlan))] {
 		facts := map[string]any{
+			"target": i + 1, "lines_added": item.Added, "lines_removed": item.Removed,
 			"kind": item.Reason, "line": item.Line, "side": item.Side, "status": item.Status,
 			"test_status": item.TestStatus, "tests": len(item.Tests), "callers": len(item.Callers),
+		}
+		if item.NearbyTest != nil {
+			facts["other_go_test_changed_in_directory"] = true
+		}
+		for _, caller := range item.Callers {
+			if caller.Status != "unchanged" {
+				facts["caller_changes"] = true
+				break
+			}
 		}
 		if len(item.Path) <= 180 && safePath.MatchString(item.Path) && !review.Sensitive(item.Path) {
 			facts["path"] = item.Path

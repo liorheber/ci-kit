@@ -25,6 +25,9 @@ type ReviewItem struct {
 	TestStatus string          `json:"test_status,omitempty"`
 	Command    string          `json:"command,omitempty"`
 	priority   int
+	Added      int        `json:"lines_added"`
+	Removed    int        `json:"lines_removed"`
+	NearbyTest *Reference `json:"nearby_test,omitempty"`
 }
 
 // A complete return statement with one numeric operand keeps URLs, flags,
@@ -55,11 +58,33 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 	for _, d := range diffparse.ParseUnified(raw) {
 		diffs[d.Path] = d.Hunks
 	}
+	// A Go test in the same directory can exercise multiple files. Offer
+	// it as a lead without upgrading a missing match to verified coverage.
+	goTests := map[string]*Reference{}
+	for _, f := range files {
+		if f.Status == gitx.StatusDeleted || !strings.HasSuffix(f.Path, "_test.go") || ignored(f.Path) {
+			continue
+		}
+		dir := path.Dir(f.Path)
+		if goTests[dir] == nil {
+			goTests[dir] = &Reference{Path: f.Path, URL: githubx.BlobURL(repo, head, f.Path, 0), Status: f.Status, Kind: "directory"}
+		}
+	}
 	for _, f := range files {
 		if isTest(f.Path) || imports.IsStoryFile(f.Path) {
 			continue
 		}
 		item := ReviewItem{Path: f.Path, Status: f.Status, Side: "head", Callers: []Reference{}, Tests: []Reference{}}
+		for _, h := range diffs[f.Path] {
+			for _, line := range h.Lines {
+				switch line.Kind {
+				case diffparse.KindAdd:
+					item.Added++
+				case diffparse.KindDel:
+					item.Removed++
+				}
+			}
+		}
 		item.focus(diffs[f.Path])
 		sha, name := head, f.Path
 		if item.Side == "base" {
@@ -83,6 +108,9 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 		}
 		if imports.IsCodeFile(f.Path) && f.Status != gitx.StatusDeleted && !ignored(f.Path) {
 			item.assessTests(index.limited)
+			if item.TestStatus == "no_match" && path.Ext(f.Path) == ".go" {
+				item.NearbyTest = goTests[path.Dir(f.Path)]
+			}
 			if item.TestStatus != "changed" && item.TestStatus != "unknown" {
 				b.TestGaps++
 				item.priority++

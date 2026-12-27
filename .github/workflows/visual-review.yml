@@ -1,0 +1,93 @@
+name: Visual review
+
+on:
+  pull_request:
+
+# Site builds run PR code. Keep them separate from the PR comment and model jobs.
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.22"
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Test visual review comments
+        run: node --test scripts/visual-comment.test.mjs
+      - name: Build ci-kit, the site and Storybook at both revisions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          go build -o ci-kit ./cmd/ci-kit
+          git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base "$BASE_SHA" HEAD)"
+          (cd "$RUNNER_TEMP/base/site" && npm ci && npm run build)
+          (cd site && npm ci && npm run build && npm run build-storybook)
+          cd "$RUNNER_TEMP/base/site"
+          if [[ -f .storybook/main.ts ]]; then
+            npm run build-storybook
+          else
+            # The first PR introducing Storybook has no baseline stories.
+            mkdir storybook-static
+            echo '{"entries":{}}' > storybook-static/index.json
+          fi
+      - name: Compare stories and desktop and mobile pages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/visual-review.mjs "$BASE_SHA" "$RUNNER_TEMP/base/site" site
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: visual-review
+          path: visual-review/
+          retention-days: 7
+
+  comment:
+    needs: screenshots
+    if: >-
+      always() && !cancelled() &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: visual-comment-${{ github.event.pull_request.number }}
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      # No checkout, dependency installs or execution of artifact contents.
+      # Keep the publisher pinned. Update the digest with changes to the script.
+      - name: Verify publisher
+        id: verify
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/visual-comment.mjs?ref=$HEAD_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > publisher.mjs
+          echo '71060552261d983d908e7f48df802eaadd8e6b271e9f0b8dfa68a465218ecbd6  publisher.mjs' | sha256sum --check
+      - name: Fetch screenshot reports
+        id: reports
+        if: needs.screenshots.result == 'success'
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name visual-review --dir visual-review
+      - name: Update visual review
+        if: always() && !cancelled() && steps.reports.outcome != 'cancelled' && steps.verify.outcome == 'success'
+        env:
+          CAPTURE_RESULT: ${{ steps.reports.outcome }}
+        run: node publisher.mjs
