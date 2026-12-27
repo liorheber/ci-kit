@@ -668,7 +668,7 @@ if (request.name === undefined) {
     // stall. The pending operation may still mutate its module or arguments.
     const deadline = schedule(() => {
       result.push({ kind: 'timeout' });
-      fs.writeFileSync(1, JSON.stringify(result));
+      writeProtocol(JSON.stringify(result));
       process.exit(0);
     }, input.source === 'generated' ? 750 : 5000);
     try {
@@ -678,5 +678,5 @@ if (request.name === undefined) {
     }
   }
 }
-fs.writeFileSync(1, JSON.stringify(result));
+writeProtocol(JSON.stringify(result));
 process.exit(0);

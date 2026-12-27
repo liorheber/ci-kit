@@ -17,7 +17,10 @@ var jsMain string
 //go:embed javascript_types.mjs
 var jsTypes string
 
-var jsAdapter = jsTypes + "\n" + jsMain
+//go:embed pipe.js
+var jsPipe string
+
+var jsAdapter = jsTypes + "\n" + jsMain + "\n" + jsPipe
 
 type jsDiscovery struct {
 	Targets []Target

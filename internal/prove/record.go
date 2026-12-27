@@ -16,7 +16,9 @@ import (
 var pythonRecorder string
 
 //go:embed record.cjs
-var nodeRecorder string
+var recorderSource string
+
+var nodeRecorder = recorderSource + "\n" + jsPipe
 
 func nodeSource(p string) bool {
 	switch filepath.Ext(p) {

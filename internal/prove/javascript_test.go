@@ -3,9 +3,11 @@ package prove
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -633,5 +635,38 @@ func TestJSBoundCallable(t *testing.T) {
 			}
 			t.Fatal("did not recover numeric boundary")
 		})
+	}
+}
+
+func TestJSDiscoveryLargeResponse(t *testing.T) {
+	var source strings.Builder
+	var edits []int
+	for i := 1; i <= 128; i++ {
+		fmt.Fprintf(&source, "exports.calculate%d = function(a,b){ return a === %d ? b : 0 };\n", i, i)
+		edits = append(edits, i)
+	}
+	root := nodeFixture(t, map[string]string{"big.cjs": source.String()})
+	targets, err := jsTargets(context.Background(), root, "big.cjs", edits)
+	if err != nil || len(targets) != len(edits) {
+		t.Fatalf("got %d targets, want %d: %v", len(targets), len(edits), err)
+	}
+}
+
+func TestJSRecorderLargePipe(t *testing.T) {
+	root := nodeFixture(t, map[string]string{
+		"sample.cjs": "exports.observe = s => s.length",
+		"record.cjs": "const {observe} = require('./sample.cjs'); for(let i = 0; i < 200; ++i) observe('🦊'.repeat(512) + i)",
+	})
+	request := []byte(`{"path":"record.cjs","files":["sample.cjs"],"limit":200}`)
+	data, err := runProcess(context.Background(), root, request, "node", "--input-type=commonjs", "--eval", nodeRecorder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct{ Calls []Case }
+	if err := json.Unmarshal(data, &result); err != nil || len(result.Calls) != 200 {
+		t.Fatalf("got %d calls: %v", len(result.Calls), err)
+	}
+	if got := result.Calls[199].Args[0]; got != strings.Repeat("🦊", 512)+"199" {
+		t.Fatal("corrupted UTF-8 across pipe writes")
 	}
 }

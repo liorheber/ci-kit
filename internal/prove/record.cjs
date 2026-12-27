@@ -93,7 +93,7 @@ Module._load = function (specifier, parent, main) {
 };
 process.stdout.write = process.stderr.write.bind(process.stderr);
 process.once('exit', () => {
-  fs.writeFileSync(1, '{"calls":[' + [...calls].join(',') + '],"skipped":' + skipped + ',"limited":' + limited + '}');
+  writeProtocol('{"calls":[' + [...calls].join(',') + '],"skipped":' + skipped + ',"limited":' + limited + '}');
 });
 process.argv = [process.execPath, path.resolve(request.path)];
 Module.runMain();
