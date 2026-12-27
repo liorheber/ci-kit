@@ -166,7 +166,7 @@ func ciKitStandard(typ ciReflect.Type, s string) (interface{}, func() interface{
 	return nil, nil
 }
 
-` + goProbeReflect + goProbeVisibility + goProbeRead + `// A nil callback in an otherwise plain options struct makes json.Marshal
+` + goProbeReflect + goProbeDynamic + goProbeVisibility + goProbeRead + `// A nil callback in an otherwise plain options struct makes json.Marshal
 // reject the entire value. Preserve its nil state for comparison, but never
 // report the same state for a live callback or inspect hidden fields.
 func ciKitPlain(x interface{}) interface{} {
@@ -285,7 +285,7 @@ func ciKitCall(fn ciReflect.Value, args []ciReflect.Value) []ciReflect.Value {
 
 // Recheck constructor shape in the compiled package. A failed setup
 // (including a constructor panic) is not a result of the target method.
-func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw ciJSON.RawMessage, storage map[int]ciKitReflected) (ciReflect.Value, ciReflect.Value) {
+func ciKitConstruct(typ ciReflect.Type, method string, kwargs map[string]ciJSON.RawMessage, raw ciJSON.RawMessage, storage map[int]ciKitReflected) (ciReflect.Value, ciReflect.Value) {
 	var key, getter string
 	var data []ciJSON.RawMessage
 	var zero, observe ciReflect.Value
@@ -317,8 +317,22 @@ func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw
 		fixed--
 	}
 	if fixed != len(data) || t.NumOut() < 1 || t.NumOut() > 2 ||
-		(t.Out(0) != base && t.Out(0) != ciReflect.PointerTo(base)) ||
 		(t.NumOut() == 2 && t.Out(1) != ciReflect.TypeOf((*error)(nil)).Elem()) {
+		return zero, zero
+	}
+	result := t.Out(0)
+	if result.Kind() == ciReflect.Interface {
+		m, ok := result.MethodByName(method)
+		if !ok || m.PkgPath != "" || !ciReflect.PointerTo(base).Implements(result) {
+			return zero, zero
+		}
+		if getter != "" {
+			g, ok := result.MethodByName(getter)
+			if !ok || g.PkgPath != "" {
+				return zero, zero
+			}
+		}
+	} else if result != base && result != ciReflect.PointerTo(base) {
 		return zero, zero
 	}
 	args := make([]ciReflect.Value, len(data))
@@ -351,9 +365,17 @@ func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw
 		return zero, zero
 	}
 	instance := out[0]
+	if instance.Kind() == ciReflect.Interface {
+		instance = instance.Elem()
+		if !instance.IsValid() || (instance.Type() != base && instance.Type() != ciReflect.PointerTo(base)) ||
+			(instance.Kind() == ciReflect.Ptr && instance.IsNil()) {
+			return zero, zero
+		}
+	}
 	if instance.Kind() != ciReflect.Ptr {
-		instance = ciReflect.New(base)
-		instance.Elem().Set(out[0])
+		copy := ciReflect.New(base)
+		copy.Elem().Set(instance)
+		instance = copy
 	}
 	if getter != "" {
 		observe = instance.MethodByName(getter)
@@ -502,6 +524,13 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 			if typ.Kind() == ciReflect.Interface && typ.NumMethod() == 0 {
 				var spec map[string]ciJSON.RawMessage
 				if ciJSON.Unmarshal(data, &spec) != nil { return nil }
+				if _, present := spec["$as"]; present {
+					v := ciKitDynamic(spec)
+					if !v.IsValid() { return nil }
+					if v.Kind() == ciReflect.Ptr || v.Kind() == ciReflect.Slice { recorded = true }
+					args[i], values[i] = v, ciKitReflected{v}
+					continue
+				}
 				if raw, present := spec["$out"]; present {
 					var key string
 					if len(spec) != 1 || ciJSON.Unmarshal(raw, &key) != nil { return nil }
@@ -570,6 +599,7 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 			if isType {
 				values[i] = value.Type()
 			} else {
+				if value.CanSet() || value.Kind() == ciReflect.Ptr { recorded = true }
 				values[i] = value
 			}
 			args[i] = ciReflect.ValueOf(values[i])
@@ -616,7 +646,7 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 	if initArgs != nil {
 		stage = "go_receiver"
 		storage = make(map[int]ciKitReflected)
-		receiver, getter = ciKitConstruct(ft.In(0), kwargs, initArgs, storage)
+		receiver, getter = ciKitConstruct(ft.In(0), methodName, kwargs, initArgs, storage)
 		if !receiver.IsValid() || (!getter.IsValid() && ft.NumOut() == 0 && !recorded && len(storage) == 0) {
 			return nil
 		}

@@ -106,6 +106,7 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 	}
 	add(base)
 	seeds.destinations(fn, base, add)
+	seeds.dynamicInputs(fn, base, add)
 	if variadic {
 		add(base[:len(base)-1])
 		add(append(base[:len(base):len(base)], base[len(base)-1]))

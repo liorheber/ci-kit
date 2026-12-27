@@ -53,6 +53,22 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 	}
 	if len(plainKeys) != 0 {
 		keys = plainKeys
+	} else {
+		// A New factory can hide its implementation behind an interface.
+		// Keep these candidates behind every compatible direct constructor.
+		var direct, indirect []string
+		for _, key := range keys {
+			d := p.funcs[key]
+			if d == nil {
+				continue
+			}
+			if p.constructorParams(d.fn, receiver, true) != nil {
+				direct = append(direct, key)
+			} else if p.interfaceConstructor(d.fn, receiver, fn.Name.Name) != nil {
+				indirect = append(indirect, key)
+			}
+		}
+		keys = append(direct, indirect...)
 	}
 	for _, key := range keys {
 		d := p.funcs[key]
@@ -60,11 +76,15 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 			continue
 		}
 		params := p.constructorParams(d.fn, receiver, true)
+		indirect := params == nil
+		if indirect {
+			params = p.interfaceConstructor(d.fn, receiver, fn.Name.Name)
+		}
 		if params == nil {
 			continue
 		}
 		kwargs := map[string]any{"$new": key}
-		if observer := p.goObserver(fn, receiver); observer != "" {
+		if observer := p.goObserver(fn, receiver); observer != "" && (!indirect || p.interfaceConstructor(d.fn, receiver, observer) != nil) {
 			kwargs["$observe"] = observer
 		}
 		needsSink := fn.Type.Results.NumFields() == 0 && kwargs["$observe"] == nil
@@ -114,9 +134,12 @@ func mutableGoInit(params *ast.FieldList, args []any) bool {
 func goRecordedArgument(args []any) bool {
 	for _, arg := range args {
 		if spec, ok := arg.(goFixtureArg); ok {
+			if typ, ok := spec["$as"].(string); ok && (strings.HasPrefix(typ, "*") || strings.HasPrefix(typ, "[]")) {
+				return true
+			}
 			for key := range spec {
 				switch key {
-				case "$callback", "$interface", "$response", "$handler", "$diagnostics":
+				case "$callback", "$interface", "$response", "$handler", "$diagnostics", "$settable", "$pointer":
 					return true
 				}
 			}
@@ -236,4 +259,31 @@ func (p *goPackage) goObserver(fn *ast.FuncDecl, receiver string) string {
 		}
 	}
 	return ""
+}
+
+// Resolve only factories returning an interface that publicly declares
+// the target method and whose non-nil results all construct this receiver.
+// The probe checks the actual type on both revisions after construction.
+func (p *goPackage) interfaceConstructor(fn *ast.FuncDecl, receiver, method string) *ast.FieldList {
+	if fn.Recv != nil || fn.Type.Results.NumFields() == 0 || !ast.IsExported(method) {
+		return nil
+	}
+	id, ok := ast.Unparen(fn.Type.Results.List[0].Type).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	iface, ok := p.types[id.Name].(*ast.InterfaceType)
+	if !ok {
+		return nil
+	}
+	for _, entry := range iface.Methods.List {
+		if len(entry.Names) == 1 && entry.Names[0].Name == method {
+			types := p.returnedStructs(fn)
+			if len(types) == 1 && types[receiver] {
+				return p.constructorParams(fn, id.Name, true)
+			}
+			return nil
+		}
+	}
+	return nil
 }

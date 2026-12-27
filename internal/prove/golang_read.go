@@ -104,6 +104,37 @@ func (p *goPackage) opaqueResult(name string) bool {
 // composite literal with the same statically checked getter. Do not call
 // an arbitrary implementation merely because its signature matches.
 func (p *goPackage) interfaceReads(fn *ast.FuncDecl, iface *ast.InterfaceType) []map[string]any {
+	types := p.returnedStructs(fn)
+	if len(types) == 0 {
+		return nil
+	}
+	for name := range types {
+		if !p.opaqueResult(name) {
+			return nil
+		}
+	}
+	var probes []map[string]any
+methods:
+	for _, m := range iface.Methods.List {
+		if len(m.Names) != 1 || !m.Names[0].IsExported() {
+			continue
+		}
+		name := m.Names[0].Name
+		for typ := range types {
+			d := p.funcs[typ+"."+name]
+			if d == nil || d.fn == fn || !p.getterField(d.fn, nil) {
+				continue methods
+			}
+		}
+		probes = append(probes, map[string]any{"$read": name})
+		if len(probes) == 4 {
+			break
+		}
+	}
+	return probes
+}
+
+func (p *goPackage) returnedStructs(fn *ast.FuncDecl) map[string]bool {
 	types := map[string]bool{}
 	known := true
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
@@ -128,7 +159,7 @@ func (p *goPackage) interfaceReads(fn *ast.FuncDecl, iface *ast.InterfaceType) [
 				return false
 			}
 			id, ok := lit.Type.(*ast.Ident)
-			if !ok || !p.opaqueResult(id.Name) {
+			if !ok || p.types[id.Name] == nil {
 				known = false
 				return false
 			}
@@ -140,25 +171,7 @@ func (p *goPackage) interfaceReads(fn *ast.FuncDecl, iface *ast.InterfaceType) [
 	if !known || len(types) == 0 || len(types) > 8 {
 		return nil
 	}
-	var probes []map[string]any
-methods:
-	for _, m := range iface.Methods.List {
-		if len(m.Names) != 1 || !m.Names[0].IsExported() {
-			continue
-		}
-		name := m.Names[0].Name
-		for typ := range types {
-			d := p.funcs[typ+"."+name]
-			if d == nil || d.fn == fn || !p.getterField(d.fn, nil) {
-				continue methods
-			}
-		}
-		probes = append(probes, map[string]any{"$read": name})
-		if len(probes) == 4 {
-			break
-		}
-	}
-	return probes
+	return types
 }
 
 // Recognize single-expression reads of receiver fields, including sizes,
