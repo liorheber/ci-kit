@@ -197,3 +197,51 @@ printf '{"calls":["example"]}'`)
 		t.Fatal("failed to cancel")
 	}
 }
+
+func TestFXClaudeStructuredActions(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("requires /bin/sh")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	planner, err := newInputModel("claude-cli", "default", nil, fxInstructions, fxSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const valid = `{"strategy":"inspect","inspect":true,"calls":[]}`
+	for i, envelope := range []string{
+		`{"result":"private-data","is_error":false,"structured_output":` + valid + `}`,
+		`{"is_error":true,"structured_output":` + valid + `}`,
+		`{"is_error":false,"result":"private-data"}`,
+		`{"is_error":false,"structured_output":null}`,
+		`{"is_error":false,"structured_output":{},"structured_output":` + valid + `}`,
+		valid,
+	} {
+		script := `#!/bin/sh
+test "$2" = "--tools" && test -z "$3" || exit 1
+while test "$#" -gt 0; do
+  if test "$1" = "--json-schema"; then
+    test "$2" = '` + encode(fxSchema) + `' || exit 2
+    printf '%s' '` + envelope + `'
+    exit 0
+  fi
+  shift
+done
+exit 3
+`
+		if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		got, err := planner(context.Background(), []byte("{}"))
+		if i == 0 {
+			if err != nil || string(got) != valid {
+				t.Fatalf("expected only structured_output %s %v", got, err)
+			}
+		} else if err == nil || len(got) > 0 || strings.Contains(err.Error(), "private-data") {
+			t.Fatal("accepted unstructured or ambiguous CLI response")
+		}
+	}
+}

@@ -51,7 +51,12 @@ func chooserDefaults(provider, model string) (string, string) {
 }
 
 func newChooser(provider, model string, transport http.RoundTripper) (Chooser, error) {
-	complete, err := newInputModel(provider, model, transport, chooserInstructions, chooserSchema)
+	schema := chooserSchema
+	if provider == "claude-cli" {
+		// Keep single-turn selection compatible with text-only CLI versions.
+		schema = nil
+	}
+	complete, err := newInputModel(provider, model, transport, chooserInstructions, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +82,7 @@ func newInputModel(provider, model string, transport http.RoundTripper, instruct
 		return nil, errors.New("invalid input model name")
 	}
 	if provider == "claude-cli" {
-		return claudeModel(model, instructions)
+		return claudeModel(model, instructions, schema)
 	}
 	if llm.Endpoint(provider) == "" {
 		return nil, errors.New("--llm must be vercel, openai, anthropic or claude-cli")

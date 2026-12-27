@@ -220,7 +220,7 @@ Set `--ai-rounds` from one to three, or up to six [with fx](#investigate-with-fx
 
 Use [Vercel fx](https://github.com/vercel-labs/fx) when a call needs setup or a guard prevents it from reaching the edit. For example, if an empty cart skips the discount, fx can inspect how callers populate the cart, then try an earlier `add` call before checking the total.
 
-Install a trusted `fx` binary on the host PATH. We tested v0.0.21. Configure the [input provider](#model-selected-inputs) on that host. No fx login is needed. Keep credentials out of the project runtime. Only proceed with permission to send filtered source, possible callers and comparison feedback to the provider and run the suggested calls.
+Install a trusted `fx` binary on the host PATH. We tested v0.0.21. Configure the [input provider](#model-selected-inputs) on that host. No fx login is needed. For `--llm claude-cli` with fx, install a CLI version that supports `--json-schema`. Prove accepts only the structured action from that response. Keep credentials out of the project runtime. Only proceed with permission to send filtered source, possible callers and comparison feedback to the provider and run the suggested calls.
 
 ```sh
 fx --version
