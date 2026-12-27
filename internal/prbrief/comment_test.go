@@ -16,15 +16,15 @@ func TestCommentLeadsWithSelectedFileAndRetainsRisks(t *testing.T) {
 	a := &review.Analysis{LLM: &review.Provider{Name: "vercel", Model: "example"}, Advice: &review.Advice{Target: 2, Focus: "Will old arguments work? @team", Verification: "Compare exit codes. </details>", Rationale: "Two inputs changed."}}
 	md := CommentMarkdown(b, a)
 	visible, details, found := strings.Cut(md, "<details>")
-	if !found || strings.Count(md, "</details>") != 1 || strings.Contains(md, "@team") || strings.Contains(md, b.Intent) || strings.Contains(visible, "Two inputs changed") || !strings.Contains(visible, "[`checkout.go:4`]("+b.ReviewPlan[1].URL+")") {
+	if !found || strings.Count(md, "</details>") != 1 || strings.Contains(md, "@team") || strings.Contains(md, b.Intent) || strings.Contains(visible, "Two inputs changed") || !strings.Contains(visible, "[`cmd/checkout.go:4`]("+b.ReviewPlan[1].URL+")") {
 		t.Fatal(md)
 	}
-	for _, want := range []string{"AI suggestion", "Will old arguments work?", "Compare exit codes.", "go test ./cmd", "Possible data loss", "Removed test", "Check rounding."} {
+	for _, want := range []string{"Will old arguments work?", "Compare exit codes.", "go test ./cmd", "Possible data loss", "Removed test", "Check rounding."} {
 		if !strings.Contains(visible, want) {
 			t.Errorf("missing %q in %s", want, visible)
 		}
 	}
-	for _, want := range []string{"cmd/checkout.go:4", "cmd/main.go:8", "Two inputs changed.", "1 file without paired test edits", "vercel example"} {
+	for _, want := range []string{"AI suggestion", "cmd/checkout.go:4", "cmd/main.go:8", "Two inputs changed.", "1 file without paired test edits", "vercel example"} {
 		if !strings.Contains(details, want) {
 			t.Errorf("missing %q in %s", want, details)
 		}

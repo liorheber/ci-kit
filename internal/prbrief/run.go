@@ -157,6 +157,12 @@ func modelEvidence(b Brief) any {
 			"kind": item.Reason, "line": item.Line, "side": item.Side, "status": item.Status,
 			"test_status": item.TestStatus, "tests": len(item.Tests), "callers": len(item.Callers),
 		}
+		if item.method != "" {
+			facts["http_method_argument"] = item.method
+		}
+		if item.example != nil {
+			facts["changed_test_file_calls_function"] = true
+		}
 		if item.NearbyTest != nil {
 			facts["other_go_test_changed_in_directory"] = true
 		}

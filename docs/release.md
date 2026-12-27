@@ -18,6 +18,12 @@ ci-kit release --pr 184 --repo OWNER/REPO
 
 [Install the action](../actions/release/README.md) for PR previews, label synchronization or a draft that follows the main branch.
 
+## Review a proposed note
+
+On a trusted PR, `release --pr 184 --comment` updates the preview. When the diff adds a Go CLI flag or changes a GitHub Action input fallback, follow the linked declaration to verify the effect. Detection covers direct declarations on a local Go flag set and simple changes from an input to a GitHub event fallback. The comment shows up to three such changes.
+
+For an eligible developer note, ci-kit can suggest a complete `Release-Note:` line with opt-in flags and fallback behavior. Compare it with the original under **Release details**. To accept, replace the trailer in the PR description. If the combined note exceeds 200 characters, ci-kit shows separate checks and preserves the draft. Suggestions leave the description, release gate and published copy untouched.
+
 ## Fix a blocked release
 
 Suppose a PR titled “Simplify authentication middleware” shortens session lifetime. A reviewer sees the changed value, where to check it and what is still missing.

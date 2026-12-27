@@ -232,33 +232,114 @@ func (r Report) status() []string {
 	return out
 }
 
+func (r Report) migrationPrompt(c Change) string {
+	for _, e := range c.Evidence {
+		switch {
+		case strings.HasPrefix(e.Detail, "Removed option "):
+			name := githubx.EscapeInlineCode(strings.TrimPrefix(e.Detail, "Removed option "))
+			return "Add `Migration:` at the end of the PR description. Explain how callers using " + name + " should update their commands. " + anchor(r.Scope.Repo, e, true)
+		case impact(e.Detail):
+			return "Add `Migration:` at the end of the PR description. Explain who relies on the previous value and how to adapt. " + anchor(r.Scope.Repo, e, true)
+		}
+	}
+	return "End the PR description with `Migration:` explaining who is affected and what to do."
+}
+
+func (c Change) showPreview() bool {
+	return len(c.preview) > 0 && c.Excluded == "" && !c.Truncated
+}
+
+func (p previewPoint) link(repo string) string {
+	// Keep the actual switch together on narrow screens.
+	name, prefix, suffix := p.name, "", ""
+	if cmd, option, ok := strings.Cut(name, " --"); ok {
+		prefix, name = githubx.EscapeMarkdownInline(cmd)+" ", "--"+option
+	} else if action, ok := strings.CutSuffix(name, " action"); ok {
+		name, suffix = action, " action"
+	}
+	name = githubx.EscapeInlineCode(name)
+	e := p.location
+	if link := githubx.BlobURL(repo, e.SHA, e.Path, e.Line); link != "" {
+		name = "[" + name + "](" + link + ")"
+	}
+	return prefix + name + suffix
+}
+
+// A pasteable proposal must retain the entire author's note, fit the trailer
+// limit and avoid repeating a change the author has already named.
+func (r Report) suggestedTrailer() string {
+	if len(r.Changes) != 1 || len(r.Entries) != 1 || !r.Quality.Ready || r.Audience == "customers" {
+		return ""
+	}
+	c := r.Changes[0]
+	if !c.showPreview() || c.Source != "trailer" || c.Breaking || c.Migration != "" || c.Flag != "" || c.Deprecated != "" {
+		return ""
+	}
+	plain := c.Note
+	md := githubx.EscapeMarkdownInline(plain)
+	for _, p := range c.preview {
+		if p.addendum == "" || strings.Contains(strings.ToLower(plain), strings.ToLower(p.name)) {
+			return ""
+		}
+		plain += " " + p.addendum
+		before, after, _ := strings.Cut(p.addendum, p.name)
+		md += " " + githubx.EscapeMarkdownInline(before) + p.link(r.Scope.Repo) + githubx.EscapeMarkdownInline(after)
+	}
+	if review.Sanitize(plain) != plain {
+		return ""
+	}
+	return md
+}
+
+func (r Report) previewChecks(b *strings.Builder) {
+	for _, c := range r.Changes {
+		if !c.showPreview() {
+			continue
+		}
+		b.WriteString("**Check the draft against these changes**\n\n")
+		for _, point := range c.preview {
+			fmt.Fprintf(b, "- %s · %s\n", point.link(r.Scope.Repo), githubx.EscapeMarkdownInline(point.detail))
+		}
+		b.WriteString("\n")
+	}
+}
+
 // CommentMarkdown renders the single comparison from --pr without repeating
 // the PR title and links that belong in the standalone summary.
 func (r Report) CommentMarkdown() string {
 	var b strings.Builder
 	escape := githubx.EscapeMarkdownInline
 	fmt.Fprintf(&b, "### Release preview · %s\n\n", r.previewStatus())
+	by := r.index()
 	for _, f := range r.Quality.Blockers {
 		fix := escape(f.Fix)
 		switch f.Reason {
 		case "Missing migration guidance":
-			fix = "End the PR description with `Migration:` explaining who is affected and what to do."
+			fix = r.migrationPrompt(by[f.SHA])
 		case "Missing release copy":
-			fix = "Add a `Release-Note:` line at the end of the PR description."
+			fix = "End the PR description with `Release-Note:` and one sentence describing what changes for users."
 		}
 		fmt.Fprintf(&b, "> **%s** · %s\n\n", escape(f.Reason), fix)
 	}
-	by := r.index()
-	for _, e := range r.Entries {
-		fmt.Fprintf(&b, "**%s**\n\n- %s", escape(e.Section), escape(e.Text))
-		for _, id := range e.Sources {
-			if m := by[id].Migration; m != "" {
-				fmt.Fprintf(&b, "\n\n**Migration** · %s", escape(sentence(m)))
+	draft := r.suggestedTrailer()
+	if draft != "" {
+		fmt.Fprintf(&b, "**Suggested edit to the PR description**\n\n`Release-Note:` %s\n\n", draft)
+	} else {
+		for _, e := range r.Entries {
+			if len(e.Sources) == 1 && e.Text == "Change "+short(e.Sources[0])+"." {
+				continue
 			}
+			fmt.Fprintf(&b, "**Draft · %s**\n\n%s", escape(e.Section), escape(e.Text))
+			for _, id := range e.Sources {
+				if m := by[id].Migration; m != "" {
+					fmt.Fprintf(&b, "\n\n**Migration** · %s", escape(sentence(m)))
+				}
+			}
+			b.WriteString("\n\n")
 		}
-		b.WriteString("\n\n")
-	}
 
+		r.previewChecks(&b)
+	}
 	b.WriteString("<details><summary>Release details</summary>\n\n")
 	fmt.Fprintf(&b, "- **Audience** · %s\n", escape(r.Audience))
 	if s := r.exclusions(); s != "" {
@@ -271,12 +352,18 @@ func (r Report) CommentMarkdown() string {
 				"title":   "PR title", "evidence": "Code changes",
 				"model": "AI suggestion", "editor": "Manual edit", "memory": "Saved edit",
 			}[c.Source]
+			if draft != "" {
+				fmt.Fprintf(&b, "- **Author’s draft · %s** · %s\n", escape(r.Entries[0].Section), escape(c.Note))
+			}
 			fmt.Fprintf(&b, "- **Source** · %s\n", source)
 		}
 		if len(c.Labels) > 0 {
 			fmt.Fprintf(&b, "- **Classification** · %s\n", escape(strings.Join(c.Labels, ", ")))
 		}
 		for _, e := range c.Evidence {
+			if c.showPreview() && e.Detail == "Changed file" {
+				continue
+			}
 			fmt.Fprintf(&b, "- %s · %s\n", escape(e.Detail), anchor(r.Scope.Repo, e, true))
 		}
 	}
@@ -307,6 +394,7 @@ func (r Report) Summary() string {
 	} else {
 		b.WriteString("No changes selected for this audience. Check the range and exclusions.\n\n")
 	}
+	r.previewChecks(&b)
 	if r.Quality.Included > 0 {
 		b.WriteString(r.coverage() + "\n\n")
 	}

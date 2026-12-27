@@ -41,6 +41,9 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 		name := item.Path
 		if compact && item.URL != "" {
 			name = path.Base(name)
+			if dir := path.Dir(item.Path); dir != "." && !strings.HasPrefix(dir, ".") && len(dir)+len(name) < 52 {
+				name = path.Join(path.Base(dir), name)
+			}
 		}
 		label := location(name, item.Line, item.URL)
 		if item.Side == "base" {
@@ -48,58 +51,75 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 		}
 		return label
 	}
+	label := text(commentReason(first))
 	if ai {
 		advice := analysis.Advice
-		fmt.Fprintf(&out, "**AI suggestion** · %s  \n%s\n\n**Verify** · %s\n\n", where(first, true), text(advice.Focus), text(advice.Verification))
-		fmt.Fprintf(&more, "**Why this file** · %s\n\n", text(advice.Rationale))
+		fmt.Fprintf(&out, "**%s**\n\n%s\n\n", text(advice.Focus), text(advice.Verification))
+		fmt.Fprintf(&more, "**AI suggestion** · %s\n\n", text(advice.Rationale))
+	} else if first.question != "" {
+		fmt.Fprintf(&out, "**%s**\n\n%s\n\n", text(first.question), text(first.Check))
 	} else {
-		fmt.Fprintf(&out, "**%s** · %s  \n%s\n\n", text(commentReason(first)), where(first, true), text(first.Check))
-	}
-	if first.Command != "" {
-		fmt.Fprintf(&out, "Run %s.\n\n", code(first.Command))
+		fmt.Fprintf(&out, "**%s** · %s\n\n", label, text(first.Check))
 	}
 	summary := "Review plan and evidence"
+	fmt.Fprint(&out, "**Source** · ", where(first, true))
+	if example := first.example; example != nil {
+		fmt.Fprint(&out, "  \n**Related test** · ", location(path.Base(example.Path), example.Line, example.URL))
+	} else if len(first.Tests) > 0 {
+		ref := first.Tests[0]
+		kind := "Related test"
+		if ref.testStatus() == "removed" {
+			kind = "Removed test"
+		}
+		fmt.Fprint(&out, "  \n**"+kind+"** · ", location(path.Base(ref.Path), ref.Line, ref.URL))
+		if ai && ref.Assertion != "" {
+			fmt.Fprint(&out, " expects ", code(ref.Assertion))
+		}
+	} else if ref := first.NearbyTest; ref != nil {
+		fmt.Fprint(&out, "  \n**Nearby test** · ", location(path.Base(ref.Path), ref.Line, ref.URL))
+	}
+	out.WriteString("\n\n")
+	if first.Command != "" {
+		if first.example != nil {
+			summary = "Test command and review plan"
+			fmt.Fprintf(&more, "Run the related test in a trusted checkout.\n\n```sh\n%s -run '^%s$'\n```\n\n", first.Command, first.example.Name)
+		} else {
+			fmt.Fprintf(&out, "%s\n\n", code(first.Command))
+		}
+	}
+	// Never let an advisory selection hide local data loss or permission risks.
+	flagged := map[string]bool{}
+	for i, item := range b.ReviewPlan {
+		risk := commentReason(item)
+		if (item.priority >= 10 || item.TestStatus == "removed") && !flagged[risk] {
+			if i != lead || ai {
+				fmt.Fprintf(&out, "**%s** · %s  \n%s\n\n", text(risk), where(item, true), text(item.Check))
+			}
+			flagged[risk] = true
+		}
+	}
+
+	targets := summaryTargets(b.ReviewPlan, lead)
+	for _, idx := range targets {
+		item := b.ReviewPlan[idx]
+		fmt.Fprintf(&more, "- %s · %s", where(item, false), text(item.Reason))
+		if idx != lead && item.Check != first.Check {
+			fmt.Fprintf(&more, "  \n  %s", text(item.Check))
+		}
+		for _, ev := range targetEvidence(item, location, code) {
+			fmt.Fprintf(&more, "  \n  %s", ev)
+		}
+		more.WriteByte('\n')
+	}
 	if b.TestGaps > 0 {
 		noun := "files"
 		if b.TestGaps == 1 {
 			noun = "file"
 		}
-		summary = fmt.Sprintf("Review plan · %d %s without paired test edits", b.TestGaps, noun)
-		more.WriteString("No matching test update was found for the marked files. Existing or shared tests may cover them.\n\n")
+		fmt.Fprintf(&more, "\n%d %s without paired test edits. Shared tests may cover these changes.\n", b.TestGaps, noun)
 	}
-	seen := map[string]bool{first.Check: true}
-	flagged := map[string]bool{}
-	for i, item := range b.ReviewPlan {
-		label := where(item, false)
-		// Keep each kind of local risk visible even when AI picks a different file.
-		risk := commentReason(item)
-		if (item.priority >= 10 || item.TestStatus == "removed") && !flagged[risk] {
-			if i != lead || ai {
-				fmt.Fprintf(&out, "**%s** · %s  \n%s\n\n", text(risk), where(item, true), text(item.Check))
-				seen[item.Check] = true
-			}
-			flagged[risk] = true
-		}
-		var row strings.Builder
-		fmt.Fprintf(&row, "- %s · %s", label, text(item.Reason))
-		if item.TestStatus == "unchanged" || item.TestStatus == "no_match" || item.TestStatus == "removed" {
-			row.WriteString(" · **No paired test update**")
-		}
-		if !seen[item.Check] {
-			fmt.Fprintf(&row, "  \n  %s", text(item.Check))
-			seen[item.Check] = true
-		}
-		for _, ev := range targetEvidence(item, location, code) {
-			fmt.Fprintf(&row, "  \n  %s", ev)
-		}
-		if i != lead && item.Command != "" {
-			fmt.Fprintf(&row, "  \n  Run %s.", code(item.Command))
-		}
-		if more.Len()+row.Len() > 44000 {
-			more.WriteString("- Run `ci-kit pr-brief --json` for the complete review plan.\n")
-			break
-		}
-		more.WriteString(row.String() + "\n")
+	if len(targets) < len(b.ReviewPlan) {
+		fmt.Fprintf(&more, "\nAll %d review targets · `ci-kit pr-brief --json`\n", len(b.ReviewPlan))
 	}
 	if analysis != nil {
 		// The suggestion is already above the fold. Retain provider diagnostics.
@@ -112,8 +132,15 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 			more.WriteString(info.Render(true))
 		}
 	}
+	if ai {
+		summary += " · AI suggestion"
+	}
 	fmt.Fprintf(&out, "<details><summary>%s</summary>\n\n", summary)
-	out.WriteString(more.String())
+	if more.Len()+out.Len() > 53000 {
+		out.WriteString("Run `ci-kit pr-brief --json` for the full plan.\n")
+	} else {
+		out.WriteString(more.String())
+	}
 	out.WriteString("\n</details>\n")
 	return out.String()
 }

@@ -25,6 +25,9 @@ type ReviewItem struct {
 	TestStatus string          `json:"test_status,omitempty"`
 	Command    string          `json:"command,omitempty"`
 	priority   int
+	example    *goExample
+	method     string
+	question   string
 	Added      int        `json:"lines_added"`
 	Removed    int        `json:"lines_removed"`
 	NearbyTest *Reference `json:"nearby_test,omitempty"`
@@ -86,6 +89,7 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 			}
 		}
 		item.focus(diffs[f.Path])
+		index.goFacts.enrich(&item, diffs[f.Path], repo, head)
 		sha, name := head, f.Path
 		if item.Side == "base" {
 			sha = base

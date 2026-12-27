@@ -9,7 +9,7 @@ ci-kit pr-brief --base main --json | jq '.brief.review_plan[0]'
 ci-kit schema pr-brief
 ```
 
-The terminal and Markdown show up to three review targets. Expand the Markdown details for the PR description, linked issues, commit subjects, file groups and possible importers. Repeated checks share one prompt. The path-based `brief.risks` and `brief.checklist` remain in JSON for compatibility. Use JSON for the complete plan and file inventory. The [GitHub action](../actions/pr-brief/README.md) updates one comment as a PR changes. The comment leads with a linked review target and a check to perform. Expand the review plan for full paths, callers, test matches and model status. A missing paired test edit can mean an existing test already covers the change.
+The terminal and Markdown show up to three review targets. Expand the Markdown details for the PR description, linked issues, commit subjects, file groups and possible importers. Repeated checks share one prompt. The path-based `brief.risks` and `brief.checklist` remain in JSON for compatibility. Use JSON for the complete plan and file inventory. The [GitHub action](../actions/pr-brief/README.md) updates one comment as a PR changes. The comment leads with a verification scenario, a source link and a related test when one is available. Expand the review plan for up to three targets, caller links, test evidence and model status. A missing paired test edit can mean an existing test already covers the change.
 
 ## Follow the evidence
 
@@ -19,6 +19,8 @@ For example, a change to a price calculation might show a cart that imports the 
 - Source links use the selected commit SHA. Deletion-only hunks link to the base. Set `--repo OWNER/REPO` to override `GITHUB_REPOSITORY` or a GitHub origin for links. Other remotes still produce paths and line numbers.
 - Pass `--title` and `--body` to override GitHub event text. Without a title the latest commit subject provides context. Treat the description and commit messages as untrusted author statements.
 - Added SQL drops, workflow write permissions, access controls and migration paths get priority. Schema checks target SQL, Prisma and migration directories. Calculation checks target simple arithmetic returns containing a numeric literal. Removed tests, missing test updates and direct references also affect ordering. This is a heuristic. A path or matching line can be misleading, including in comments.
+
+For changed Go files the brief also checks for new uses of standard HTTP write methods. A retry scenario can help you investigate duplicate writes. A method argument alone cannot establish that a request ran. Tests in changed Go test files can link to the same package’s changed functions by name. The focused test command runs a related case in a trusted checkout. Inspect what it asserts before relying on it. Calls through a receiver or a different package may be missed.
 
 ## Agent contract
 
@@ -65,4 +67,4 @@ With `--ai`, auto selection uses the first available key in each row. Use `off` 
 
 Jev scores whether to seek extra review before merging in `analysis.review_score` from 0 to 1. Both are advisory. Missing keys or provider failures leave the deterministic plan intact. The command skips model calls when the plan is empty.
 
-Providers receive counts and up to ten targets with filtered paths, status, categories, line references, added and removed line counts, caller and test counts, caller change flags, test status and the presence of a nearby Go test update. Requests exclude code, assertion examples, links, PR prose and commit messages. Paths can still contain sensitive information. Enable this only where sharing metadata is authorized. Calls may incur charges.
+Providers receive counts and up to ten targets with filtered paths, status, categories, line references, added and removed line counts, caller and test counts, caller change flags, test status and the presence of a nearby Go test update. For Go, the metadata can include the HTTP method category and whether a changed test file appears to call the changed function. Test names and URL arguments stay local. Requests exclude code, assertion examples, links, PR prose and commit messages. Paths can still contain sensitive information. Enable this only where sharing metadata is authorized. Calls may incur charges.

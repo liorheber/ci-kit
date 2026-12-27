@@ -252,6 +252,6 @@ func inspectRevision(cwd string, r revision, pr int) (Change, []fileEdit, error)
 	if !ch.Truncated {
 		ch.delta = fmt.Sprintf("%x", sha256.Sum256([]byte(inventory)))
 	}
-	detect(&ch, r, files, patch)
+	detect(&ch, r, files, patch, cwd, pr > 0)
 	return ch, files, nil
 }

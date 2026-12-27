@@ -170,7 +170,7 @@ func TestPRCommentShowsNoteAndFoldsEvidence(t *testing.T) {
 	r.Notes = r.markdown()
 	body := r.CommentMarkdown()
 	preview, details, ok := strings.Cut(body, "<details><summary>Release details</summary>")
-	if !ok || preview != "### Release preview · Ready for review\n\n**Improvements**\n\n- Choose a payment method.\n\n" {
+	if !ok || preview != "### Release preview · Ready for review\n\n**Draft · Improvements**\n\nChoose a payment method.\n\n" {
 		t.Fatal(body)
 	}
 	for _, want := range []string{"developers", "`Release-Note:`", "release:change", "/blob/" + remoteHead + "/checkout.go#L25", "/README.md#L5"} {

@@ -105,7 +105,7 @@ func isInternal(p string) bool {
 
 // Walk file boundaries in the same order as the raw diff. This keeps paths
 // with spaces and binary changes aligned, even without a unified hunk.
-func detect(ch *Change, r revision, files []fileEdit, patch string) {
+func detect(ch *Change, r revision, files []fileEdit, patch, cwd string, preview bool) {
 	var signals signalSet
 	var first, doc, other Evidence
 	var actions []Evidence
@@ -143,6 +143,11 @@ func detect(ch *Change, r revision, files []fileEdit, patch string) {
 		parsed := diffparse.ParseUnified(part)
 		if len(parsed) > 0 {
 			for _, h := range parsed[0].Hunks {
+				if preview && len(ch.preview) < maxPreviewPoints {
+					if point, ok := actionFallback(p, r.sha, h); ok {
+						ch.preview = append(ch.preview, point)
+					}
+				}
 				for _, line := range h.Lines {
 					if line.Kind == diffparse.KindDel && removedLine == 0 {
 						removedLine = line.OldLine
@@ -184,6 +189,9 @@ func detect(ch *Change, r revision, files []fileEdit, patch string) {
 		}
 	}
 	signals.finish(ch)
+	if preview && !ch.Truncated {
+		ch.preview = append(ch.preview, signals.newOptions(cwd, maxPreviewPoints-len(ch.preview))...)
+	}
 	if !ch.Truncated {
 		if onlyDocs {
 			ch.Kind = "docs"

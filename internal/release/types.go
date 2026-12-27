@@ -23,6 +23,7 @@ type Scope struct {
 	PR    int    `json:"pr,omitempty"`
 }
 type Change struct {
+	preview         []previewPoint
 	delta           string
 	originalEdit    string
 	migrationEdited bool
