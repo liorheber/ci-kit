@@ -281,7 +281,7 @@ func ciKitCall(fn ciReflect.Value, args []ciReflect.Value) []ciReflect.Value {
 
 // Recheck constructor shape in the compiled package. A failed setup
 // (including a constructor panic) is not a result of the target method.
-func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw ciJSON.RawMessage) (ciReflect.Value, ciReflect.Value) {
+func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw ciJSON.RawMessage, storage map[int]ciKitReflected) (ciReflect.Value, ciReflect.Value) {
 	var key, getter string
 	var data []ciJSON.RawMessage
 	var zero, observe ciReflect.Value
@@ -337,6 +337,9 @@ func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw
 			return zero, zero
 		}
 		args[i] = p.Elem()
+		if (argType.Kind() == ciReflect.Ptr || argType.Kind() == ciReflect.Slice) && !args[i].IsNil() {
+			storage[i] = ciKitReflected{args[i]}
+		}
 	}
 	out := ciKitCall(fn, args)
 	if (out[0].Kind() == ciReflect.Ptr && out[0].IsNil()) || (len(out) == 2 && !out[1].IsNil()) {
@@ -607,11 +610,22 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		values = append([]interface{}{snapshot()}, values...)
 		snapshots = append([]func() interface{}{snapshot}, snapshots...)
 	}
+	// Track only storage supplied to the factory by the caller. Compare
+	// against its post-construction state to isolate the target method.
+	var storage map[int]ciKitReflected
+	var initial []byte
 	if initArgs != nil {
 		stage = "go_receiver"
-		receiver, getter = ciKitConstruct(ft.In(0), kwargs, initArgs)
-		if !receiver.IsValid() || (!getter.IsValid() && ft.NumOut() == 0 && !recorded) {
+		storage = make(map[int]ciKitReflected)
+		receiver, getter = ciKitConstruct(ft.In(0), kwargs, initArgs, storage)
+		if !receiver.IsValid() || (!getter.IsValid() && ft.NumOut() == 0 && !recorded && len(storage) == 0) {
 			return nil
+		}
+		if len(storage) != 0 {
+			stage = "go_snapshot"
+			b, err := ciJSON.Marshal(storage)
+			if err != nil || len(b) > 16384 { return nil }
+			initial = b
 		}
 		args = append([]ciReflect.Value{receiver}, args...)
 		values = append([]interface{}{receiver.Interface()}, values...)
@@ -682,6 +696,13 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 	after, err := ciKitSnapshot(values)
 	if err != nil {
 		return nil
+	}
+	if len(storage) != 0 {
+		final, err := ciJSON.Marshal(storage)
+		if err != nil || len(final) > 16384 { return nil }
+		if !ciBytes.Equal(initial, final) {
+			changes["constructor_args"] = ciJSON.RawMessage(final)
+		}
 	}
 	stage = "go_result"
 	if getter.IsValid() {

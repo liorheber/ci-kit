@@ -67,7 +67,7 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 		calls := goInputs(seeds, &method, nil)
 		configured := calls[:0]
 		for _, in := range calls {
-			if needsSink && !goRecordedArgument(in.Args[n:]) {
+			if needsSink && !goRecordedArgument(in.Args[n:]) && !mutableGoInit(params, in.Args[:n]) {
 				continue
 			}
 			in.Args = append([]any{in.Args[:n:n]}, in.Args[n:]...)
@@ -77,6 +77,24 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 		return goInterleave(plain, configured)
 	}
 	return plain
+}
+
+// A factory can retain caller-owned storage. A method that returns
+// nothing may still be observable through a pointer or a slice supplied
+// during setup. The probe checks the actual argument type on each side.
+func mutableGoInit(params *ast.FieldList, args []any) bool {
+	for _, field := range params.List {
+		for i := 0; i < max(1, len(field.Names)); i++ {
+			if args[0] != nil {
+				switch ast.Unparen(field.Type).(type) {
+				case *ast.StarExpr, *ast.ArrayType:
+					return true
+				}
+			}
+			args = args[1:]
+		}
+	}
+	return false
 }
 
 // For a method without results or a getter, a recorder can still
