@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="362" viewBox="0 0 880 362" role="img" aria-labelledby="title">
-<title id="title">PR brief · Partial scan · 117 added · 29 modified · 33 potential importers · 28 without test edits</title>
+<title id="title">PR brief · Partial scan · 127 added · 29 modified · 33 potential importers · 29 without test edits</title>
 <style>
 text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
@@ -22,7 +22,7 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 <text x="62" y="38" fill="#102238" font-weight="700" font-size="21">PR brief</text>
 <text x="856" y="37" text-anchor="end" font-weight="650" fill="#995300" font-size="17">Partial scan</text>
 <path d="M24 56H856" stroke="#d6dfeb"/>
-<text x="24" y="86" fill="#102238" font-weight="600" font-size="16">117 added · 29 modified</text><text x="310" y="86" fill="#102238" font-weight="600" font-size="16">33 potential importers</text><path d="M296 70v18" stroke="#d6dfeb"/><text x="596" y="86" fill="#102238" font-weight="600" font-size="16">28 without test edits</text><path d="M582 70v18" stroke="#d6dfeb"/><svg x="22" y="100" width="836" height="59"><title>Workflow change · workflows/ci.yml · Check the fork pull request path with a read-only token and no secrets.</title>
+<text x="24" y="86" fill="#102238" font-weight="600" font-size="16">127 added · 29 modified</text><text x="310" y="86" fill="#102238" font-weight="600" font-size="16">33 potential importers</text><path d="M296 70v18" stroke="#d6dfeb"/><text x="596" y="86" fill="#102238" font-weight="600" font-size="16">29 without test edits</text><path d="M582 70v18" stroke="#d6dfeb"/><svg x="22" y="100" width="836" height="59"><title>Workflow change · workflows/ci.yml · Check the fork pull request path with a read-only token and no secrets.</title>
 <rect x="1" y="1" width="834" height="57" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="13" y="14" width="4" height="30" rx="2" fill="#995300"/>
 <text x="28" y="35" fill="#995300" font-size="15" font-weight="650">Risk</text>
