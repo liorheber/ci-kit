@@ -65,6 +65,8 @@ export const proveDoc: Doc = {
             ["`--explore`", "Combine arguments from successful calls. Python and JavaScript also use edited line hits."],
             ["`--minimize`", "Find a shorter replay with the same two outcomes."],
             ["`--save-inputs`", "Save compared calls to a new private JSONL file."],
+            ["[`--save-contract`](/docs/prove#require-reviewed-calls)", "Save confirmed changes with their base results for review."],
+            ["`--gate`", "Require every call in a contract from the base commit."],
             ["`--max-inputs 2048`", "Limit unique calls per function."],
             ["`--timeout 110s`", "Set the comparison budget. Git setup and cleanup take extra time."],
             ["`--include-rejected`", "Include generated calls that throw on the base."],
@@ -83,6 +85,20 @@ export const proveDoc: Doc = {
         "[Stage dependencies offline](" + REPO + "/blob/main/scripts/prove-runtime/README.md#stage-from-a-preview) using a saved preview and reviewed artifacts.",
         "For projects with incomplete pins, [supply a reviewed runtime lock](" + REPO + "/blob/main/scripts/prove-runtime/README.md#projects-without-a-complete-lock).",
         "If a dependency fails to load, check [project layouts](" + proveGuide + "#opt-in-project-layouts).",
+      ],
+    },
+    {
+      title: "Require reviewed calls",
+      aliases: "CI GitHub Actions gate required check contract protect regression",
+      blocks: [
+        "To protect `price(20)`, commit its expected result on the base branch before enabling the check. Prove uses the base file even if a PR edits or deletes it.",
+        { title: ".ci/prove.jsonl", code: '{"path":"src/checkout/price.ts","function":"price","args":[20],"expect":{"kind":"return","value":20}}' },
+        "To create a contract from a regression, compare the fixed base against the buggy head. Add `--save-contract review.jsonl`. Review and sanitize the calls in that new private file before committing selected lines.",
+        { title: "Check the contract", code: `ci-kit prove --sandbox "$image" --base origin/main --head HEAD \\
+  --gate .ci/prove.jsonl --recorded-only --json > prove.json` },
+        "Prove runs each required call three times on each commit. Check `gate.status` for `passed` (0), `blocked` (1) or `incomplete` (2). Inspect `gate.cases[]` by line. The discount changes 20 to 18 and blocks the check.",
+        "Omit `--recorded-only` to include discovery. A pass covers the calls compared. Some edits may remain untested.",
+        "Preserve the exit code in the [isolated job](" + proveGuide + "#github-actions). Test a passing PR and a deliberate regression before requiring the check in your branch ruleset. The example skips forks and Dependabot.",
       ],
     },
     {
@@ -108,7 +124,7 @@ export const proveDoc: Doc = {
       title: "Model-selected inputs",
       aliases: "AI providers model Ergo Vercel Claude OpenAI Anthropic",
       blocks: [
-        "Only use `--ai` with permission to share edited source excerpts, paths, function names and coverage and to execute proposed arguments. Keep credentials on the trusted host. Separate the code under test from provider access. Requests may incur charges.",
+        "Only use `--ai` with permission to share edited source excerpts, paths, function names and coverage and to execute proposed arguments. Excerpts can include earlier guards and loops within the 32 KiB source limit. Keep credentials on the trusted host. Separate the code under test from provider access. Requests may incur charges.",
         {
           headers: ["Provider", "Access"],
           rows: [

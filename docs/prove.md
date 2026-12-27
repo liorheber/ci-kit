@@ -2,7 +2,7 @@
 
 Run the same Python, JavaScript, TypeScript, Go or Java call on two commits. Each confirmed change includes the input, both outcomes and a replay command. Prove runs offline unless you [enable model-selected inputs](#model-selected-inputs).
 
-[Try a checkout change](#replay-a-checkout-change) · [Choose flags](#choose-a-run) · [Read the report](#read-a-result) · [Evaluation and limits](prove-evaluation.md)
+[Try a checkout change](#replay-a-checkout-change) · [Require reviewed calls](#require-reviewed-calls) · [Choose flags](#choose-a-run) · [Read the report](#read-a-result) · [Evaluation and limits](prove-evaluation.md)
 
 ## Start with a preview
 
@@ -50,9 +50,10 @@ This Bash example needs Node 24, Git and jq. It creates a temporary repository w
 sample=$(mktemp -d) && cd "$sample" && git init -q || exit 1
 git config user.name Checkout
 git config user.email checkout@example.invalid
-mkdir -p src/checkout
+mkdir -p src/checkout .ci
 echo 'export function price(total: number) { return total }' > src/checkout/price.ts
-git add src/checkout/price.ts
+echo '{"path":"src/checkout/price.ts","function":"price","args":[20],"expect":{"kind":"return","value":20}}' > .ci/prove.jsonl
+git add src/checkout/price.ts .ci/prove.jsonl
 git -c commit.gpgsign=false commit -qm 'Charge full price'
 cat > src/checkout/price.ts <<'TS'
 export function price(total: number) {
@@ -69,14 +70,47 @@ Check that `input_checks[0]` shows `name_seen` on both sides. Restrict the compa
 
 ```bash
 ci-kit prove --trust --base HEAD^ --head HEAD --chosen choices.jsonl \
-  --recorded-only --json > prove.json || test "$?" = 1
+  --recorded-only --save-contract review.jsonl --json > prove.json || test "$?" = 1
 jq '.changes[0] | {input, before, after}' prove.json
 jq -r '.changes[0].replay' prove.json
 ```
 
 Expect exit `1` from Prove. The base returns `20` and the head returns `18`. Neither call identifies the customer. Check whether guests reach this path before approving the discount.
 
-The last line prints a complete `ci-kit prove` command with both commit SHAs and `--replay`. Verify the commits and input, then run that command in the sample repository. It needs neither `choices.jsonl` nor a model. Never pipe report text into a shell. Return to your original repository with `cd -`.
+The last line prints a complete `ci-kit prove` command with both commit SHAs and `--replay`. Verify the commits and input, then run that command in the sample repository. It needs neither `choices.jsonl` nor a model. Never pipe report text into a shell.
+
+## Require reviewed calls
+
+The checkout example saves the changed call in `review.jsonl` with its base result. Compare it with the contract committed before the discount.
+
+```bash
+cat review.jsonl
+ci-kit prove --trust --base HEAD^ --head HEAD --gate .ci/prove.jsonl \
+  --recorded-only --json > gate.json || test "$?" = 1
+jq '.gate' gate.json
+```
+
+Expect `blocked` and exit `1`. The call reproduced each time, so `verified` is `1` even though the price changed. Return to your original repository with `cd -`.
+
+For your project, add `--save-contract review.jsonl` to a comparison, model-assisted run or single replay. Prove writes confirmed changes to a new private file, preserving argument order and each full base outcome. Check `saved_contract` for the count. No changes means no file. Omit `--dry-run` and `--save-inputs`.
+
+Choose the behavior to protect. To preserve a fix, use the **fixed commit as base** and the buggy commit as head. Review and sanitize the selected lines. Merge the nonempty JSONL file on the base branch before enabling the [CI check](#github-actions). Prove reads that Git blob even if the PR deletes the file or your checkout replaces it. Use one distinct call per line.
+
+```jsonl
+{"path":"src/checkout/price.ts","function":"price","args":[20],"expect":{"kind":"return","value":20}}
+```
+
+Without `expect`, the base call must return normally. To pin its full outcome, include `kind`, `value` and any observed argument mutations in `after`. For an expected Python exception use `"expect":{"kind":"throw","value":"ValueError"}`. Put ordered steps in `setup`. Run sequences and replays separately.
+
+Prove runs each required call alone and repeats it twice in fresh processes on both revisions, even for matching results. Check `gate.blob`, `gate.scope` and `gate.cases[]` for the base file, scope and result by line. Incomplete cases can include a diagnostic `replay`. For `contract_base_mismatch`, compare `expected` with `actual`.
+
+| Gate | Exit | Meaning |
+| --- | --- | --- |
+| `passed` | 0 | All required calls verified and no differences or incomplete checks in scope. |
+| `blocked` | 1 | At least one confirmed difference, even if other checks were incomplete. Inspect `changes[].replay`. |
+| `incomplete` | 2 | No confirmed difference, but a call was unstable, the base failed its expectation or evidence was missing. Invalid contracts also exit 2 with an error on stderr. |
+
+Use `--recorded-only` to check the contract and any other supplied calls (`listed_calls`). By default, discovery runs too (`contract+discovery`) and can block the check. A pass covers the calls compared. Edited lines may still be untested. A dry run reports `preview` and verifies no calls.
 
 ## Choose a run
 
@@ -88,6 +122,7 @@ Configure Prove with flags and local files. It reads no `.ci-kit.yml` policy. Th
 | Compare generated calls | Replace `--dry-run` with [`--sandbox IMAGE_ID`](#isolation). Reserve `--trust` for reviewed local code. |
 | Try agent suggestions offline | [`--proposals suggestions.jsonl`](#try-agent-suggestions-offline) skips inputs that throw on the base. |
 | Select calls | [`--chosen` or `--inputs`](#record-and-choose-inputs) for JSONL, [`--record`](#record-a-committed-workload) for a base workload. Add `--recorded-only` to omit generated calls. |
+| Require reviewed calls | [`--save-contract review.jsonl`](#require-reviewed-calls) exports changed calls for review. `--gate .ci/prove.jsonl` reads the contract from the base commit. |
 | Preserve state | [`--sequence`](#stateful-calls) for ordered calls or `setup` inside one JSONL entry. |
 | Bound the run | `--max-inputs 2048` per function and `--timeout 110s` by default. `--include-rejected` includes generated calls that throw on the base. |
 | Reuse evidence | [`--save-inputs`](#supply-or-reuse-a-corpus) writes a new private file. [`--pr-body`](#read-a-result) checks for mentions. `--replay` repeats one call. |
@@ -159,7 +194,7 @@ The first request follows the offline comparisons. Review both revisions before 
 
 | Request data | Limits |
 | --- | --- |
-| Source from both commits, marked edits and paths | Up to eight files, four hunks per file and 32 KiB of source. Prove filters large, generated, test-like and potentially sensitive files. |
+| Source from both commits, marked edits and paths | Up to eight files, four hunks per file and 32 KiB of source, including earlier guards and loops when available. Prove filters large, generated, test-like and potentially sensitive files. |
 | Functions, counts and edited Python or JavaScript lines reached | 64 KiB for the whole request. Later requests may include earlier model proposals. |
 | Recordings, test inputs, PR text and runtime results | Excluded from the request. |
 
@@ -480,7 +515,7 @@ For a change from `subtotal >= 50` to `subtotal > 50`, the report shows `shippin
 
 - Each difference must reproduce twice in fresh processes with only the call and any explicit setup. Pending confirmations rotate across functions so the first target cannot consume the entire confirmation budget. The result compares returned data, exception type or Go error, and observable argument mutations. JSON object keys are compared independent of order. JS Maps retain iteration order. Exact temporary snapshot prefixes are normalized. State left on disk may persist within one comparison.
 - Python starts the standard library’s global `random` generator with seed 0 on both sides before loading project code. Confirmations use seeds 1 and 2. For JavaScript and TypeScript, V8 uses paired seeds 1, 2 and 3 for `Math.random()`. A difference must keep the same results across all three runs. This can miss differences specific to one random draw. Independent generators, system entropy, clocks and explicit reseeding remain uncontrolled.
-- The input source is `recorded`, `chosen`, `proposed`, `test`, `generated`, `ai` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
+- The input source is `contract`, `recorded`, `chosen`, `proposed`, `test`, `generated`, `ai` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
 - `--pr-body pr.md` sets `mentioned` to a literal match heuristic. A line must name the function and separately give an argument, keyword value or result. For example, `fee(amount=5)` matches the value `5`. The strings `-5` and `5.2` do not. Quote empty strings and values made up of whitespace or punctuation. Inspect `evidence` for the matching line. False means no such match was found. Null means unknown. A match does not prove intent. Unmentioned concrete examples and new exceptions usually come first. Small numeric differences appear later when every changed value in the return is within a relative tolerance of `1e-12`. This includes nested results. Integer-only differences, changes to or from zero, magnitudes at or above 2⁵³ and calls with side effects keep their usual priority. Every difference keeps its exact values and exit status.
 - Check `status`, `compared`, `sources` and `skipped` together. The `coverage` array gives the unique inputs selected, usable pairs and confirmed changes for each target. `exercised` counts targets with at least one comparison. A discovered target with no usable pairs prevents an unchanged result. A comparison does not prove that the edited line executed. `indirect_exports_only` means the tool tried a small JS module’s public surface without locating the changed function.
 - For Python, `line_coverage[]` lists the edited lines observed on each side during usable calls, including indirect calls and setup. Compare them with preview `edits[]`. This excludes initial module loading, background threads and rejected or unconfirmed probes. The trace records up to 65,536 hits per process. It can miss code where a debugger is active. Confirmations run without tracing. A line hit alone cannot show which branches were taken. An empty list can also mean the edits were comments or declarations.
@@ -559,11 +594,13 @@ jobs:
           exit "$code"
 ```
 
-Only the aggregate is logged. Review the full evidence in a private environment. Never grant a PR write access for this job. The example preserves exit 1 even for a deliberate change. Decide whether to make this an advisory or required job.
+Only the aggregate is logged. Review the full evidence in a private environment. Never grant a PR write access for this job. The example preserves exit 1 even for a deliberate change.
+
+To enforce [reviewed calls](#require-reviewed-calls), merge the contract first. Add `--gate .ci/prove.jsonl --recorded-only` to the comparison command above. Keep `exit "$code"`. Test a passing PR and a deliberate regression, then require the `prove` check in the base branch ruleset. Protect workflow edits separately. This job skips forks and Dependabot, so those PRs receive no comparison.
 
 ### Measure before gating
 
-Use the [shadow runner](../scripts/prove-shadow/README.md) to compare a preselected cohort in a disposable VM. It checks each replay and emits aggregate counts, control noise and timings. Repeat the same cohort with [archived suggestions](../scripts/prove-shadow/README.md#repeat-with-archived-proposals) to measure how many proposed calls ran and replayed. Include selection time separately. Review incomplete controls alongside reports. Keep this advisory until independent tests establish detection and noise rates.
+Use the [shadow runner](../scripts/prove-shadow/README.md) to compare a preselected cohort in a disposable VM. It checks each replay and emits aggregate counts, control noise and timings. Repeat the same cohort with [archived suggestions](../scripts/prove-shadow/README.md#repeat-with-archived-proposals) to measure how many proposed calls ran and replayed. Include selection time separately. Review incomplete controls alongside reports. Measure detection and noise before extending a required check to automatic discovery.
 
 ## Checks for coding agents
 
@@ -571,7 +608,7 @@ An agent already reviewing a PR can select inputs locally without giving a model
 
 > Read `ci-kit prove --dry-run --json` for the pinned revisions and line ranges. Inspect both implementations and real callers. Select up to 25 valid calls per behavior, including a normal case and the smallest examples on either side of the changed condition. Check defaults, units, precision and sequences. Put only calls in a private JSONL file. Use path, function, args and optional kwargs or setup. Do not include outputs, run untrusted code locally or send source to a provider.
 
-Run both input sets with the same snapshots. The CLI attributes duplicate inputs to the first source, starting with `--inputs`. Use `--recorded-only` to omit discovery and generated neighbors. Saving and reloading a corpus via `--inputs` labels those calls as recorded.
+Run both input sets with the same snapshots. The CLI attributes duplicate inputs to the first source, starting with `--gate` when present, then `--inputs`. Use `--recorded-only` to omit discovery and generated neighbors. Saving and reloading a corpus via `--inputs` labels those calls as recorded.
 
 ```sh
 ci-kit prove --sandbox "$image" --base "$BASE" --head "$HEAD_SHA" \
