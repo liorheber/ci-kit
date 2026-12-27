@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,10 @@ func TestArtifactCommentFallback(t *testing.T) {
 					w.WriteHeader(tc.status)
 					fmt.Fprint(w, tc.response)
 				case http.MethodGet:
+					if !strings.HasSuffix(r.URL.Path, "/comments") {
+						fmt.Fprint(w, `{"state":"open","head":{"sha":"head"}}`)
+						return
+					}
 					fmt.Fprint(w, "[]")
 				case http.MethodPost:
 					posts++
@@ -93,5 +98,32 @@ func TestArtifactCommentFallback(t *testing.T) {
 				t.Fatalf("result=%s posts=%d puts=%d", got, posts, puts)
 			}
 		})
+	}
+}
+
+func TestReviewEvalNewerPushDuringUpload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "event.json")
+	if err := os.WriteFile(path, []byte(`{"pull_request":{"number":4,"head":{"sha":"first","repo":{"full_name":"org/project"}}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_REPOSITORY", "org/project")
+	t.Setenv("GITHUB_EVENT_PATH", path)
+	t.Setenv("GITHUB_EVENT_NAME", "pull_request")
+	t.Setenv("CI_KIT_PR_ARTIFACTS", "auto")
+	t.Setenv("GITHUB_ACTOR", "dev")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "PUT /repos/org/project/pulls/4/artifacts/report":
+			fmt.Fprint(w, `{"number":8,"commit_oid":"first"}`)
+		case "GET /repos/org/project/pulls/4":
+			fmt.Fprint(w, `{"state":"open","head":{"sha":"next"}}`)
+		default:
+			t.Errorf("stale comment request %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	result := commentWithReport(server.Client(), server.URL, "release", "old", "token", ReportArtifact{Head: "first", Name: "report", Render: func() string { return "first" }})
+	if result != "skipped" {
+		t.Fatal(result)
 	}
 }

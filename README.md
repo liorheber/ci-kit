@@ -179,9 +179,11 @@ Measured on Linux amd64 with Go 1.22.2. Commands: `go build -trimpath -ldflags '
 
 ## How this repository uses ci-kit
 
+Compare visual changes side by side, see lint findings inline and preview release notes. Open PR artifacts for details, or keep reviewing in comments when artifacts are unavailable.
+
 The [PR checks workflow](.github/workflows/pr-checks.yml) builds ci-kit from source for release impact, a PR brief and [repository lint](.ci-kit.yml). On trusted PRs, each updates its own comment. Lint posts review threads on the exact added lines. Its status comment keeps the verdict and any findings that apply across files. Release previews the note and flags missing guidance without creating a release. Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Trusted same-repository PRs use one Amazon Ergo 1.0 request through AI Gateway for [review advice](docs/pr-brief.md#optional-model-review) when the key is available. The brief sends filtered metadata only. Lint separately uses the bounded diff for matching model questions. Fork and Dependabot reviews run without model keys or comment writes.
 
-[Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all five demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. On trusted PRs, a single comment reports no visual changes in one line or shows aligned **Before** and **After** close-ups. Expand the full screenshots for context. First captures are grouped in a collapsed gallery. Pink outlines identify the largest changed regions on both images. A separate job publishes just the review PNGs to the public `ci-kit-visuals` branch on GitHub. Those images remain in Git history. Originals and JSON stay in the seven-day `visual-review` artifact. Use **Approve visuals** or **Request visual changes** in the comment to record a decision. These checkboxes are advisory. A new commit or a different comparison resets them. Forks and Dependabot get the read-only Actions summary and artifact. Build errors and blank captures fail the job.
+[Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all five demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. On trusted PRs, a single comment reports no visual changes in one line or shows aligned **Before** and **After** close-ups. Expand the full screenshots for context. First captures are grouped in a collapsed gallery. Pink outlines identify the largest changed regions on both images. A separate job publishes just the review PNGs to the public `ci-kit-visuals` branch on GitHub. Those images remain in Git history. Originals and JSON stay in the seven-day `visual-review` artifact. Use **Approve visuals** or **Request visual changes** in the comment to record a decision. These checkboxes are advisory. When you switch choices, a workflow clears the earlier tick. An ambiguous double selection clears both. A new commit or a different comparison resets them. Forks and Dependabot get the read-only Actions summary and artifact. Build errors and blank captures fail the job.
 
 **PR artifacts and fallback.** On trusted PRs in this repository, both workflows try to attach [GitHub PR artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts) to the reviewed commit. Open a comment’s report link for the ranked review targets, lint coverage, release notes and sources, or an interactive gallery of changed and new views. The gallery embeds the existing review PNGs. No gallery is needed for a clean comparison.
 
@@ -196,7 +198,7 @@ npm run storybook --prefix site
 
 To preview target selection after committing a change, run `npm run build-storybook --prefix site` and then `./ci-kit visual-diff --json --dry-run --base origin/main --head-dir site/storybook-static` with a local build of ci-kit.
 
-[CI Doctor](.github/workflows/ci-doctor.yml) diagnoses failed or timed-out workflows in a read-only job summary.
+[CI Doctor](.github/workflows/ci-doctor.yml) diagnoses the exact failed or timed-out attempt in a read-only job summary, even when someone has already started a retry.
 
 ## Develop
 
@@ -208,6 +210,8 @@ go build -o ci-kit ./cmd/ci-kit
 ```
 
 Go 1.22.2 or newer.
+
+Run `./scripts/review-eval.sh` with Go and Node.js 24 to replay the PR review cases offline. These fixtures cover incomplete evidence, duplicate and stale comments, missing tests, safe release wording, visual changes and retries. CI runs the Go cases in the race suite and the Node tests in Visual review.
 
 ## License
 

@@ -27,6 +27,9 @@ type ReviewItem struct {
 	priority   int
 	example    *goExample
 	method     string
+	surface    string
+	prOutput   bool
+	indirect   bool
 	question   string
 	Added      int        `json:"lines_added"`
 	Removed    int        `json:"lines_removed"`
@@ -45,6 +48,7 @@ var (
 	safePath   = regexp.MustCompile(`^[a-zA-Z0-9_./-]+$`)
 	arithmetic = regexp.MustCompile(`^\s*return\s+(?:` + operand + operator + number + `|` + number + operator + operand + `)\s*;?\s*$`)
 	dropSQL    = regexp.MustCompile(`(?i)\b(drop\s+(table|column|database|schema)|truncate\s+table)\b`)
+	commentCI  = regexp.MustCompile(`(^|\s)--comment(?:\s|$|=(?:true|1|["']?\$))|^\s*comment:\s*(?:true|\$\{\{)`)
 	writeCI    = regexp.MustCompile(`^\s*[a-zA-Z-]+:\s+write(-all)?\s*(?:#.*)?$`)
 )
 
@@ -208,6 +212,9 @@ func (item *ReviewItem) focus(hunks []diffparse.Hunk) {
 			case schema && dropSQL.MatchString(l.Text):
 				item.priority, item.Line, item.Reason, item.Check = 10, l.NewLine, "Possible data loss", "Rehearse on a populated copy. Verify the old app still reads it and restore the dropped data."
 				return
+			case workflow && commentCI.MatchString(l.Text) && !strings.HasPrefix(strings.TrimSpace(l.Text), "#") && !writeCI.MatchString(l.Text):
+				item.prOutput = true
+				item.Line = l.NewLine
 			case workflow && writeCI.MatchString(l.Text):
 				item.priority, item.Line, item.Reason, item.Check = 10, l.NewLine, "Write permission added", "Trace who can trigger this job. Check out only trusted code before exposing a write token."
 				return
@@ -219,6 +226,8 @@ func (item *ReviewItem) focus(hunks []diffparse.Hunk) {
 		item.priority, item.Reason, item.Check = 8, "Schema change", "Apply to existing rows. Run the previous app against the new schema before rollout."
 	case contains(tags, "security"):
 		item.priority, item.Reason, item.Check = 8, "Access control", "Try an expired session and a user without permission. Both should be denied."
+	case item.prOutput:
+		item.priority, item.Reason, item.Check = 6, "Workflow change", "Run the job on a fork PR. Confirm checks still run without writing comments or receiving model keys."
 	case workflow:
 		item.priority, item.Reason, item.Check = 6, "Workflow change", "Check the fork pull request path with a read-only token and no secrets."
 	case item.Status == gitx.StatusDeleted:

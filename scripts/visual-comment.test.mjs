@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { detailCrop, markChanges } from "./visual-markup.mjs";
-import { comment, withGallery } from "./visual-comment.mjs";
+import { capture } from "./visual-capture.mjs";
+import { detailCrop, markChanges, measureChange } from "./visual-markup.mjs";
+import { comment, withGallery, describeChange } from "./visual-comment.mjs";
 
 const context = { head: "a".repeat(40), digest: "1234", run: "https://example.org/run", root: "https://example.org/png" };
 const pass = { label: "Site-390", name: "home", status: "pass", pixels: 0, files: [] };
@@ -38,6 +39,13 @@ test("retain a decision only for an identical comparison of the same revision", 
     assert.ok(!comment({ ...opts, previous, head: "b".repeat(40) }).includes(checked));
     assert.ok(!comment({ ...opts, previous, digest: "5678" }).includes(checked));
   }
+});
+
+test("contradictory approvals reset both boxes instead of silently choosing one", () => {
+  const opts = { ...context, rows: [changed] };
+  const previous = comment(opts).replace("- [ ] Approve", "- [X] Approve")
+    .replace("- [ ] Request", "- [x] Request");
+  assert.equal(comment({ ...opts, previous }), comment(opts));
 });
 
 test("the same bounds are visible on light and dark captures without obscuring the change", () => {
@@ -103,7 +111,11 @@ test("only a confirmed gallery adds a link, leaving the comparison and decisions
   assert.equal(request.commit_oid, data.head);
   assert.equal(request.body.match(/data:image\/png;base64/g).length, 5);
   assert.match(request.body, /Unchanged views \(1\)/);
-  assert.doesNotMatch(request.body, /<script|https?:/);
+  assert.doesNotMatch(request.body, /https?:|fetch\(|<script src=/);
+  assert.equal(request.body.match(/<script>/g).length, 1);
+  assert.match(request.body, /type="range".*aria-label="Home · Mobile · percentage of before image visible"/);
+  assert.match(request.body, /slider.addEventListener\("input", update\)/);
+  assert.match(request.body, /<label for="Slide0">Slide<\/label>/);
   assert.equal(linked.replace("\n\n[Open comparison gallery](https://github.com/org/project/pull/4/artifacts/6)", ""), body);
   for (const put of [() => { throw Error("timeout"); }, () => ({}), () => ({ ...result, commit_oid: "old" })]) {
     assert.equal(withGallery(body, data, put), body);
@@ -113,4 +125,70 @@ test("only a confirmed gallery adds a link, leaving the comparison and decisions
     assert.equal(withGallery(body, { ...data, ...change }, () => calls++), body);
   }
   assert.equal(calls, 0);
+});
+
+test("the changed badge gets a description from original pixels before markup", () => {
+  const width = 60, height = 20;
+  const region = { x: 0, y: 0, width, height, position: "top right" };
+  function badge(bg, fg, radius) {
+    const data = Buffer.alloc(width * height * 4, 255);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const dx = Math.max(0, radius - Math.min(x, width - 1 - x));
+        const dy = Math.max(0, radius - Math.min(y, height - 1 - y));
+        if (dx * dx + dy * dy > radius * radius) continue;
+        const glyph = x % 5 === 0 && x > 10 && x < 50 && y > 6 && y < 13;
+        data.writeUIntBE(glyph ? fg : bg, (y * width + x) * 4, 3);
+      }
+    }
+    return { data, width, height };
+  }
+  const before = badge(0xffe0e1, 0xa01b32, 2), after = badge(0xa01b32, 0xffffff, 9);
+  const appearance = measureChange(before, after, region);
+  const description = describeChange({ regions: [region], appearance });
+  assert.equal(description, "The 60×20 area (top right) changed from pale red to dark red, with white details and more rounded corners.");
+  assert.ok(comment({ ...context, rows: [{ ...changed, description }] }).includes(description));
+  assert.equal(measureChange(before, before, region), undefined);
+  assert.equal(measureChange(before, { width, data: Buffer.alloc(before.data.length) }, region), undefined);
+});
+
+test("report motion or geometry without repeating text from the capture job", () => {
+  const region = { width: 60, height: 20, position: "<script>" };
+  const result = { regions: [region], appearance: { from: 0, to: "<img>" } };
+  assert.equal(describeChange(result), "The 60×20 area is the largest changed region.");
+  region.shift = { dx: -2, dy: 3 };
+  assert.equal(describeChange(result), "The 60×20 area contains a shift of 2 px left and 3 px down.");
+});
+
+test("retry timeouts once with one worker, preserving any visual changes", () => {
+  const timeout = { status: "error", message: "chrome screenshot timed out after 30s for http://localhost/private" };
+  const diff = { status: "fail", diff_pixels: 42 };
+  const run = (...results) => {
+    const errors = results.filter(r => r.status === "error").length;
+    return { status: errors ? 2 : 0, stdout: JSON.stringify({ errors, results }) };
+  };
+  const calls = [];
+  const report = capture("Storybook", 2, env => {
+    calls.push(env);
+    return calls.length === 1 ? run(diff, timeout) : run(diff, pass);
+  });
+  assert.deepEqual(calls, [{}, { GOMAXPROCS: "1" }]);
+  assert.deepEqual(report.results, [diff, pass]);
+  let attempts = 0;
+  assert.throws(() => capture("Storybook", 2, () => ++attempts === 1 ? run(diff, timeout) : run(pass, pass)),
+    /Unstable visual comparison/);
+  attempts = 0;
+  assert.throws(() => capture("Storybook", 2, () => {
+    attempts++;
+    return run(timeout, timeout);
+  }), { message: "Chrome screenshot timed out after one retry (2 captures). Storybook" });
+  assert.equal(attempts, 2);
+  for (const mixed of [run(timeout, { status: "error", message: "invalid PNG" }), run(timeout), { status: 1, stdout: "" }]) {
+    attempts = 0;
+    assert.throws(() => capture("Storybook", 2, () => {
+      attempts++;
+      return mixed;
+    }));
+    assert.equal(attempts, 1);
+  }
 });

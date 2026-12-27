@@ -75,19 +75,21 @@ type JevQuestion struct {
 }
 
 type JevRule struct {
-	WhenChanged   []string      `yaml:"when_changed" json:"when_changed,omitempty"`
-	ID            string        `yaml:"id" json:"id"`
-	Type          string        `yaml:"type" json:"type,omitempty"`
-	Instructions  string        `yaml:"instructions" json:"instructions,omitempty"`
-	Description   string        `yaml:"description" json:"description,omitempty"`
-	Message       string        `yaml:"message" json:"message"`
-	FailThreshold float64       `yaml:"fail_threshold" json:"fail_threshold"`
-	WarnThreshold float64       `yaml:"warn_threshold" json:"warn_threshold"`
-	Criteria      interface{}   `yaml:"criteria" json:"criteria,omitempty"`
-	FailChoices   []string      `yaml:"fail_choices" json:"fail_choices,omitempty"`
-	FailScore     *float64      `yaml:"fail_score" json:"fail_score,omitempty"`
-	Questions     []JevQuestion `yaml:"questions" json:"questions,omitempty"`
-	Disabled      bool          `yaml:"disabled" json:"disabled,omitempty"`
+	Combine         string        `yaml:"combine" json:"combine,omitempty"`
+	RequireFullDiff bool          `yaml:"require_full_diff" json:"require_full_diff,omitempty"`
+	WhenChanged     []string      `yaml:"when_changed" json:"when_changed,omitempty"`
+	ID              string        `yaml:"id" json:"id"`
+	Type            string        `yaml:"type" json:"type,omitempty"`
+	Instructions    string        `yaml:"instructions" json:"instructions,omitempty"`
+	Description     string        `yaml:"description" json:"description,omitempty"`
+	Message         string        `yaml:"message" json:"message"`
+	FailThreshold   float64       `yaml:"fail_threshold" json:"fail_threshold"`
+	WarnThreshold   float64       `yaml:"warn_threshold" json:"warn_threshold"`
+	Criteria        interface{}   `yaml:"criteria" json:"criteria,omitempty"`
+	FailChoices     []string      `yaml:"fail_choices" json:"fail_choices,omitempty"`
+	FailScore       *float64      `yaml:"fail_score" json:"fail_score,omitempty"`
+	Questions       []JevQuestion `yaml:"questions" json:"questions,omitempty"`
+	Disabled        bool          `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 func (r JevRule) MultiQuestion() bool {
@@ -286,6 +288,9 @@ func normalizeDecisionRules(section string, rules []JevRule) error {
 		if rule.Disabled {
 			continue
 		}
+		if rule.Combine != "" && (rule.Combine != "all" || !rule.MultiQuestion()) {
+			return fmt.Errorf("%s.rules[%d].combine must be all with a list of questions", section, i)
+		}
 		if rule.MultiQuestion() {
 			if rule.Type != "" && rule.Type != "noul" && rule.Type != "boolean" {
 				return fmt.Errorf("%s.rules[%d] multi-question rules must use noul/boolean questions", section, i)
@@ -295,6 +300,9 @@ func normalizeDecisionRules(section string, rules []JevRule) error {
 			for qi, q := range rule.Questions {
 				if strings.TrimSpace(q.Question) == "" {
 					return fmt.Errorf("%s.rules[%d].questions[%d].question is required", section, i, qi)
+				}
+				if rule.Combine == "all" && q.Weight != 0 && q.Weight != 1 {
+					return fmt.Errorf("%s.rules[%d] cannot weight individual questions with combine: all", section, i)
 				}
 				if q.Weight < 0 || math.IsNaN(q.Weight) || math.IsInf(q.Weight, 0) {
 					return fmt.Errorf("%s.rules[%d].questions[%d].weight must be > 0", section, i, qi)

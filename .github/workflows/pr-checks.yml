@@ -9,6 +9,9 @@ permissions:
 
 jobs:
   ci-kit:
+    concurrency:
+      group: ci-kit-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     env:
       CI_KIT_PR_ARTIFACTS: ${{ vars.CI_KIT_PR_ARTIFACTS || 'auto' }}

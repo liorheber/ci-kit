@@ -24,11 +24,12 @@ type goExample struct {
 	Path, Name, URL string
 	Line            int
 }
-type writeHint struct{ method, collection string }
+type writeHint struct{ method, collection, surface string }
 type goEvidence struct {
 	functions map[string][]functionSpan
 	writes    map[string]map[int]writeHint
 	examples  map[goFunction]goExample
+	callers   map[goFunction][]goFunction
 }
 
 var simpleTest = regexp.MustCompile(`^Test[A-Z0-9_][a-zA-Z0-9_]{0,95}$`)
@@ -38,6 +39,7 @@ func (g *goEvidence) index(name, src string) {
 		g.functions = map[string][]functionSpan{}
 		g.writes = map[string]map[int]writeHint{}
 		g.examples = map[goFunction]goExample{}
+		g.callers = map[goFunction][]goFunction{}
 	}
 	set := token.NewFileSet()
 	file, err := parser.ParseFile(set, name, src, parser.SkipObjectResolution)
@@ -77,12 +79,32 @@ func (g *goEvidence) index(name, src string) {
 		if fn.Recv == nil {
 			g.functions[name] = append(g.functions[name], functionSpan{line(fn.Pos()), line(fn.End()), key(fn.Name.Name)})
 		}
-		if httpName == "" {
-			continue
-		}
+		// Keep one-hop calls local. A test invoking a wrapper is a lead,
+		// not proof that the wrapper reaches the call on every path.
+		routes := map[string]string{}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if bind, ok := n.(*ast.AssignStmt); ok && len(bind.Lhs) == len(bind.Rhs) {
+				for i, left := range bind.Lhs {
+					if id, ok := left.(*ast.Ident); ok {
+						if _, ambiguous := routes[id.Name]; ambiguous {
+							routes[id.Name] = ""
+						} else {
+							routes[id.Name] = routeShape(bind.Rhs[i], nil)
+						}
+					}
+				}
+			}
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
+				return true
+			}
+			if id, ok := call.Fun.(*ast.Ident); ok && fn.Recv == nil && id.Name != fn.Name.Name {
+				k := key(id.Name)
+				if len(g.callers[k]) < 16 {
+					g.callers[k] = append(g.callers[k], key(fn.Name.Name))
+				}
+			}
+			if httpName == "" {
 				return true
 			}
 			for idx, arg := range call.Args {
@@ -101,6 +123,16 @@ func (g *goEvidence) index(name, src string) {
 					hint := writeHint{method: strings.ToUpper(strings.TrimPrefix(sel.Sel.Name, "Method"))}
 					if idx+1 < len(call.Args) {
 						hint.collection = collectionSuffix(call.Args[idx+1])
+						switch routeShape(call.Args[idx+1], routes) {
+						case "pull/artifacts":
+							if hint.method == "PUT" {
+								hint.surface = "PR artifacts"
+							}
+						case "pull/reviews":
+							if hint.method == "POST" {
+								hint.surface = "PR reviews"
+							}
+						}
 					}
 					g.writes[name][line(sel.Pos())] = hint
 				}
@@ -130,6 +162,16 @@ func (g *goEvidence) enrich(item *ReviewItem, hunks []diffparse.Hunk, repo, head
 					item.question = "Can a retry create duplicate " + hint.collection + "?"
 					item.Check = "Have a test server accept the POST but drop its response. Retry once. The number of " + hint.collection + " should increase by exactly one in total."
 				}
+				item.indirect = false
+				item.surface = hint.surface
+				switch hint.surface {
+				case "PR artifacts":
+					item.question = "What can reviewers see if the artifact upload fails?"
+					item.Check = "Return 403 for the upload. Check that the PR still shows the result without a broken link."
+				case "PR reviews":
+					item.question = "Can retrying a review duplicate inline comments?"
+					item.Check = "Accept a review, drop the response and retry. Each finding should appear only once."
+				}
 				item.example = nil
 			}
 			if item.example == nil && (item.method == "" || l.NewLine == item.Line) {
@@ -139,7 +181,17 @@ func (g *goEvidence) enrich(item *ReviewItem, hunks []diffparse.Hunk, repo, head
 				if len(funcs) == 0 || funcs[0].start > l.NewLine {
 					continue
 				}
-				if ref, ok := g.examples[funcs[0].key]; ok {
+				key := funcs[0].key
+				ref, ok := g.examples[key]
+				if !ok && item.method != "" {
+					for _, caller := range g.callers[key] {
+						if ref, ok = g.examples[caller]; ok {
+							item.indirect = true
+							break
+						}
+					}
+				}
+				if ok {
 					ref.URL = githubx.BlobURL(repo, head, ref.Path, ref.Line)
 					item.example = &ref
 				}
@@ -159,6 +211,39 @@ func collectionSuffix(expr ast.Expr) string {
 	if lit, ok := expr.(*ast.BasicLit); ok {
 		if m := collectionPattern.FindStringSubmatch(lit.Value); m != nil {
 			return m[1]
+		}
+	}
+	return ""
+}
+
+// Recognize a GitHub PR API route in a literal, format string or local prefix.
+// Return only the route class. Do not expose any URL or format arguments.
+var pullRoute = regexp.MustCompile(`/repos/[^/?#]+/[^/?#]+/pulls/[^/?#]+(?:/(artifacts|reviews)(?:/[^/?#]+)?)?$`)
+
+func routeShape(expr ast.Expr, vars map[string]string) string {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return vars[e.Name]
+	case *ast.CallExpr:
+		if sel, ok := e.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Sprintf" && len(e.Args) > 0 {
+			if lit, ok := e.Args[0].(*ast.BasicLit); ok {
+				return routeShape(lit, nil)
+			}
+		}
+	case *ast.BinaryExpr:
+		if e.Op == token.ADD && routeShape(e.X, vars) == "pull" {
+			if suffix := collectionSuffix(e.Y); suffix == "reviews" || suffix == "artifacts" {
+				return "pull/" + suffix
+			}
+		}
+	case *ast.BasicLit:
+		if e.Kind == token.STRING {
+			if match := pullRoute.FindStringSubmatch(e.Value[1 : len(e.Value)-1]); match != nil {
+				if match[1] == "" {
+					return "pull"
+				}
+				return "pull/" + match[1]
+			}
 		}
 	}
 	return ""

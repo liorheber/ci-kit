@@ -214,6 +214,16 @@ func Run(opt Options) (Report, error) {
 	default:
 		state := buildState(changed, diffs)
 		report.Truncated = state.Truncated
+		if state.Truncated {
+			for _, rule := range eligible {
+				if rule.RequireFullDiff {
+					report.DecisionRules--
+					if report.DecisionRules == 0 {
+						report.SkipReason = "partial_diff"
+					}
+				}
+			}
+		}
 		result, err := EvaluateEndpoint(cfg.Jev, state, ep, opt.Client)
 		if err != nil {
 			return report, err

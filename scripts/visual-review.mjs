@@ -1,8 +1,9 @@
 // Run from the repository root after building both sites. Only the disposable
 // build directories get capture pages. Never publish them with the website.
-import { detailCrop, markChanges } from "./visual-markup.mjs";
+import { capture } from "./visual-capture.mjs";
+import { detailCrop, markChanges, measureChange } from "./visual-markup.mjs";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const { PNG } = createRequire(new URL("../site/package.json", import.meta.url))("pngjs");
@@ -35,32 +36,41 @@ function prepare(dir, width, height) {
 function compare(label, build, width, height, expected, flags) {
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) appendFileSync(summary, `## ${label} at ${width}×${height}\n`);
-  const run = spawnSync("./ci-kit", [
-    "visual-diff", "--json", ...(summary ? ["--summary"] : []), ...flags,
-    "--base", base, "--base-dir", `${baseDir}/${build}`, "--head-dir", `${headDir}/${build}`,
-    "--viewport-width", String(width), "--viewport-height", String(height),
-    "--wait-ms", "1800", "--output-dir", `${out}/${label}`, "--fail-on-diff=false",
-  ], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
-  if (run.error) throw run.error;
-  writeFileSync(`${out}/${label}.json`, run.stdout);
-  if (run.status !== 0) throw Error(`Visual comparison failed for ${label}`);
-  const { results } = JSON.parse(run.stdout);
-  if (!expected || results.length !== expected) throw Error(`Missing captures for ${label}`);
-  for (const result of results) {
+  const report = capture(label, expected, overrides => {
+    if (overrides.GOMAXPROCS) {
+      renameSync(`${out}/${label}.json`, `${out}/${label}.first-attempt.json`);
+      if (summary) appendFileSync(summary, "\n### Retry after Chrome timed out · serial capture\n\n");
+    }
+    const run = spawnSync("./ci-kit", [
+      "visual-diff", "--json", ...(summary ? ["--summary"] : []), ...flags,
+      "--base", base, "--base-dir", `${baseDir}/${build}`, "--head-dir", `${headDir}/${build}`,
+      "--viewport-width", String(width), "--viewport-height", String(height),
+      "--wait-ms", "1800", "--output-dir", `${out}/${label}`, "--fail-on-diff=false",
+    ], { env: { ...process.env, ...overrides }, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+    if (run.stdout) writeFileSync(`${out}/${label}.json`, run.stdout);
+    return run;
+  });
+  for (const result of report.results) {
     const files = result.status === "new" ? [result.head_png] : [result.base_png, result.head_png];
-    for (const file of files) {
+    const images = files.map(file => {
       const image = PNG.sync.read(readFileSync(file));
       if (image.width !== width || image.height !== height) throw Error(`Wrong dimensions in ${file}`);
       if (!image.data.some((channel, i) => channel !== image.data[i % 4])) throw Error(`Blank capture in ${file}`);
-      if (result.diff_pixels > 0) {
+      return image;
+    });
+    if (result.diff_pixels > 0) {
+      result.appearance = measureChange(images[0], images[1], result.regions[0]);
+      images.forEach((image, i) => {
+        const file = files[i];
         markChanges(image, result.regions);
         writeFileSync(file.replace(/\.png$/, ".marked.png"), PNG.sync.write(image));
         const detail = detailCrop(image, result.regions[0]);
         writeFileSync(file.replace(/\.png$/, ".detail.png"), PNG.sync.write(detail));
-      }
+      });
     }
     console.log(label, result.id, result.status, result.diff_pixels, "changed pixels");
   }
+  writeFileSync(`${out}/${label}.json`, JSON.stringify(report));
 }
 
 const { entries } = JSON.parse(readFileSync(`${headDir}/storybook-static/index.json`, "utf8"));

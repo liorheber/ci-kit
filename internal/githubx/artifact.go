@@ -38,7 +38,35 @@ func commentWithReport(client *http.Client, base, marker, body, token string, ar
 		preview.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		body = withArtifact(&preview, base, pr, token, body, artifact)
 	}
+	// A slow report from an earlier push must not replace the latest comment.
+	// Check the live head after the optional upload, including comment-only runs.
+	if pr.HeadSHA != "" && os.Getenv("GITHUB_EVENT_NAME") == "pull_request" {
+		if !currentHead(client, base, pr, token) {
+			return "skipped"
+		}
+	}
 	return commentStatus(upsertStickyComment(client, base, token, pr.Owner, pr.Repo, pr.Number, marker, WrapSticky(marker, body)))
+}
+
+func currentHead(client *http.Client, base string, pr *PullRequest, token string) bool {
+	url := fmt.Sprintf("%s/repos/%s/%s/pulls/%d", base, pr.Owner, pr.Repo, pr.Number)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return false
+	}
+	auth(req, token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var current struct {
+		State string `json:"state"`
+		Head  struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&current) == nil && current.State == "open" && current.Head.SHA == pr.HeadSHA
 }
 
 // No separate availability probe. A readable preview endpoint may still

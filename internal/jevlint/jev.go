@@ -281,6 +281,18 @@ func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint,
 	if apiKey == "" || len(cfg.Rules) == 0 {
 		return EvalResult{Skipped: true, Provider: ep.Provider, Wire: ep.Wire}, nil
 	}
+	if state.Truncated {
+		var partial []config.JevRule
+		for _, rule := range cfg.Rules {
+			if !rule.RequireFullDiff {
+				partial = append(partial, rule)
+			}
+		}
+		if len(partial) == 0 {
+			return EvalResult{Skipped: true, Provider: ep.Provider, Wire: ep.Wire}, nil
+		}
+		cfg.Rules = partial
+	}
 	pending := flattenQuestions(cfg.Rules, ep.Wire)
 	if ep.Wire == WireStructured {
 		for _, item := range pending {
@@ -573,6 +585,13 @@ func scoreWeighted(rule config.JevRule, items []pendingQuestion, answers map[str
 		return eval, &finding
 	}
 	eval.Score = weighted / weightSum
+	if rule.Combine == "all" {
+		// Every condition must independently clear the same threshold.
+		eval.Score = 1
+		for _, q := range eval.Questions {
+			eval.Score = min(eval.Score, q.Value)
+		}
+	}
 	sev := gate(eval.Score, rule.FailThreshold, rule.WarnThreshold)
 	eval.Severity = sev
 	if sev == "" {

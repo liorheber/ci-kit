@@ -3,9 +3,11 @@ package prbrief
 import (
 	"fmt"
 	"path"
+	"sort"
 	"strings"
 
 	"github.com/liorheber/ci-kit/internal/githubx"
+	"github.com/liorheber/ci-kit/internal/imports"
 	"github.com/liorheber/ci-kit/internal/review"
 )
 
@@ -14,10 +16,7 @@ import (
 func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 	var out, more strings.Builder
 	n := b.BlastRadius.FileCount
-	files := "files"
-	if n == 1 {
-		files = "file"
-	}
+	files := plural(n, "file")
 	fmt.Fprintf(&out, "### PR brief · %d %s changed\n\n", n, files)
 	if b.ScanLimited {
 		out.WriteString("Partial scan. Some references and test matches may be missing.\n\n")
@@ -31,6 +30,9 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 	text := func(s string) string { return githubx.EscapeMarkdownInline(clean(s)) }
 	code := func(s string) string { return githubx.EscapeInlineCode(clean(s)) }
 	location := locationLabel(true, code)
+	if overview := changeOverview(b); overview != "" {
+		fmt.Fprintf(&out, "%s\n\n", overview)
+	}
 	lead := 0
 	ai := analysis != nil && analysis.Advice != nil && analysis.Advice.Target > 0 && analysis.Advice.Target <= len(b.ReviewPlan)
 	if ai {
@@ -64,7 +66,11 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 	summary := "Review plan and evidence"
 	fmt.Fprint(&out, "**Source** · ", where(first, true))
 	if example := first.example; example != nil {
-		fmt.Fprint(&out, "  \n**Related test** · ", location(path.Base(example.Path), example.Line, example.URL))
+		kind := "Related test"
+		if first.indirect {
+			kind = "Test via caller"
+		}
+		fmt.Fprint(&out, "  \n**"+kind+"** · ", location(path.Base(example.Path), example.Line, example.URL))
 	} else if len(first.Tests) > 0 {
 		ref := first.Tests[0]
 		kind := "Related test"
@@ -99,12 +105,50 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 		}
 	}
 
+	// Keep supported checks for different write paths visible even if
+	// the model selected another concern or returned no usable response.
+	seen := map[string]bool{}
+	if first.surface != "" && !ai {
+		seen[first.surface] = true
+	}
+	for _, item := range b.ReviewPlan {
+		if item.surface == "" || seen[item.surface] {
+			continue
+		}
+		seen[item.surface] = true
+		if ai && item.surface == first.surface {
+			fmt.Fprintf(&out, "**%s** · %s\n\n", text(first.surface), text(first.Check))
+			continue
+		}
+		fmt.Fprintf(&out, "**%s** · %s  \n%s", text(item.question), text(item.Check), where(item, true))
+		if test := item.example; test != nil {
+			kind := "Related test"
+			if item.indirect {
+				kind = "Test via caller"
+			}
+			fmt.Fprintf(&out, " · %s %s", kind, location(path.Base(test.Path), test.Line, test.URL))
+		}
+		out.WriteString("\n\n")
+	}
+	if len(seen) > 0 {
+		for _, workflow := range b.ReviewPlan {
+			if workflow.prOutput {
+				fmt.Fprintf(&out, "**Stale results** · Let the older of two %s runs finish last. Check that the PR still shows the newer commit’s results.\n\n", where(workflow, true))
+				break
+			}
+		}
+	}
 	targets := summaryTargets(b.ReviewPlan, lead)
 	for _, idx := range targets {
 		item := b.ReviewPlan[idx]
 		fmt.Fprintf(&more, "- %s · %s", where(item, false), text(item.Reason))
-		if idx != lead && item.Check != first.Check {
+		if idx != lead && item.Check != first.Check && item.surface == "" {
 			fmt.Fprintf(&more, "  \n  %s", text(item.Check))
+		}
+		if item.example != nil {
+			fmt.Fprintf(&more, "  \n  %s", location(item.example.Name, item.example.Line, item.example.URL))
+			more.WriteByte('\n')
+			continue
 		}
 		for _, ev := range targetEvidence(item, location, code) {
 			fmt.Fprintf(&more, "  \n  %s", ev)
@@ -112,10 +156,7 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 		more.WriteByte('\n')
 	}
 	if b.TestGaps > 0 {
-		noun := "files"
-		if b.TestGaps == 1 {
-			noun = "file"
-		}
+		noun := plural(b.TestGaps, "file")
 		fmt.Fprintf(&more, "\n%d %s without paired test edits. Shared tests may cover these changes.\n", b.TestGaps, noun)
 	}
 	if len(targets) < len(b.ReviewPlan) {
@@ -153,8 +194,46 @@ func commentReason(item ReviewItem) string {
 	return item.Reason
 }
 
-// The artifact can show the ranked inventory without putting dozens of
-// targets in the conversation or repeating the PR description.
+// Scope comes from committed changes. Never restate an author claim as fact.
+func changeOverview(b Brief) string {
+	seen := map[string]bool{}
+	var surfaces []string
+	for _, item := range b.ReviewPlan {
+		if item.surface != "" && !seen[item.surface] {
+			seen[item.surface] = true
+			surfaces = append(surfaces, item.surface)
+		}
+	}
+	if len(surfaces) == 0 {
+		// Ground the scope in categories from changed paths, without
+		// claiming to know an author's motivation or the actual behavior.
+		areas := []string{}
+		for _, pair := range [][2]string{{"schema", "database schema"}, {"migration", "migrations"}, {"public_api", "public interfaces"}, {"ci", "CI configuration"}, {"dependencies", "dependencies"}, {"ui", "UI components"}} {
+			if b.BlastRadius.Tags[pair[0]] > 0 && len(areas) < 3 {
+				areas = append(areas, pair[1])
+			}
+		}
+		if len(areas) < 2 {
+			return ""
+		}
+		return "This touches " + strings.Join(areas[:len(areas)-1], ", ") + " and " + areas[len(areas)-1] + "."
+	}
+	s := "This changes how " + strings.Join(surfaces, " and ") + " are published."
+	if len(surfaces) == 2 {
+		s = "This PR changes how artifacts and review comments reach GitHub."
+	}
+	for _, group := range b.Groups {
+		for _, f := range group.Files {
+			if imports.IsStoryFile(f.Path) {
+				return s + " Storybook examples also changed."
+			}
+		}
+	}
+	return s
+}
+
+// Keep a single check for each intent. Link each affected file once, with
+// focused test evidence and package commands next to the relevant group.
 func reviewTargets(b Brief, analysis *review.Analysis) string {
 	var out strings.Builder
 	lead, _, _ := strings.Cut(CommentMarkdown(b, analysis), "<details>")
@@ -162,30 +241,103 @@ func reviewTargets(b Brief, analysis *review.Analysis) string {
 	if len(b.ReviewPlan) == 0 {
 		return out.String()
 	}
-	fmt.Fprintf(&out, "## Review targets · %d\n\n", len(b.ReviewPlan))
+	type groupKey struct{ reason, check string }
+	var keys []groupKey
+	groups := map[groupKey][]ReviewItem{}
+	for _, item := range b.ReviewPlan {
+		reason := commentReason(item)
+		if item.surface != "" {
+			reason = item.surface
+		} else if item.prOutput && reason == "Workflow change" {
+			reason = "PR comment permissions"
+		}
+		key := groupKey{reason, item.Check}
+		if len(groups[key]) == 0 {
+			keys = append(keys, key)
+		}
+		groups[key] = append(groups[key], item)
+	}
+	fmt.Fprintf(&out, "## Review map · %d %s in %d %s\n\n", len(b.ReviewPlan), plural(len(b.ReviewPlan), "file"), len(keys), plural(len(keys), "group"))
 	code := func(s string) string { return githubx.EscapeInlineCode(clean(s)) }
+	text := func(s string) string { return githubx.EscapeMarkdownInline(clean(s)) }
 	location := locationLabel(true, code)
-	for i, item := range b.ReviewPlan {
-		if out.Len() > 52000 {
-			fmt.Fprintf(&out, "%d more targets in `ci-kit pr-brief --json`.\n", len(b.ReviewPlan)-i)
-			break
+	shown := 0
+	for _, key := range keys {
+		items := groups[key]
+		fmt.Fprintf(&out, "### %s", text(key.reason))
+		if len(items) > 1 {
+			fmt.Fprintf(&out, " · %d files", len(items))
 		}
-		where := location(item.Path, item.Line, item.URL)
-		if item.Side == "base" {
-			where += " (base)"
+		out.WriteString("\n\n")
+		if key.check != "" && !strings.Contains(lead, text(key.check)) && !(len(items) > 1 && key.reason == "Behavior change") {
+			fmt.Fprintf(&out, "%s\n\n", text(key.check))
 		}
-		fmt.Fprintf(&out, "### %d. %s · %s\n\n%s\n\n", i+1, githubx.EscapeMarkdownInline(clean(commentReason(item))), where, githubx.EscapeMarkdownInline(clean(item.Check)))
-		for _, evidence := range targetEvidence(item, location, code) {
-			fmt.Fprintf(&out, "- %s\n", evidence)
+		var commands []string
+		seen := map[string]bool{}
+		byDir := key.reason == "Behavior change" && len(items) > 4
+		if byDir {
+			sort.SliceStable(items, func(i, j int) bool { return path.Dir(items[i].Path) < path.Dir(items[j].Path) })
 		}
-		if item.Command != "" {
-			cmd := item.Command
-			if item.example != nil {
-				cmd += " -run '^" + item.example.Name + "$'"
+		dir := ""
+		for _, item := range items {
+			if out.Len() > 52000 {
+				fmt.Fprintf(&out, "\n%d more files in `ci-kit pr-brief --json`.\n", len(b.ReviewPlan)-shown)
+				return out.String()
 			}
-			fmt.Fprintf(&out, "- In a trusted checkout run %s\n", code(cmd))
+			shown++
+			name := item.Path
+			if byDir {
+				if d := path.Dir(item.Path); dir != d {
+					dir = d
+					fmt.Fprintf(&out, "\n**%s**", code(dir))
+					if item.Command != "" {
+						fmt.Fprintf(&out, " · %s", code(item.Command))
+					}
+					out.WriteString("\n\n")
+				}
+				name = path.Base(name)
+			}
+			where := location(name, item.Line, item.URL)
+			if item.Side == "base" {
+				where += " (base)"
+			}
+			fmt.Fprintf(&out, "- %s", where)
+			cmd := item.Command
+			if ref := item.example; ref != nil {
+				kind := "related test"
+				if item.indirect {
+					kind = "test via caller"
+				}
+				fmt.Fprintf(&out, " · %s %s", kind, location(ref.Name, ref.Line, ref.URL))
+				if cmd != "" {
+					cmd += " -run '^" + ref.Name + "$'"
+				}
+			} else {
+				// A shared package import says little about one file.
+				if len(item.Callers) > 0 && item.Callers[0].Kind == "package" {
+					item.Callers = nil
+				}
+				for _, ev := range targetEvidence(item, location, code) {
+					fmt.Fprintf(&out, " · %s", ev)
+				}
+			}
+			if !byDir && cmd != "" && !seen[cmd] && !strings.Contains(lead, code(cmd)) {
+				commands = append(commands, code(cmd))
+				seen[cmd] = true
+			}
+			out.WriteByte('\n')
+		}
+		if len(commands) > 0 {
+			fmt.Fprintf(&out, "\nRun in a trusted checkout\n\n- %s\n", strings.Join(commands, "\n- "))
 		}
 		out.WriteByte('\n')
 	}
 	return out.String()
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return noun
+	}
+	return noun + "s"
 }

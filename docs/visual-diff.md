@@ -1,5 +1,7 @@
 # Visual diff
 
+In this repository, [Visual review choice](../.github/workflows/visual-choice.yml) runs on edits to the bot’s review comment. If both boxes are checked, the latest selection wins. An ambiguous double edit resets both. This reconciliation runs from the default branch and may take a few seconds. It only records an advisory choice for the current commit and comparison.
+
 Find the part of a screenshot that changed, see whether it moved intact and verify the result against the original images. The comparison runs locally with no model key.
 
 ## Compare two images
@@ -47,6 +49,14 @@ jq '.results[] | select(.status == "fail") | {id, focus_png, diff_png, largest: 
 `results` follows `selected` order. `omitted_targets` records matches beyond the cap. Each comparison reports canvas dimensions, optional `size_change`, `ignored_aa_pixels` and `region_count`. A changed target includes `focus_png` and up to five `regions` ranked by counted pixels. Eight-neighbor groups of occupied 8×8 tiles form regions. The bounds use actual changed pixels. Coordinates are zero-based from top left. A positive `shift.dx` means right, a positive `shift.dy` means down. The human report shows the three largest regions. Counts may also include changes outside those shown.
 
 Use `--markdown` for a standalone report or `--summary` to append it to `GITHUB_STEP_SUMMARY` alongside JSON or terminal output. `--comment` updates the sticky PR comment for completed comparisons, including PNG pairs and runs with no matching targets. Dry runs skip comments. See the [GitHub Action](../actions/visual-diff/README.md) for permissions and uploading screenshots.
+
+## Reviewing this repository’s PRs
+
+The [visual review workflow](../.github/workflows/visual-review.yml) compares Storybook and site captures. The comment shows matching close-ups. Open the gallery and select **Slide** to drag the divider across the full screenshots, or use Tab and the arrow keys. **Both**, **Before** and **After** also work when the viewer disables scripts.
+
+The caption describes the largest changed region using its position, measured movement or dominant colors. Color and corner descriptions are estimates from the original PNG pixels, before drawing outlines. A complex image can get just the dimensions and location. Captions require no model and never affect the verdict.
+
+If Chrome times out without other capture errors, the job repeats the affected batch once with a single worker. The first attempt’s JSON stays in the Actions artifact. A second timeout, missing captures or inconsistent results for previously captured views fail the job.
 
 ## Optional review
 

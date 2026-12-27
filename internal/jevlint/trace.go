@@ -67,6 +67,8 @@ func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]int, 
 		t := RuleTrace{RuleID: rule.ID, Kind: "decision", Files: files, Status: "pass", WarnThreshold: rule.WarnThreshold, FailThreshold: rule.FailThreshold}
 		if !eligible {
 			t.Status, t.Reason = "skipped", "out_of_scope"
+		} else if rule.RequireFullDiff && r.Truncated {
+			t.Status, t.Reason, t.Files = "skipped", "partial_diff", 0
 		} else if r.JevSkipped {
 			t.Status, t.Files, t.Reason = "skipped", 0, r.SkipReason
 		} else if f := byRule[rule.ID]; f != nil {
@@ -84,7 +86,10 @@ func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]int, 
 				} else {
 					f.Message = rule.Message
 					evidence = fmt.Sprintf("Score %.3f · %s", res.Score, evidence)
-					if len(res.Questions) > 1 {
+					if rule.Combine == "all" {
+						evidence = fmt.Sprintf("Lowest condition score %.3f · %s", res.Score, evidence)
+						fix = "Verify each condition against the changed code and tests."
+					} else if len(res.Questions) > 1 {
 						// Identify the largest term in the weighted average,
 						// so reviewers can verify its evidence first.
 						var largest QuestionScore

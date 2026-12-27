@@ -265,6 +265,24 @@ func (p previewPoint) link(repo string) string {
 	return prefix + name + suffix
 }
 
+// Keep the current release text authoritative. The documentation option
+// belongs only in an eligible developer PR preview, never in r.Notes.
+func (r Report) documentedAlternative() *docProposal {
+	if r.Scope.PR == 0 || r.Audience != "developers" || len(r.Changes) != 1 || len(r.Entries) != 1 || !r.Quality.Ready {
+		return nil
+	}
+	c := r.Changes[0]
+	if c.Excluded != "" || c.Truncated || (c.Source != "trailer" && c.Source != "title") ||
+		c.Breaking || c.Migration != "" || c.Flag != "" || c.Deprecated != "" {
+		return nil
+	}
+	return c.proposal
+}
+
+func (p docProposal) writeSuggestion(b *strings.Builder, repo string) {
+	fmt.Fprintf(b, "**Suggested release note** · %s\n\n`Release-Note:` %s\n\n", anchor(repo, p.location, true), githubx.EscapeMarkdownInline(p.text))
+}
+
 // A pasteable proposal must retain the entire author's note, fit the trailer
 // limit and avoid repeating a change the author has already named.
 func (r Report) suggestedTrailer() string {
@@ -321,8 +339,11 @@ func (r Report) CommentMarkdown() string {
 		}
 		fmt.Fprintf(&b, "> **%s** · %s\n\n", escape(f.Reason), fix)
 	}
+	proposal := r.documentedAlternative()
 	draft := r.suggestedTrailer()
-	if draft != "" {
+	if proposal != nil {
+		proposal.writeSuggestion(&b, r.Scope.Repo)
+	} else if draft != "" {
 		fmt.Fprintf(&b, "**Suggested edit to the PR description**\n\n`Release-Note:` %s\n\n", draft)
 	} else {
 		for _, e := range r.Entries {
@@ -352,8 +373,8 @@ func (r Report) CommentMarkdown() string {
 				"title":   "PR title", "evidence": "Code changes",
 				"model": "AI suggestion", "editor": "Manual edit", "memory": "Saved edit",
 			}[c.Source]
-			if draft != "" {
-				fmt.Fprintf(&b, "- **Author’s draft · %s** · %s\n", escape(r.Entries[0].Section), escape(c.Note))
+			if draft != "" || proposal != nil {
+				fmt.Fprintf(&b, "- **Current draft · %s** · %s\n", escape(r.Entries[0].Section), escape(c.Note))
 			}
 			fmt.Fprintf(&b, "- **Source** · %s\n", source)
 		}
@@ -361,11 +382,18 @@ func (r Report) CommentMarkdown() string {
 			fmt.Fprintf(&b, "- **Classification** · %s\n", escape(strings.Join(c.Labels, ", ")))
 		}
 		for _, e := range c.Evidence {
-			if c.showPreview() && e.Detail == "Changed file" {
+			if (c.showPreview() || proposal != nil) && e.Detail == "Changed file" {
+				continue
+			}
+			if proposal != nil && e.Detail == "Documentation updated" {
 				continue
 			}
 			fmt.Fprintf(&b, "- %s · %s\n", escape(e.Detail), anchor(r.Scope.Repo, e, true))
 		}
+	}
+	if proposal != nil {
+		b.WriteByte('\n')
+		r.previewChecks(&b)
 	}
 	b.WriteString("\n</details>\n")
 	return b.String()
@@ -389,8 +417,14 @@ func (r Report) Summary() string {
 			fmt.Fprintf(&b, "Add `Migration:` to the end of the %s and rerun on the new head. For a local preview, replace the placeholder and run\n\n```bash\n%s\n```\n\n", r.trailerSource(c), r.fixCommand(c))
 		}
 	}
+	heading := "Preview for " + r.Audience
+	proposal := r.documentedAlternative()
+	if proposal != nil {
+		proposal.writeSuggestion(&b, r.Scope.Repo)
+		heading = "Current draft for " + r.Audience
+	}
 	if r.Notes != "" {
-		b.WriteString("### Preview for " + r.Audience + "\n\n" + strings.ReplaceAll("\n"+strings.TrimPrefix(r.Notes, draftWarning(r)), "\n## ", "\n#### ") + "\n")
+		b.WriteString("### " + heading + "\n" + strings.ReplaceAll("\n"+strings.TrimPrefix(r.Notes, draftWarning(r)), "\n## ", "\n#### ") + "\n")
 	} else {
 		b.WriteString("No changes selected for this audience. Check the range and exclusions.\n\n")
 	}
@@ -412,7 +446,9 @@ func (r Report) Summary() string {
 				why = "omitted · " + c.Excluded
 			}
 			fmt.Fprintf(&b, "- %s · %s · %s", r.ref(c, true), why, githubx.EscapeMarkdownInline(c.Title))
-			if len(c.Evidence) > 0 {
+			if proposal != nil {
+				fmt.Fprintf(&b, " · %s", anchor(r.Scope.Repo, proposal.location, true))
+			} else if len(c.Evidence) > 0 {
 				fmt.Fprintf(&b, " · %s", anchor(r.Scope.Repo, c.Evidence[0], true))
 			}
 			b.WriteString("\n")

@@ -24,6 +24,7 @@ type Scope struct {
 }
 type Change struct {
 	preview         []previewPoint
+	proposal        *docProposal
 	delta           string
 	originalEdit    string
 	migrationEdited bool

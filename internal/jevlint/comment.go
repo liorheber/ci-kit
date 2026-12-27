@@ -60,7 +60,17 @@ func commentMarkdown(r Report, inline int) string {
 		b.WriteString("No decision rules match the changed paths.\n\n")
 	}
 	if r.Truncated {
-		b.WriteString("The model saw a partial diff. Review the remaining changes manually.\n\n")
+		n := 0
+		for _, t := range r.Trace {
+			if t.Reason == "partial_diff" {
+				n++
+			}
+		}
+		if n > 0 {
+			fmt.Fprintf(&b, "Partial diff · skipped %s requiring the full diff.\n\n", count(n, "rule"))
+		} else {
+			b.WriteString("The model saw a partial diff. Review the remaining changes manually.\n\n")
+		}
 	}
 
 	if len(r.Findings) == 0 && local+decisions > 0 && !r.Truncated && (!r.JevSkipped || r.DecisionRules == 0) {

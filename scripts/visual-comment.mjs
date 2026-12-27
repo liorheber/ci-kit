@@ -24,6 +24,7 @@ export function collect(head) {
       const row = { label, name, status, pixels, files: [] };
       rows.push(row);
       if (status === "pass" && !pixels) continue;
+      if (pixels) row.description = describeChange(result);
       const kinds = status === "new" ? ["head"] : ["base", "head"];
       for (const kind of kinds) {
         const original = result[`${kind}_png`];
@@ -44,6 +45,48 @@ export function collect(head) {
     }
   }
   return { rows, images };
+}
+
+// Translate only measured numbers and allow-listed positions into prose.
+// Never insert a supplied caption into Markdown or HTML.
+export function describeChange(result) {
+  const region = result.regions?.[0];
+  if (!region) return "";
+  const { width, height, position, shift } = region;
+  const bounded = n => Number.isSafeInteger(n) && Math.abs(n) <= 10000;
+  if (!bounded(width) || !bounded(height) || width < 1 || height < 1) return "";
+  const place = typeof position === "string" && /^(center|(top|middle|bottom) (left|center|right))$/.test(position)
+    ? " (" + position + ")" : "";
+  const target = `The ${width}×${height} area${place}`;
+  if (shift && bounded(shift.dx) && bounded(shift.dy) && (shift.dx || shift.dy)) {
+    const dx = shift.dx && `${Math.abs(shift.dx)} px ${shift.dx < 0 ? "left" : "right"}`;
+    const dy = shift.dy && `${Math.abs(shift.dy)} px ${shift.dy < 0 ? "up" : "down"}`;
+    return `${target} contains a shift of ${[dx, dy].filter(Boolean).join(" and ")}.`;
+  }
+  const { from, to, whiteDetails, insetCorners } = result.appearance ?? {};
+  if (![from, to].every(n => Number.isInteger(n) && n >= 0 && n <= 0xffffff) || from === to) {
+    return `${target} is the largest changed region.`;
+  }
+  const color = rgb => {
+    if (rgb === 0xffffff) return "white";
+    if (rgb === 0) return "black";
+    const r = rgb >> 16, g = rgb >> 8 & 255, b = rgb & 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const tint = min > 180 ? "pale " : max < 200 && min < 90 ? "dark " : "";
+    if (max - min < 15) return tint + "gray";
+    // Broad hue names only. Show the hex values for closely related colors.
+    const span = max - min;
+    let sector;
+    if (max === r) sector = (g - b) / span;
+    else if (max === g) sector = 2 + (b - r) / span;
+    else sector = 4 + (r - g) / span;
+    const hue = Math.round((sector + 6) * 2) % 12;
+    return tint + ["red", "orange", "yellow", "lime", "green", "green", "cyan", "blue", "blue", "purple", "magenta", "pink"][hue];
+  };
+  const details = [whiteDetails === true && "white details", insetCorners === true && "more rounded corners"].filter(Boolean);
+  const sameName = color(from) === color(to);
+  const name = rgb => sameName ? "#" + rgb.toString(16).padStart(6, "0") : color(rgb);
+  return `${target} changed from ${name(from)} to ${name(to)}${details.length ? ", with " + details.join(" and ") : ""}.`;
 }
 
 function title(row) {
@@ -76,6 +119,7 @@ export function comment({ head, run, rows, root, previous = "", digest }) {
   if (changed.length) {
     for (const row of changed) {
       lines.push("", `**${row.label === "Storybook" ? "Storybook · " : ""}${title(row)}** · ${row.pixels.toLocaleString("en-US")} changed pixel${row.pixels === 1 ? "" : "s"}`);
+      if (row.description) lines.push("", row.description);
       pair(row, row.details);
       lines.push("", "<details><summary>Full screenshots with changes outlined</summary>");
       pair(row, row.files);
@@ -98,8 +142,11 @@ export function comment({ head, run, rows, root, previous = "", digest }) {
   const prompt = fresh.length === 1 ? `Expand **${title(fresh[0])}**. Pick one`
     : fresh.length ? "Review all new views, then check one box" : "Check one box";
   lines.push("", `${prompt} for ${revision}.`, "", stamp, "");
-  for (const choice of ["Approve visuals", "Request visual changes"]) {
-    const checked = previous.includes(stamp) && previous.includes(`- [x] ${choice}`);
+  const choices = ["Approve visuals", "Request visual changes"];
+  const priorLines = new Set(previous.split(/\r?\n/));
+  const selected = choices.filter(choice => priorLines.has(`- [x] ${choice}`) || priorLines.has(`- [X] ${choice}`));
+  for (const choice of choices) {
+    const checked = priorLines.has(stamp) && selected.length === 1 && selected[0] === choice;
     lines.push(`- [${checked ? "x" : " "}] ${choice}`);
   }
   return lines.join("\n");
@@ -126,20 +173,42 @@ h1,h2,p,figure{margin:0} h1{font-size:24px} h2{font-size:18px;margin-bottom:12px
 section,details{border-top:1px solid var(--line);padding:20px 0;margin-top:16px}
 img{max-width:100%;display:block;margin:auto}figcaption{font-size:13px;font-weight:600;text-align:center;margin-bottom:8px}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.focus{max-width:640px;margin:0 auto 20px}.focus img{border:1px solid var(--line);border-radius:6px;box-sizing:border-box}
+.focus{max-width:640px;margin:14px auto 20px}.focus img{border:1px solid var(--line);border-radius:6px;box-sizing:border-box}
 .full{margin-top:12px}.full img{width:100%}label,summary{cursor:pointer;font-weight:600}label{margin-right:12px}
-.before:checked~.full figure:last-child,.after:checked~.full figure:first-child{display:none}
+.before:checked~.full figure:nth-child(2),.after:checked~.full figure:first-child{display:none}
 .before:checked~.full,.after:checked~.full{display:block}
+.slide,.slide+label,.divider,.split-labels{display:none}
+.interactive .slide,.interactive .slide+label{display:inline-block}
+.slide:checked~.split-labels{display:flex;justify-content:space-between;margin-top:12px;font-weight:600}
+.slide:checked~.full{display:grid;grid-template-columns:1fr;--split:50%;position:relative;isolation:isolate}
+.slide:checked~.full figcaption{display:none}
+.slide:checked~.full figure{grid-area:1/1}
+.slide:checked~.full figure:nth-child(2){clip-path:inset(0 0 0 var(--split))}
+.slide:checked~.full .divider{display:block;position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+.slide:checked~.full:focus-within{outline:3px solid #3984ff;outline-offset:2px}
+.slide:checked~.full::before,.slide:checked~.full::after{content:"";position:absolute;left:var(--split);background:#1259c3;pointer-events:none;z-index:1}
+.slide:checked~.full::before{inset-block:0;width:2px;box-shadow:0 0 0 1px white}
+.slide:checked~.full::after{content:"↔";left:clamp(18px,var(--split),calc(100% - 18px));color:white;top:50%;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;text-align:center;width:32px;line-height:32px;font-size:21px}
 @media(max-width:580px){.full{grid-template-columns:1fr}label{margin-right:6px;font-size:13px}}
 </style>
 <h1>Visual review · ${head.slice(0, 7)}</h1>
 <p>${changed.length} changed · ${fresh.length} new · ${unchanged.length} unchanged</p>
 ${changed.map((row, i) => `<section><h2>${title(row)} · ${row.pixels.toLocaleString("en-US")} changed pixels</h2>
+${row.description ? `<p>${row.description}</p>` : ""}
 <div class="pair focus">${pair(row, row.details)}</div>
-${["Both","Before","After"].map(side => `<input type="radio" class="${side.toLowerCase()}" id="${side}${i}" name="view${i}" ${side === "Both" ? "checked" : ""}><label for="${side}${i}">${side}</label>`).join("")}
-<div class="pair full">${pair(row, row.files)}</div></section>`).join("")}
+${["Both","Before","After","Slide"].map(side => `<input type="radio" class="${side.toLowerCase()}" id="${side}${i}" name="view${i}" ${side === "Both" ? "checked" : ""}><label for="${side}${i}">${side}</label>`).join("")}
+<div class="split-labels"><span>Before</span><span>After</span></div>
+<div class="pair full">${pair(row, row.files)}<input class="divider" type="range" value="50" aria-label="${title(row)} · percentage of before image visible"></div></section>`).join("")}
 ${fresh.map(row => `<section><h2>New · ${title(row)}</h2>${image(row.files[0], title(row))}</section>`).join("")}
 ${unchanged.length ? `<details><summary>Unchanged views (${unchanged.length})</summary><ul>${unchanged.map(row => `<li>${title(row)}</li>`).join("")}</ul></details>` : ""}
+<script>
+for (const slider of document.querySelectorAll(".divider")) {
+  const update = () => slider.parentElement.style.setProperty("--split", slider.value + "%");
+  slider.addEventListener("input", update);
+  update();
+}
+document.documentElement.classList.add("interactive");
+</script>
 </html>`;
 }
 

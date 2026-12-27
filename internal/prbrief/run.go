@@ -163,7 +163,7 @@ func modelEvidence(b Brief) any {
 		if item.method != "" {
 			facts["http_method_argument"] = item.method
 		}
-		if item.example != nil {
+		if item.example != nil && !item.indirect {
 			facts["changed_test_file_calls_function"] = true
 		}
 		if item.NearbyTest != nil {

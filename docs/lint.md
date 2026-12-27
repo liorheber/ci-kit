@@ -95,6 +95,18 @@ The pattern controls which questions run. Eligible questions still receive the b
 
 ## Choose a decision provider
 
+Use `combine: all` when **every** condition must hold. The lowest question score after inversion sets the verdict. A behavior change alone cannot trigger a missing-test warning. Omit weights in this mode. Set `require_full_diff: true` for rules that depend on absence of evidence. When the diff exceeds the model budget, ci-kit skips these questions before sending anything, marks them `partial_diff` in the trace and still runs local checks and other eligible rules.
+
+```yaml
+decision_rules:
+  - id: missing-tests
+    combine: all
+    require_full_diff: true
+    questions:
+      - question: Does this change checkout behavior?
+      - question: Is a regression test for this checkout change missing?
+```
+
 Use decisions for questions that require judgment. A single rule can use `type: boolean` and `instructions` in place of `questions`. For a weighted rule, each question contributes its score multiplied by its weight. An inverted question contributes `1 - score` before weighting. Divide the sum by the total weight. A score at or above 0.85 fails by default. Scores from 0.65 up to the failure threshold warn. Validate thresholds on your own changes when switching models.
 
 | `--provider` | Key environment variable | Supported decisions |

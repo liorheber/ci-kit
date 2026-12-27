@@ -22,7 +22,9 @@ ci-kit release --pr 184 --repo OWNER/REPO
 
 On a trusted PR, `release --pr 184 --comment` updates the preview. When the diff adds a Go CLI flag or changes a GitHub Action input fallback, follow the linked declaration to verify the effect. Detection covers direct declarations on a local Go flag set and simple changes from an input to a GitHub event fallback. The comment shows up to three such changes.
 
-For an eligible developer note, ci-kit can suggest a complete `Release-Note:` line with opt-in flags and fallback behavior. Compare it with the original under **Release details**. To accept, replace the trailer in the PR description. If the combined note exceeds 200 characters, ci-kit shows separate checks and preserves the draft. Suggestions leave the description, release gate and published copy untouched.
+For developer previews, the comment and report can suggest a `Release-Note:` from a newly added paragraph in a README or Markdown guide under `docs/`. The paragraph must fit on one plain-text line of up to 200 characters, share at least three distinct terms with the author’s note or title, and add new detail. Follow the source link to verify the wording and audience. Breaking changes, rollout flags, migration guidance, manual edits and blocked previews keep their existing copy.
+
+Expand **Release details** to compare the current draft and inspect linked interface changes. Without a matching paragraph, ci-kit can suggest an addition about opt-in flags and fallback behavior if it fits the same length limit. To accept a suggestion, replace the trailer in the PR description. Suggestions leave the description, release gate and published copy untouched.
 
 ## Fix a blocked release
 

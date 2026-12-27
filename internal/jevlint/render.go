@@ -119,6 +119,8 @@ func render(r Report, md bool) string {
 		if r.DeterministicRules == 0 {
 			fmt.Fprintf(&b, "Run %s to create a policy or supply %s.\n", code("ci-kit init"), code("--config"))
 		}
+	case "partial_diff":
+		fmt.Fprintln(&b, "Decision rules require a complete diff. No model request was sent.")
 	case "out_of_scope":
 		fmt.Fprintln(&b, "No decision rules match the changed paths.")
 	case "missing_api_key":
