@@ -1,9 +1,11 @@
 """Invented reports only. Never run Docker, ci-kit or an enrolled project."""
 import base64
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -27,6 +29,132 @@ def report(argv, data=None, timeout=120):
 
 
 class TestShadow(unittest.TestCase):
+    def test_explore_cli_pins_layout_and_replays_only_the_verified_call(self):
+        head = "sha256:" + "d" * 64
+        prefix = ["prove", "--sandbox", IMAGE, "--base", ROW["base"], "--head", ROW["head"],
+                  "--head-sandbox", head]
+        layout = ["--go-import", "example.org/private", "--resolve-js"]
+        seen = []
+
+        def execute(argv, data=None, timeout=120):
+            seen.append(argv)
+            code, result = report(prefix, data)
+            result["changes"][0]["replay"] += " " + " ".join(layout)
+            if data is None:
+                result["exploration"] = shadow.decode('{"attempts":5,"compared":2,"changes":1}')
+                result["sources"] = shadow.decode('{"generated":4}')
+                result["compared"] = 4
+            else:
+                self.assertEqual(json.loads(data), dict(path="demo.py", function="fee", args=["private"]))
+            return code, result
+
+        with tempfile.TemporaryDirectory() as tmp:
+            index = Path(tmp) / "index"
+            index.write_text(json.dumps(ROW))
+            args = ["shadow.py", str(index), "--ci-kit", sys.executable, "--repo", tmp, "--sandbox", IMAGE,
+                    "--head-sandbox", head, *layout, "--explore"]
+            with patch("sys.argv", args), patch("shadow.clean_checkout"), patch("shadow.runner", return_value=execute), \
+                    patch("sys.stdout", new_callable=io.StringIO) as output:
+                shadow.main()
+                result = json.loads(output.getvalue())
+        self.assertEqual(seen, [prefix + layout + ["--explore"], prefix + layout])
+        self.assertEqual(result["policy"], "explore")
+        self.assertEqual(result["prs_with_exploration"], 1)
+        self.assertEqual(result["exploration_attempts"], 5)
+        self.assertEqual(result["exploration_compared"], 2)
+        self.assertEqual(result["exploration_changes"], 1)
+        self.assertEqual(result["compared"], 4)
+        self.assertEqual(result["changes"], 1)
+        self.assertEqual(result["verified_replays"], 1)
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_disjoint_policies_including_abstentions(self):
+        def execute(argv, data=None, timeout=120, *, proposals=None):
+            initial = data is None
+            self.assertEqual("--explore" in argv, initial and explore)
+            self.assertEqual(proposals, (archive or None) if initial else None)
+            code, result = report([flag for flag in argv if flag != "--explore"], data)
+            if initial:
+                result["sources"] = {"generated": 1}
+                if proposals:
+                    result.update(proposals_loaded=1, sources={"proposed": 1})
+                    result["changes"][0]["input"]["source"] = "proposed"
+                if explore:
+                    result["exploration"] = dict(attempts=0, compared=0, changes=0)
+            return code, result
+
+        for explore, archive, policy in [(False, None, "default"), (False, b"", "proposals"),
+                                         (True, None, "explore"), (True, b"", "proposals+explore"),
+                                         (True, b"private", "proposals+explore")]:
+            read = None if archive is None else lambda _: archive
+            result = shadow.summarize([ROW], IMAGE, execute, read_proposals=read, explore=explore)
+            self.assertEqual(result["policy"], policy)
+            self.assertEqual(result["verified_replays"], 1)
+            self.assertEqual(result["verified_proposed_replays"], int(bool(archive)))
+            self.assertEqual(result["prs_with_exploration"], 0)
+            self.assertEqual(result["exploration_changes"], 0)
+
+    def test_explore_report_validation(self):
+        def execute(argv, data=None, timeout=120):
+            _, result = report(argv)
+            result.update(status="unchanged", changes=[], sources={"generated": 1})
+            if stats is not None:
+                result["exploration"] = stats
+            return 0, result
+
+        valid = dict(attempts=2, compared=1, changes=0)
+        for stats in (None, {}, dict(valid, attempts=129), dict(valid, attempts=True),
+                      dict(valid, compared="1"), dict(valid, changes=-1), dict(valid, changes=1),
+                      dict(valid, compared=2), dict(valid, attempts=0)):
+            result = shadow.summarize([ROW], IMAGE, execute, explore=True)
+            self.assertEqual(result["failure"], 1, stats)
+            self.assertEqual(result["unresolved_controls"], 1)
+            self.assertEqual(result["exploration_attempts"], 0)
+            self.assertEqual(result["compared"], 0)
+        stats = valid
+        self.assertEqual(shadow.summarize([ROW], IMAGE, execute)["failure"], 1)
+
+        def early(argv):
+            _, result = report(argv)
+            return 0, dict(result, status="no_targets", changes=[], compared=0)
+        result = shadow.summarize([ROW], IMAGE, early, explore=True)
+        self.assertEqual(result["no_targets"], 1)
+        self.assertEqual(result["exploration_attempts"], 0)
+        self.assertEqual(result["policy"], "explore")
+
+    def test_exploration_totals_with_proposals_and_abstentions(self):
+        second = dict(ROW, head="e" * 40)
+
+        def execute(argv, *, proposals=None):
+            self.assertIn("--explore", argv)
+            _, result = report(argv)
+            result.update(changes=[], status="unchanged", compared=4)
+            if proposals:
+                result.update(proposals_loaded=1, sources={"proposed": 1, "generated": 3},
+                              exploration=dict(attempts=5, compared=3, changes=0))
+            else:
+                result.update(sources={"generated": 4}, exploration=dict(attempts=3, compared=1, changes=0))
+            return 0, result
+
+        result = shadow.summarize([ROW, second], IMAGE, execute, explore=True,
+                                  read_proposals=lambda row: b"private" if row == ROW else b"")
+        self.assertEqual(result["unchanged"], 2)
+        self.assertEqual(result["compared"], 8)
+        self.assertEqual(result["proposed_compared"], 1)
+        self.assertEqual(result["prs_with_exploration"], 2)
+        self.assertEqual(result["exploration_attempts"], 8)
+        self.assertEqual(result["exploration_compared"], 4)
+
+    def test_reject_exploration_during_replay(self):
+        def execute(argv, data=None, timeout=120):
+            code, result = report(argv, data)
+            if data:
+                result["exploration"] = dict(attempts=0, compared=0, changes=0)
+            return code, result
+        result = shadow.summarize([ROW], IMAGE, execute)
+        self.assertEqual(result["verified_replays"], 0)
+        self.assertEqual(result["failed_replays"], 1)
+
     def test_selection_time_includes_abstentions(self):
         row = dict(ROW, selection_ms=117000, proposal_count=0)
         with tempfile.TemporaryDirectory() as tmp:

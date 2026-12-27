@@ -49,6 +49,15 @@ def decode(data):
     return json.loads(data, parse_int=Number, parse_float=Number)
 
 
+def count(value):
+    # decode preserves wire numbers as Number. Reject booleans, strings and
+    # negative or fractional counters before updating any cohort totals.
+    if type(value) is Number and value.isdigit():
+        value = int(value)
+    require(type(value) is int and value >= 0)
+    return value
+
+
 def evidence(value):
     # Preserve both JSON types and insertion order. A numeric string must
     # never equal a number and a boolean must never equal an integer.
@@ -152,9 +161,7 @@ def runner(binary, repo, home):
                                 stderr=subprocess.DEVNULL, timeout=timeout,
                                 env=child_env(home))
         report = decode(result.stdout)
-        compared = report["compared"]
-        require(type(compared) is Number and compared.isdigit())
-        report["compared"] = int(compared)
+        report["compared"] = count(report["compared"])
         return result.returncode, report
     return run
 
@@ -163,6 +170,7 @@ def validate(result, row, sandbox, head_sandbox):
     code, report = result
     require(report["command"] == "prove" and report["base"] == row["base"] and report["head"] == row["head"])
     require(report["base_image"] == sandbox and report["head_image"] == (head_sandbox or sandbox))
+    require("ai" not in report and "ai" not in report.get("sources", {}))
     status = report["status"]
     changes = report["changes"]
     require(isinstance(changes, list) and type(report["compared"]) is int and report["compared"] >= len(changes))
@@ -172,7 +180,27 @@ def validate(result, row, sandbox, head_sandbox):
         require((status, code) in {("unchanged", 0), ("no_targets", 0), ("partial", 2),
                                     ("inconclusive", 2), ("timeout", 2)})
         require(status != "unchanged" or report["compared"] > 0)
+        require(status != "no_targets" or report["compared"] == 0)
     return report
+
+
+def exploration_counts(report, explore, proposed):
+    # prove returns early when there are no targets. Every other explored
+    # report includes counters, even when there were no usable seeds.
+    if not explore or report["status"] == "no_targets":
+        require("exploration" not in report)
+        return 0, 0, 0
+    stats = report["exploration"]
+    attempts = count(stats["attempts"])
+    compared = count(stats["compared"])
+    changes = count(stats["changes"])
+    generated = count(report.get("sources", {}).get("generated", 0))
+    require(changes <= compared <= attempts <= 128)
+    require(compared <= generated <= report["compared"] - proposed)
+    generated_changes = sum(item["input"].get("source") == "generated" for item in report["changes"])
+    require(0 <= generated_changes - changes <= generated - compared)
+    require(len(report["changes"]) - changes <= report["compared"] - compared)
+    return attempts, compared, changes
 
 
 ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError)
@@ -204,7 +232,8 @@ def skip_categories(report):
     return categories
 
 
-def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_import=None, resolve_js=False):
+def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *,
+              go_import=None, resolve_js=False, explore=False):
     # Layout flags follow the token in a replay. Only accept values supplied
     # by the operator and require both invocations to use the same settings.
     layout = []
@@ -214,12 +243,20 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
         layout.extend(["--go-import", go_import])
     if resolve_js:
         layout.append("--resolve-js")
+    # The policy describes the entire cohort, including empty archives and
+    # runs that finish before exploration. Search flags never enter replay.
+    policy = "proposals" if read_proposals is not None else "default"
+    if explore:
+        policy = "proposals+explore" if read_proposals is not None else "explore"
+    initial_flags = layout + (["--explore"] if explore else [])
     require(head_sandbox is None or re.fullmatch("sha256:[0-9a-f]{64}", head_sandbox))
     require(re.fullmatch("sha256:[0-9a-f]{64}", sandbox))
     counts = Counter(dict.fromkeys(("changed", "unchanged", "partial", "inconclusive", "no_targets",
                                     "timeout", "failure", "changes", "verified_replays", "failed_replays",
                                     "replay_timeouts", "controls", "noisy_controls", "unresolved_controls",
-                                    "prs_with_proposals", "proposals_loaded", "proposed_compared", "verified_proposed_replays"), 0))
+                                    "prs_with_proposals", "proposals_loaded", "proposed_compared", "verified_proposed_replays",
+                                    "prs_with_exploration", "exploration_attempts", "exploration_compared",
+                                    "exploration_changes", "compared"), 0))
     durations, charged, inclusive = [], [], []
     timed = "selection_ms" in rows[0]
     require(not timed or read_proposals is not None)
@@ -237,18 +274,20 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
         started = time.monotonic()
         changes = []
         try:
-            initial = run(argv + layout, proposals=proposals) if proposals else run(argv + layout)
+            initial_argv = argv + initial_flags
+            initial = run(initial_argv, proposals=proposals) if proposals else run(initial_argv)
             report = validate(initial, row, sandbox, head_sandbox)
-            proposed = report.get("sources", {}).get("proposed", 0)
-            if type(proposed) is Number and proposed.isdigit():
-                proposed = int(proposed)
-            require(type(proposed) is int and 0 <= proposed <= report["compared"])
-            loaded = report.get("proposals_loaded", 0)
-            if type(loaded) is Number and loaded.isdigit():
-                loaded = int(loaded)
-            require(type(loaded) is int and loaded == expected and proposed <= loaded)
+            proposed = count(report.get("sources", {}).get("proposed", 0))
+            loaded = count(report.get("proposals_loaded", 0))
+            require(loaded == expected and proposed <= min(loaded, report["compared"]))
             require(sum(1 for item in report["changes"] if item["input"].get("source") == "proposed") <= proposed)
+            attempts, compared, found = exploration_counts(report, explore, proposed)
             skips.update(skip_categories(report))
+            counts["compared"] += report["compared"]
+            counts["prs_with_exploration"] += int(attempts > 0)
+            counts["exploration_attempts"] += attempts
+            counts["exploration_compared"] += compared
+            counts["exploration_changes"] += found
             counts["proposals_loaded"] += loaded
             counts["proposed_compared"] += proposed
             status, changes = report["status"], report["changes"]
@@ -278,11 +317,13 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
                     counts["replay_timeouts"] += 1
                     continue
                 replay = validate(run(argv + layout, data, left), row, sandbox, head_sandbox)
+                require("exploration" not in replay and "proposals_loaded" not in replay)
                 if replay["status"] == "timeout":
                     counts["replay_timeouts"] += 1
                     continue
                 require(replay["status"] == "changed" and replay["compared"] == 1)
                 other, = replay["changes"]
+                require(other["input"].get("source") == "recorded")
                 require(checked_case(other, argv, layout) == data)
                 require(all(evidence(change[key]) == evidence(other[key]) for key in ("before", "after")))
                 counts["verified_replays"] += 1
@@ -296,7 +337,7 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
     charged.sort()
     inclusive.sort()
     at_risk = counts["noisy_controls"] + counts["unresolved_controls"]
-    return dict(counts, prs=len(rows), p50_ms=durations[len(rows) // 2],
+    return dict(counts, policy=policy, prs=len(rows), p50_ms=durations[len(rows) // 2],
                 p95_ms=durations[(95 * len(rows) - 1) // 100],
                 charged_p50_ms=charged[len(rows) // 2],
                 charged_p95_ms=charged[(95 * len(rows) - 1) // 100],
@@ -317,6 +358,7 @@ def main():
     parser.add_argument("--head-sandbox")
     parser.add_argument("--go-import", help="reviewed GOPATH prefix for a legacy Go repository")
     parser.add_argument("--resolve-js", action="store_true", help="resolve extensionless local JS imports")
+    parser.add_argument("--explore", action="store_true", help="explore additional calls during initial comparisons")
     parser.add_argument("--proposals-dir", type=Path, help="absolute directory of archived per-pair proposals")
     args = parser.parse_args()
     require(args.ci_kit.is_absolute() and args.repo.is_absolute())
@@ -327,7 +369,7 @@ def main():
     with tempfile.TemporaryDirectory(dir="/tmp") as home, archive(args.proposals_dir, repo, rows) as read:
         clean_checkout(repo, home)
         result = summarize(rows, args.sandbox, runner(binary, repo, home), args.head_sandbox, read,
-                           go_import=args.go_import, resolve_js=args.resolve_js)
+                           go_import=args.go_import, resolve_js=args.resolve_js, explore=args.explore)
         clean_checkout(repo, home)
         print(json.dumps(result))
 

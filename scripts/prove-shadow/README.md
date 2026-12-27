@@ -45,6 +45,15 @@ layout or `--resolve-js` for extensionless local JavaScript imports.
 These settings apply to the whole cohort. Each replay must specify the
 same layout. Keep the flags fixed when comparing two runs.
 
+Add `--explore` to try more calls offline during the initial comparison.
+JavaScript, TypeScript, Go and Java recombine scalar arguments from successful
+calls. Python also uses coverage of edited lines to guide the search. The
+same time budget applies. Replays still run one fixed call without exploration.
+
+Each aggregate records its `policy` as `default`, `explore`, `proposals` or
+`proposals+explore`, even when an archive contains only abstentions. Keep
+one receipt per policy and compare runs on the same cohort separately.
+
 The runner constructs its own offline arguments, clears inherited credentials
 from the child environment and always requests Docker isolation. It never
 evaluates a report command. For each change it checks the replay token
@@ -92,6 +101,11 @@ call can overlap a proposal, and a reproducible difference can be intentional.
 
 ## Interpret the counts
 
+- `prs_with_exploration` counts PRs with at least one extra attempt.
+  `exploration_attempts`, `exploration_compared` and `exploration_changes`
+  sum the extra attempts, comparisons and reported changes. The latter
+  two are included in `compared` and `changes`. Prove labels both ordinary
+  and exploration probes as generated, so replay totals cover both.
 - Initial PR statuses are mutually exclusive. `failure` includes invalid
   reports and setup errors. `partial`, `inconclusive`, `no_targets` and
   `timeout` are separate from `unchanged`. A timeout can include changes.
