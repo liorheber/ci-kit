@@ -18,7 +18,7 @@ export function collect(head) {
     }
     for (const result of report.results) {
       const { id, status, diff_pixels: pixels } = result;
-      if (typeof id !== "string" || !["pass", "new", "fail"].includes(status) || !Number.isSafeInteger(pixels) || pixels < 0 ||
+      if (typeof id !== "string" || (status === "new" && pixels !== 0) || !["pass", "new", "fail"].includes(status) || !Number.isSafeInteger(pixels) || pixels < 0 ||
           !/^(?:url:\/screenshot-)?[a-z0-9.-]{1,120}$/.test(id)) throw Error("Invalid visual result");
       const name = id.replace(/^url:\/screenshot-/, "").replace(/\.html$/, "");
       const row = { label, name, status, pixels, files: [] };
@@ -29,63 +29,75 @@ export function collect(head) {
         const original = result[`${kind}_png`];
         const expected = `visual-review/${label}/${id.replace(":/", "__")}.${kind}.png`;
         if (original !== expected) throw Error("Unexpected screenshot path");
-        const png = pixels ? expected.replace(/\.png$/, ".marked.png") : expected;
-        const stat = lstatSync(png);
-        if (!stat.isFile() || stat.size > 5000000) {
-          throw Error("Unexpected screenshot path or size");
+        for (const suffix of pixels ? [".marked", ".detail"] : [""]) {
+          const png = expected.replace(/\.png$/, suffix + ".png");
+          const stat = lstatSync(png);
+          if (!stat.isFile() || stat.size > 5000000) throw Error("Unexpected screenshot path or size");
+          const data = readFileSync(png);
+          if (data.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw Error("Invalid PNG");
+          const file = `${label}-${name}.${kind}${suffix}.png`;
+          images.set(file, data);
+          if (suffix === ".detail") (row.details ??= []).push(file);
+          else row.files.push(file);
         }
-        const data = readFileSync(png);
-        if (data.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw Error("Invalid PNG");
-        const file = `${label}-${name}.${kind}.png`;
-        images.set(file, data);
-        row.files.push(file);
       }
     }
   }
   return { rows, images };
 }
 
+function title(row) {
+  const names = new Map([
+    ["ci-doctor", "CI Doctor"], ["pr-brief", "PR Brief"], ["setup-form", "Setup"], ["visual-diff", "Visual Diff"],
+  ]);
+  const key = row.name.replace(/^tools--/, "");
+  const name = names.get(key) ?? key.replaceAll("-", " ").replace(/\b[a-z]/g, c => c.toUpperCase());
+  return row.label === "Storybook" ? name : name + (row.label === "Site-390" ? " · Mobile" : " · Desktop");
+}
+
 export function comment({ head, run, rows, root, previous = "", digest }) {
-  const changed = rows.filter(row => row.files.length);
-  const lines = [marker, `## Visual review · ${head.slice(0, 7)}`, ""];
-  if (!changed.length) {
-    lines.push(`**No visual changes** across ${rows.length} captures.`);
-  } else {
-    const fresh = changed.filter(row => row.status === "new").length;
-    const stamp = `<!-- reviewed:${head}:${digest} -->`;
-    lines.push(`**${changed.length - fresh} changed · ${fresh} new · ${rows.length - changed.length} unchanged**`, "",
-      "Choose one for this revision.", "", stamp);
-    for (const choice of ["Approve visuals", "Request visual changes"]) {
-      const checked = previous.includes(stamp) && previous.includes(`- [x] ${choice}`);
-      lines.push(`- [${checked ? "x" : " "}] ${choice}`);
-    }
-    const title = row => {
-      const labels = { "ci-doctor": "CI Doctor", "pr-brief": "PR Brief", "setup-form": "Setup", "visual-diff": "Visual Diff" };
-      const key = row.name.replace(/^tools--/, "");
-      const name = labels[key] ?? key[0].toUpperCase() + key.slice(1);
-      return row.label === "Storybook" ? name : name + (row.label === "Site-390" ? " · Mobile" : " · Desktop");
-    };
-    const picture = (file, alt) => `[![${alt}](${root}/${file})](${root}/${file})`;
-    if (changed.length > fresh) {
-      lines.push("", "Pink outlines mark the largest changed regions on both images. Select an image for full size.");
-      for (const row of changed.filter(row => row.status !== "new")) {
-        const name = title(row);
-        lines.push("", `### ${name} · ${row.pixels.toLocaleString("en-US")} changed pixels`, "",
-          "| Before | After |", "| --- | --- |",
-          `| ${picture(row.files[0], name + " before")} | ${picture(row.files[1], name + " after")} |`);
-      }
-    }
-    if (fresh) {
-      const added = changed.filter(row => row.status === "new");
-      lines.push("", "### New views", "", "These are the first captures. Select an image for full size.");
-      for (let i = 0; i < added.length; i += 2) {
-        const pair = added.slice(i, i + 2);
-        lines.push("", "| " + pair.map(title).join(" | ") + " |", "|" + " --- |".repeat(pair.length),
-          "| " + pair.map(row => picture(row.files[0], title(row))).join(" | ") + " |");
-      }
+  const changed = rows.filter(row => row.pixels > 0);
+  const fresh = rows.filter(row => row.status === "new");
+  const same = rows.length - changed.length - fresh.length;
+  const revision = `[${head.slice(0, 7)}](${run})`;
+  if (same === rows.length) {
+    return `${marker}\n✅ **No visual changes** · ${same} captures · ${revision}`;
+  }
+
+  const lines = [marker, `## Visual review · ${revision}`, "",
+    `**${changed.length} changed · ${fresh.length} new · ${same} unchanged**`];
+  const picture = (file, alt, link = file) => `[![${alt}](${root}/${file})](${root}/${link})`;
+  function pair(row, files) {
+    const name = title(row);
+    lines.push("", "| Before | After |", "| --- | --- |",
+      `| ${picture(files[0], name + " before", row.files[0])} | ${picture(files[1], name + " after", row.files[1])} |`);
+  }
+
+  if (changed.length) {
+    lines.push("", "Pink outlines mark changed areas. Each close-up shows the largest region. Select either image to open the full screenshot.");
+    for (const row of changed) {
+      lines.push("", `### ${title(row)} · ${row.pixels.toLocaleString("en-US")} changed pixels`);
+      pair(row, row.details);
+      lines.push("", "<details><summary>Full screenshots</summary>");
+      pair(row, row.files);
+      lines.push("", "</details>");
     }
   }
-  lines.push("", `[Workflow run](${run})`);
+  if (fresh.length) {
+    lines.push("", `<details><summary>New views (${fresh.length}) · First captures</summary>`, "",
+      "These views have no previous screenshot to compare.");
+    for (const row of fresh) {
+      lines.push("", `#### ${title(row)}`, "", picture(row.files[0], title(row)));
+    }
+    lines.push("", "</details>");
+  }
+
+  const stamp = `<!-- reviewed:${head}:${digest} -->`;
+  lines.push("", "Choose one for this revision.", "", stamp);
+  for (const choice of ["Approve visuals", "Request visual changes"]) {
+    const checked = previous.includes(stamp) && previous.includes(`- [x] ${choice}`);
+    lines.push(`- [${checked ? "x" : " "}] ${choice}`);
+  }
   return lines.join("\n");
 }
 

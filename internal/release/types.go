@@ -73,6 +73,7 @@ type Quality struct {
 	Blockers     []Finding `json:"blockers"`
 }
 type Report struct {
+	Comment  string    `json:"comment,omitempty"`
 	Command  string    `json:"command"`
 	OK       bool      `json:"ok"`
 	Scope    Scope     `json:"scope"`

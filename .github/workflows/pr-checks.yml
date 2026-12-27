@@ -28,7 +28,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: ./ci-kit release --summary --pr "$PR_NUMBER"
+        run: ./ci-kit release --summary --comment="$TRUSTED" --pr "$PR_NUMBER"
       - name: PR brief
         env:
           GITHUB_TOKEN: ${{ env.TRUSTED == 'true' && github.token || '' }}
@@ -41,10 +41,11 @@ jobs:
           ./ci-kit pr-brief "${args[@]}" --comment="$TRUSTED" --base "$BASE_SHA" --head "$HEAD_SHA"
       - name: Lint
         env:
+          GITHUB_TOKEN: ${{ env.TRUSTED == 'true' && github.token || '' }}
           TYPESAFE_API_KEY: ${{ env.TRUSTED == 'true' && secrets.TYPESAFE_API_KEY || '' }}
           JEV_API_KEY: ${{ env.TRUSTED == 'true' && secrets.JEV_API_KEY || '' }}
           AI_GATEWAY_API_KEY: ${{ env.TRUSTED == 'true' && secrets.AI_GATEWAY_API_KEY || '' }}
         run: |
           args=(--offline)
           if [[ "$TRUSTED" == true ]]; then args=(--provider auto); fi
-          ./ci-kit lint --explain --annotate "${args[@]}" --base "$BASE_SHA" --head "$HEAD_SHA"
+          ./ci-kit lint --comment="$TRUSTED" --explain --annotate "${args[@]}" --base "$BASE_SHA" --head "$HEAD_SHA"

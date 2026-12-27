@@ -22,6 +22,7 @@ func newRelease(global globalFlags) commandSpec {
 	jsonOut := fs.Bool("json", global.jsonOut, "print the full structured report")
 	markdown := fs.Bool("markdown", false, "print only the release notes as Markdown")
 	report := fs.Bool("report", false, "print the review summary with evidence as Markdown")
+	comment := fs.Bool("comment", false, "update the release preview comment for the matching GitHub PR event")
 	summary := fs.Bool("summary", false, "append the review to GITHUB_STEP_SUMMARY")
 	fs.StringVar(&opt.Cwd, "cwd", global.cwd, "Git working directory")
 	fs.StringVar(&opt.Repo, "repo", "", "GitHub OWNER/REPO for PR lookup, links and writes")
@@ -62,6 +63,12 @@ func newRelease(global globalFlags) commandSpec {
 		if *summary && os.Getenv("GITHUB_STEP_SUMMARY") == "" {
 			return fail(stderr, *jsonOut, command, errors.New("--summary requires GITHUB_STEP_SUMMARY"))
 		}
+		if *comment {
+			event := githubx.ReadPullRequest()
+			if event == nil || opt.PR <= 0 || event.Number != opt.PR || (opt.Repo != "" && !strings.EqualFold(opt.Repo, event.Owner+"/"+event.Repo)) {
+				return fail(stderr, *jsonOut, command, errors.New("--comment requires --pr matching the GitHub pull request event and repository"))
+			}
+		}
 		r, err := release.Run(opt)
 		if err != nil {
 			return fail(stderr, *jsonOut, command, err)
@@ -74,6 +81,14 @@ func newRelease(global globalFlags) commandSpec {
 			_, e = io.WriteString(f, r.Summary())
 			if e = errors.Join(e, f.Close()); e != nil {
 				return fail(stderr, *jsonOut, command, e)
+			}
+		}
+		if *comment {
+			r.Comment = githubx.MaybeComment("release", githubx.WrapSticky("release", r.Summary()), opt.Token)
+			if r.Comment == "posted" || r.Comment == "updated" {
+				r.Actions = append(r.Actions, "comment")
+			} else if !*jsonOut {
+				fmt.Fprintln(stderr, "Release preview comment unavailable")
 			}
 		}
 		githubx.WriteOutput("ready", strconv.FormatBool(r.Quality.Ready))

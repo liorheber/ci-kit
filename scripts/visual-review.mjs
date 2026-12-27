@@ -1,6 +1,6 @@
 // Run from the repository root after building both sites. Only the disposable
 // build directories get capture pages. Never publish them with the website.
-import { markChanges } from "./visual-markup.mjs";
+import { detailCrop, markChanges } from "./visual-markup.mjs";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -55,6 +55,8 @@ function compare(label, build, width, height, expected, flags) {
       if (result.diff_pixels > 0) {
         markChanges(image, result.regions);
         writeFileSync(file.replace(/\.png$/, ".marked.png"), PNG.sync.write(image));
+        const detail = detailCrop(image, result.regions[0]);
+        writeFileSync(file.replace(/\.png$/, ".detail.png"), PNG.sync.write(detail));
       }
     }
     console.log(label, result.id, result.status, result.diff_pixels, "changed pixels");

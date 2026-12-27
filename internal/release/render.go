@@ -111,7 +111,7 @@ func (r Report) headline() string {
 		title += " " + r.Tag
 	}
 	if r.Scope.PR > 0 {
-		title = fmt.Sprintf("PR #%d", r.Scope.PR)
+		title = fmt.Sprintf("Release preview · PR #%d", r.Scope.PR)
 	}
 	return title + " · " + status
 }

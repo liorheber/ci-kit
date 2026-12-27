@@ -85,6 +85,7 @@ func All() map[string]CommandSchema {
 				{"notes", "string", "release copy in Markdown. Inspect quality.ready before using"},
 				{"analysis", "object", "optional model status and results by SHA, including proposed notes, scores and rejections"},
 				{"memory", "object", "optional retained history and audience-specific corrections"},
+				{"comment", "string", "optional PR preview comment status"},
 				{"actions", "string[]", "completed GitHub operations"}, {"draft_url", "string", "optional GitHub draft URL"},
 			},
 		},

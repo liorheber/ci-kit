@@ -194,7 +194,7 @@ func render(r Report, md bool) string {
 	}
 	if len(r.Trace) > 0 {
 		if md {
-			b.WriteString("\n### Rule coverage\n\n")
+			b.WriteString("\n<details><summary>Rule coverage</summary>\n\n")
 		} else {
 			b.WriteString("\nRule coverage\n")
 		}
@@ -234,6 +234,9 @@ func render(r Report, md bool) string {
 					fmt.Fprintf(&b, "  - %s (p %.3f%s, weight %.3f, value %.3f)\n", text(q.Question), q.Probability, invert, q.Weight, q.Value)
 				}
 			}
+		}
+		if md {
+			b.WriteString("\n</details>\n")
 		}
 	}
 	if len(r.Findings) > 0 && r.DeterministicRules > 0 && r.JevSkipped && (r.Config == ".ci-kit.yml" || r.Config == ".ci-kit.yaml") {

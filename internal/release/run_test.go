@@ -141,3 +141,15 @@ func TestBreakingMarkersAndVerification(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPRSummaryNamesReleasePreview(t *testing.T) {
+	r := Report{Scope: Scope{PR: 7, Head: "123456789abcdef"}, Audience: "developers"}
+	if !strings.HasPrefix(r.Summary(), "## Release preview · PR #7 · No release notes") {
+		t.Fatal(r.Summary())
+	}
+	r.Entries = []Entry{{Section: "Added", Text: "Show the review."}}
+	r.Notes = r.markdown()
+	if !strings.HasPrefix(r.Summary(), "## Release preview · PR #7 · Ready for review") || !strings.Contains(r.Summary(), "Show the review.") {
+		t.Fatal(r.Summary())
+	}
+}

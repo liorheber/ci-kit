@@ -43,6 +43,7 @@ Each override selects one active commit by a unique prefix of at least seven cha
 | Default | Review blockers and proposed copy in a terminal |
 | `--report` | Read a GitHub Markdown review including sources, exclusions and a preview |
 | `--markdown` | Get release copy alone. Blocked copy carries a draft warning |
+| `--comment` | Update a single release preview on a trusted GitHub PR. Requires a matching `--pr`, PR event and `pull-requests: write`. Read `comment` in JSON to verify posting. |
 | `--summary` | Append the review to `GITHUB_STEP_SUMMARY` in addition to the chosen output |
 | `--json` | Inspect the complete decision, including changes omitted from the notes |
 
