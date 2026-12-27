@@ -567,6 +567,7 @@ func supported(o Outcome) bool { return o.Kind == "return" || o.Kind == "throw" 
 
 type comparison struct {
 	recoveryPairs int
+	writePairs    int
 	responding    *aiPlan
 	goExamples    map[*Coverage][]candidate
 	frontiers     map[*Coverage]*frontier

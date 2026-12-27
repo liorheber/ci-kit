@@ -36,6 +36,9 @@ func (run *comparison) recoverBatch(t Target, reason string) ([]Input, [2][]Outc
 	// A write can mask even a matching result. Recheck independent inputs
 	// individually, including chosen calls. Keep explicit sequences intact.
 	if reason == batchWrite {
+		// A successful writer can require one process per input. Leave
+		// crash recovery available to unrelated functions and languages.
+		budget = min(96, 192-run.writePairs)
 		queue = nil
 		for i := 0; i < min(n, budget); i++ {
 			queue = append(queue, span{i, i + 1, reason})
@@ -58,7 +61,11 @@ func (run *comparison) recoverBatch(t Target, reason string) ([]Input, [2][]Outc
 			continue
 		}
 		budget--
-		run.recoveryPairs++
+		if reason == batchWrite {
+			run.writePairs++
+		} else {
+			run.recoveryPairs++
+		}
 		results, why, exited := pairAttempt(ctx, run.roots, t, t.Inputs[b.start:b.end])
 		if why == "" {
 			for i := range results {

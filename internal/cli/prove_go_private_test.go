@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -71,5 +72,29 @@ func (r *Request) Total() int {return *r.Count + *r.Meta.Flags.Count + 1}
 	replay := proveResult(t, dir, exitcode.Findings, strings.Fields(change.Replay)[2:]...)
 	if replay.Compared != 1 || len(replay.Changes) != 1 || replay.Changes[0].Replay != change.Replay {
 		t.Fatal("nested values did not replay")
+	}
+}
+
+func TestProveGoWriterChecksLateCalls(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip(err)
+	}
+	const src = `package store
+import "os"
+func Reserve(n int) bool {
+ if _,err:=os.Stat("busy");err==nil {return false}
+ if err:=os.WriteFile("busy",[]byte("reserved"),0600);err!=nil{panic(err)}
+ return n <= 19
+}
+`
+	dir := proveRepo(t, "store/booking.go", src, strings.Replace(src, "<= 19", "< 19", 1))
+	var calls strings.Builder
+	for i := 0; i < 20; i++ {
+		fmt.Fprintf(&calls, "{\"path\":\"store/booking.go\",\"function\":\"Reserve\",\"args\":[%d]}\n", i)
+	}
+	write(t, dir, "calls.jsonl", calls.String())
+	r := proveResult(t, dir, exitcode.Findings, "--base", "HEAD^", "--trust", "--chosen", "calls.jsonl", "--recorded-only")
+	if r.Compared != 20 || len(r.Changes) != 1 || len(r.Skipped) > 0 || r.Changes[0].Input.Args[0] != float64(19) {
+		t.Fatalf("expected the last independent call to differ: %+v", r)
 	}
 }

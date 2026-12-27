@@ -2,6 +2,23 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R68 combined check
+
+The offline build at `4a2bb14` repeated the 14 previously studied bugs with independent checks and pinned replays. The same 94 attempted controls yielded 61 unchanged, 21 partial and 12 inconclusive. Six exclusions bring the unresolved total to 39. No differences appeared on the 82 controls that reached comparison. Direct coverage remained 436 of 507 targets over 17,502 calls. Three callers reached nine additional Go methods on both commits across two controls. Neither control earned a pass from method entry.
+
+Guest time on attempted controls was 2.14 seconds median, 11.28 seconds p95 and 38.76 seconds maximum. Charging each unresolved case 120 seconds gave an upper median of 3.58 seconds and p95 of 120 seconds.
+
+On the [ten merged PRs](#r61-timing-on-merged-pull-requests), 321 of 716 targets ran. There were 1,977 differences in 17,720 calls. All 89 first changes per PR, file and function replayed exactly. We also verified 47 more inputs whose outcomes differed from R63. Median time was 17.16 seconds and maximum time 37.37 seconds before replay. This run shared the host with the control VMs and other tests. An earlier input outside the retry budget still showed a difference when replayed individually. This prompted separate limits for isolating file writes and recovering crashed workers.
+
+| R68 artifact | SHA-256 |
+| --- | --- |
+| Linux arm64 binary | `955e5b16a3b0b01aac897f97a3a19a7727b569a238df6436935bd887f9e28890` |
+| Python receipt | `9a5b7a1c9cbe64040e9622401c129223edb54f9dadcfb086f6433ef88d2a8a6c` |
+| JavaScript receipt | `4debff29f90f275edabec7f6db75853235ae92d0a1dcf6183373b0c7a722097f` |
+| Go receipt | `2c6bbbcdf7f7151ae190179db1153dc88b4f4dc109ec39260a30cfeca1ffb116` |
+| Control aggregate | `3dd2d20140fd7d9c8d1860121fb3b94b269bc1668b90e9b0614794c5432a22e3` |
+| Caller evidence | `1aa1a5e58a93860a8993bca865cb48f992ea6d496862672b8d4add745b32de86` |
+
 ## R66 and R67 development checks
 
 The R66 offline binary reproduced all 14 previously studied bugs. Independent checks and fresh replays passed for six Python, five JavaScript and three Go bugs. It made 324, 431 and 572 comparisons respectively.
