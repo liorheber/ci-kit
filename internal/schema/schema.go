@@ -82,7 +82,7 @@ func All() map[string]CommandSchema {
 				{"exercised", "integer", "targets with at least one usable comparison"},
 				{"coverage", "object[]", "per-target path, function, unique inputs, compared pairs and confirmed changes"},
 				{"changes[].input", "object", "args, source and optional kwargs, prior_args or ordered setup calls (function, args, optional kwargs)"},
-				{"compared", "integer", "usable input pairs"}, {"sources", "object", "comparisons by input source"},
+				{"compared", "integer", "usable input pairs"}, {"sources", "object", "comparisons by source (recorded, chosen, test, generated, replay)"},
 				{"changes", "object[]", "path, function, input, before, after, replay, mentioned and optional evidence"},
 				{"changes[].mentioned", "boolean|null", "possible literal match in PR text, null when unavailable"},
 				{"skipped", "object[]", "path, function, count and reason for untested or unconfirmed calls and files"},

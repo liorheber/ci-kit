@@ -29,6 +29,29 @@ func readLocal(cwd, path string) ([]byte, error) {
 }
 
 func loadCases(o Options) ([]Case, error) {
+	if o.Chosen == "" {
+		return readCases(o, "recorded")
+	}
+	if o.Replay != "" {
+		return nil, errors.New("choose either --replay or --chosen")
+	}
+	var cases []Case
+	if o.Inputs != "" {
+		var err error
+		cases, err = readCases(o, "recorded")
+		if err != nil {
+			return nil, err
+		}
+	}
+	o.Inputs = o.Chosen
+	selected, err := readCases(o, "chosen")
+	if err != nil {
+		return nil, fmt.Errorf("chosen calls: %w", err)
+	}
+	return append(cases, selected...), nil
+}
+
+func readCases(o Options, source string) ([]Case, error) {
 	var cases []Case
 	var b []byte
 	var err error
@@ -46,7 +69,7 @@ func loadCases(o Options) ([]Case, error) {
 			return nil, err
 		}
 	} else if o.RecordedOnly && o.Record == "" {
-		return nil, errors.New("--recorded-only requires --inputs or --record")
+		return nil, errors.New("--recorded-only requires --inputs, --chosen or --record")
 	} else {
 		return nil, nil
 	}
@@ -62,7 +85,7 @@ func loadCases(o Options) ([]Case, error) {
 		if err != nil {
 			return nil, fmt.Errorf("case %d: invalid JSON object: %w", len(cases)+1, err)
 		}
-		c.Source = "recorded"
+		c.Source = source
 		if o.Replay != "" {
 			c.Source = "replay"
 		}

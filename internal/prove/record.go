@@ -27,8 +27,14 @@ func nodeSource(p string) bool {
 }
 
 func validateRecording(o Options) error {
-	if o.Sequence && (o.Replay != "" || (o.Record == "") == (o.Inputs == "") || strings.HasPrefix(o.Record, "pytest:") || strings.HasPrefix(o.Record, "go:")) {
-		return errors.New("--sequence requires one --inputs file or --record script")
+	supplied := 0
+	for _, file := range []string{o.Record, o.Inputs, o.Chosen} {
+		if file != "" {
+			supplied++
+		}
+	}
+	if o.Sequence && (o.Replay != "" || supplied != 1 || strings.HasPrefix(o.Record, "pytest:") || strings.HasPrefix(o.Record, "go:")) {
+		return errors.New("--sequence requires one --inputs file, --chosen file or --record script")
 	}
 	if o.Record == "" {
 		return nil

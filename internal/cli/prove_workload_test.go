@@ -325,3 +325,22 @@ func TestProvePropertyChain(t *testing.T) {
 		t.Fatal(replay)
 	}
 }
+
+func TestProveChosenAndRecorded(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip(err)
+	}
+	dir := proveRepo(t, "mod.py", "def cost(n): return n*2\n", "def cost(n): return n*3\n")
+	const first = `{"path":"mod.py","function":"cost","args":[0]}`
+	const second = `{"path":"mod.py","function":"cost","args":[2]}`
+	write(t, dir, "old", first)
+	write(t, dir, "choices", first+"\n"+second)
+	r := proveResult(t, dir, 1, "--base", "HEAD^", "--trust", "--inputs", "old", "--chosen", "choices", "--recorded-only")
+	if r.Sources["recorded"] != 1 || r.Sources["chosen"] != 1 || r.Compared != 2 || len(r.Changes) != 1 || r.Changes[0].Input.Source != "chosen" {
+		t.Fatal(r)
+	}
+	replay := proveResult(t, dir, 1, strings.Fields(r.Changes[0].Replay)[2:]...)
+	if replay.Compared != 1 || replay.Sources["replay"] != 1 {
+		t.Fatal(replay)
+	}
+}

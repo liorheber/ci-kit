@@ -13,7 +13,7 @@ import (
 
 type Options struct {
 	Sequence                                                  bool
-	Record                                                    string
+	Record, Chosen                                            string
 	Sandbox                                                   string
 	Cwd, Base, Head, Inputs, Replay, Description, SaveInputs  string
 	Trust, DryRun, RecordedOnly, IncludeRejected, NodeModules bool

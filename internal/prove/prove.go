@@ -48,7 +48,7 @@ func Run(o Options) (Report, error) {
 	}
 	if o.Sequence {
 		o.RecordedOnly = true
-		if o.Inputs != "" {
+		if o.Inputs != "" || o.Chosen != "" {
 			cases, err = sequenceCases(cases)
 			if err != nil {
 				return r, err
@@ -173,7 +173,7 @@ func Run(o Options) (Report, error) {
 		if !o.RecordedOnly && o.Replay == "" && ext != ".ts" && ext != ".mts" && ext != ".cts" {
 			var extra []Input
 			for _, in := range t.Inputs {
-				if in.Source != "recorded" && in.Source != "test" {
+				if in.Source != "recorded" && in.Source != "chosen" && in.Source != "test" {
 					continue
 				}
 				if len(in.PriorArgs)+len(in.Setup) > 0 {

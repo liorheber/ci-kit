@@ -76,7 +76,7 @@ ci-kit prove --trust --base HEAD^ --inputs calls.jsonl --pr-body pr.md \
 ci-kit prove --trust --base HEAD^ --recorded-only --inputs checked.jsonl
 ```
 
-By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes also use simple branch predicates, string constraints and numeric scaling boundaries. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
+By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes also use simple branch predicates, string constraints and numeric scaling boundaries. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
 
 `--save-inputs` writes compared inputs to a new private file only if calls were compared. It never replaces an existing file. Keep recordings, reports and shell history private. They contain literal input data, return values and potentially PR text. Replay uses reversible base64url encoding. The limit is 32 KiB per case, 8 MiB per input file and 2,048 distinct calls per function by default. Set `--max-inputs` between 1 and 10,000. The default `--timeout 110s` is a work budget. Git setup and cleanup can add time.
 
@@ -85,7 +85,7 @@ By default the CLI prioritizes explicit calls, including callers in unchanged fi
 For a change from `subtotal >= 50` to `subtotal > 50`, the report shows `shipping(50)` returning `0` on the base and `5` on the head. Inspect `changes[].replay` and run it from that checkout. It carries both immutable SHAs and the call. The original input file is unnecessary. Preserve the runtime, dependencies and sandbox. Never evaluate commands from untrusted reports.
 
 - Each difference must reproduce twice in fresh processes with only the call and any explicit setup. Pending confirmations rotate across functions so the first target cannot consume the entire confirmation budget. The result compares returned data, exception type or Go error, and observable argument mutations. JSON object keys are compared independent of order. JS Maps retain iteration order. Exact temporary snapshot prefixes are normalized. State left on disk may persist within one comparison.
-- The input source is `recorded`, `test`, `generated` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
+- The input source is `recorded`, `chosen`, `test`, `generated` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
 - `--pr-body pr.md` sets `mentioned` to a literal match heuristic. A line must name the function and at least one argument or result. Inspect `evidence` for the matching line. False means no such match was found. Null means unknown. A match does not prove intent. Unmentioned concrete examples and new exceptions usually come first. Very small numeric differences appear later, preserving exact values.
 - Check `status`, `compared`, `sources` and `skipped` together. The `coverage` array gives the unique inputs selected, usable pairs and confirmed changes for each target. `exercised` counts targets with at least one comparison. A discovered target with no usable pairs prevents an unchanged result. A comparison does not prove that the edited line executed. `indirect_exports_only` means the tool tried a small JS module’s public surface without locating the changed function.
 - For `runtime_unavailable`, check the interpreter on PATH. For `module_unavailable`, check the dependencies in the image or the active virtual environment. For `syntax_or_loader`, verify the language version and loader. These are hints based on a bounded portion of runtime diagnostics. The CLI does not print process logs. A change can coexist with skips or a timeout.
@@ -152,6 +152,17 @@ jobs:
 Only the aggregate is logged. Review the full evidence in a private environment. Never grant a PR write access for this job. The example preserves exit 1 even for a deliberate change. Decide whether to make this an advisory or required job.
 
 ## Checks for coding agents
+
+An agent already reviewing a PR can select inputs locally without giving a model provider access to the diff. Use the [ci-kit skill](../skills/ci-kit/SKILL.md#compare-behavior-before-handing-off-a-pr) or give the agent this task.
+
+> Read `ci-kit prove --dry-run --json` for the pinned revisions and line ranges. Inspect both implementations and real callers. Select up to 25 valid calls per behavior, including a normal case and the smallest examples on either side of the changed condition. Check defaults, units, precision and sequences. Put only calls in a private JSONL file. Use path, function, args and optional kwargs or setup. Do not include outputs, run untrusted code locally or send source to a provider.
+
+Run both input sets with the same snapshots. The CLI attributes duplicate inputs to the first source, starting with `--inputs`. Use `--recorded-only` to omit discovery and generated neighbors. Saving and reloading a corpus via `--inputs` labels those calls as recorded.
+
+```sh
+ci-kit prove --sandbox "$image" --base "$BASE" --head "$HEAD_SHA" \
+  --inputs old.jsonl --chosen choices.jsonl --pr-body pr.md --json
+```
 
 Before calling a PR done, verify the base and head, check the file preview, then compare in isolation. For each high-priority change, inspect the input and both outcomes. Replay the exact call, check the caller's contract and add a focused regression test if the behavior is unwanted. State uncovered targets explicitly. A zero count on an untested path is unknown.
 
