@@ -357,6 +357,7 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 					extra = seeds.serveInputs(d.fn, extra)
 					inputs = append(inputs, extra[:min(96-len(inputs), len(extra))]...)
 				}
+				inputs = seeds.channelInputs(d.fn, inputs)
 				targets = append(targets, Target{Path: targetPath, Name: name, Inputs: inputs})
 				if depth > 0 {
 					indirect++

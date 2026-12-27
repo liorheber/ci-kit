@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 func goName(fn *ast.FuncDecl) string {
@@ -94,7 +95,39 @@ func goRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 	if err != nil {
 		return nil, err
 	}
-	request, err := json.Marshal(map[string]any{"name": t.Name, "inputs": inputs})
+	// Preserve setup and prior calls in the same process as their target.
+	// Only independent calls may be separated across probe boundaries.
+	for _, in := range inputs {
+		if in.Step != "" || in.Source == "setup" {
+			return goProbeBatch(ctx, dir, binary, t.Name, inputs)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	// A partial drain may leave a live producer behind. Give each such
+	// invocation a fresh process and batch all adjacent ordinary calls.
+	var outcomes []Outcome
+	for len(inputs) > 0 {
+		n := 0
+		for _, in := range inputs {
+			if _, drain := in.Kwargs["$drain"]; drain {
+				break
+			}
+			n++
+		}
+		n = max(n, 1)
+		batch, err := goProbeBatch(ctx, dir, binary, t.Name, inputs[:n])
+		if err != nil {
+			return nil, err
+		}
+		outcomes = append(outcomes, batch...)
+		inputs = inputs[n:]
+	}
+	return outcomes, nil
+}
+
+func goProbeBatch(ctx context.Context, dir, binary, name string, inputs []Input) ([]Outcome, error) {
+	request, err := json.Marshal(map[string]any{"name": name, "inputs": inputs})
 	if err != nil {
 		return nil, err
 	}
@@ -148,8 +181,7 @@ func buildGoProbe(ctx context.Context, root, dir string, pkg *goPackage) (string
 	if len(pkg.httpNames) > 0 {
 		webImports, webProbe = goProbeHTTPImports, goProbeHTTP
 	}
-	recorderImports, recorders := pkg.recorders.probe()
-	_, err = fmt.Fprintf(probe, goProbeSource, pkg.name, webImports+recorderImports, functions.String(), webProbe+pkg.streamProbe()+recorders)
+	_, err = fmt.Fprintf(probe, goProbeSource, pkg.name, webImports, functions.String(), webProbe+pkg.streamProbe()+pkg.recorders.probe())
 	closeErr := probe.Close()
 	if err != nil {
 		return "", err

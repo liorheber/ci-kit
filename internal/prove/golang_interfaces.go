@@ -133,10 +133,9 @@ func (p *goPackage) interfaceRecorders(imports map[string]map[string]string, glo
 
 // All identifiers come from the package's declarations. Field types are
 // spelled with the probe's own imports, never snippets from a replay.
-func (r goRecorders) probe() (string, string) {
+func (r goRecorders) probe() string {
 	var out strings.Builder
 	var names []string
-	imports := ""
 	for name := range r {
 		names = append(names, name)
 	}
@@ -161,8 +160,6 @@ func init() {
 					arg = "ciKitRequestState(" + arg + ")"
 				case "interface{}":
 					arg = "ciKitReflected{ciReflect.ValueOf(" + arg + ")}"
-				case "ciTime.Duration":
-					imports = "\tciTime \"time\"\n"
 				}
 				args = append(args, arg)
 			}
@@ -174,5 +171,5 @@ func init() {
 			out.WriteString("}\n")
 		}
 	}
-	return imports, out.String()
+	return out.String()
 }

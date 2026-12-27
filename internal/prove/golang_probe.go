@@ -21,6 +21,7 @@ import (
 	ciStrings "strings"
 	ciSync "sync"
 	ciTesting "testing"
+	ciTime "time"
 	ciUTF8 "unicode/utf8"
 	ciUnicode "unicode"
 )
@@ -31,7 +32,7 @@ var ciKitFunctions = map[string]interface{}{
 var ciKitWebArg func(ciReflect.Type, []byte) (ciReflect.Value, func() interface{})
 var ciKitServeRequest func(ciReflect.Type, string) func(ciReflect.Value) interface{}
 %s
-` + goProbeCallbacks + goProbeStreams + `
+` + goProbeCallbacks + goProbeStreams + goProbeChannels + `
 func TestCIKitProbe(t *ciTesting.T) {
 	var request struct {
 		Name   string
@@ -381,6 +382,14 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 	}()
 	ft := fn.Type()
+	_, drain := kwargs["$drain"]
+	if drain {
+		if !typed || string(kwargs["$drain"]) != "true" || ft.NumOut() != 1 ||
+			ft.Out(0).Kind() != ciReflect.Chan || ft.Out(0).ChanDir() == ciReflect.SendDir {
+			return ciKitUnsupported("go_stream_unsupported")
+		}
+		delete(kwargs, "$drain")
+	}
 	var serve func(ciReflect.Value) interface{}
 	if data, ok := kwargs["$serve"]; ok {
 		var target string
@@ -609,6 +618,16 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		args = append([]ciReflect.Value{arg}, args...)
 	}
 	out := ciKitCall(fn, args)
+	if drain {
+		running = false
+		stage = "go_stream_unsupported"
+		state, reason := ciKitDrain(out[0])
+		if reason != "" {
+			return ciKitUnsupported(reason)
+		}
+		out[0] = ciReflect.ValueOf(state)
+		running = true
+	}
 	if serve != nil {
 		if (out[0].Kind() == ciReflect.Interface || out[0].Kind() == ciReflect.Func || out[0].Kind() == ciReflect.Ptr) && out[0].IsNil() {
 			stage = "go_result"
