@@ -18,11 +18,14 @@ var pythonRecorder string
 //go:embed record.cjs
 var recorderSource string
 
-var nodeRecorder = recorderSource + "\n" + jsPipe
+//go:embed record_esm.cjs
+var esmRecorder string
+
+var nodeRecorder = esmRecorder + "\n" + recorderSource + "\n" + jsPipe
 
 func nodeSource(p string) bool {
 	switch filepath.Ext(p) {
-	case ".js", ".cjs", ".ts", ".cts":
+	case ".js", ".cjs", ".mjs", ".ts", ".cts", ".mts":
 		return true
 	}
 	return false
@@ -44,7 +47,7 @@ func validateRecording(o Options) error {
 	name, tests := strings.CutPrefix(o.Record, "pytest:")
 	name, goTests := strings.CutPrefix(name, "go:")
 	if tests && goTests || o.Replay != "" || !filepath.IsLocal(name) || filepath.ToSlash(filepath.Clean(name)) != name || strings.HasPrefix(name, "-") || strings.ContainsAny(name, "\\:\x00\r\n") || (!tests && !goTests && filepath.Ext(name) != ".py" && !nodeSource(name)) {
-		return errors.New("--record expects a base-relative Python or CommonJS script, pytest:path or go:directory, without --replay")
+		return errors.New("--record expects a base-relative Python or Node script, pytest:path or go:directory, without --replay")
 	}
 	return nil
 }
@@ -81,7 +84,7 @@ func (r *Report) record(ctx context.Context, o Options, root string) ([]Case, er
 	}
 	if o.Sandbox != "" {
 		var dispose func()
-		ctx, dispose, err = sandboxRoots(ctx, []string{root}, o.Sandbox, o.Timeout)
+		ctx, dispose, err = startSandboxes(ctx, []string{root}, []string{o.Sandbox}, o.Timeout)
 		if err != nil {
 			return nil, err
 		}
@@ -90,7 +93,7 @@ func (r *Report) record(ctx context.Context, o Options, root string) ([]Case, er
 	req, _ := json.Marshal(map[string]any{"path": path, "pytest": pytest, "sequence": o.Sequence, "files": files, "limit": min(o.MaxInputs, 1024)})
 	var b []byte
 	if node {
-		b, err = runProcess(ctx, root, req, "node", "--input-type=commonjs", "--eval", nodeRecorder)
+		b, err = runProcess(ctx, root, req, "node", "--eval", nodeRecorder)
 	} else {
 		b, err = runProcess(ctx, root, req, "python3", "-I", "-B", "-c", pythonRecorder)
 	}
@@ -147,7 +150,7 @@ func sequenceCases(calls []Case) ([]Case, error) {
 	var prior []SetupCall
 	out := make([]Case, 0, len(calls))
 	for _, c := range calls {
-		if c.Path != calls[0].Path || c.Typed || len(c.Prepare)+len(c.Then)+len(c.Setup)+len(c.PriorArgs) > 0 {
+		if c.Path != calls[0].Path || c.Typed || c.Observe != nil || len(c.Prepare)+len(c.Then)+len(c.Setup)+len(c.PriorArgs) > 0 {
 			return nil, errors.New("--sequence expects plain calls from a single file")
 		}
 		c.Setup = prior

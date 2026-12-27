@@ -44,3 +44,27 @@ cat "$work/result"
 jq -e '.prs == 2 and .changed == 1 and .unchanged == 1 and .changes > 0
     and .verified_replays == .changes and .controls == 1
     and .noisy_controls == 0 and .unresolved_controls == 0' "$work/result"
+
+# Two locally pinned images simulate a dependency returning a different
+# version. No build context, installer or fetch is involved.
+container=$(docker create --pull=never --network=none "$image" python3)
+cleanup_images() {
+    docker rm -v "$container" >/dev/null
+    if [[ -n "${other:-}" ]]; then docker image rm "$other" >/dev/null; fi
+    rm -rf "$work"
+}
+trap cleanup_images EXIT
+other=$(docker commit --change 'ENV EXAMPLE_VERSION=second' "$container")
+cat >"$repo/delivery.py" <<'PY'
+import os
+def version():
+    return os.environ.get("EXAMPLE_VERSION", "first")
+PY
+base=$(commit_example "Use the shipped dependency")
+sed -i 's/    return os.environ/    # Update the runtime\n    return os.environ/' "$repo/delivery.py"
+head=$(commit_example "Update the dependency")
+printf '{"base":"%s","head":"%s","control":false}\n' "$base" "$head" >"$work/index"
+python3 -I "$(dirname "$0")/shadow.py" "$work/index" --repo "$repo" \
+    --ci-kit "$binary" --sandbox "$image" --head-sandbox "$other" >"$work/result"
+cat "$work/result"
+jq -e '.changed == 1 and .verified_replays == 1 and .changes == 1' "$work/result"

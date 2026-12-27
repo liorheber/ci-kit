@@ -302,8 +302,12 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 				name := goName(d.fn)
 				targetPath := filepath.ToSlash(filepath.Join(filepath.Dir(path), d.path))
 				inputs := goInputs(seeds, d.fn, p.tests[name])
-				if receiver, _, method := strings.Cut(name, "."); method && len(p.writers[receiver]) != 0 {
-					inputs = goWriterInputs(seeds, d.fn, p.writers[receiver], inputs)
+				if receiver, _, method := strings.Cut(name, "."); method {
+					if len(p.writers[receiver]) != 0 {
+						inputs = goWriterInputs(seeds, d.fn, p.writers[receiver], inputs)
+					} else {
+						inputs = p.constructedInputs(seeds, d.fn, receiver, inputs)
+					}
 				}
 				targets = append(targets, Target{Path: targetPath, Name: name, Inputs: inputs})
 				if depth > 0 {

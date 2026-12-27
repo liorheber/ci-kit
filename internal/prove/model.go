@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -23,7 +24,7 @@ type Options struct {
 	GoImport                                                  string
 	Sequence                                                  bool
 	Record, Chosen                                            string
-	Sandbox                                                   string
+	Sandbox, HeadSandbox                                      string
 	Cwd, Base, Head, Inputs, Replay, Description, SaveInputs  string
 	Trust, DryRun, RecordedOnly, IncludeRejected, NodeModules bool
 	Timeout                                                   time.Duration
@@ -54,6 +55,7 @@ type Operation struct {
 }
 
 type Input struct {
+	Observe     *Operation      `json:"observe,omitempty"`
 	Receiver    json.RawMessage `json:"receiver,omitempty"`
 	Typed       bool            `json:"typed,omitempty"`
 	Prepare     []Operation     `json:"prepare,omitempty"`
@@ -111,6 +113,8 @@ type Coverage struct {
 }
 
 type Report struct {
+	BaseImage    string         `json:"base_image,omitempty"`
+	HeadImage    string         `json:"head_image,omitempty"`
 	Reductions   []Reduction    `json:"reductions,omitempty"`
 	Exploration  *Exploration   `json:"exploration,omitempty"`
 	Decisions    *Decisions     `json:"decisions,omitempty"`
@@ -168,6 +172,8 @@ func language(path string) (adapter, bool) {
 
 func encode(v any) string { b, _ := json.Marshal(v); return string(b) }
 
+var publicMember = regexp.MustCompile(`^[\pL][\pL\pM\pN_]*$`)
+
 func (c Case) validate() error {
 	if !filepath.IsLocal(c.Path) || filepath.ToSlash(filepath.Clean(c.Path)) != c.Path || strings.ContainsAny(c.Path, "\\\x00\r\n") || strings.ContainsAny(c.Function, "\x00\r\n") || c.Function == "" || c.Args == nil {
 		return errors.New("expected repository-relative path, function and args array")
@@ -188,6 +194,13 @@ func (c Case) validate() error {
 	js := ext != ".py" && ext != ".go" && ext != ".java"
 	if ext == ".java" && (c.Typed || len(c.Kwargs) > 0) {
 		return errors.New("Java requires plain positional arguments")
+	}
+	if op := c.Observe; op != nil {
+		owner, method, qualified := strings.Cut(c.Function, ".")
+		if ext != ".py" || len(c.Then) > 0 || !qualified || !publicMember.MatchString(method) || strings.TrimSuffix(owner, "()") == "" ||
+			len(op.Kwargs)+len(op.Invoke) > 0 || (op.Property == "") == (op.Function == "") || (op.Function != "" && string(op.Args) != "[]") || (op.Property != "" && len(op.Args) > 0) || !publicMember.MatchString(op.Function+op.Property) {
+			return errors.New("observe requires a Python instance method and one public property or zero-argument method without then")
+		}
 	}
 	if len(c.Prepare) > 0 && ext != ".py" {
 		return errors.New("prepare requires Python")

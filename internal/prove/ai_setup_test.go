@@ -36,3 +36,20 @@ func TestConfigureAIArgsLocally(t *testing.T) {
 		t.Fatal(gotWriter)
 	}
 }
+
+func TestGoLocalConstructorVariant(t *testing.T) {
+	p := prepareAI(nil)
+	p.seen[0] = map[string]bool{}
+	setup := Input{Source: "generated", Args: []any{[]any{17}, 4}, Kwargs: map[string]any{"$new": "NewBox", "$observe": "Count"}}
+	p.remember(0, []Input{setup})
+	c := Coverage{Path: "box.go", Function: "Box.Add"}
+	proposed := Input{Source: "ai", Args: []any{map[string]any{}, 79}}
+	got, ok := configureProposal(c, p.setups[0][0], proposed)
+	if !ok || encode(got.Args) != "[[17],79]" || got.Kwargs["$observe"] != "Count" || encode(proposed.Args) != "[{},79]" {
+		t.Fatal(got)
+	}
+	proposed.Args[0] = map[string]any{"Count": 5}
+	if _, ok = configureProposal(c, p.setups[0][0], proposed); ok {
+		t.Fatal("overwrote a nonempty receiver")
+	}
+}

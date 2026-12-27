@@ -49,7 +49,7 @@ func TestDiscoverProject(t *testing.T) {
 		Manifests:   []string{"go.mod", "service/pom.xml", "svc/pyproject.toml", "ui/package.json"},
 		Lockfiles:   []string{"go.sum", "svc/uv.lock", "ui/yarn.lock", "vendor/modules.txt"},
 		SourceRoots: []string{".", "service/src/main/java", "svc/src", "ui/src"},
-		Workloads:   []string{"go:pkg", "pytest:svc/tests", "ui/examples/run.cjs"},
+		Workloads:   []string{"go:pkg", "pytest:svc/tests", "ui/examples/esm.mjs", "ui/examples/run.cjs"},
 	}
 	check := func(ref string) {
 		t.Helper()
@@ -66,7 +66,7 @@ func TestDiscoverProject(t *testing.T) {
 	check("HEAD^")
 	expected.Manifests = []string{"go.mod", "service/pom.xml", "svc/pyproject.toml", "svc/requirements.txt", "ui/package.json"}
 	expected.Lockfiles = []string{"go.sum", "ui/yarn.lock", "vendor/modules.txt"}
-	expected.Workloads = []string{"pytest:svc/test_new.py"}
+	expected.Workloads = []string{"pytest:svc/test_new.py", "ui/examples/esm.mjs"}
 	check("HEAD")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

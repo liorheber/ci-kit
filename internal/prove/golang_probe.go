@@ -63,6 +63,13 @@ func TestCIKitProbe(t *ciTesting.T) {
 	}
 }
 
+// Track Close calls even when no bytes were consumed. Keep seekable
+// readers distinct from writable buffers so the method sets are truthful.
+type ciKitCloser struct { closes int }
+func (c *ciKitCloser) Close() error { c.closes++; return nil }
+type ciKitStream struct { *ciBytes.Buffer; ciKitCloser }
+type ciKitReader struct { *ciBytes.Reader; ciKitCloser }
+
 // These named standard library types have no useful JSON representation.
 // A string is the initial stream content. Preserve any unread/written bytes
 // so an equal return value cannot hide an observable change in a stream.
@@ -89,6 +96,27 @@ func ciKitStandard(typ ciReflect.Type, s string) (interface{}, func() interface{
 		return r, func() interface{} {
 			pos, _ := r.Seek(0, ciIO.SeekCurrent)
 			return map[string]interface{}{"position": pos}
+		}
+	}
+	// Also support local interfaces embedding standard stream methods.
+	// Never replace an ordinary string bound to any, or guess how to
+	// implement a custom method. Check the complete method set.
+	if typ.Kind() == ciReflect.Interface && typ.NumMethod() != 0 {
+		switch typ.Method(0).Name {
+		case "Read", "ReadAt", "ReadByte", "ReadRune", "Write", "WriteByte", "WriteString", "ReadFrom", "WriteTo", "Seek", "Close":
+			if ciReflect.TypeOf((*ciKitStream)(nil)).Implements(typ) {
+				buf := &ciKitStream{Buffer: ciBytes.NewBufferString(s)}
+				return buf, func() interface{} {
+					return map[string]interface{}{"bytes": buf.Bytes(), "closes": buf.closes}
+				}
+			}
+			if ciReflect.TypeOf((*ciKitReader)(nil)).Implements(typ) {
+				r := &ciKitReader{Reader: ciBytes.NewReader([]byte(s))}
+				return r, func() interface{} {
+					pos, _ := r.Seek(0, ciIO.SeekCurrent)
+					return map[string]interface{}{"position": pos, "closes": r.closes}
+				}
+			}
 		}
 	}
 	return nil, nil
@@ -439,6 +467,68 @@ func ciKitUnsupported(stage string) []byte {
 	return b
 }
 
+// reflect.Call constructs a non-nil empty variadic slice. An ordinary
+// Go call omitting the variadic parameter instead supplies a nil slice.
+func ciKitCall(fn ciReflect.Value, args []ciReflect.Value) []ciReflect.Value {
+	t := fn.Type()
+	if t.IsVariadic() && len(args) == t.NumIn()-1 {
+		return fn.CallSlice(append(args, ciReflect.Zero(t.In(len(args)))))
+	}
+	return fn.Call(args)
+}
+
+// Recheck constructor shape in the compiled package. A failed setup
+// (including a constructor panic) is not a result of the target method.
+func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw ciJSON.RawMessage) (ciReflect.Value, ciReflect.Value) {
+	var key, getter string
+	var data []ciJSON.RawMessage
+	var zero, observe ciReflect.Value
+	if typ.Kind() != ciReflect.Ptr || ciJSON.Unmarshal(kwargs["$new"], &key) != nil ||
+		(key != "New" && key != "New"+typ.Elem().Name()) || ciJSON.Unmarshal(raw, &data) != nil || data == nil || len(data) > 4 {
+		return zero, zero
+	}
+	if len(kwargs) != 1 && (len(kwargs) != 2 || ciJSON.Unmarshal(kwargs["$observe"], &getter) != nil || getter == "") {
+		return zero, zero
+	}
+	fn := ciReflect.ValueOf(ciKitFunctions[key])
+	if !fn.IsValid() {
+		return zero, zero
+	}
+	t := fn.Type()
+	fixed := t.NumIn()
+	if t.IsVariadic() {
+		fixed--
+	}
+	if fixed != len(data) || t.NumOut() < 1 || t.NumOut() > 2 || t.Out(0) != typ ||
+		(t.NumOut() == 2 && t.Out(1) != ciReflect.TypeOf((*error)(nil)).Elem()) {
+		return zero, zero
+	}
+	args := make([]ciReflect.Value, len(data))
+	for i, arg := range data {
+		k := t.In(i).Kind()
+		scalar := k == ciReflect.String || (k >= ciReflect.Bool && k <= ciReflect.Float64)
+		if !scalar || t.In(i).PkgPath() != "" || ciBytes.Equal(arg, []byte("null")) {
+			return zero, zero
+		}
+		p := ciReflect.New(t.In(i))
+		if ciJSON.Unmarshal(arg, p.Interface()) != nil {
+			return zero, zero
+		}
+		args[i] = p.Elem()
+	}
+	out := ciKitCall(fn, args)
+	if out[0].IsNil() || (len(out) == 2 && !out[1].IsNil()) {
+		return zero, zero
+	}
+	if getter != "" {
+		observe = out[0].MethodByName(getter)
+		if !observe.IsValid() || observe.Type().NumIn() != 0 || observe.Type().NumOut() != 1 {
+			return zero, zero
+		}
+	}
+	return out[0], observe
+}
+
 func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwargs map[string]ciJSON.RawMessage, typed bool) (result []byte) {
 	stage := "go_argument"
 	running := false
@@ -465,10 +555,17 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 	ft := fn.Type()
 	_, methodName, method := ciStrings.Cut(name, ".")
 	offset := 0
-	var constructor ciReflect.Value
-	if len(kwargs) != 0 {
-		// Go has no keyword arguments. Reserve this single directive outside
-		// the receiver JSON contract, and recheck the signature on replay.
+	var constructor, receiver, getter ciReflect.Value
+	var initArgs ciJSON.RawMessage
+	if _, ok := kwargs["$new"]; ok {
+		stage = "go_receiver"
+		if !method || len(raw) == 0 {
+			return nil
+		}
+		initArgs, raw, offset = raw[0], raw[1:], 1
+	} else if len(kwargs) != 0 {
+		// Go has no keyword arguments. Reserve directives outside the
+		// receiver JSON contract and recheck the signature on replay.
 		var key string
 		if !method || len(kwargs) != 1 || ciJSON.Unmarshal(kwargs["$writer"], &key) != nil {
 			return nil
@@ -561,13 +658,22 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		args[i] = ptr.Elem()
 		values[i] = args[i].Interface()
 	}
+	if initArgs != nil {
+		stage = "go_receiver"
+		receiver, getter = ciKitConstruct(ft.In(0), kwargs, initArgs)
+		if !receiver.IsValid() || (!getter.IsValid() && ft.NumOut() == 0) {
+			return nil
+		}
+		args = append([]ciReflect.Value{receiver}, args...)
+		values = append([]interface{}{receiver.Interface()}, values...)
+		snapshots = append([]func() interface{}{nil}, snapshots...)
+	}
 	stage = "go_snapshot"
 	before, err := ciKitSnapshot(values)
 	if err != nil {
 		return nil
 	}
 	running = true
-	var receiver ciReflect.Value
 	if constructor.IsValid() {
 		stage = "go_receiver"
 		writer = ciBytes.NewBuffer([]byte{})
@@ -581,7 +687,7 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 		args = append([]ciReflect.Value{arg}, args...)
 	}
-	out := fn.Call(args)
+	out := ciKitCall(fn, args)
 	if writer != nil && methodName != "Flush" {
 		switch f := receiver.Interface().(type) {
 		case interface{ Flush() error }:
@@ -608,6 +714,9 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		return nil
 	}
 	stage = "go_result"
+	if getter.IsValid() {
+		changes["observed"] = ciKitResult(getter.Call(nil)[0])
+	}
 	resp := map[string]interface{}{"kind": "return", "value": nil}
 	if !ciBytes.Equal(before, after) {
 		changes["args"] = ciJSON.RawMessage(after)

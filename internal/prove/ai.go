@@ -50,6 +50,13 @@ func configureChooser(o *Options) error {
 	if o.AIRounds < 1 || o.AIRounds > 3 {
 		return errors.New("--ai-rounds must be between 1 and 3")
 	}
+	if o.LLM == "off" {
+		if o.DecisionProvider == "" || o.DecisionProvider == "off" || o.Model != "" {
+			return errors.New("--llm off requires an enabled --decision-provider and no --model")
+		}
+		o.Choose = nil
+		return nil
+	}
 	o.LLM, o.Model = chooserDefaults(o.LLM, o.Model)
 	if review.Sensitive(o.Model) {
 		return errors.New("invalid model name")
@@ -65,7 +72,7 @@ func configureChooser(o *Options) error {
 func (in Input) speculative() bool { return in.Source == "generated" || in.Source == "ai" }
 
 func inputKey(in Input) string {
-	return encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup, in.Typed, in.Prepare, in.Then, in.Receiver})
+	return encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup, in.Typed, in.Prepare, in.Then, in.Receiver, in.Observe})
 }
 
 type aiRequest struct {

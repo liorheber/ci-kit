@@ -60,3 +60,17 @@ func TestExplorePrioritizesEvidence(t *testing.T) {
 		t.Fatal("review crash first")
 	}
 }
+
+func TestDistinctRuntimeImages(t *testing.T) {
+	base, head := "sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("2", 64)
+	for _, o := range []Options{{HeadSandbox: head, Trust: true}, {Sandbox: base, HeadSandbox: "latest"}, {HeadSandbox: head, DryRun: true}} {
+		if _, err := Run(o); err == nil || !strings.Contains(err.Error(), "--head-sandbox") {
+			t.Fatal(err)
+		}
+	}
+	run := comparison{Report: &Report{Base: "base", Head: "head"}, options: Options{Sandbox: base, HeadSandbox: head}}
+	cmd := run.replayCommand(Target{Path: "sample.py", Name: "fee"}, Input{Args: []any{1}})
+	if !strings.Contains(cmd, "prove --sandbox "+base+" --base base --head head --head-sandbox "+head+" --replay ") || strings.Contains(cmd, "--trust") {
+		t.Fatal(cmd)
+	}
+}

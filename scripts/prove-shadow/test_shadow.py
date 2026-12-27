@@ -67,6 +67,15 @@ class TestShadow(unittest.TestCase):
         for value in ('"0"', "false", "0.0", "1e-1000"):
             self.assertNotEqual(shadow.evidence(shadow.decode(value)), shadow.evidence(shadow.decode("0")))
 
+    def test_two_runtimes(self):
+        other = "sha256:" + "d" * 64
+        def check(argv, data=None, timeout=120):
+            self.assertEqual(argv[-2:], ["--head-sandbox", other])
+            return report(argv, data)
+        self.assertEqual(shadow.summarize([ROW], IMAGE, check, other)["verified_replays"], 1)
+        with self.assertRaises(ValueError):
+            shadow.summarize([ROW], IMAGE, report, "latest")
+
     def test_controls_and_latency(self):
         statuses = iter(["partial", "unchanged", "inconclusive", "failure", "timeout"])
 

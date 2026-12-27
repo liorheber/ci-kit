@@ -29,7 +29,14 @@ def method_effects(fn):
         operation = {"property": fn.name}
     elif len(positional) == 1 and not fn.args.kwonlyargs and not fn.args.vararg and not fn.args.kwarg:
         operation = {"function": fn.name, "args": []}
-    return reads, writes, fluent, operation
+    # Only infer an observation for a direct field getter. Other public
+    # methods may themselves mutate the receiver or talk to an external API.
+    getter = None
+    if operation and len(fn.body) == 1 and isinstance(fn.body[0], ast.Return):
+        result = fn.body[0].value
+        if isinstance(result, ast.Attribute) and isinstance(result.value, ast.Name) and result.value.id == receiver:
+            getter = result.attr
+    return reads, writes, fluent, operation, getter
 
 
 def method_plans(cls):
@@ -47,15 +54,15 @@ def method_plans(cls):
 def stateful_inputs(method, plans, inputs):
     if method not in plans:
         return
-    reads, writes, fluent, _ = plans[method]
+    reads, writes, fluent, _, _ = plans[method]
     configs, observations = [], []
-    for other, (uses, modifies, returns_self, op) in plans.items():
+    for other, (uses, modifies, returns_self, op, getter) in plans.items():
         if other == method or not op:
             continue
         # Never guess setters unrelated to this call's preconditions.
         if reads & modifies and (returns_self or "function" in op):
             configs.append([op])
-        if fluent and writes & uses and not modifies and not returns_self:
+        if (fluent and writes & uses and not modifies and not returns_self) or (not fluent and getter in writes):
             observations.append([op])
     if fluent:
         for field in sorted(writes):
@@ -75,7 +82,10 @@ def stateful_inputs(method, plans, inputs):
         for index, call in enumerate(calls):
             for prepare in setups:
                 then = tails[(index + offset) % len(tails)]
-                yield dict(call, prepare=prepare, then=then)
+                if then and not fluent:
+                    yield dict(call, prepare=prepare, observe=then[0])
+                else:
+                    yield dict(call, prepare=prepare, then=then)
                 remaining -= 1
                 if not remaining:
                     return

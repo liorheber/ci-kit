@@ -1,35 +1,49 @@
+// Find the end of a declaration in masked source. For methods and functions
+// stop after the body, even when another declaration follows on the same line.
+function declarationEnd(text, start, end, block) {
+  for (let depth = 0; end < text.length; end++) {
+    const c = text[end];
+    if ('({['.includes(c)) depth++;
+    if (')}]'.includes(c)) {
+      if (--depth < 0) break;
+      if (!depth && block && c === '}') return end + 1;
+    }
+    if (!depth && c === ';') break;
+    if (!depth && !block && c === '\n' &&
+        !/[=+*?:>]\s*$/.test(text.slice(start, end))) break;
+  }
+  return end;
+}
+
 // Walk local declarations without exporting or evaluating private code. The
 // lexical approximation only chooses probes. Evidence comes from public APIs.
 function changedHelpers(js, edited) {
   const text = mask(js);
-  const headers = /(?:^|(?<=[;{}]))[ \t]*(?:export\s+)?(?:async\s+)?(function\s*\*?|const|let|var)\s+([\w$]+)\s*(?=[=(])/gm;
+  const headers = /(?:^|(?<=[;{}]))[ \t]*(?:export\s+(?:default\s+)?)?(?:async\s+)?(function\s*\*?|const|let|var)\s+([\w$]+)\s*(?=[=(])/gm;
   const helpers = new Map();
   let m;
   while ((m = headers.exec(text)) && helpers.size < 2048) {
     const start = m.index;
-    let end = headers.lastIndex;
     const declaration = m[1].startsWith('function');
-    for (let depth = 0; end < text.length; end++) {
-      const c = text[end];
-      if ('({['.includes(c)) depth++;
-      if (')}]'.includes(c)) {
-        if (--depth < 0) break;
-        if (depth === 0 && declaration && c === '}') { end++; break; }
-      }
-      if (depth === 0 && c === ';') break;
-      if (depth === 0 && !declaration && c === '\n' &&
-          !/[=+*?:>]\s*$/.test(text.slice(start, end))) break;
-    }
+    const end = declarationEnd(text, start, headers.lastIndex, declaration);
     headers.lastIndex = end;
-    helpers.set(m[2], { body: js.slice(start, end), clean: text.slice(start, end), changed: edited(start, end) });
+    helpers.set(m[2], { start, body: js.slice(start, end), clean: text.slice(start, end),
+      changed: edited(start, end), ambiguous: helpers.has(m[2]) });
   }
-  return code => {
+  function relatedTo(code) {
     const queue = [mask(code)];
     const seen = new Set();
     const related = [];
     for (const body of queue) {
-      for (const m of body.matchAll(/(?<![\w$.])[\w$]+/g)) {
+      // A simple formal hides a same-named module binding. Avoid treating
+      // a class method's own name as a reference to a free function.
+      const signature = body.trimStart().replace(/^(?:export\s+)?(?:const|let|var)\s+[\w$]+\s*=\s*/, '');
+      const method = /^(?:static\s+)?(?:async\s+)?\*?\s*#?[\w$]+\s*\([^()]*\)\s*\{/.test(signature);
+      const callable = method || /^(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\b|(?:[\w$]+|\([^()]*\))\s*=>)/.test(signature);
+      const formals = new Set(callable ? parameters(signature, signature).filter(p => /^[\w$]+$/.test(p)) : []);
+      for (const m of body.matchAll(/(?<![\w$.#])[\w$]+/g)) {
         const name = m[0];
+        if (formals.has(name) || method && m.index < body.indexOf('(')) continue;
         if (seen.has(name) || !helpers.has(name) || seen.size >= 64) continue;
         seen.add(name);
         const helper = helpers.get(name);
@@ -38,41 +52,69 @@ function changedHelpers(js, edited) {
       }
     }
     return related.join('\n');
-  };
+  }
+  return { relatedTo, helpers };
 }
 
-function constructorChanged(scope, parent, edited) {
+// Private members do not appear in Object.getOwnPropertyNames. Follow
+// explicit receiver references inside this class only. Separate instance
+// and static members, including same-named methods on different classes.
+function classHelpers(scope, parent, edited, relatedTo) {
   const clean = mask(scope);
-  const ctor = /\bconstructor\s*\(/.exec(clean);
-  if (!ctor) return false;
-  let depth = 0;
-  for (let i = ctor.index; i < clean.length; i++) {
-    if ('({['.includes(clean[i])) depth++;
-    if (')}]'.includes(clean[i])) {
-      depth--;
-      if (!depth && clean[i] === '}') return edited(parent + ctor.index, parent + i + 1);
-    }
+  const name = /^class\s+([\w$]+)/.exec(clean)?.[1];
+  const statics = new Map(), instances = new Map();
+  const header = /(?:^|(?<=[;{}]))[ \t]*(?:(static)\s+)?(?:(?:async|get|set)\s+)?\*?\s*(#?[\w$]+)\s*(?=[(=])/gm;
+  let m;
+  while ((m = header.exec(clean)) && statics.size + instances.size < 512) {
+    const start = m.index;
+    const end = declarationEnd(clean, start, header.lastIndex, clean[header.lastIndex] === '(');
+    header.lastIndex = end;
+    const instance = !m[1];
+    const members = instance ? instances : statics;
+    members.set(m[2], {
+      instance, body: scope.slice(start, end), changed: edited(parent + start, parent + end)
+    });
   }
-  return false;
+  return (code, instance) => {
+    const queue = new Set([{body:code, instance}]);
+    const ctor = instances.get('constructor');
+    if (instance && ctor) queue.add(ctor);
+    const related = new Set();
+    for (const member of queue) {
+      if (member.changed) related.add(member.body);
+      const helpers = relatedTo(member.body);
+      if (helpers) related.add(helpers);
+      for (const [, receiver, property] of mask(member.body).matchAll(/(?<![\w$.])([\w$]+)\s*\??\.\s*(#?[\w$]+)/g)) {
+        if (receiver !== 'this' && receiver !== name) continue;
+        const members = member.instance && receiver === 'this' ? instances : statics;
+        const next = members.get(property);
+        if (next && queue.size < 64) queue.add(next);
+      }
+    }
+    return [...related].join('\n');
+  };
 }
 
 // Bound functions have no readable Function#toString body. Recover a
 // unique declaration when possible. Only the real exported function runs.
-function boundExamples(name, entry, js, source, boundary) {
+function boundExamples(name, entry, js, source, boundary, declaration) {
   const fn = entry.fn;
   const original = fn.name.replace(/^(?:bound )+/, '');
   if (!fn.name.startsWith('bound ') || !Number.isInteger(fn.length) ||
       fn.length < 0 || fn.length > 12) return [];
   const parametersForCall = [];
-  if (/^[A-Za-z_]\w*$/.test(original)) {
+  let offset;
+  if (declaration && /^(?:export\s+)?(?:const|let|var)\s+[\w$]+\s*=\s*(?:async\s+)?\([^()]*\)\s*=>/.test(declaration.clean.trimStart())) {
+    offset = declaration.start + declaration.clean.indexOf('(');
+  } else if (/^[A-Za-z_]\w*$/.test(original)) {
     const pattern = new RegExp(String.raw`\b` + original + String.raw`\s*\(`, 'g');
     const matches = [...mask(js).matchAll(pattern)].slice(0, 2);
-    if (matches.length === 1) {
-      const offset = matches[0].index;
-      const args = parameters(js.slice(offset), source.slice(offset));
-      if (fn.length && args.length >= fn.length && !args.some(p => p.includes('=')))
-        parametersForCall.push(...args.slice(-fn.length));
-    }
+    if (matches.length === 1) offset = matches[0].index;
+  }
+  if (offset !== undefined) {
+    const args = parameters(js.slice(offset), source.slice(offset));
+    if (fn.length && args.length >= fn.length && !args.some(p => p.includes('=')))
+      parametersForCall.push(...args.slice(-fn.length));
   }
   // Keep TypeScript calls type-directed. A native signature by itself
   // supplies no evidence that an arbitrary value satisfies the interface.
@@ -92,19 +134,35 @@ function discover() {
   for (let i = 0; i < js.length; i++) if (js[i] === '\n') starts.push(i + 1);
   const edited = (start, end) => request.lines?.some(n =>
     starts[n-1] < end && (starts[n] ?? js.length) > start);
-  const relatedTo = changedHelpers(js, edited);
+  const {relatedTo, helpers} = changedHelpers(js, edited);
+  const classes = new Map();
   const targets = [];
   for (const [name, entry] of functions) {
     const {fn, owner, instance} = entry;
     const code = Function.prototype.toString.call(fn);
+    if (code.includes('[native code]') && typeof fn.name === 'string' && fn.name.startsWith('bound ')) {
+      const declaration = helpers.get(fn.name.replace(/^(?:bound )+/, ''));
+      if (declaration && !declaration.ambiguous) {
+        const related = relatedTo(declaration.body);
+        if (declaration.changed || related) {
+          const boundary = [declaration.body, related, request.boundary].join('\n');
+          const examples = boundExamples(name, entry, js, source, boundary, declaration);
+          // A bound name is a hint, not an identity check. Keep the target
+          // even when no supported TypeScript arguments can be generated.
+          targets.push({name, indirect:true, inputs:examples});
+        }
+      }
+      continue;
+    }
     const scope = instance === undefined ? js : Function.prototype.toString.call(owner);
     const parent = js.indexOf(scope);
     const inner = scope.indexOf(code);
     if (parent < 0 || inner < 0) continue; // re-export or generated function
     const offset = parent + inner;
-    const related = relatedTo(code);
-    if (!related && !edited(offset, offset + code.length) &&
-        !(instance && constructorChanged(scope, parent, edited))) continue;
+    if (instance !== undefined && !classes.has(owner))
+      classes.set(owner, classHelpers(scope, parent, edited, relatedTo));
+    const related = instance === undefined ? relatedTo(code) : classes.get(owner)(code, instance);
+    if (!related && !edited(offset, offset + code.length)) continue;
     const original = source.slice(offset, offset + code.length);
     targets.push({ name, inputs: inputs(name, code, original, entry, related + '\n' + (request.boundary ?? ''), source.slice(parent, parent + scope.length)) });
   }

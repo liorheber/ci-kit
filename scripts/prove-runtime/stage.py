@@ -1,5 +1,9 @@
 """Prepare offline build inputs for both commits from a trusted prove preview."""
 import argparse
+import base64
+import gzip
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -8,6 +12,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tarfile
+import zlib
 
 
 class Invalid(Exception):
@@ -25,7 +31,7 @@ def read_json(file, limit=4 << 20):
     return json.loads(file.read_bytes())
 
 
-def manifests(report, repo):
+def manifests(report, repo, revision):
     require(report["command"] == "prove" and report["status"] == "preview", "expected prove --dry-run --json")
     remaining = 16 << 20
 
@@ -35,7 +41,7 @@ def manifests(report, repo):
                                    "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"},
                               capture_output=True, check=True, timeout=15).stdout
 
-    for side in ("base", "head"):
+    for side in (("base", "head") if revision == "both" else (revision,)):
         sha = report[side]
         plan = report[side + "_project"]
         require(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha) and plan["truncated"] is False,
@@ -62,12 +68,80 @@ def manifests(report, repo):
             yield Path(name), read
 
 
+def integrity_path(cache, integrity):
+    require(isinstance(integrity, str) and re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", integrity),
+            "expected one SHA-512 integrity value per npm package")
+    digest = base64.b64decode(integrity[7:], validate=True)
+    require(base64.b64encode(digest).decode() == integrity[7:], "invalid integrity encoding")
+    key = digest.hex()
+    file = cache
+    for part in ("content-v2", "sha512", key[:2], key[2:4], key[4:]):
+        file /= part
+        require(not file.is_symlink(), "linked npm cache entries are unsupported")
+    return file, digest
+
+
+def unpack_cached(file, digest, package, remaining):
+    # Check integrity before parsing. Bound even extended tar headers and
+    # directory-only archives. Never restore archive ownership or links.
+    require(file.is_file() and file.stat().st_size <= 32 << 20, "missing or oversized npm cache entry")
+    blob = file.read_bytes()
+    require(hashlib.sha512(blob).digest() == digest, "npm cache integrity mismatch")
+    with gzip.GzipFile(fileobj=io.BytesIO(blob)) as stream:
+        limit = min(remaining["bytes"], 96 << 20)
+        tar = stream.read(limit + 1)
+    require(len(tar) <= limit, "npm staging byte limit exceeded")
+    remaining["bytes"] -= len(tar)
+    package.mkdir(parents=True)
+    with tarfile.open(fileobj=io.BytesIO(tar), mode="r:") as archive:
+        for item in archive:
+            remaining["entries"] -= 1
+            require(remaining["entries"] >= 0, "npm staging entry limit exceeded")
+            if item.isdir() and item.name == "package":
+                continue
+            parts = item.name.split("/")
+            require(2 <= len(parts) <= 48 and parts[0] == "package" and len(item.name) <= 512 and
+                    not re.search(r"[\\:\x00-\x1f]", item.name) and
+                    all(part and part not in (".", "..") and not part.endswith((" ", ".")) and
+                        part.lower() not in ("node_modules", ".git", ".npmrc", ".env") for part in parts),
+                    "unsafe cached package path")
+            target = package.joinpath(*parts[1:])
+            if item.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            require(item.isreg() and not item.issparse() and 0 <= item.size <= len(tar),
+                    "expected regular npm package files")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.extractfile(item) as source, target.open("xb") as output:
+                shutil.copyfileobj(source, output)
+                require(output.tell() == item.size, "incomplete package file")
+
+
+def python_pins(data):
+    # A pip-compile export may give one SHA-256 per platform on continued lines.
+    for line in data.decode().replace("\r\n", "\n").replace("\\\n", " ").splitlines():
+        fields = line.partition("#")[0].split()
+        if not fields:
+            continue
+        pin = re.fullmatch(r"([a-zA-Z0-9_.-]+)==([a-zA-Z0-9_.+!-]+)", fields[0])
+        require(pin, "expected one exact Python pin per line")
+        hashes = set()
+        for field in fields[1:]:
+            match = re.fullmatch(r"--hash=sha256:([a-fA-F0-9]{64})", field)
+            require(match, "unsupported Python pin option")
+            hashes.add(match[1].lower())
+        yield pin[1], pin[2], frozenset(hashes)
+
+
 def stage_wheels(pins, wheelhouse, dest):
     def normalize(name):
         return re.sub("[-_.]+", "-", name.lower())
 
-    needed = {normalize(name): set() for name, _ in pins}
-    for name, version in pins:
+    needed = {normalize(name): set() for name, _, _ in pins}
+    checks = {}
+    for name, version, hashes in pins:
+        if hashes:
+            checks.setdefault(normalize(name), []).append(hashes)
         needed[normalize(name)].add(version)
     require(needed and all(len(versions) == 1 for versions in needed.values()),
             "missing or conflicting Python pins")
@@ -81,12 +155,18 @@ def stage_wheels(pins, wheelhouse, dest):
         require(name not in staged, "ambiguous wheel selection")
         require(wheel.is_file() and not wheel.is_symlink(),
                 "expected a regular wheel")
-        shutil.copyfile(wheel, dest / wheel.name)
+        with wheel.open("rb") as src, (dest / wheel.name).open("xb") as dst:
+            digest = hashlib.sha256()
+            for block in iter(lambda: src.read(1 << 20), b""):
+                digest.update(block)
+                dst.write(block)
+        require(all(digest.hexdigest() in hashes for hashes in checks.get(name, ())),
+                "wheel integrity mismatch")
         staged.add(name)
     require(staged == needed.keys(), "missing pinned wheel")
 
 
-def stage_node(packages, source, dest):
+def stage_node(packages, source, dest, cache):
     def exclude(directory, entries):
         for name in entries:
             if name != "node_modules":
@@ -97,13 +177,22 @@ def stage_node(packages, source, dest):
         return {"node_modules"}
 
     require(packages, "no supported locked Node dependencies")
-    for relative, (version, optional) in sorted(packages.items()):
+    remaining = {"bytes": 512 << 20, "entries": 100000}
+    for relative, (version, optional, integrity) in sorted(packages.items()):
         # Only npm's node_modules paths, including scopes and nested packages.
         require(len(relative) <= 512 and re.fullmatch(
             r"node_modules/(?:@[A-Za-z0-9_.-]+/)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*"
             r"(?:/node_modules/(?:@[A-Za-z0-9_.-]+/)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*", relative),
             "unsupported npm dependency path")
         path = Path(relative).relative_to("node_modules")
+        if cache:
+            file, digest = integrity_path(cache, integrity)
+            if optional and not file.exists():
+                continue
+            unpack_cached(file, digest, dest / path, remaining)
+            require(read_json(dest / path / "package.json")["version"] == version,
+                    "cached Node package does not match lock")
+            continue
         package = source
         for part in path.parts:
             package /= part
@@ -118,15 +207,10 @@ def stage_node(packages, source, dest):
 def prepare(args, dest):
     pins, packages, modules = set(), {}, set()
     report = read_json(args.preview, 16 << 20)
-    for file, read in manifests(report, args.repo):
+    for file, read in manifests(report, args.repo, args.revision):
         if args.wheels and file.match("requirements*.txt"):
-            for line in read(str(file)).decode().splitlines():
-                line = line.partition("#")[0].strip()
-                if line:
-                    pin = re.fullmatch(r"([a-zA-Z0-9_.-]+)==([a-zA-Z0-9_.+!-]+)", line)
-                    require(pin, "expected one exact Python pin per line")
-                    pins.add(pin.groups())
-        if args.node_modules and file.name in ("package-lock.json", "npm-shrinkwrap.json"):
+            pins.update(python_pins(read(str(file))))
+        if (args.node_modules or args.npm_cache) and file.name in ("package-lock.json", "npm-shrinkwrap.json"):
             lock = json.loads(read(str(file)))
             require(lock["lockfileVersion"] in (2, 3), "expected an npm lock v2 or v3")
             for key, entry in lock["packages"].items():
@@ -135,9 +219,11 @@ def prepare(args, dest):
                 require(not entry.get("link") and isinstance(entry.get("version"), str),
                         "expected versioned Node packages without links")
                 version = entry["version"]
-                old, optional = packages.get(key, (version, True))
+                integrity = entry.get("integrity")
+                old, optional, previous = packages.get(key, (version, True, integrity))
+                require(integrity == previous, "conflicting npm integrity values")
                 require(old == version, "conflicting Node versions across projects or revisions")
-                packages[key] = (version, optional and entry.get("optional") is True)
+                packages[key] = (version, optional and entry.get("optional") is True, integrity)
         if args.go_proxy and file.name == "go.mod":
             mod = read(str(file))
             require(b"=>" not in mod, "Go replacements require manual review")
@@ -145,8 +231,8 @@ def prepare(args, dest):
 
     if args.wheels:
         stage_wheels(pins, args.wheels, dest / "wheels")
-    if args.node_modules:
-        stage_node(packages, args.node_modules, dest / "node_modules")
+    if args.node_modules or args.npm_cache:
+        stage_node(packages, args.node_modules, dest / "node_modules", args.npm_cache)
     if args.go_proxy:
         require(modules, "no pinned Go module found")
         helper = Path(__file__).resolve().with_name("stage-go.sh")
@@ -164,10 +250,14 @@ def main():
     parser.add_argument("preview", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
-    for flag in ("--wheels", "--node-modules", "--go-proxy"):
+    parser.add_argument("--revision", choices=("base", "head", "both"), default="both")
+    node = parser.add_mutually_exclusive_group()
+    node.add_argument("--npm-cache", type=Path)
+    node.add_argument("--node-modules", type=Path)
+    for flag in ("--wheels", "--go-proxy"):
         parser.add_argument(flag, type=Path)
     args = parser.parse_args()
-    sources = [s for s in (args.wheels, args.node_modules, args.go_proxy) if s]
+    sources = [s for s in (args.wheels, args.node_modules, args.npm_cache, args.go_proxy) if s]
     require(sources and all(s.is_dir() and not s.is_symlink() for s in sources),
             "provide reviewed plain dependency directories")
     args.output.mkdir(mode=0o700)
@@ -187,5 +277,5 @@ if __name__ == "__main__":
         main()
     except Invalid as error:
         sys.exit(str(error))
-    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+    except (OSError, tarfile.TarError, zlib.error, EOFError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         sys.exit("Staging failed. Check the preview, commits, reviewed artifacts and new output path.")

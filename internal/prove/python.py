@@ -908,6 +908,13 @@ def evaluate(module, name, case, session, scope):
         outcome["opaque"] = True
     if encode(before) != encode(after):
         outcome["after"] = after
+    if case.get("observe"):
+        # Observe the bound instance, including when the method returns None.
+        # A broken follow-up is not a failure of the original method.
+        if outcome["kind"] != "return" or not inspect.ismethod(fn) or isinstance(fn.__self__, type):
+            return {"kind": "unsupported"}
+        value = stable(follow_result(fn.__self__, [case["observe"]]))
+        outcome.setdefault("after", {})["observed"] = value
     return outcome
 
 

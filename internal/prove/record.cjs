@@ -96,4 +96,5 @@ process.once('exit', () => {
   writeProtocol('{"calls":[' + [...calls].join(',') + '],"skipped":' + skipped + ',"limited":' + limited + '}');
 });
 process.argv = [process.execPath, path.resolve(request.path)];
+if (Module.registerHooks) registerESM();
 Module.runMain();

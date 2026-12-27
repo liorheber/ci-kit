@@ -37,7 +37,7 @@ func (run *comparison) track(c *Coverage, inputs []Input) {
 }
 
 func (f *frontier) observe(in Input, fresh bool) {
-	if f == nil || in.Typed || len(in.Setup)+len(in.PriorArgs)+len(in.Prepare)+len(in.Then) > 0 || len(in.Args) > 8 || len(encode(in)) > 4096 {
+	if f == nil || in.Typed || in.Observe != nil || len(in.Setup)+len(in.PriorArgs)+len(in.Prepare)+len(in.Then) > 0 || len(in.Args) > 8 || len(encode(in)) > 4096 {
 		return
 	}
 	if fresh && len(f.novel) < 8 {

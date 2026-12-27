@@ -19,16 +19,24 @@ func goWriterInputs(seeds goSeeds, fn *ast.FuncDecl, constructors []string, plai
 	method := *fn
 	method.Recv = nil
 	calls := goInputs(seeds, &method, nil)
+	var configured []Input
+	for i := 0; i < len(calls)*len(constructors) && i < 96; i++ {
+		in := calls[i/len(constructors)]
+		in.Kwargs = map[string]any{"$writer": constructors[i%len(constructors)]}
+		configured = append(configured, in)
+	}
+	return goInterleave(plain, configured)
+}
+
+func goInterleave(plain, configured []Input) []Input {
 	var inputs []Input
 	for len(plain) > 0 && plain[0].Source == "test" {
 		inputs = append(inputs, plain[0])
 		plain = plain[1:]
 	}
-	for i := 0; len(inputs) < 96 && (i < len(calls)*len(constructors) || i < len(plain)); i++ {
-		if i < len(calls)*len(constructors) {
-			in := calls[i/len(constructors)]
-			in.Kwargs = map[string]any{"$writer": constructors[i%len(constructors)]}
-			inputs = append(inputs, in)
+	for i := 0; len(inputs) < 96 && (i < len(configured) || i < len(plain)); i++ {
+		if i < len(configured) {
+			inputs = append(inputs, configured[i])
 		}
 		if i < len(plain) && len(inputs) < 96 {
 			inputs = append(inputs, plain[i])
@@ -224,9 +232,10 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 			return values
 		case "Context":
 			return []any{"background", nil}
-		case "Reader", "ReadSeeker", "ReadWriter", "Buffer":
+		case "Reader", "ReadSeeker", "ReadWriter", "Buffer", "ReaderAt", "ReadCloser",
+			"ReadSeekCloser", "ReadWriteCloser", "ByteReader", "ByteScanner", "RuneReader", "RuneScanner", "WriterTo":
 			return append(s.values(ast.NewIdent("string"), depth+1), nil)
-		case "Writer":
+		case "Writer", "StringWriter", "ByteWriter", "ReaderFrom", "WriteCloser", "Closer", "Seeker":
 			return []any{"", "a", nil}
 		case "Time":
 			return []any{"1970-01-01T00:00:00Z", "2000-02-29T23:59:59Z", "2024-01-01T01:00:00+01:00", "0001-01-01T00:00:00Z"}

@@ -131,8 +131,8 @@ func (p *ProjectPlan) collect(tree map[string]bool, files []string) {
 			} else if path.Base(dir) == "examples" && !strings.HasPrefix(name, "_") {
 				workloads[file] = true
 			}
-		case len(node) > 0 && strings.HasSuffix(name, ".cjs") &&
-			(path.Base(dir) == "examples" || strings.HasSuffix(name, ".test.cjs")) &&
+		case len(node) > 0 && nodeSource(name) &&
+			(path.Base(dir) == "examples" || strings.HasSuffix(name, ".test"+path.Ext(name))) &&
 			node[projectRoot(tree, dir, "package.json")]:
 			workloads[file] = true
 		}

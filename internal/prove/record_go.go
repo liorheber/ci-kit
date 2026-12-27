@@ -68,7 +68,7 @@ func recordGo(ctx context.Context, o Options, root, path string, files []string)
 	}
 	if o.Sandbox != "" {
 		var dispose func()
-		ctx, dispose, err = sandboxRoots(ctx, []string{root}, o.Sandbox, o.Timeout)
+		ctx, dispose, err = startSandboxes(ctx, []string{root}, []string{o.Sandbox}, o.Timeout)
 		if err != nil {
 			return nil, 0, err
 		}

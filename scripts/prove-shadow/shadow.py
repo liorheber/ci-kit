@@ -109,7 +109,8 @@ def validate(result, row):
 ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError)
 
 
-def summarize(rows, sandbox, run):
+def summarize(rows, sandbox, run, head_sandbox=None):
+    require(head_sandbox is None or re.fullmatch("sha256:[0-9a-f]{64}", head_sandbox))
     require(re.fullmatch("sha256:[0-9a-f]{64}", sandbox))
     counts = Counter(dict.fromkeys(("changed", "unchanged", "partial", "inconclusive", "no_targets",
                                     "timeout", "failure", "changes", "verified_replays", "failed_replays",
@@ -117,6 +118,8 @@ def summarize(rows, sandbox, run):
     durations = []
     for row in rows:
         argv = ["prove", "--sandbox", sandbox, "--base", row["base"], "--head", row["head"]]
+        if head_sandbox:
+            argv.extend(["--head-sandbox", head_sandbox])
         started = time.monotonic()
         changes = []
         try:
@@ -169,13 +172,14 @@ def main():
     parser.add_argument("--ci-kit", required=True, type=Path)
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--sandbox", required=True)
+    parser.add_argument("--head-sandbox")
     args = parser.parse_args()
     require(args.ci_kit.is_absolute() and args.repo.is_absolute())
     binary, repo = args.ci_kit.resolve(), args.repo.resolve()
     require(binary.is_file() and os.access(binary, os.X_OK) and repo.is_dir())
     require(not binary.is_relative_to(repo))
     with tempfile.TemporaryDirectory(dir="/tmp") as home:
-        print(json.dumps(summarize(cohort(args.index), args.sandbox, runner(binary, repo, home))))
+        print(json.dumps(summarize(cohort(args.index), args.sandbox, runner(binary, repo, home), args.head_sandbox)))
 
 
 if __name__ == "__main__":

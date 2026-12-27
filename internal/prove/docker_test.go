@@ -26,7 +26,7 @@ func TestProveDockerOptional(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	ctx, cleanup, err := sandbox(ctx, roots, image, time.Minute)
+	ctx, cleanup, err := startSandboxes(ctx, roots[:], []string{image, image}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

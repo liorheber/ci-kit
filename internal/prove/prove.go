@@ -31,6 +31,13 @@ func Run(o Options) (Report, error) {
 	if o.Sandbox != "" && (!imageID.MatchString(o.Sandbox) || o.Trust || o.NodeModules) {
 		return r, errors.New("use --sandbox with a local sha256 image ID, without --trust or --node-modules")
 	}
+	if o.HeadSandbox != "" && (o.Sandbox == "" || !imageID.MatchString(o.HeadSandbox)) {
+		return r, errors.New("--head-sandbox requires --sandbox and a local sha256 image ID")
+	}
+	r.BaseImage, r.HeadImage = o.Sandbox, o.Sandbox
+	if o.HeadSandbox != "" {
+		r.HeadImage = o.HeadSandbox
+	}
 	if !o.Trust && !o.DryRun && o.Sandbox == "" {
 		return r, errors.New("prove executes repository code. Use --sandbox with a local Docker image, --trust for reviewed local code, or --dry-run to preview files")
 	}
@@ -163,7 +170,7 @@ func Run(o Options) (Report, error) {
 	}
 	if o.Sandbox != "" {
 		var dispose func()
-		ctx, dispose, err = sandbox(ctx, roots, o.Sandbox, o.Timeout)
+		ctx, dispose, err = startSandboxes(ctx, roots[:], []string{r.BaseImage, r.HeadImage}, o.Timeout)
 		if err != nil {
 			return r, err
 		}
@@ -220,7 +227,7 @@ func Run(o Options) (Report, error) {
 				if in.Source != "recorded" && in.Source != "chosen" && in.Source != "test" {
 					continue
 				}
-				if in.Typed || len(in.Prepare)+len(in.Then)+len(in.PriorArgs)+len(in.Setup) > 0 {
+				if in.Typed || in.Observe != nil || len(in.Prepare)+len(in.Then)+len(in.PriorArgs)+len(in.Setup) > 0 {
 					continue
 				}
 				extra = append(extra, neighbors(in)...)
@@ -292,7 +299,7 @@ func Run(o Options) (Report, error) {
 		}
 		queues = next
 	}
-	if plan != nil {
+	if plan != nil && o.LLM != "off" {
 		run.assist(plan)
 	}
 	if o.Explore {
@@ -610,6 +617,9 @@ func (run *comparison) replayCommand(t Target, in Input) string {
 	if run.options.Sandbox != "" {
 		cmd = strings.Replace(cmd, "--trust", "--sandbox "+run.options.Sandbox, 1)
 	}
+	if run.options.HeadSandbox != "" {
+		cmd = strings.Replace(cmd, " --replay ", " --head-sandbox "+run.options.HeadSandbox+" --replay ", 1)
+	}
 	if run.options.NodeModules {
 		cmd += " --node-modules"
 	}
@@ -625,6 +635,9 @@ func (run *comparison) replayCommand(t Target, in Input) string {
 func Human(r Report) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "prove %s  %s → %s  ·  %d calls compared  ·  %d changes  ·  %d ms\n", r.Status, r.Base[:12], r.Head[:12], r.Compared, len(r.Changes), r.DurationMS)
+	if r.BaseImage != "" && r.HeadImage != r.BaseImage {
+		fmt.Fprintf(&b, "  different runtime images · base %s · head %s\n", r.BaseImage, r.HeadImage)
+	}
 	if r.Targets > 0 {
 		fmt.Fprintf(&b, "  %d/%d targets exercised\n", r.Exercised, r.Targets)
 		for _, c := range r.Coverage {
