@@ -2,11 +2,6 @@ name: Visual review
 
 on:
   pull_request:
-    paths:
-      - "site/**"
-      - "scripts/visual-review.mjs"
-      - ".ci-kit.yml"
-      - ".github/workflows/visual-review.yml"
 
 # Site builds run PR code. Keep them separate from the PR comment and model jobs.
 permissions:
@@ -14,6 +9,8 @@ permissions:
 
 jobs:
   screenshots:
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,6 +27,8 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
+      - name: Test visual review comments
+        run: node --test scripts/visual-comment.test.mjs
       - name: Build ci-kit, the site and Storybook at both revisions
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -50,9 +49,50 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/visual-review.mjs "$BASE_SHA" "$RUNNER_TEMP/base/site" site
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: visual-review
           path: visual-review/
           retention-days: 7
+
+  comment:
+    needs: screenshots
+    if: >-
+      always() && !cancelled() &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: visual-comment-${{ github.event.pull_request.number }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      # No checkout, dependency installs or execution of artifact contents.
+      # Keep the publisher pinned. Update the digest with changes to the script.
+      - name: Verify publisher
+        id: verify
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/visual-comment.mjs?ref=$HEAD_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > publisher.mjs
+          echo '8d2a99fa716d1688e272ca8c910ff8c55aabcbb107384e4ce2594c748bca1be4  publisher.mjs' | sha256sum --check
+      - name: Fetch screenshot reports
+        id: reports
+        if: needs.screenshots.result == 'success'
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name visual-review --dir visual-review
+      - name: Update visual review
+        if: always() && !cancelled() && steps.reports.outcome != 'cancelled' && steps.verify.outcome == 'success'
+        env:
+          ARTIFACT_ID: ${{ needs.screenshots.outputs.artifact }}
+          CAPTURE_RESULT: ${{ steps.reports.outcome }}
+          INLINE_IMAGES: "false"
+        run: node publisher.mjs
