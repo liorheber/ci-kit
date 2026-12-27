@@ -179,7 +179,7 @@ Measured on Linux amd64 with Go 1.22.2. Commands: `go build -trimpath -ldflags '
 
 ## How this repository uses ci-kit
 
-Compare visual changes side by side, see lint findings inline and preview release notes. Open PR artifacts for details, or keep reviewing in comments when artifacts are unavailable.
+Compare visual changes side by side, see lint findings inline and preview release notes. Open the Artifacts tab on the PR for details, or review in comments if the tab is unavailable.
 
 The [PR checks workflow](.github/workflows/pr-checks.yml) builds ci-kit from source for release impact, a PR brief and [repository lint](.ci-kit.yml). On trusted PRs, each updates its own comment. Lint posts review threads on the exact added lines. Its status comment keeps the verdict and any findings that apply across files. Release previews the note and flags missing guidance without creating a release. Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Trusted same-repository PRs use one Amazon Ergo 1.0 request through AI Gateway for [review advice](docs/pr-brief.md#optional-model-review) when the key is available. The brief sends filtered metadata only. Lint separately uses the bounded diff for matching model questions. Fork and Dependabot reviews run without model keys or comment writes.
 

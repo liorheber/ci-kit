@@ -90,3 +90,17 @@ func send(){
 		t.Fatal(got)
 	}
 }
+
+func TestReviewEvalAvoidDuplicatePermissionAdvice(t *testing.T) {
+	opt := fixture(t, map[string]string{"readme": "base"}, map[string]string{".github/workflows/handler.yml": "on:\n  issue_comment:\n    types: [edited]\npermissions:\n  pull-requests: write\n"})
+	r, err := Run(opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &review.Analysis{Advice: &review.Advice{Target: 1, Focus: "Can untrusted code run?", Verification: "Check out a fork.", Rationale: "A new write permission."}}
+	md := CommentMarkdown(r.Brief, a)
+	lead, detail, _ := strings.Cut(md, "<details>")
+	if strings.Count(lead, "handler.yml:5") != 1 || !strings.Contains(lead, "comment body only as data") || strings.Contains(lead, a.Advice.Verification) || !strings.Contains(detail, a.Advice.Focus) {
+		t.Fatal(md)
+	}
+}

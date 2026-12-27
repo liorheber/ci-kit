@@ -280,7 +280,7 @@ func (r Report) documentedAlternative() *docProposal {
 }
 
 func (p docProposal) writeSuggestion(b *strings.Builder, repo string) {
-	fmt.Fprintf(b, "**Suggested release note** · %s\n\n`Release-Note:` %s\n\n", anchor(repo, p.location, true), githubx.EscapeMarkdownInline(p.text))
+	fmt.Fprintf(b, "**Suggested release note for the PR description**\n\n`Release-Note:` %s\n\nSource · %s\n\n", githubx.EscapeMarkdownInline(p.text), anchor(repo, p.location, true))
 }
 
 // A pasteable proposal must retain the entire author's note, fit the trailer

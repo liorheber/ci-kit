@@ -170,7 +170,7 @@ func (g *goEvidence) enrich(item *ReviewItem, hunks []diffparse.Hunk, repo, head
 					item.Check = "Simulate a 403. The comment should still show the result without a broken link."
 				case "PR reviews":
 					item.question = "Duplicate inline comments"
-					item.Check = "Accept a review, drop the response and retry. Each finding should appear only once."
+					item.Check = "Have the server save a review but drop its response. Retry the submission. Each finding should appear once."
 				}
 				item.example = nil
 			}

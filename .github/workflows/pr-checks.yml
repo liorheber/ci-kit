@@ -28,11 +28,6 @@ jobs:
           go-version: "1.22"
       - name: Build ci-kit
         run: go build -o ci-kit ./cmd/ci-kit
-      - name: Review release impact
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: ./ci-kit release --summary --comment="$TRUSTED" --pr "$PR_NUMBER"
       - name: PR brief
         env:
           GITHUB_TOKEN: ${{ env.TRUSTED == 'true' && github.token || '' }}
@@ -43,6 +38,11 @@ jobs:
             args=(--ai --llm vercel --model amazon/ergo-1.0 --decision-provider off)
           fi
           ./ci-kit pr-brief "${args[@]}" --comment="$TRUSTED" --base "$BASE_SHA" --head "$HEAD_SHA"
+      - name: Review release impact
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: ./ci-kit release --summary --comment="$TRUSTED" --pr "$PR_NUMBER"
       - name: Lint
         env:
           GITHUB_TOKEN: ${{ env.TRUSTED == 'true' && github.token || '' }}

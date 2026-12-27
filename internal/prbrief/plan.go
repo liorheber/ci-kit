@@ -194,6 +194,17 @@ func (item *ReviewItem) focus(hunks []diffparse.Hunk) {
 	if item.Status == gitx.StatusDeleted {
 		item.Side = "base"
 	}
+	// Look only at added trigger declarations. Never quote workflow expressions.
+	commentEdit := false
+	if workflow {
+		for _, h := range hunks {
+			for _, l := range h.Lines {
+				if l.Kind == diffparse.KindAdd && strings.TrimSpace(l.Text) == "issue_comment:" {
+					commentEdit = true
+				}
+			}
+		}
+	}
 	calcLine := 0
 	for _, hunk := range hunks {
 		for _, l := range hunk.Lines {
@@ -217,6 +228,9 @@ func (item *ReviewItem) focus(hunks []diffparse.Hunk) {
 				item.Line = l.NewLine
 			case workflow && writeCI.MatchString(l.Text):
 				item.priority, item.Line, item.Reason, item.Check = 10, l.NewLine, "Write permission added", "Trace who can trigger this job. Check out only trusted code before exposing a write token."
+				if commentEdit {
+					item.Check = "Test a comment from a fork PR. Verify the job uses trusted code and treats the comment body only as data."
+				}
 				return
 			}
 		}

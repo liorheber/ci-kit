@@ -54,14 +54,22 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 		return label
 	}
 	label := text(commentReason(first))
+	// Keep the local safety check and its source visible once. A model with
+	// metadata alone may suggest the wrong trigger or duplicate a known check.
+	local := first.priority >= 10 || first.TestStatus == "removed" || first.surface != ""
 	if ai {
 		advice := analysis.Advice
-		fmt.Fprintf(&out, "**%s**\n\n%s\n\n", text(advice.Focus), text(advice.Verification))
-		fmt.Fprintf(&more, "**AI suggestion** · %s\n\n", text(advice.Rationale))
-	} else if first.question != "" {
+		if local {
+			fmt.Fprintf(&more, "**AI suggestion** · %s %s\n\n%s\n\n", text(advice.Focus), text(advice.Verification), text(advice.Rationale))
+		} else {
+			fmt.Fprintf(&out, "**%s**\n\n%s\n\n", text(advice.Focus), text(advice.Verification))
+			fmt.Fprintf(&more, "**AI suggestion** · %s\n\n", text(advice.Rationale))
+		}
+	}
+	if (!ai || local) && first.question != "" && first.TestStatus != "removed" {
 		fmt.Fprintf(&out, "**%s**\n\n%s\n\n", text(first.question), text(first.Check))
-	} else {
-		fmt.Fprintf(&out, "**%s**  \n%s\n\n", label, text(first.Check))
+	} else if !ai || local {
+		fmt.Fprintf(&out, "**%s**  \n%s  \n", label, text(first.Check))
 	}
 	summary := "Review plan and evidence"
 	fmt.Fprint(&out, "Source · ", where(first, true))
@@ -98,7 +106,7 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 	for i, item := range b.ReviewPlan {
 		risk := commentReason(item)
 		if (item.priority >= 10 || item.TestStatus == "removed") && !flagged[risk] {
-			if i != lead || ai {
+			if i != lead {
 				fmt.Fprintf(&out, "**%s** · %s  \n%s\n\n", text(risk), where(item, true), text(item.Check))
 			}
 			flagged[risk] = true
@@ -108,7 +116,7 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 	// Keep supported checks for different write paths visible even if
 	// the model selected another concern or returned no usable response.
 	seen := map[string]bool{}
-	if first.surface != "" && !ai {
+	if first.surface != "" {
 		seen[first.surface] = true
 	}
 	for _, item := range b.ReviewPlan {
@@ -116,10 +124,6 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 			continue
 		}
 		seen[item.surface] = true
-		if ai && item.surface == first.surface {
-			fmt.Fprintf(&out, "**%s** · %s\n\n", text(first.surface), text(first.Check))
-			continue
-		}
 		fmt.Fprintf(&out, "**%s**  \n%s  \nSource · %s", text(item.question), text(item.Check), where(item, true))
 		if test := item.example; test != nil {
 			kind := "Related test"
@@ -148,6 +152,10 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 		if item.example != nil {
 			fmt.Fprintf(&more, "  \n  %s", location(item.example.Name, item.example.Line, item.example.URL))
 			more.WriteByte('\n')
+			if idx != lead && item.Command != "" {
+				summary = "Test commands and review plan"
+				fmt.Fprintf(&more, "  %s\n", code(item.Command+" -run '^"+item.example.Name+"$'"))
+			}
 			continue
 		}
 		for _, ev := range targetEvidence(item, location, code) {
