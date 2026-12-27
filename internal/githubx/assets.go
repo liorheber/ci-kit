@@ -38,11 +38,8 @@ func publishReport(client *http.Client, base, token string, pr *PullRequest, hea
 	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Second)
 	defer cancel()
 	type data map[string]any
-	type ref struct {
-		SHA          string
-		Object, Tree struct{ SHA string }
-	}
-	call := func(method, route string, body data, out *ref) int {
+	type object struct{ SHA string }
+	call := func(method, route string, body data, out any) int {
 		var raw []byte
 		if body != nil {
 			raw, _ = json.Marshal(body)
@@ -55,13 +52,20 @@ func publishReport(client *http.Client, base, token string, pr *PullRequest, hea
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
+			fmt.Fprintf(os.Stderr, "Report images unavailable (%s git/%s request failed). Using Markdown.\n", method, route)
 			return 0
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 && out != nil {
 			if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(out) != nil {
+				fmt.Fprintf(os.Stderr, "Report images unavailable (invalid %s git/%s response). Using Markdown.\n", method, route)
 				return 0
 			}
+		}
+		// A missing branch and competing writers are handled by the caller.
+		if resp.StatusCode >= 300 && !(method == "GET" && route == "ref/heads/"+reportBranch && resp.StatusCode == 404) &&
+			resp.StatusCode != 409 && resp.StatusCode != 422 {
+			fmt.Fprintf(os.Stderr, "Report images unavailable (%s git/%s returned HTTP %d). Using Markdown.\n", method, route, resp.StatusCode)
 		}
 		return resp.StatusCode
 	}
@@ -74,7 +78,11 @@ func publishReport(client *http.Client, base, token string, pr *PullRequest, hea
 	// Several checks can finish at once. Replay on the new tip after a
 	// non-fast-forward, preserving other reports. Never force-update a ref.
 	for attempt := 0; attempt < 3; attempt++ {
-		var tip, previous, tree, commit ref
+		// "tree" is an object on a commit but an array on a tree response.
+		// Decode only the fields needed for each endpoint.
+		var tip struct{ Object object }
+		var previous struct{ Tree object }
+		var tree, commit object
 		parents := []string{}
 		payload := data{"tree": files}
 		switch call("GET", "ref/heads/"+reportBranch, nil, &tip) {

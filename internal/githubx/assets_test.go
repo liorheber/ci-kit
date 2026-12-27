@@ -77,10 +77,10 @@ func TestPublishReport(t *testing.T) {
 					}
 					w.WriteHeader(201)
 					if mode == "repeat" {
-						fmt.Fprintf(w, `{"sha":%q}`, prev)
+						fmt.Fprintf(w, `{"sha":%q,"tree":[{"path":"pr","type":"tree"}]}`, prev)
 						return
 					}
-					fmt.Fprintf(w, `{"sha":%q}`, tree)
+					fmt.Fprintf(w, `{"sha":%q,"tree":[{"path":"pr","type":"tree"}]}`, tree)
 				case "POST git/commits":
 					var payload struct {
 						Tree    string
@@ -90,7 +90,7 @@ func TestPublishReport(t *testing.T) {
 						t.Error("bad parents")
 					}
 					w.WriteHeader(201)
-					fmt.Fprintf(w, `{"sha":%q}`, commit)
+					fmt.Fprintf(w, `{"sha":%q,"tree":{"sha":%q}}`, commit, tree)
 				case "POST git/refs":
 					var payload struct{ Ref, SHA string }
 					if !create || json.NewDecoder(r.Body).Decode(&payload) != nil || payload.SHA != commit || payload.Ref != "refs/heads/ci-kit-reports" {
