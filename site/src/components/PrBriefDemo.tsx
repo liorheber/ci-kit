@@ -1,166 +1,175 @@
-import { Guide } from "./Guide";
+import { Railway } from "./ToolScene";
 import { useState } from "react";
-import { PR_BRIEF, renderBriefMarkdown } from "../data";
-import { CopyButton } from "./CopyButton";
-import "./review.css";
+import { CodeBlock } from "./CodeBlock";
+import { Guide } from "./Guide";
+import { Arrow } from "./Icons";
+import "./brief-demo.css";
 
-const FILES = [
+import report from "../checkout-brief.json";
+
+const {
+  review_plan: [target],
+  checklist,
+  intent,
+  risks: [risk],
+  commits: [{ subject: commit }],
+} = report.brief;
+const [caller] = target.callers;
+const [test] = target.tests;
+
+const stops = [
   {
-    path: "src/ui/Button.tsx",
-    kind: "Modified",
-    diff: '  <Action\n-   color="blue"\n+   color="green"\n    label="Checkout"\n  />',
-    review: "Does the new green button stay legible when you hover or focus it?",
+    file: target,
+    label: "Price change",
+    source: ["export function price(total: number) {", "  console.log(total)", "  return total * 0.9", "}"],
+    question: "Which customers should pay $18?",
+    prompt:
+      "Line 3 discounts every $20 total. The unchanged test expects price(20) → 20. Check whether the cart verifies membership.",
+    action: "Follow the caller",
+    tip: "PR Brief shows up to three review targets. Only price.ts changed here. The other files are clues. PR Brief never runs tests.",
   },
   {
-    path: "src/cart.ts",
-    kind: "Modified",
-    diff: "  console.log(cart.id)\n+ console.log(cart)\n  const { total, tax } = cart\n  return total + tax",
-    review: "Line 14 now prints the entire cart. Remove this log before merging.",
+    file: caller,
+    label: "Caller",
+    source: ['import {price} from "./price"; export const total = price(20)'],
+    question: "Where is membership checked?",
+    prompt:
+      "The cart passes only the total. Trace the path for a guest and a loyalty member. Could both reach this call?",
+    action: "Inspect the test",
+    tip: "An import points to a possible caller. Read the surrounding code before deciding where the eligibility check belongs.",
   },
   {
-    path: "src/Checkout.tsx",
-    kind: "Caller",
-    diff: 'import { Button } from "./ui/Button"\nimport { price } from "./cart"',
-    review: "Checkout imports both changed files. Check the button and total together here.",
+    file: test,
+    label: "Unchanged test",
+    source: ['import {price} from "./price"; it("calculates", () => expect(price(20)).toBe(20))'],
+    question: "Should the old expectation change?",
+    prompt:
+      "Keep a $20 case for guests. Add an $18 case for members, check fractional-cent rounding and run the checkout tests yourself.",
+    action: "Revisit the change",
+    tip: "This assertion comes from the test file. PR Brief didn’t run it. Expand the checklist and copy your progress as Markdown.",
   },
 ];
 
-export function PrBriefDemo({ compact = false }: { compact?: boolean }) {
-  const [view, setView] = useState<"Brief" | "Markdown" | "JSON">("Brief");
-  const [file, setFile] = useState(FILES[0]);
-  const [checked, setChecked] = useState<string[]>([]);
-  const [expanded, setExpanded] = useState(false);
-  const checklist = PR_BRIEF.checklist;
-  const markdown = renderBriefMarkdown(checked);
-  const source =
-    view !== "JSON"
-      ? markdown
-      : JSON.stringify(
-          {
-            ok: true,
-            command: "pr-brief",
-            base: "f712391",
-            head: PR_BRIEF.commits[0].sha,
-            brief: { ...PR_BRIEF, markdown },
-          },
-          null,
-          2,
-        );
+function markdown(checked: string[]) {
+  return report.brief.markdown.replace(/^- \[ \] (.+)$/gm, (row, question) =>
+    checked.includes(question) ? "- [x] " + question : row,
+  );
+}
 
+const json = JSON.stringify(report, null, 2);
+
+function ReviewDetails() {
+  const [checked, setChecked] = useState<string[]>([]);
+  const [format, setFormat] = useState<"Markdown" | "JSON">("Markdown");
   return (
-    <>
-      <div className="demo-grid review-demo">
-        <div className="demo-panel" hidden={compact}>
-          <h3>2 changed files and 1 caller</h3>
-          <div className="review-files" role="group" aria-label="Inspect files">
-            {FILES.map((item) => (
-              <button key={item.path} aria-pressed={file === item} onClick={() => setFile(item)}>
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.3"
-                  aria-hidden="true"
-                >
-                  {item.kind === "Caller" ? (
-                    <path d="M3 2v6a2 2 0 0 0 2 2h8M9 6l4 4-4 4" />
-                  ) : (
-                    <path d="M3 1.5h6l4 4v9H3zM9 2v4h4M5 9h6M5 12h4" />
-                  )}
-                </svg>
-                <code>{item.path}</code>
-                <span>{item.kind}</span>
-              </button>
-            ))}
-          </div>
-          <div className="review-diff mono" key={file.path} aria-label={file.path}>
-            {file.diff.split("\n").map((line) => (
-              <div key={line} className={line[0] === "+" ? "added" : line[0] === "-" ? "removed" : ""}>
-                <code>{line}</code>
-              </div>
-            ))}
-          </div>
-          <p className="review-note" aria-live="polite">
-            {file.review}
+    <details className="brief-details">
+      <summary>Why / How and checklist {checked.length > 0 && `(${checked.length}/${checklist.length})`}</summary>
+      <div className="brief-context">
+        <div>
+          <h4>Why this happened</h4>
+          <p>{intent}</p>
+          <h4>How it’s happening</h4>
+          <p>
+            Feature · <code>HEAD</code> into <code>main</code>
           </p>
+          <p>
+            Commit <code>{report.head.slice(0, 7)}</code> · {commit}
+          </p>
+          <h4>Blast radius</h4>
+          <p>
+            One modified file in <code>src/checkout</code>. Two importers, <code>cart.ts</code> and{" "}
+            <code>price.test.ts</code>, are unchanged.
+          </p>
+          <h4>Key risk areas</h4>
+          <p>{risk}</p>
         </div>
-        <div className="demo-panel">
-          <div className="demo-options review-tabs" role="group" aria-label="Brief format">
-            {(["Brief", "Markdown", "JSON"] as const).map((item) => (
-              <button key={item} aria-pressed={item === view} onClick={() => setView(item)}>
-                {item}
-              </button>
-            ))}
-          </div>
-          {view === "Brief" ? (
-            <div className="brief-output">
-              <div className="review-heading">
-                <img src="/favicon.svg" width="28" height="23" alt="" />
-                <h3>{PR_BRIEF.title}</h3>
-                <span>PR #42</span>
-              </div>
-              <p className="review-note">
-                The checkout button changes from blue to green. Checkout.tsx imports both the button and the cart
-                helper.
-              </p>
-              <div className="review-risk">
-                <strong>Review risk</strong>
-                <p>The button changed without an accompanying test update.</p>
-              </div>
-              <div className="review-heading">
-                <strong>Review checklist</strong>
-                <span role="status">
-                  {checked.length} of {checklist.length} done
-                </span>
-              </div>
-              {(expanded ? checklist : checklist.slice(-3)).map((item) => (
-                <label key={item}>
-                  <input
-                    type="checkbox"
-                    checked={checked.includes(item)}
-                    onChange={(event) =>
-                      setChecked(
-                        event.target.checked ? [...checked, item] : checked.filter((question) => question !== item),
-                      )
-                    }
-                  />
-                  <span>{item}</span>
-                </label>
-              ))}
-              <button className="review-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                {expanded ? "Show fewer checks" : `Show all ${checklist.length} checks`}
-              </button>
-            </div>
-          ) : (
-            <div className="brief-output review-code">
-              <div className="review-bar">
-                <code>{view === "Markdown" ? "pr-brief.md" : "pr-brief.json"}</code>
-                <CopyButton key={view} value={source} />
-              </div>
-              <pre key={view} tabIndex={0}>
-                {source}
-              </pre>
-            </div>
-          )}
+        <div>
+          <h4>Review checklist</h4>
+          {checklist.map((item) => (
+            <label key={item}>
+              <input
+                type="checkbox"
+                checked={checked.includes(item)}
+                onChange={(event) =>
+                  setChecked(
+                    event.target.checked ? [...checked, item] : checked.filter((question) => question !== item),
+                  )
+                }
+              />
+              <span>{item}</span>
+            </label>
+          ))}
         </div>
       </div>
-      <Guide
-        topic="pr-brief"
-        mood={checked.length === checklist.length ? "happy" : "guide"}
-        message={
-          view === "Markdown"
-            ? "Copy this into a pull request description. Your completed checks are marked with an x."
-            : view === "JSON"
-              ? "An agent can read the risks and callers directly from this report. The markdown field includes your review progress."
-              : checked.length === checklist.length
-                ? "All checks reviewed! Copy the Markdown to share your completed checklist with the team."
-                : checked.length
-                  ? "I’ve kept your progress in the brief. Switch to Markdown to copy it or keep working through the review."
-                  : "Check a review item, then switch to Markdown to copy your progress. Use JSON to send the same brief to an agent."
-        }
-      />
-    </>
+      <div className="demo-options" role="group" aria-label="Brief format">
+        {(["Markdown", "JSON"] as const).map((item) => (
+          <button key={item} aria-pressed={format === item} onClick={() => setFormat(item)}>
+            {item}
+          </button>
+        ))}
+      </div>
+      {format === "Markdown" ? (
+        <CodeBlock title="pr-brief.md · Your checklist" code={markdown(checked)} />
+      ) : (
+        <CodeBlock title="pr-brief.json · Sample report" code={json} />
+      )}
+    </details>
+  );
+}
+
+export function PrBriefDemo({ compact = false }: { compact?: boolean }) {
+  const [index, setIndex] = useState(0);
+  const stop = stops[index];
+  const { file } = stop;
+  return (
+    <div className="brief-demo">
+      <div className="demo-grid">
+        <div className="demo-panel">
+          {!compact && <h3>10% loyalty discount</h3>}
+          <p className="demo-hint">Sample PR · 1 changed file · 1 likely test gap</p>
+          <div className="brief-files" role="group" aria-label="Inspect the review target and related files">
+            {stops.map((item, i) => (
+              <button key={item.file.path} aria-pressed={i === index} onClick={() => setIndex(i)}>
+                <span className="mono" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <span>
+                  {item.label}
+                  <code>
+                    {item.file.path.split("/").pop()}:{item.file.line}
+                  </code>
+                </span>
+                <Arrow />
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="demo-panel brief-inspect">
+          <div className="brief-code">
+            <div className="mono">
+              {file.path}:{file.line}
+            </div>
+            <pre>
+              {stop.source.map((line, i) => (
+                <code key={line} data-active={file.line === i + 1}>
+                  <span aria-hidden="true">{i + 1}</span>
+                  {line}
+                </code>
+              ))}
+            </pre>
+          </div>
+          <div aria-live="polite" aria-atomic="true">
+            <h3>{stop.question}</h3>
+            <p>{stop.prompt}</p>
+          </div>
+          <button className="brief-next" onClick={() => setIndex((index + 1) % stops.length)}>
+            {stop.action} <Arrow />
+          </button>
+        </div>
+        <Railway stop={index} />
+      </div>
+      <ReviewDetails />
+      <Guide topic="pr-brief" message={stop.tip} mood={index === 0 ? "curious" : "guide"} />
+    </div>
   );
 }

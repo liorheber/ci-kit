@@ -1,10 +1,16 @@
 name: Visual diff
-description: PR-scoped visual regression using git diff, Storybook or static URLs, system Chrome, and a pure-Go pixel diff.
+description: Locate changed regions in Storybook or static pages and compare focused base, head and diff screenshots.
 author: Lior Heber
 branding:
   icon: eye
   color: purple
 inputs:
+  report-dir:
+    description: Write Markdown and light and dark SVG previews to this directory.
+    default: ""
+  publish-assets:
+    description: Publish inline images to ci-kit-reports on trusted pull requests. Requires contents write and commenting.
+    default: "false"
   base-dir:
     description: Static build of the base branch, usually Storybook output.
     required: false
@@ -89,8 +95,38 @@ inputs:
     description: Head git ref or SHA.
     required: false
     default: ""
+  ai:
+    description: Send numeric change measurements and region positions for optional advice and priority scoring.
+    default: "false"
+  llm:
+    description: Advice provider. Choose auto, openai, anthropic, vercel or off.
+    default: "auto"
+  model:
+    description: Override the advice model.
+    default: ""
+  decision-provider:
+    description: Jev scoring provider. Choose auto, typesafe, vercel or off.
+    default: "auto"
+  decision-model:
+    description: Override the scoring model.
+    default: ""
+  openai-api-key:
+    description: OpenAI secret for advice.
+    default: ""
+  anthropic-api-key:
+    description: Anthropic secret for advice.
+    default: ""
+  typesafe-api-key:
+    description: TypeSafe or Jev secret for scoring.
+    default: ""
+  ai-gateway-api-key:
+    description: Vercel AI Gateway secret for advice and scoring.
+    default: ""
+  include-aa:
+    description: Count anti-aliased pixels as changes.
+    default: "false"
   version:
-    description: ci-kit release tag to download. Empty builds from this repository.
+    description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
     required: false
     default: ""
   github-token:
@@ -98,6 +134,9 @@ inputs:
     required: false
     default: ${{ github.token }}
 outputs:
+  report-images:
+    description: Published images return published. A Markdown fallback returns fallback. Empty when disabled.
+    value: ${{ steps.diff.outputs.report-images }}
   targets:
     description: Number of captured targets.
     value: ${{ steps.diff.outputs.targets }}
@@ -115,6 +154,7 @@ runs:
       shell: bash
       env:
         CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
       run: |
         bin="$(bash "${GITHUB_ACTION_PATH}/../../scripts/action-install.sh")"
         echo "bin=$bin" >> "$GITHUB_OUTPUT"
@@ -122,6 +162,9 @@ runs:
       id: diff
       shell: bash
       env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
+        INPUT_PUBLISH_ASSETS: ${{ inputs.publish-assets }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
         INPUT_BASE_DIR: ${{ inputs.base-dir }}
@@ -143,11 +186,30 @@ runs:
         INPUT_FAIL_ON_NO_TARGETS: ${{ inputs.fail-on-no-targets }}
         INPUT_ALL: ${{ inputs.all }}
         INPUT_BASE: ${{ inputs.base }}
-        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
+        AI: ${{ inputs.ai }}
+        LLM: ${{ inputs.llm }}
+        MODEL: ${{ inputs.model }}
+        DECISION_PROVIDER: ${{ inputs.decision-provider }}
+        DECISION_MODEL: ${{ inputs.decision-model }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        TYPESAFE_API_KEY: ${{ inputs.typesafe-api-key }}
+        AI_GATEWAY_API_KEY: ${{ inputs.ai-gateway-api-key }}
+        INPUT_INCLUDE_AA: ${{ inputs.include-aa }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
         args=(visual-diff --comment --output-dir "$INPUT_OUTPUT_DIR")
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
+        if [[ "$INPUT_PUBLISH_ASSETS" == true ]]; then args+=(--publish-assets); fi
+        case "$AI" in
+          true) args+=(--ai --llm "$LLM" --model "$MODEL" --decision-provider "$DECISION_PROVIDER" --decision-model "$DECISION_MODEL") ;;
+          false) ;;
+          *) echo "ai must be true or false" >&2; exit 2 ;;
+        esac
+        if [[ "$INPUT_INCLUDE_AA" == "true" ]]; then args+=(--include-aa); fi
+        if [[ -n "$GITHUB_STEP_SUMMARY" && ( -z "$CI_KIT_VERSION" || "$CI_KIT_VERSION" == source ) ]]; then args+=(--summary); fi
         if [[ -n "$INPUT_BASE_DIR" ]]; then args+=(--base-dir "$INPUT_BASE_DIR"); fi
         if [[ -n "$INPUT_HEAD_DIR" ]]; then args+=(--head-dir "$INPUT_HEAD_DIR"); fi
         if [[ -n "$INPUT_BASE_URL" ]]; then args+=(--base-url "$INPUT_BASE_URL"); fi

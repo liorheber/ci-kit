@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "./CopyButton";
 
-function Workflow({ code }: { code: string }) {
-  return code.split(/([\w-]+:|@main)/g).map((token, index) => {
+export function Workflow({ code }: { code: string }) {
+  return code.split(/([\w-]+:|@v\d+\.\d+\.\d+)/g).map((token, index) => {
     if (token.endsWith(":"))
       return (
         <span key={index} className="yaml-key">
@@ -23,9 +23,14 @@ export function CodeBlock({ code, title }: { code: string; title: string }) {
   const pre = useRef<HTMLPreElement>(null);
   const [overflows, setOverflows] = useState(false);
 
+  const [long, setLong] = useState(false);
+
   useEffect(() => {
     const block = pre.current!;
-    const measure = () => setOverflows(block.scrollWidth > block.clientWidth);
+    const measure = () => {
+      setOverflows(block.scrollWidth > block.clientWidth);
+      setLong(block.scrollHeight > block.clientHeight + 1);
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(block);
     document.fonts.ready.then(measure);
@@ -38,7 +43,9 @@ export function CodeBlock({ code, title }: { code: string; title: string }) {
       <pre ref={pre} tabIndex={0} className={overflows ? "overflows" : undefined}>
         <code>{title.endsWith(".yml") || title.startsWith("Workflow") ? <Workflow code={code} /> : code}</code>
       </pre>
-      {overflows && <div className="scroll-hint">↔ Scroll for full lines</div>}
+      {(overflows || long) && (
+        <div className="scroll-hint">{long ? "↕ Scroll for more lines" : "↔ Scroll for full lines"}</div>
+      )}
       <CopyButton key={code} value={code} />
     </div>
   );

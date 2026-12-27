@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -74,18 +75,21 @@ type JevQuestion struct {
 }
 
 type JevRule struct {
-	ID            string        `yaml:"id" json:"id"`
-	Type          string        `yaml:"type" json:"type,omitempty"`
-	Instructions  string        `yaml:"instructions" json:"instructions,omitempty"`
-	Description   string        `yaml:"description" json:"description,omitempty"`
-	Message       string        `yaml:"message" json:"message"`
-	FailThreshold float64       `yaml:"fail_threshold" json:"fail_threshold"`
-	WarnThreshold float64       `yaml:"warn_threshold" json:"warn_threshold"`
-	Criteria      interface{}   `yaml:"criteria" json:"criteria,omitempty"`
-	FailChoices   []string      `yaml:"fail_choices" json:"fail_choices,omitempty"`
-	FailScore     *float64      `yaml:"fail_score" json:"fail_score,omitempty"`
-	Questions     []JevQuestion `yaml:"questions" json:"questions,omitempty"`
-	Disabled      bool          `yaml:"disabled" json:"disabled,omitempty"`
+	Combine         string        `yaml:"combine" json:"combine,omitempty"`
+	RequireFullDiff bool          `yaml:"require_full_diff" json:"require_full_diff,omitempty"`
+	WhenChanged     []string      `yaml:"when_changed" json:"when_changed,omitempty"`
+	ID              string        `yaml:"id" json:"id"`
+	Type            string        `yaml:"type" json:"type,omitempty"`
+	Instructions    string        `yaml:"instructions" json:"instructions,omitempty"`
+	Description     string        `yaml:"description" json:"description,omitempty"`
+	Message         string        `yaml:"message" json:"message"`
+	FailThreshold   float64       `yaml:"fail_threshold" json:"fail_threshold"`
+	WarnThreshold   float64       `yaml:"warn_threshold" json:"warn_threshold"`
+	Criteria        interface{}   `yaml:"criteria" json:"criteria,omitempty"`
+	FailChoices     []string      `yaml:"fail_choices" json:"fail_choices,omitempty"`
+	FailScore       *float64      `yaml:"fail_score" json:"fail_score,omitempty"`
+	Questions       []JevQuestion `yaml:"questions" json:"questions,omitempty"`
+	Disabled        bool          `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 func (r JevRule) MultiQuestion() bool {
@@ -173,10 +177,27 @@ func MustLoad(cwd, explicit string) (File, string, error) {
 }
 
 func Parse(raw []byte) (File, error) {
-	var cfg File
-	if err := yaml.Unmarshal(raw, &cfg); err != nil {
+	// Normalize both generations of the config before applying preset overrides.
+	var doc struct {
+		File          `yaml:",inline"`
+		Decision      *JevConfig `yaml:"decision"`
+		DecisionRules []JevRule  `yaml:"decision_rules"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return File{}, fmt.Errorf("invalid YAML: %w", err)
 	}
+	cfg := doc.File
+	section := "jev"
+	if doc.Decision != nil || doc.DecisionRules != nil {
+		section = "decision"
+	}
+	if doc.Decision != nil {
+		if cfg.Jev.Provider != "" || cfg.Jev.BaseURL != "" || cfg.Jev.Model != "" || cfg.Jev.APIKeyEnv != "" || cfg.Jev.ZeroDataRetention || cfg.Jev.Rules != nil {
+			return File{}, fmt.Errorf("choose one provider block: decision or jev")
+		}
+		cfg.Jev = *doc.Decision
+	}
+	cfg.Jev.Rules = append(cfg.Jev.Rules, doc.DecisionRules...)
 	if cfg.Version == 0 {
 		cfg.Version = 1
 	}
@@ -190,7 +211,7 @@ func Parse(raw []byte) (File, error) {
 	if err := applyPresets(&cfg); err != nil {
 		return File{}, err
 	}
-	if err := normalizeJevRules(cfg.Jev.Rules); err != nil {
+	if err := normalizeDecisionRules(section, cfg.Jev.Rules); err != nil {
 		return File{}, err
 	}
 	cfg.Jev.Rules = dropDisabledJev(cfg.Jev.Rules, disableSet(cfg.Disable))
@@ -213,16 +234,16 @@ func Parse(raw []byte) (File, error) {
 	}
 	if cfg.Jev.Provider != "" {
 		switch strings.ToLower(cfg.Jev.Provider) {
-		case "typesafe", "vercel", "custom":
+		case "typesafe", "vercel", "custom", "openai", "anthropic":
 			cfg.Jev.Provider = strings.ToLower(cfg.Jev.Provider)
 		default:
-			return File{}, fmt.Errorf("jev.provider must be typesafe, vercel, or custom")
+			return File{}, fmt.Errorf("%s.provider must be typesafe, vercel, openai, anthropic, or custom", section)
 		}
 	}
 	if trimmed := strings.TrimSpace(cfg.Jev.BaseURL); trimmed != "" {
 		canonical := strings.TrimRight(strings.ToLower(trimmed), "/")
 		if canonical != "https://api.typesafe.ai" {
-			return File{}, fmt.Errorf("jev.base_url is not allowed in repository config; use --base-url or JEV_BASE_URL instead")
+			return File{}, fmt.Errorf("%s.base_url is not allowed in repository config; use --base-url or JEV_BASE_URL instead", section)
 		}
 	}
 	return cfg, nil
@@ -253,34 +274,45 @@ func ValidateRelativeURLPath(raw string) error {
 	return nil
 }
 
-func normalizeJevRules(rules []JevRule) error {
+func normalizeDecisionRules(section string, rules []JevRule) error {
 	seen := map[string]int{}
 	for i := range rules {
 		rule := &rules[i]
 		if rule.ID == "" {
-			return fmt.Errorf("jev.rules[%d].id is required", i)
+			return fmt.Errorf("%s.rules[%d].id is required", section, i)
 		}
 		if prev, ok := seen[rule.ID]; ok {
-			return fmt.Errorf("duplicate jev rule id %q (indexes %d and %d)", rule.ID, prev, i)
+			return fmt.Errorf("duplicate %s rule id %q (indexes %d and %d)", section, rule.ID, prev, i)
 		}
 		seen[rule.ID] = i
 		if rule.Disabled {
 			continue
 		}
+		if rule.Combine != "" && (rule.Combine != "all" || !rule.MultiQuestion()) {
+			return fmt.Errorf("%s.rules[%d].combine must be all with a list of questions", section, i)
+		}
 		if rule.MultiQuestion() {
 			if rule.Type != "" && rule.Type != "noul" && rule.Type != "boolean" {
-				return fmt.Errorf("jev.rules[%d] multi-question rules must use noul/boolean questions", i)
+				return fmt.Errorf("%s.rules[%d] multi-question rules must use noul/boolean questions", section, i)
 			}
 			rule.Type = "noul"
+			var total float64
 			for qi, q := range rule.Questions {
 				if strings.TrimSpace(q.Question) == "" {
-					return fmt.Errorf("jev.rules[%d].questions[%d].question is required", i, qi)
+					return fmt.Errorf("%s.rules[%d].questions[%d].question is required", section, i, qi)
 				}
-				if q.Weight < 0 {
-					return fmt.Errorf("jev.rules[%d].questions[%d].weight must be > 0", i, qi)
+				if rule.Combine == "all" && q.Weight != 0 && q.Weight != 1 {
+					return fmt.Errorf("%s.rules[%d] cannot weight individual questions with combine: all", section, i)
+				}
+				if q.Weight < 0 || math.IsNaN(q.Weight) || math.IsInf(q.Weight, 0) {
+					return fmt.Errorf("%s.rules[%d].questions[%d].weight must be > 0", section, i, qi)
 				}
 				if q.Weight == 0 {
 					rule.Questions[qi].Weight = 1
+				}
+				total += rule.Questions[qi].Weight
+				if math.IsInf(total, 0) {
+					return fmt.Errorf("%s.rules[%d] question weights overflow", section, i)
 				}
 			}
 			if rule.Message == "" {
@@ -295,10 +327,10 @@ func normalizeJevRules(rules []JevRule) error {
 				rule.Type = "noul"
 			}
 			if rule.Type != "noul" && rule.Type != "choice" && rule.Type != "score" {
-				return fmt.Errorf("jev.rules[%d].type must be noul, choice, or score", i)
+				return fmt.Errorf("%s.rules[%d].type must be noul, choice, or score", section, i)
 			}
 			if strings.TrimSpace(rule.Instructions) == "" {
-				return fmt.Errorf("jev.rules[%d].instructions is required", i)
+				return fmt.Errorf("%s.rules[%d].instructions is required", section, i)
 			}
 			if rule.Message == "" {
 				if rule.Description != "" {
@@ -308,10 +340,10 @@ func normalizeJevRules(rules []JevRule) error {
 				}
 			}
 			if rule.Type == "choice" && len(rule.FailChoices) == 0 {
-				return fmt.Errorf("jev.rules[%d] choice rules need fail_choices", i)
+				return fmt.Errorf("%s.rules[%d] choice rules need fail_choices", section, i)
 			}
 			if rule.Type == "score" && rule.FailScore == nil {
-				return fmt.Errorf("jev.rules[%d] score rules need fail_score", i)
+				return fmt.Errorf("%s.rules[%d] score rules need fail_score", section, i)
 			}
 		}
 		if rule.FailThreshold == 0 {
@@ -320,8 +352,11 @@ func normalizeJevRules(rules []JevRule) error {
 		if rule.WarnThreshold == 0 {
 			rule.WarnThreshold = 0.65
 		}
+		if !(rule.WarnThreshold > 0 && rule.FailThreshold > 0 && rule.WarnThreshold <= 1 && rule.FailThreshold <= 1) {
+			return fmt.Errorf("%s.rules[%d] thresholds must be between 0 and 1", section, i)
+		}
 		if rule.WarnThreshold > rule.FailThreshold {
-			return fmt.Errorf("jev.rules[%d].warn_threshold cannot exceed fail_threshold", i)
+			return fmt.Errorf("%s.rules[%d].warn_threshold cannot exceed fail_threshold", section, i)
 		}
 	}
 	return nil
@@ -346,39 +381,14 @@ func ScaffoldYAML(presets []string) string {
 	}
 	var b strings.Builder
 	b.WriteString("version: 1\n\n")
-	b.WriteString("# Built-in presets combine $0 deterministic rules with optional Jev questions.\n")
-	b.WriteString("# Override a preset rule by repeating its id, or drop it with disable: [id] / disabled: true.\n")
+	b.WriteString("# Run ci-kit lint --offline --explain to see which rules apply.\n")
+	b.WriteString("# Override a rule by id or disable it with disable: [rule-id].\n")
 	b.WriteString("presets:\n")
 	for _, name := range presets {
 		b.WriteString("  - ")
 		b.WriteString(name)
 		b.WriteString("\n")
 	}
-	b.WriteString(`
-# Optional System One / Gateway decision-model rules. Skipped cleanly when no API key is set.
-# provider: typesafe | vercel | custom
-# Direct TypeSafe: TYPESAFE_API_KEY or JEV_API_KEY
-# Vercel AI Gateway: AI_GATEWAY_API_KEY
-jev:
-  # provider: vercel
-  # zero_data_retention: true
-  rules:
-    - id: swallowed-errors
-      type: noul
-      instructions: Does this change swallow errors silently?
-      message: This change appears to swallow errors silently.
-      fail_threshold: 0.85
-      warn_threshold: 0.65
-
-visual_diff:
-  ui_globs:
-    - "**/*.tsx"
-    - "**/*.jsx"
-    - "**/*.vue"
-    - "**/*.svelte"
-    - "**/*.css"
-    - "**/*.scss"
-`)
 	return b.String()
 }
 

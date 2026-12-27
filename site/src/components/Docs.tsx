@@ -1,25 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { docs, type Block, type Doc } from "../docs";
-import { Arrow, ToolIcon } from "./Icons";
-import { LintResult } from "./JevLintDemo";
-import { MemoryExample } from "./DoctorDemo";
+import { docs, matchWords, route, slug, searchDocs, type Block, type Doc } from "../docs";
+import { ACTION_REF } from "../data";
+import { ReleaseDemo } from "./ReleaseDemo";
+import { Arrow, Terminal, ToolIcon } from "./Icons";
+import { LintDemo } from "./LintDemo";
+import { MemoryExample } from "./DoctorMemory";
 import { PrBriefDemo } from "./PrBriefDemo";
-import { Screenshot, ratio } from "./VisualDiffDemo";
+import { VisualDiffDemo } from "./VisualDiffDemo";
 import { CodeBlock } from "./CodeBlock";
 import { Guide } from "./Guide";
 import "./docs.css";
 
-const route = (doc: Doc) => (doc.id === "start" ? "/docs" : "/docs/" + doc.id);
-const slug = (heading: string) => heading.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const demos: Record<string, string> = {
-  start: "how-it-works",
+  start: "start",
   "visual-diff": "visual-diff",
-  "jev-lint": "jev-lint",
+  lint: "lint",
   "pr-brief": "pr-brief",
   "ci-doctor": "ci-doctor",
+  release: "release",
   configuration: "start",
-  cli: "start",
-  agents: "start",
+  cli: "start/cli",
+  agents: "start/agents",
 };
 
 function rich(text: string) {
@@ -27,7 +28,7 @@ function rich(text: string) {
     if (part.startsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
     const link = part.match(/^\[(.+)\]\((.+)\)$/);
     return link ? (
-      <a key={i} href={link[2]}>
+      <a key={i} href={link[2]} download={link[2].startsWith("/checkout/") || undefined}>
         {link[1]}
       </a>
     ) : (
@@ -37,19 +38,17 @@ function rich(text: string) {
 }
 
 function Example({ name }: { name: string }) {
-  const [fixed, setFixed] = useState(false);
   if (name === "ci-doctor") return <MemoryExample />;
   return (
     <figure className="doc-example">
-      <figcaption>
-        Try it on PR #42 <span>Refresh checkout</span>
-      </figcaption>
-      {name === "visual-diff" && <Screenshot story="button--primary" />}
-      {name === "jev-lint" && (
-        <div className="demo-panel review-demo">
-          <LintResult fixed={fixed} setFixed={setFixed} />
-        </div>
+      {name !== "lint" && name !== "release" && (
+        <figcaption>
+          Sample PR <span>10% loyalty discount</span>
+        </figcaption>
       )}
+      {name === "visual-diff" && <VisualDiffDemo />}
+      {name === "lint" && <LintDemo />}
+      {name === "release" && <ReleaseDemo />}
       {name === "pr-brief" && <PrBriefDemo compact />}
     </figure>
   );
@@ -58,7 +57,22 @@ function Example({ name }: { name: string }) {
 function Content({ block }: { block: Block }) {
   if (typeof block === "string") return <p>{rich(block)}</p>;
   if ("example" in block) return <Example name={block.example} />;
-  if ("code" in block) return <CodeBlock title={block.title} code={block.code} />;
+  if ("report" in block)
+    return (
+      <details className="doc-report">
+        <summary>Inspect the sample JSON</summary>
+        <CodeBlock title={block.report.command + ".json"} code={JSON.stringify(block.report, null, 2)} />
+      </details>
+    );
+  if ("code" in block) {
+    const snippet = <CodeBlock title={block.title} code={block.code} />;
+    return block.disclosure ? (
+      <details className="doc-report">
+        <summary>{block.disclosure}</summary>
+        {snippet}
+      </details>
+    ) : snippet;
+  }
   if ("list" in block)
     return (
       <ol>
@@ -92,30 +106,11 @@ function Content({ block }: { block: Block }) {
 }
 
 function DocIcon({ id }: { id: string }) {
-  if (id === "visual-diff" || id === "jev-lint" || id === "pr-brief" || id === "ci-doctor")
+  if (id === "cli") return <Terminal />;
+  if (id === "visual-diff" || id === "lint" || id === "pr-brief" || id === "ci-doctor" ||
+      id === "release" || id === "start" || id === "agents" || id === "configuration")
     return <ToolIcon name={id} />;
-  const paths: Record<string, string> = {
-    start: "M2 4q4-2 10 1 6-3 10-1v15q-4-2-10 1-6-3-10-1zM12 5v15",
-    configuration: "M2 7h5m4 0h11M2 17h11m4 0h5M7 4h4v6H7zM13 14h4v6h-4z",
-    cli: "M2 4h20v16H2zM6 9l3 3-3 3m6 0h5",
-    agents: "M4 7h16v13H4zM12 3v4M10 3h4M1 12v4m22-4v4M9 12v2m6-2v2",
-    search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM15 15l6 6",
-  };
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinejoin="round"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d={paths[id]} />
-    </svg>
-  );
+  return <ToolIcon name="search" />;
 }
 
 function Outline({ doc }: { doc: Doc }) {
@@ -198,15 +193,12 @@ export function Docs({ path, ask, motion }: { path: string; ask: () => void; mot
           <svg width="17" height="17" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
             <path d="M3 1l13 8-13 8z" />
           </svg>
-          {demo === "start"
-            ? "Open setup"
-            : demo === "how-it-works"
-              ? "Watch the walkthrough"
-              : "Try the interactive example"}
+          {demo.startsWith("start") ? "Open setup" : "Try the interactive example"}
         </a>
         <Guide topic={doc.id} message={doc.tip} />
         {doc.sections.map(({ title, blocks }) => (
           <section key={title} id={slug(title)}>
+            {title === "Weight the evidence" && <span id="ask-a-model-about-a-migration" />}
             <h2>
               <a href={"#" + slug(title)}>{title}</a>
             </h2>
@@ -246,44 +238,84 @@ const contextual: Record<string, Question> = {
   ],
   "visual-diff": [
     "Why did the button fail?",
-    "The screenshot check compares each pixel. Switching from blue to green changed " +
-      ratio("button--primary") +
-      " of this image. Review the heatmap before adjusting the tolerance.",
+    "The button moved 36 px right. It accounts for 3,875 of the 3,990 changed pixels. Check its spacing before changing the limit.",
     "See the diff settings",
     "/docs/visual-diff#read-the-diff",
   ],
-  "jev-lint": [
-    "Why is the log on line 13 allowed?",
-    "The rule only checks lines added by this PR. Line 13 was already in the base commit. The new log on line 14 is the one to remove.",
+  lint: [
+    "Why did lint report two errors?",
+    "Line 2 adds a log and the pricing test stayed unchanged. Remove the log, add tests for members and guests, then commit and rerun with --offline --explain.",
     "Inspect the finding",
-    "/docs/jev-lint#follow-a-finding",
+    "/docs/lint#follow-a-finding",
   ],
   "pr-brief": [
     "Why review a file I didn’t change?",
-    "Checkout.tsx imports the edited button and cart helper. A small edit can change the behavior of either one on the checkout page. I’d test the page as a whole.",
+    "cart.ts imports price. The unchanged test expects price(20) to return 20. Check who should get the discount, then run the tests.",
     "Read the review plan",
     "/docs/pr-brief#plan-the-review",
   ],
+  release: [
+    "Why is the release blocked?",
+    "PR 184 shortens sessions to seven days. Check auth.ts line 1, confirm the sign-in instructions with the team and include them in a Migration trailer. Rerun the check before sharing the notes.",
+    "Resolve a missing migration",
+    "/docs/release#resolve-a-blocker",
+  ],
   start: [
-    "Where should I save the two files?",
-    "Put ci-kit.yml in .github/workflows/ and .ci-kit.yml in the repository root. The leading dot matters. The first file runs the workflow and the second tells ci-kit which rules to apply.",
-    "Read the setup guide",
-    "/docs",
+    "Where do I save the workflow?",
+    "Commit .github/workflows/ci-kit.yml and open a pull request. PR Brief and Lint review the changes. Release previews notes in parallel. CI Doctor diagnoses failures.",
+    "Copy the workflow",
+    "/#start",
   ],
   cli: [
-    "Why did my changes get skipped?",
-    "Check that you committed your edits and fetched your base branch. By default, ci-kit compares commits, so it won’t see unsaved or uncommitted changes.",
-    "Compare your branch",
-    "/docs/cli#compare-your-branch",
+    "Why is the setup preview missing?",
+    "The v0.4.0 download supports the pasted workflows. To preview setup, build the current ci-kit source, then run ci-kit init --dry-run --json in your target repository.",
+    "Check your CLI version",
+    "/docs/cli#initialize-a-repository",
+  ],
+  agents: [
+    "How can my agent set up ci-kit?",
+    "Use the setup prompt in your target repository. It asks the agent to inspect existing CI, keep model calls off, merge missing checks and verify a real committed diff.",
+    "Get the setup prompt",
+    "/#start/agents",
   ],
   configuration: [
     "What happens to an existing config?",
-    "ci-kit init keeps existing files unless you pass --force. I’d save the starter workflow first and review the detected presets before committing the config.",
+    "The one-file workflow uses your checked-in policy. The current source installer preserves legacy policies and custom workflows. Preview its plan before making changes.",
     "Choose a config",
     "/docs/configuration#choose-a-config-file",
   ],
 };
 const questions: Question[] = [
+  [
+    "How do I get PR checks without an API key?",
+    "Copy the default workflow into .github/workflows/ci-kit.yml and open a pull request. You get a review plan, lint checks, release notes and a diagnosis on failure. No separate policy file is required.",
+    "Copy the workflow",
+    "/#start",
+  ],
+  [
+    "Can I use existing GitHub secrets?",
+    "Turn on “Use AI on trusted PRs” to let Actions choose the first available key for each role. Missing roles are skipped. Review data sharing and possible charges before enabling it.",
+    "See the provider order",
+    "/docs#how-providers-are-chosen",
+  ],
+  [
+    "What happens on forks and Dependabot PRs?",
+    "The standard workflows run PR Brief and Lint locally on the runner. Fork and Dependabot PRs receive no model keys or comment writes.",
+    "Review permissions",
+    "/docs#control-comment-writes",
+  ],
+  [
+    "Why did my changes get skipped?",
+    "Check that you committed your edits and fetched your base branch. By default, ci-kit compares commits, so it won’t see unsaved or uncommitted changes.",
+    "Compare your branch",
+    "/docs/cli#compare-your-branch",
+  ],
+  [
+    "What does AI add to CI Doctor?",
+    "Rules identify known failures. An optional LLM explains the evidence and suggests a fix. Jev scores retry safety and the need for a code change independently. A disagreement sends the decision to a person.",
+    "Choose a provider",
+    "/docs/ci-doctor#choose-providers",
+  ],
   [
     "Why did my GitHub Actions run fail?",
     "ci-doctor looks for clues in failed steps and recommends a retry, a fix or manual review. With memory enabled, it also shows what happened on similar runs in your repository.",
@@ -291,26 +323,32 @@ const questions: Question[] = [
     "/#ci-doctor",
   ],
   [
+    "Where does CI Doctor keep its memory?",
+    "Your repository owns the ci-doctor-history branch. Open its README to browse up to 100 failed steps, including retry outcomes and maintainer notes. Preview age-based cleanup before saving it.",
+    "Explore repository memory",
+    "/docs/ci-doctor#repository-memory",
+  ],
+  [
     "Which branch does ci-kit check?",
-    "GitHub checks out your pull request. The @main in the uses line selects ci-kit’s code. The comparison uses your PR target unless you choose a different base in setup.",
+    `The workflow compares committed changes against your PR target. The pinned action commits select the action code and version selects the ${ACTION_REF} binary. Use Customize to change the base.`,
     "Choose a base branch",
     "/#start",
   ],
   [
     "Which check should I start with?",
-    "Start with pr-brief. It uses your Git history to draft a summary and a checklist. Add jev-lint when you know which mistakes you want to catch.",
-    "Explore the brief",
-    "/#pr-brief",
+    "Read the PR Brief plan, Lint findings and Release preview. If a check fails, open the job summary for CI Doctor’s diagnosis.",
+    "See the first run",
+    "/docs#add-the-workflow",
   ],
   [
     "Do I need an API key?",
-    "All four tools work without an AI key. GitHub log access requires a token. Only weighted Jev questions need a model provider.",
+    "All five tools work without a model key. GitHub log access and private PR lookups need a GitHub token. You can review a local release range offline.",
     "Try a local rule",
-    "/#jev-lint",
+    "/#lint",
   ],
   [
     "How do I catch a UI regression?",
-    "Build Storybook for the base branch and the PR. I’ll show you which stories to compare and where the pixels changed. Look at the heatmap to decide if a change was intentional.",
+    "Build Storybook for the base branch and the PR. I’ll show you which stories to compare and where the pixels changed. Look at the focus crop to decide if a change was intentional.",
     "Compare screenshots",
     "/#visual-diff",
   ],
@@ -321,27 +359,24 @@ const questions: Question[] = [
     "/docs/cli",
   ],
   [
+    "Can ci-kit publish my notes?",
+    "It can prepare a GitHub draft with explicit permission. You still review the evidence, confirm deployment and decide when to publish.",
+    "Check draft permissions",
+    "/docs/release#authorize-writes",
+  ],
+  [
     "Why did my check fail?",
-    "Exit code 1 signals a finding, a visual change above your threshold or an unsuccessful run in ci-doctor. Read the report to see the finding. For exit code 2, check the error on stderr and verify your base ref and config.",
+    "Exit 1 can mean a policy finding, visual failure or unsuccessful CI run. For release --check or --draft, look for blockers or an empty selection. Exit 2 means the command failed. Check stderr.",
     "Read the exit codes",
     "/docs/cli#handle-exit-codes",
   ],
   [
     "Can my coding agent use ci-kit?",
-    "Yes. Use ci-kit schema to discover the commands, then have your agent request JSON and inspect the exit code before deciding what to fix.",
-    "Connect an agent",
-    "/docs/agents",
+    "Yes. Copy the setup prompt to add missing checks. For ongoing reviews, use the separate instructions to inspect each report without duplicating jobs.",
+    "Set up an agent",
+    "/docs/agents#copy-a-setup-prompt",
   ],
 ];
-const catalog = docs.flatMap((doc) =>
-  doc.sections.map((section) => ({
-    doc,
-    title: section.title,
-    href: route(doc) + "#" + slug(section.title),
-    keywords: [doc.title, doc.id, section.title, JSON.stringify(section.blocks)].join(" ").toLowerCase(),
-  })),
-);
-
 export function Help({
   dialog,
   topic,
@@ -354,21 +389,8 @@ export function Help({
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<Question>();
   const input = useRef<HTMLInputElement>(null);
-  const words = query
-    .toLowerCase()
-    .replace(/[?.,!]/g, " ")
-    .trim()
-    .split(/\s+/);
-  const matches = (text: string) => words.every((word) => text.includes(word));
-  const results = query.trim()
-    ? catalog
-        .filter((item) => matches(item.keywords))
-        .sort((a, b) => {
-          const priority = (item: typeof a) =>
-            Number(matches([item.doc.id, item.doc.title, item.title].join(" ").toLowerCase()));
-          return priority(b) - priority(a);
-        })
-    : [];
+  const matches = matchWords(query);
+  const results = searchDocs(query);
   const featured = contextual[topic ?? ""];
   const suggestions = featured ? [featured, ...questions] : questions;
   const matchingQuestions = suggestions.filter((item) => matches(item[0].toLowerCase()));

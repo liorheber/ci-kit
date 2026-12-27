@@ -33,3 +33,36 @@ jobs:
         run: ./scripts/e2e.sh
       - name: Install script checksum verification
         run: ./scripts/test-install.sh
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.22"
+      - name: Verify the PowerShell installer
+        shell: pwsh
+        run: ./scripts/test-install.ps1
+      - name: Build the Windows ARM64 executable
+        env:
+          GOARCH: arm64
+        run: go build -o "$env:RUNNER_TEMP/ci-kit_windows_arm64.exe" ./cmd/ci-kit
+      - name: Exercise the Windows x64 action
+        uses: ./actions/lint
+        with:
+          version: source
+          offline: "true"
+          comment: "false"
+          base: HEAD
+          head: HEAD
+      - name: Verify the executable from PowerShell
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'ci-kit-bin/ci-kit.exe'
+          foreach ($tool in 'lint', 'pr-brief', 'visual-diff', 'ci-doctor', 'release') {
+            $schema = & $bin schema $tool | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or !$schema) { throw "Cannot read schema for $tool" }
+          }

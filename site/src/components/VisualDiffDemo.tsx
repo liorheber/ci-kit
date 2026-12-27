@@ -1,157 +1,232 @@
-import { useState } from "react";
-import { STORY_CATALOG } from "../data";
-import results from "../checkout.json";
+import { Coast } from "./ToolScene";
+import { useRef, useState } from "react";
+import report from "../checkout.json";
 import { Guide } from "./Guide";
+import "./visual-demo.css";
 
-const changes = [
-  { file: "Button.tsx", stories: ["button--primary", "button--loading"] },
-  { file: "Card.tsx", stories: ["card--default", "cart--empty"] },
-  { file: "tokens.css", stories: ["button--primary", "card--default", "button--loading"] },
-] as const;
+const [pair] = report.results;
+const png = (file: string) => "/checkout/" + file;
+const pixels = (n: number) => n.toLocaleString("en-US") + " px";
+const regions = pair.regions.map((region) => ({
+  ...region,
+  name: region.shift ? "Pay now button" : "Order total",
+  change: region.shift ? `${region.shift.dx} px right` : "$60 → $54",
+  share: ((100 * region.diff_pixels) / pair.diff_pixels).toFixed(1) + "%",
+}));
+type Region = (typeof regions)[number];
 
-type Story = keyof typeof results;
-const captions: Record<Story, string> = {
-  "button--primary": "The Checkout button changed from blue to green.",
-  "button--loading": "The loading state looks exactly the same.",
-  "card--default": "The product tile and border changed color.",
-  "cart--empty": "The empty cart looks exactly the same.",
-};
-const modes = ["Split", "Before", "After", "Heatmap"] as const;
-export const ratio = (id: Story) => ((100 * results[id].changed) / results[id].total).toFixed(2) + "%";
-
-export function Screenshot({ story }: { story: Story }) {
-  const [mode, setMode] = useState<(typeof modes)[number]>("Split");
-  const [split, setSplit] = useState(63);
-  const base = `/checkout/${story}`;
-  const after = results[story].changed ? "head" : "base";
-  const frame = mode === "Heatmap" ? "diff" : mode === "After" ? after : "base";
-
+function FocusCrop() {
+  const zoom = useRef<HTMLDialogElement>(null);
+  const labels = ["Base", "Head", "Diff"];
   return (
-    <div className="demo-panel screenshot">
-      <div className="demo-options" role="group" aria-label="Comparison mode">
-        {modes.map((name) => (
-          <button key={name} aria-pressed={mode === name} onClick={() => setMode(name)}>
-            {name}
-          </button>
-        ))}
+    <div className="vd-crop">
+      {/* The CLI makes gray context translucent. Show it at full opacity for contrast. */}
+      <svg width="0" height="0" aria-hidden="true">
+        <filter id="vd-contrast" colorInterpolationFilters="sRGB">
+          <feComponentTransfer>
+            <feFuncA type="linear" slope="3.2" />
+          </feComponentTransfer>
+        </filter>
+      </svg>
+      <div className="vd-heading">
+        <h4>Focus crop</h4>
       </div>
-      <div className="diff-preview">
+      <button
+        className="vd-enlarge"
+        aria-haspopup="dialog"
+        onClick={() => zoom.current?.showModal()}
+      >
+        <span>Enlarge crop</span>
+        {labels.map((name, index) => (
+          <span key={name}>
+            {name}
+            <img
+              src={png(pair.focus_png)}
+              width="241"
+              height="126"
+              alt=""
+              style={{ objectPosition: index * 50 + "%" }}
+            />
+            <span>{["$60", "$54", "36 px →"][index]}</span>
+          </span>
+        ))}
+      </button>
+      <p className="demo-hint">The crop centers on the largest change.</p>
+      <dialog ref={zoom} className="vd-zoom" aria-label="Enlarged focus crop">
+        <div className="vd-heading">
+          <h4>Focus crop</h4>
+          <button onClick={() => zoom.current?.close()}>Close</button>
+        </div>
+        {labels.map((name, index) => (
+          <div key={name}>
+            <strong>{name}</strong>
+            <img
+              src={png(pair.focus_png)}
+              style={{ objectPosition: index * 50 + "%", filter: index === 2 ? "url(#vd-contrast)" : undefined }}
+              width="241"
+              height="126"
+              alt={["$60 total", "$54 total, Pay now shifted right", "Pink marks the changed total and button"][index]}
+            />
+          </div>
+        ))}
+      </dialog>
+    </div>
+  );
+}
+
+function Viewer({
+  region,
+  compare,
+  setCompare,
+}: {
+  region: Region;
+  compare: boolean;
+  setCompare: (enabled: boolean) => void;
+}) {
+  const [split, setSplit] = useState(52);
+  const mid = region.y + region.height / 2;
+  return (
+    <div className="demo-panel vd-viewer">
+      <div className="demo-options" role="group" aria-label="Screenshot view">
+        <button aria-pressed={!compare} onClick={() => setCompare(false)}>
+          Full diff
+        </button>
+        <button aria-pressed={compare} onClick={() => setCompare(true)}>
+          Base ↔ Head
+        </button>
+      </div>
+      <div className="vd-frame">
         <img
-          src={`${base}.${frame}.png`}
-          alt={`${mode} view. ${captions[story]}`}
-          loading="lazy"
-          width="960"
-          height="440"
+          src={png(compare ? pair.base_png : pair.diff_png)}
+          style={compare ? undefined : { filter: "url(#vd-contrast)" }}
+          width={pair.width}
+          height={pair.height}
+          alt={
+            compare
+              ? "Base and head checkout. The price drops from $60 to $54 and Pay now moves 36 pixels right."
+              : "Full diff. Most pink pixels surround the button. A smaller cluster marks the total."
+          }
         />
-        {mode === "Split" && (
+        {compare ? (
           <>
             <img
-              src={`${base}.${after}.png`}
+              src={png(pair.head_png)}
               alt=""
-              loading="lazy"
-              width="960"
-              height="440"
+              width={pair.width}
+              height={pair.height}
               style={{ clipPath: `inset(0 0 0 ${split}%)` }}
             />
-            <div className="split-line" style={{ left: split + "%" }} aria-hidden="true">
-              <span>↔</span>
+            <div className="vd-sides" aria-hidden="true">
+              <span hidden={split < 20}>Base</span>
+              <span hidden={split > 80}>Head</span>
             </div>
-            <div className="split-labels" aria-hidden="true">
-              <span style={{ visibility: split < 20 ? "hidden" : "visible" }}>Base</span>
-              <span style={{ visibility: split > 80 ? "hidden" : "visible" }}>PR</span>
+            <div className="vd-handle" style={{ left: split + "%" }} aria-hidden="true">
+              <span>↔</span>
             </div>
             <input
               type="range"
-              value={split}
               min="0"
               max="100"
-              aria-label="Compare before and after"
-              aria-valuetext={`${split}% before, ${100 - split}% after`}
+              value={split}
+              aria-label="Compare base and head"
+              aria-valuetext={`${split}% base, ${100 - split}% head`}
               onChange={(event) => setSplit(Number(event.target.value))}
             />
           </>
+        ) : (
+          <svg aria-hidden="true" viewBox={`0 0 ${pair.width} ${pair.height}`}>
+            <g stroke="currentColor" strokeWidth="2" fill="none">
+              <rect x={region.x - 7} y={region.y - 7} width={region.width + 14} height={region.height + 14} rx="6" />
+              <path d={`M${region.x + region.width + 7} ${mid} H264`} strokeDasharray="4 3" />
+            </g>
+            <circle cx="264" cy={mid} r="4" fill="currentColor" />
+            <text x="278" y={mid - 4} fill="currentColor">
+              {region.change}
+            </text>
+            <text x="278" y={mid + 19}>
+              {region.share} of diff
+            </text>
+          </svg>
         )}
       </div>
-      <p className="demo-hint">
-        {mode === "Split"
-          ? "Drag to compare Base and PR."
-          : mode === "Heatmap"
-            ? "ci-kit marks changed pixels in pink and ignores antialiasing by default."
-            : captions[story]}
-      </p>
+      <div className="vd-caption" aria-live="polite">
+        <strong>
+          {compare
+            ? "Drag left to reveal the new price"
+            : region.shift
+              ? "Pay now moved 36 px right · $60 → $54"
+              : "Total changed from $60 to $54"}
+        </strong>
+        <p className="demo-hint">
+          {compare ? (
+            "Use arrow keys to adjust. Home shows the head and End shows the base."
+          ) : (
+            <>
+              <span className="vd-legend">
+                <span>
+                  <i className="vd-key" /> Pink · counted
+                </span>
+                <span>
+                  <i className="vd-key aa" /> Yellow · excluded
+                </span>
+              </span>
+            </>
+          )}
+        </p>
+      </div>
     </div>
   );
 }
 
 export function VisualDiffDemo() {
-  const [change, setChange] = useState<(typeof changes)[number]>(changes[0]);
-  const [story, setStory] = useState<Story>(change.stories[0]);
-  const { changed } = results[story];
-  const failures = change.stories.filter((id) => results[id].changed).length;
-
+  const [selected, setSelected] = useState(regions[0]);
+  const [compare, setCompare] = useState(false);
   return (
     <>
-      <div className="demo-grid visual">
-        <div className="demo-panel">
-          <h3>Sample change</h3>
-          <div className="demo-options mono" role="group" aria-label="Sample file">
-            {changes.map((item) => (
+      <div className="demo-grid vd-demo">
+        <div className="demo-panel vd-report">
+          <div className="vd-heading">
+            <h3>Checkout example</h3>
+            <span>Fail · {pixels(report.max_diff_pixels)} limit</span>
+          </div>
+          <p>
+            <strong>{pair.diff_pixels.toLocaleString("en-US")} changed pixels</strong>
+            {" · "}
+            {(100 * pair.mismatch_ratio).toFixed(3)}%
+          </p>
+          <p className="demo-hint">{pair.ignored_aa_pixels} anti-aliased pixels excluded</p>
+          <div className="vd-regions" role="group" aria-label="Inspect changed regions">
+            {regions.map((region) => (
               <button
-                key={item.file}
-                aria-pressed={item === change}
+                key={region.name}
+                aria-pressed={selected === region}
                 onClick={() => {
-                  setChange(item);
-                  setStory(item.stories[0]);
+                  setSelected(region);
+                  setCompare(false);
                 }}
               >
-                {item.file}
+                <strong>{region.name}</strong>
+                <strong>{pixels(region.diff_pixels)}</strong>
+                <span>{region.change}</span>
+                <span>{region.share}</span>
               </button>
             ))}
           </div>
-          <p className="scope" aria-live="polite">
-            <strong>
-              {change.stories.length} of {STORY_CATALOG.length}
-            </strong>{" "}
-            stories checked · <strong>{failures}</strong> changed
+          <p className="demo-hint" role="status">
+            {selected.name} · {selected.width} × {selected.height} at ({selected.x}, {selected.y})
           </p>
-          <div className="story-map" aria-hidden="true">
-            {STORY_CATALOG.map((id) => (
-              <span key={id} title={id} className={change.stories.some((s) => s === id) ? "selected" : ""} />
-            ))}
-          </div>
-          <div className="story-list" role="group" aria-label="Inspect a Storybook story">
-            {change.stories.map((id) => (
-              <button key={id} aria-pressed={story === id} onClick={() => setStory(id)}>
-                <code>{id}</code>
-                {results[id].changed ? <span className="mismatch">× {ratio(id)}</span> : <span>✓ Passed</span>}
-              </button>
-            ))}
-          </div>
+          <FocusCrop />
         </div>
-        <Screenshot story={story} />
-        <details>
-          <summary>Preview PR comment</summary>
-          <div className="pr-comment">
-            <strong>Visual diff</strong>
-            <p>
-              {failures} of {change.stories.length} stories differ from base.
-            </p>
-            {change.stories.map((id) => (
-              <p key={id}>
-                <code>{id}</code> · {results[id].changed.toLocaleString("en-US")} px
-              </p>
-            ))}
-          </div>
-        </details>
+        <Viewer region={selected} compare={compare} setCompare={setCompare} />
+        <Coast compare={compare} />
       </div>
       <Guide
         topic="visual-diff"
-        mood={changed ? "alert" : "happy"}
+        mood={selected.shift ? "alert" : "curious"}
         message={
-          captions[story] +
-          (changed
-            ? ` ci-kit counted ${changed.toLocaleString("en-US")} changed pixels. The default allowance is zero, so this check fails.`
-            : " The check passes because ci-kit found no changed pixels.")
+          selected.shift
+            ? "Only isolated, exact translations get a shift. Check the button spacing, then capture checkout again at the same viewport."
+            : "The 10% loyalty discount explains $54. Check that other customers still see $60, then compare both states again."
         }
       />
     </>

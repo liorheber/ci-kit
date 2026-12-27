@@ -1,15 +1,8 @@
 # visual-diff
 
-Pull request visual regression. The command:
+Compare changed Storybook stories or mapped routes using system Chrome. The report identifies exact pixel shifts, ranks changed regions and names the PNG to inspect. A focus PNG shows base, head and diff side by side.
 
-1. Diffs the pull request against the base branch
-2. Maps changed UI files to Storybook stories through the import graph or a glob mapping
-3. Serves base and head static builds, or uses URLs you already started
-4. Captures screenshots with system Chrome or Chromium
-5. Pixel-diffs in pure Go and writes PNG artifacts
-6. Optionally upserts a sticky pass/fail comment
-
-`--all` captures every story. `--dry-run` reports the selected stories without launching Chrome.
+Read the [CLI guide](../../docs/visual-diff.md) for local PNG comparison, region coordinates, provider settings and failure thresholds.
 
 ## Usage
 
@@ -41,21 +34,26 @@ jobs:
           cd /tmp/base
           npm ci
           npm run build-storybook -- --output-dir "$GITHUB_WORKSPACE/storybook-base"
-      - uses: liorheber/ci-kit/actions/visual-diff@v0.2.0
+      - uses: liorheber/ci-kit/actions/visual-diff@v0.4.0
         with:
           base-dir: storybook-base
           head-dir: storybook-head
+          output-dir: visual-results
           github-token: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: visual-diff
-          path: .visual-diff
+          path: visual-results/*.png
 ```
 
-Chrome or Chromium must be on the runner. GitHub-hosted Ubuntu images already include Google Chrome.
+The example appends the report to the workflow summary. The default sticky comment requires pull request write permission. Upload only screenshots safe for readers of the workflow artifacts.
 
-Optional mapping in `.ci-kit.yml`:
+Outputs include `targets`, `failures` and `output-dir`. Set `max-diff-pixels` or `max-diff-ratio` for each target. Use `include-aa: true` to count anti-aliased pixels. The default cap is 40 targets, including with `all: true`.
+
+## Map stories and routes
+
+Map UI files to story IDs or routes in `.ci-kit.yml`.
 
 ```yaml
 visual_diff:
@@ -66,3 +64,24 @@ visual_diff:
     - files: ["src/pages/home/**"]
       paths: ["/iframe.html?id=pages-home--default&viewMode=story"]
 ```
+
+## Optional review
+
+Add these inputs under `with` on a trusted workflow to get verification advice and Jev review priority from Vercel AI Gateway.
+
+```yaml
+ai: true
+llm: vercel
+decision-provider: vercel
+ai-gateway-api-key: ${{ secrets.AI_GATEWAY_API_KEY }}
+```
+
+Alternatively use `llm: openai` with `openai-api-key` or `llm: anthropic` with `anthropic-api-key`. For direct Jev scoring use `decision-provider: typesafe` and `typesafe-api-key`. Both roles support `auto` or `off`, with model overrides via `model` and `decision-model`.
+
+Only bounded [measurements](../../docs/visual-diff.md#optional-review) from failing comparisons go to providers. Advice is optional and cannot change the pixel gate. Keep secrets out of untrusted pull request builds.
+
+[Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. For inline images, [configure trusted publishing](../../docs/reports.md#inline-images) before enabling `publish-assets: "true"`.

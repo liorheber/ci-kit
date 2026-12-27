@@ -1,5 +1,7 @@
 import { useContext } from "react";
 import { AskKit } from "./Guide";
+import { illustrations } from "./Icons";
+import type { Tool } from "../examples";
 import "./sprites.css";
 
 // A lifted paw reveals the row of keys underneath it. Keep the keys fixed
@@ -90,7 +92,7 @@ function Butterfly() {
   );
 }
 
-export function Landscape() {
+export function Landscape({ tool, reply }: { tool: Tool; reply?: string }) {
   const ask = useContext(AskKit);
   return (
     <div className="landscape">
@@ -108,6 +110,25 @@ export function Landscape() {
           <path fill="#151333" d="M1360 408h6v-6h17v6h7v9h-9v-6h-13v6h-8zM1446 408h8v-6h22v6h8v9h-10v-6h-19v6h-9z" />
         </g>
         <path className="cursor-mask" fill="#243e65" d="M1209 544h42v14h-42z"/>
+        {tool.name !== "ci-doctor" && (
+          <g transform="translate(1202 527) skewX(15)">
+            <path fill="#243e65" d="M-54 -40h108v80H-54z" />
+            <g transform="translate(-36 -36) scale(3)" fill="currentColor">{illustrations[tool.name]}</g>
+          </g>
+        )}
+        {/* The laptop previews each hero action on hover and keyboard focus. */}
+        <g className="laptop-preview" transform="translate(1202 527) skewX(15)">
+          <path fill="#243e65" d="M-54 -40h108v80H-54z" />
+          <g className="laptop-paper">
+            <path fill="#85dfff" d="M-26 -28h40v6h-34v42h-6z" />
+            <path fill="white" d="M-14 -16h38v46h-38z" />
+            <path fill="#316598" d="M-8 -8h24v5H-8zm0 10h24v5H-8zm0 10H9v5H-8z" />
+          </g>
+          <g className="laptop-log" fill="#ff8888">
+            <path d="M-37 -18h6v6h6v6h6v-6h6v-6h6v6h-6v6h-6v6h6v6h6v6h-6V6h-6V0h-6v6h-6v6h-6V6h6V0h6v-6h-6v-6h-6z" />
+            <path fill="#c1e9ff" d="M3 -18h36v6H3zM3 -6h24v6H3zM3 6h32v6H3z" />
+          </g>
+        </g>
         <g fill="white">
           <path className="steam" d="M1568 549v-12h-6v-12h6v-11h7v13h-6v8h6v14z" />
           <path className="steam delayed" d="M1584 551v-10h6v-9h-6v-10h6v8h6v13h-6v8z" />
@@ -117,6 +138,7 @@ export function Landscape() {
       <button className="fox-hotspot" onClick={() => ask?.()} aria-label="Ask Kit about ci-kit">
         <span>Ask Kit</span>
       </button>
+      {reply && <span className="fox-reply" aria-hidden="true">{reply}</span>}
     </div>
   );
 }

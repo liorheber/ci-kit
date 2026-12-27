@@ -1,5 +1,7 @@
 # jev-lint
 
+This action preserves the original command, the `jev-skipped` output and the sticky comment. For new workflows, use [lint](../lint/README.md). The [migration guide](../../docs/lint.md#migration) covers configuration and JSON.
+
 Pull request linter with two layers:
 
 1. **Deterministic rules** run first, at zero model cost. They check only changed files and lines for forbidden patterns, layer boundaries, deprecated tokens, paired-file requirements, and file-size guards. Built-in presets (`go`, `typescript`, `security`, `migrations`, `ci-workflows`) load from `presets:` in `.ci-kit.yml`.
@@ -25,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/jev-lint@v0.2.0
+      - uses: liorheber/ci-kit/actions/jev-lint@v0.4.0
         with:
           github-token: ${{ github.token }}
         env:
@@ -68,3 +70,5 @@ jev_rules:
       - question: "Is a rollback plan or migration test missing from this PR?"
         weight: 0.15
 ```
+
+[Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)

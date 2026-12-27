@@ -10,16 +10,24 @@ INSTALL_DIR="${CI_KIT_INSTALL_DIR:-}"
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 arch=$(uname -m)
+suffix=""
+case "$os" in
+  mingw*|msys*|cygwin*)
+    os=windows
+    suffix=.exe
+    arch="${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-$arch}}"
+    ;;
+esac
 case "$arch" in
-  x86_64|amd64) arch=amd64 ;;
-  aarch64|arm64) arch=arm64 ;;
+  x86_64|amd64|AMD64) arch=amd64 ;;
+  aarch64|arm64|ARM64) arch=arm64 ;;
   *)
     echo "unsupported architecture: $arch" >&2
     exit 1
     ;;
 esac
 case "$os" in
-  linux|darwin) ;;
+  linux|darwin|windows) ;;
   *)
     echo "unsupported OS: $os" >&2
     exit 1
@@ -35,7 +43,7 @@ if [ -z "$INSTALL_DIR" ]; then
 fi
 mkdir -p "$INSTALL_DIR"
 
-asset="${BIN}_${os}_${arch}"
+asset="${BIN}_${os}_${arch}${suffix}"
 
 if [ "$VERSION" = "latest" ]; then
   if ! effective_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest"); then
@@ -112,8 +120,8 @@ if [ "$actual" != "$expected" ]; then
 fi
 
 chmod +x "$tmp_bin"
-mv "$tmp_bin" "${INSTALL_DIR}/${BIN}"
+mv "$tmp_bin" "${INSTALL_DIR}/${BIN}${suffix}"
 rm -rf "$tmp_dir"
 trap - EXIT
-echo "Installed ${INSTALL_DIR}/${BIN}"
-"${INSTALL_DIR}/${BIN}" version
+echo "Installed ${INSTALL_DIR}/${BIN}${suffix}"
+"${INSTALL_DIR}/${BIN}${suffix}" version

@@ -1,165 +1,161 @@
 # ci-kit
 
-CI tools by Lior Heber. One Go binary covers visual diffs, deterministic and Jev lint, pull request briefs, and GitHub Actions failure diagnosis.
+Review a pull request, check repository rules, compare screenshots, prepare release notes and diagnose failed GitHub Actions runs with one executable. All five tools work without a model key.
 
-Website: [https://ci-kit.com](https://ci-kit.com)
+[Website](https://ci-kit.com) · [Download v0.4.0](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
-Support: [Buy Me a Coffee](https://buymeacoffee.com/liorheber)
+## Add PR checks in one paste
 
-Buy tools that need durable state: production error tracking, long-lived visual review history, identity, billing. Build the checks that are already a function of the pull request. Those checks belong next to the code, they fail the same way on every runner, and they do not create a second source of truth.
+Copy [**ci-kit.yml**](internal/initcmd/templates/ci-kit.yml) into `.github/workflows/ci-kit.yml` and open a pull request. That's the entire setup. PR Brief prioritizes the review, Lint checks changed lines and Release previews notes without publishing. If a job fails, CI Doctor adds a diagnosis to its summary. The workflow uses a temporary policy until you add your own. No local installation, build command or API key is required.
 
-`ci-kit` is that second category. Prefer git diff, import scanning, and pixel math over a hosted dashboard. `jev-lint` runs `$0` changed-line rules first, then optionally asks a System One decision model typed questions. `pr-brief` needs no API key.
+**Want model review?** Paste [**ci-kit-ai.yml**](internal/initcmd/templates/ci-kit-ai.yml) at the **same path** instead. Use this version only if trusted same-repository PRs may share changed lines, questions and review metadata with the [providers below](#optional-model-providers). PR Brief and Lint use matching Actions secrets. Release and CI Doctor stay local. Adding a key later needs no workflow edit. Fork and Dependabot PRs get local checks without model keys or comments.
 
-## 10-second start
+**Prefer a policy tailored to your repo?** Use a [source build](#install) to generate this workflow, preview setup and select AI. In the target repository, run
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
+```sh
 ci-kit init
-ci-kit jev-lint --base origin/main
-ci-kit pr-brief --base origin/main
 ```
 
-## Install
+Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflow. The installer finds nested Go, JavaScript, TypeScript and migration projects and adds security and workflow checks. See [what it detected](#preview-and-customize) before writing anything.
 
-**Release binary** (recommended; no Go toolchain required)
+**Working with an agent?** Give it [AGENTS.md](AGENTS.md) and paste this request.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
-```
-
-Linux and macOS, amd64 and arm64. Prebuilt single binary. `visual-diff` screenshots with system Chrome or Chromium. If the browser is missing, the command exits with an install hint.
-
-**GitHub Action**
-
-```yaml
-- uses: liorheber/ci-kit@v0
-  with:
-    command: jev-lint
-    github-token: ${{ github.token }}
-```
-
-**Agent `SKILL.md`**
-
-Agents: read [`skills/ci-kit/SKILL.md`](skills/ci-kit/SKILL.md). Prefer `--json` and `ci-kit schema <command>` before parsing.
-
-**From source**
-
-```bash
-go install github.com/liorheber/ci-kit/cmd/ci-kit@latest
-```
+> Set up ci-kit for this repo. Preview the plan, preserve our existing checks, add offline PR checks and verify them on a committed diff. Suggest up to three improvements based on actual files. Allow sticky PR comments on trusted branches. Leave model calls, release publishing and automatic repairs off.
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `ci-kit visual-diff` | Diffs the PR, maps changed UI files to Storybook stories through the import graph, screenshots base vs head, pixel-diffs, writes artifacts |
-| `ci-kit jev-lint` | Runs deterministic `.ci-kit.yml` rules on changed lines, then optional batched decision-model questions |
-| `ci-kit pr-brief` | Writes **Why this happened** and **How it's happening** from issues, commits, layers, blast radius, and risk zones |
-| [`ci-kit ci-doctor`](docs/ci-doctor.md) | Reads failed Actions logs, explains the cause and recommends a rerun, a fix PR or manual review |
-| `ci-kit init` | Inspects the repo and scaffolds a tailored `.ci-kit.yml` plus `.github/workflows/ci-kit.yml` |
-| `ci-kit schema [command]` | Prints the JSON output schema so agents can self-discover |
-| `ci-kit version` | Prints version |
+| Start here | What to inspect | GitHub Action |
+| --- | --- | --- |
+| [`ci-kit pr-brief`](docs/pr-brief.md) | Review risky changes first. Follow links from a changed line to a caller and an existing test. Try the suggested check. | [PR brief](actions/pr-brief/README.md) |
+| [`ci-kit lint`](docs/lint.md) | Find policy violations on a committed diff. See the exact evidence, fix and coverage of each rule. | [Lint](actions/lint/README.md) |
+| [`ci-kit visual-diff`](docs/visual-diff.md) | Compare PNGs or affected Storybook stories. Inspect a focused crop and see which elements moved intact. | [Visual diff](actions/visual-diff/README.md) |
+| [`ci-kit ci-doctor`](docs/ci-doctor.md) | Trace failed steps to log evidence, related incidents and a recommendation to retry, fix or investigate. | [CI Doctor](actions/ci-doctor/README.md) |
+| [`ci-kit release`](docs/release.md) | Review changes since a tag, catch missing migration steps, group related notes and prepare a draft. | [Release](actions/release/README.md) |
 
-Exit codes: `0` pass, `1` findings or visual diff exceeded threshold, `2` invalid config or runtime error.
+## Install
 
-### visual-diff
+The workflow files above run with v0.4.0. For the new setup preview, PR `init --ai` and `lint --provider auto`, build this revision from the ci-kit checkout with `go install ./cmd/ci-kit` (Go 1.22.2 or later). Run the installed command in the repository you want to check.
 
-```bash
-# Scope to stories touched by the PR, using built Storybook dirs
-ci-kit visual-diff --base origin/main --base-dir storybook-base --head-dir storybook-head
+Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
 
-# Escape hatch: every story
-ci-kit visual-diff --all --base-dir storybook-base --head-dir storybook-head
-
-# Agent / local inspect
-ci-kit visual-diff --json --dry-run --base origin/main
-```
-
-`--dry-run` reports selected stories without launching Chrome, even when UI files changed and no Storybook index is present. `--base-png` / `--head-png` diffs two PNGs directly. `--help` prints command flags and exits 0.
-
-### jev-lint
+**Linux and macOS**
 
 ```bash
-ci-kit jev-lint --base origin/main
-ci-kit jev-lint --json --base origin/main
+curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/v0.4.0/scripts/install.sh -o install-ci-kit.sh
+CI_KIT_VERSION=v0.4.0 sh install-ci-kit.sh
 ```
 
-No key: deterministic rules still run, Jev is skipped.
+**Windows PowerShell**
 
-#### Direct TypeSafe
-
-```bash
-export TYPESAFE_API_KEY=...   # or JEV_API_KEY
-ci-kit jev-lint --provider typesafe --base origin/main
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/liorheber/ci-kit/v0.4.0/scripts/install.ps1 -OutFile install-ci-kit.ps1
+.\install-ci-kit.ps1 -Version v0.4.0
+& "$HOME\.local\bin\ci-kit.exe" version
 ```
 
-Default endpoint: `POST https://api.typesafe.ai/v1/systemone`. Default model: `jev-latest`. Questions use TypeSafe `noul` / `choice` / `score`.
+Add the printed install directory to `PATH` or set `CI_KIT_INSTALL_DIR` before installation. To build locally with Go 1.22.2 or later, run `go install github.com/liorheber/ci-kit/cmd/ci-kit@v0.4.0`. For development in this checkout use `go install ./cmd/ci-kit`.
 
-#### Vercel AI Gateway
+## Review a branch
 
-```bash
-export AI_GATEWAY_API_KEY=...
-ci-kit jev-lint --provider vercel --base origin/main
-ci-kit jev-lint --provider vercel --zero-data-retention --base origin/main
-```
-
-Default endpoint: `POST https://ai-gateway.vercel.sh/v1/evaluate` with `boolean` / `choice` / `score`, `Authorization: Bearer $AI_GATEWAY_API_KEY`, and model `typesafe-ai/jev-1.16.0`. Optional `jev.zero_data_retention: true` is sent as `providerOptions.gateway.zeroDataRetention`.
-
-TypeSafe-compat mode on the Gateway:
-
-```bash
-ci-kit jev-lint --provider vercel --base-url https://ai-gateway.vercel.sh/typesafe
-```
-
-That path speaks `POST /typesafe/v1/systemone` with TypeSafe `noul` shapes. One `AI_GATEWAY_API_KEY` covers Jev or any other evaluation model, BYOK, ZDR, and Gateway observability logs.
-
-If `AI_GATEWAY_API_KEY` is set, `jev-lint` auto-selects the Vercel provider. If only `TYPESAFE_API_KEY` or `JEV_API_KEY` is set, it uses TypeSafe directly.
-
-#### Custom endpoint
-
-```bash
-ci-kit jev-lint --provider custom --base-url https://eval.examplecorp.com --api-key-env EVAL_API_KEY
-```
-
-`--base-url` may point at `/v1/systemone` (TypeSafe format) or `/v1/evaluate` (Gateway format). Repository `.ci-kit.yml` cannot redirect `jev.base_url`; use `--base-url` or `JEV_BASE_URL`.
-
-### Weighted multi-question rules
-
-Single-question shorthand still works. A rule can also ask several free-text questions and gate a weighted composite score:
-
-```yaml
-jev_rules:
-  - id: risky-migration
-    description: Flag unsafe schema changes without a safe rollout path
-    fail_threshold: 0.75
-    warn_threshold: 0.50
-    questions:
-      - question: "Does this diff alter or drop an existing database column or table?"
-        weight: 0.50
-      - question: "Does this change lack a safe default or backfill for existing rows?"
-        weight: 0.35
-      - question: "Is a rollback plan or migration test missing from this PR?"
-        weight: 0.15
-```
-
-All sub-questions across active rules are batched into one forward pass, keyed as `<rule_id>__q<index>`. `score = sum(w_i * p_i) / sum(w_i)`. Set `invert: true` on a protective question so a "yes" reduces risk (`1 - p`). Human output and `--json` include the composite score and each question's weight and probability.
-
-### pr-brief
+Run from a Git repository with both commits available. Replace `origin/main` with your target branch. Commit the changes you want to review.
 
 ```bash
 ci-kit pr-brief --base origin/main
-ci-kit pr-brief --markdown --base origin/main
-ci-kit pr-brief --json --base origin/main
-ci-kit pr-brief --comment --base origin/main
+ci-kit lint --base origin/main --offline --explain
+ci-kit visual-diff --dry-run --base origin/main
 ```
 
-### ci-doctor
+`pr-brief` suggests checks without running them. `visual-diff --dry-run` selects stories without starting a browser. For screenshots, install Chrome or Chromium and provide both builds. Comparing two PNGs needs neither Git nor a browser.
+
+```bash
+ci-kit visual-diff --base origin/main --base-dir storybook-base --head-dir storybook-head
+ci-kit visual-diff --base-png before.png --head-png after.png --max-diff-ratio 0.001
+```
+
+## Review reports
+
+All five tools can save a Markdown review with light and dark SVGs. Use a build from this checkout for these flags. The v0.4.0 binary predates them.
+
+```bash
+ci-kit pr-brief --json --base origin/main --report-dir tmp/reports
+ci-kit lint --json --offline --base origin/main --report-dir tmp/reports
+```
+
+Open `tmp/reports/pr-brief.md` to follow imports from affected files to related tests. Use `--summary` for a GitHub Actions job summary. PR comments include a Markdown overview by default.
+
+**Want inline images in PR comments?** Follow the [copyable publishing job](docs/reports.md#inline-images). Use `publish-assets: "true"` on a pinned source action or `--comment --publish-assets` with the CLI. Grant `contents: write` and `pull-requests: write` only to a trusted publishing job. ci-kit stores light and dark images on `ci-kit-reports` and falls back to Markdown if it cannot publish.
+
+## Preview and customize
+
+```bash
+ci-kit init --dry-run --json
+```
+
+Read `files[].action` for **create**, **keep** or **replace**. Each `preview` shows the proposed template, including for files marked **keep**. The command never returns the existing file body. Check `detected` for evidence and `suggestions` for optional next steps such as Storybook scoping or a failure watchdog.
+
+- Repeating setup succeeds without rewriting files. Existing policy aliases such as `.github/jev-lint.yml` stay active. If a PR workflow already runs lint or PR brief, merge missing steps there. Detection covers direct actions and common CLI calls. Check custom wrappers yourself.
+- `init --ai` can upgrade an unchanged offline PR template. Plain `init` preserves an existing AI workflow. Switch the stock workflow back with `init --offline`. Both modes leave customized workflows alone. Passing `--force` replaces the standard files, including your custom `.ci-kit.yml`. Preview with `--force --dry-run --json` first.
+- Keep configuration small. This entire policy enables Go checks and security rules, with one line-count exception.
+
+```yaml
+presets: [go, security]
+disable: [go-max-file-lines]
+```
+
+Use [local checks and decision rules](docs/lint.md#write-a-policy) for team conventions. Check `ci-kit lint --offline --explain` on a committed diff. Existing `jev-lint` workflows and policies remain supported. See the [migration guide](docs/lint.md#migration).
+
+## GitHub Actions
+
+A full release tag such as `@v0.4.0` selects the matching executable. The action verifies its checksum and stops on missing or invalid assets. The job needs Bash (Git Bash on Windows) and no Go setup. Branches, local actions and commit SHAs build the action checkout with Go 1.22.2 or later. To pin a reviewed action SHA and still download a binary, set `with.version` to the release tag. `version: source` forces a build. `version: latest` follows the latest release.
+
+The [offline workflow](internal/initcmd/templates/ci-kit.yml) and [AI workflow](internal/initcmd/templates/ci-kit-ai.yml) pin action commits and the binary version. Each workflow runs two jobs with full history. The independent release preview uses `contents: read` and `pull-requests: read` so a lint failure cannot skip it. Both jobs use `actions: read` for the final CI Doctor step on failure. Same-repository reviews use `pull-requests: write` for sticky comments. For a read-only job, remove that permission, set PR brief’s `github-token: ""` and lint’s `comment: "false"`.
+
+## Optional model providers
+
+Add a repository secret under **Settings → Secrets and variables → Actions** if you need one. The AI workflow passes only the names below through explicit action inputs. You never put a key in YAML. GitHub resolves them on each run. `ci-kit init --ai --dry-run --json` shows provider names for **local** environment variables in `local_providers`. It has no access to GitHub secret values.
+
+| Provider | Credential | Supported roles |
+| --- | --- | --- |
+| OpenAI | `OPENAI_API_KEY` | Boolean lint decisions, PR and visual advice, failure diagnosis |
+| Anthropic | `ANTHROPIC_API_KEY` | Boolean lint decisions, PR and visual advice, failure diagnosis |
+| TypeSafe | `TYPESAFE_API_KEY` or `JEV_API_KEY` | Jev decisions and scoring |
+| Vercel AI Gateway | `AI_GATEWAY_API_KEY` | Both advice and Jev decisions |
+
+[Lint](docs/lint.md#choose-a-decision-provider) can send changed lines and policy questions when decision rules and a matching key are present. With `--provider auto` or the AI workflow, lint picks the first available key in this order — Gateway, TypeSafe, Jev alias, OpenAI, Anthropic. Plain CLI lint keeps its previous Gateway and TypeSafe discovery. Automatic advice prefers OpenAI, Anthropic, then Gateway. Priority scoring prefers TypeSafe or Jev, then Gateway. Different roles can use different providers. Missing keys skip those roles. Use `--offline` to prevent model calls. Jev also handles choice and score rules. A compatible endpoint can use `--provider custom`.
+
+[PR brief](docs/pr-brief.md) and [visual diff](docs/visual-diff.md#optional-review) require `--ai`. Choose `--llm` for advice and `--decision-provider` for priority scoring. PR brief shares limited path and change metadata. Visual diff shares measurements without images or paths. Advice cannot change the pass or fail result. Keep credentials out of untrusted workflows.
+
+```bash
+ci-kit lint --base origin/main --provider auto --explain
+ci-kit pr-brief --base origin/main --ai --llm openai --decision-provider typesafe
+ci-kit visual-diff --base-png before.png --head-png after.png --ai --llm vercel --decision-provider vercel
+```
+
+## Release notes
+
+Run `ci-kit release` from a checkout with full history and tags. It compares the nearest first-parent version tag with HEAD. Use `--since` to name the previous version when HEAD is already tagged.
+
+```bash
+ci-kit release --since v0.3.0 --head v0.4.0 --check --json
+ci-kit release --since v0.3.0 --audience customers --markdown
+ci-kit release --pr 184 --repo OWNER/REPO --report
+```
+
+A change titled “Simplify authentication” can shorten sessions from 30 days to 7. The [review report](docs/release.md#fix-a-blocked-release) links to the changed default and flags missing migration guidance. Read `quality.ready` before sharing a preview. Use the [release action](actions/release/README.md) for PR labels, repository memory or a continuously updated draft.
+
+With `--ai`, OpenAI, Anthropic or Vercel can draft audience-specific wording. Jev assesses impact and checks the proposed text against the evidence. GitHub drafts require independently verified model copy or fall back to local wording. [See what gets shared](docs/release.md#optional-writing-and-classification).
+
+## Agents
+
+Start with the [agent setup playbook](AGENTS.md). Read `ci-kit schema` and `ci-kit schema lint` for available commands, flags, defaults, examples, links and report fields. Request `--json` for one object on stdout. Preserve results on exit 1. Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates configuration or runtime errors. JSON errors go to stderr. See the [agent skill](skills/ci-kit/SKILL.md) for suggested fields and permissions.
+
+## CI Doctor
 
 Add a final step to a job with Actions read access for immediate, read-only feedback.
 
 ```yaml
 - if: failure()
-  uses: liorheber/ci-kit/actions/ci-doctor@main
+  uses: liorheber/ci-kit/actions/ci-doctor@v0.4.0
 ```
 
 For a repository-wide watchdog that remembers outcomes, generate the workflow and review it before committing. Use `--history` to browse earlier incidents or find similar failures.
@@ -175,64 +171,9 @@ Enable [model-assisted diagnosis](docs/ci-doctor.md#model-assisted-diagnosis) wi
 
 The optional `ci-doctor-history` branch records failures, observed retry results and links to later green commits. Omit `--remember` for a read-only watchdog. Set `GITHUB_TOKEN` or `GH_TOKEN` for logs. Reports link to the failed steps and include evidence and next steps. By default the command only reads. With `--apply`, it can retry transient failures once or open a draft fix PR for Go formatting errors. Use `--fix-branch` for a prepared fix. [Decision rules](docs/ci-doctor.md) · [GitHub Actions setup](actions/ci-doctor/README.md)
 
-## How to generate lint rules
-
-1. Run `ci-kit init`. It inspects `go.mod`, `package.json`, SQL or migration folders, `.github/workflows/`, and Storybook configs, then enables the matching presets.
-2. Keep or edit `presets:` in `.ci-kit.yml`. Built-in presets are `go`, `typescript`, `security`, `migrations`, and `ci-workflows`. Each preset mixes `$0` deterministic rules with optional Jev questions.
-3. Override a preset rule by repeating its `id`. Drop one with `disable: [rule-id]` or `disabled: true`.
-4. Add repo-specific deterministic rules first: `forbidden`, `layers`, `tokens`, `pairs`, `limits`.
-5. Add Jev rules only for questions a regex cannot settle. Prefer one calibrated `noul` question, or a weighted `questions:` list when the risk is a combination of checks.
-
-Agent workflow for mining rules from `AGENTS.md` or PR review history:
-
-1. Read `AGENTS.md`, `CONTRIBUTING`, and recent review comments. List repeated "please don't" and "always include" notes.
-2. Turn anything a changed line can prove into a deterministic rule (`forbidden`, `pairs`, `layers`). These stay free and stable.
-3. Turn judgment calls into Jev questions with `fail_threshold` / `warn_threshold`. Use a weighted list when several independent checks should add up.
-4. Put the YAML in `.ci-kit.yml`, run `ci-kit jev-lint --json --base origin/main`, and tighten thresholds from the reported probabilities.
-5. Keep secrets out of the YAML. Point CI at `TYPESAFE_API_KEY` or `AI_GATEWAY_API_KEY`.
-
-## AgentEx
-
-Every command accepts `--json` with a stable schema, no ANSI, and the exit codes above.
-
-```bash
-ci-kit schema
-ci-kit schema jev-lint
-ci-kit jev-lint --json --base origin/main
-```
-
-Agents: read [`AGENTS.md`](AGENTS.md) and [`skills/ci-kit/SKILL.md`](skills/ci-kit/SKILL.md).
-
-## GitHub Actions
-
-Checkout with `fetch-depth: 0`. Grant `pull-requests: write` for the sticky comment. This repository dogfoods both commands on every pull request in [`.github/workflows/pr-checks.yml`](.github/workflows/pr-checks.yml).
-
-```yaml
-- uses: liorheber/ci-kit/actions/jev-lint@v0.2.0
-  with:
-    github-token: ${{ github.token }}
-    api-key: ${{ secrets.JEV_API_KEY }}
-```
-
-```yaml
-- uses: liorheber/ci-kit/actions/pr-brief@v0.2.0
-  with:
-    github-token: ${{ github.token }}
-```
-
-```yaml
-- uses: liorheber/ci-kit/actions/visual-diff@v0.2.0
-  with:
-    base-dir: storybook-base
-    head-dir: storybook-head
-    github-token: ${{ github.token }}
-```
-
-Copy-paste workflows: [ci-doctor](actions/ci-doctor/README.md), [visual-diff](actions/visual-diff/README.md), [jev-lint](actions/jev-lint/README.md), [pr-brief](actions/pr-brief/README.md).
-
 ## Benchmarks
 
-Numbers below are measured on this repository's Linux amd64 build. They are filled from real commands, never estimated.
+These historical measurements predate v0.3.0.
 
 Measured on Linux amd64 with Go 1.22.2. Commands: `go build -trimpath -ldflags '-s -w'`, 30× `ci-kit version`, `scripts/e2e.sh`, `go test -race ./...`, `go test -coverprofile`.
 
@@ -249,6 +190,29 @@ Measured on Linux amd64 with Go 1.22.2. Commands: `go build -trimpath -ldflags '
 | `go test -race -count=1 ./...` | 31567 ms, 66 tests, exit 0 |
 | statement coverage | 74.8% |
 
+## How this repository uses ci-kit
+
+Compare visual changes side by side, see lint findings inline and preview release notes. Open the Artifacts tab on the PR for details, or review in comments if the tab is unavailable.
+
+The [PR checks workflow](.github/workflows/pr-checks.yml) tests the proposed binary with read-only permissions for release impact, a PR brief and [repository lint](.ci-kit.yml). On trusted PRs, a separate job runs pinned actions to update each comment with a light or dark SVG. The `ci-kit-reports` branch keeps the images and a `site/vercel.json` that disables deployments for that branch. Lint posts review threads on the exact added lines. Its status comment keeps the verdict and any findings that apply across files. Release previews the note and flags missing guidance without creating a release. Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Trusted same-repository PRs use one Amazon Ergo 1.0 request through AI Gateway for [review advice](docs/pr-brief.md#optional-model-review) when the key is available. The brief sends filtered metadata only. Lint separately uses the bounded diff for matching model questions. Fork and Dependabot reviews run without model keys or comment writes.
+
+[Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all five demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. On trusted PRs, a single comment reports no visual changes in one line or shows aligned **Before** and **After** close-ups. Expand the full screenshots for context. First captures are grouped in a collapsed gallery. Pink outlines identify the largest changed regions on both images. A separate job publishes the review PNGs to the public `ci-kit-visuals` branch on GitHub. Each snapshot includes a `site/vercel.json` that disables automatic deployments for that branch. Identical screenshots reuse the latest snapshot. Those images remain in Git history. Originals and JSON stay in the seven-day `visual-review` artifact. Use **Approve visuals** or **Request visual changes** in the comment to record a decision. These checkboxes are advisory. When you switch choices, a workflow clears the earlier tick. An ambiguous double selection clears both. A new commit or a different comparison resets them. Forks and Dependabot get the read-only Actions summary and artifact. Build errors and blank captures fail the job.
+
+**PR artifacts and fallback.** On trusted PRs in this repository, both workflows try to attach [GitHub PR artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts) to the reviewed commit. Open a comment’s report link for the ranked review targets, lint coverage, release notes and sources, or an interactive gallery of changed and new views. The gallery embeds the existing review PNGs. No gallery is needed for a clean comparison.
+
+Reviewers without preview access can still use the comments, inline findings, images and checkboxes. Each report falls back independently when the upload is unavailable, rejected, too large or times out. A failed upload never changes the check verdict. Set the Actions repository variable `CI_KIT_PR_ARTIFACTS` to `off` to disable PR artifacts. This leaves inline images enabled. Remove the variable to restore automatic artifact publishing. In custom workflows using this source revision, set `CI_KIT_PR_ARTIFACTS: auto` alongside the trusted `--comment` step and pass the PR head SHA. The same `pull-requests: write` permission covers both.
+
+Run Storybook with Node 24 from the repository root.
+
+```bash
+npm ci --prefix site
+npm run storybook --prefix site
+```
+
+To preview target selection after committing a change, run `npm run build-storybook --prefix site` and then `./ci-kit visual-diff --json --dry-run --base origin/main --head-dir site/storybook-static` with a local build of ci-kit.
+
+[CI Doctor](.github/workflows/ci-doctor.yml) diagnoses the exact failed or timed-out attempt in a read-only job summary, even when someone has already started a retry.
+
 ## Develop
 
 ```bash
@@ -258,7 +222,9 @@ go build -o ci-kit ./cmd/ci-kit
 ./scripts/e2e.sh
 ```
 
-Go 1.22 or newer.
+Go 1.22.2 or newer.
+
+Run `./scripts/review-eval.sh` with Go and Node.js 24 to replay the PR review cases offline. These fixtures cover incomplete evidence, duplicate and stale comments, missing tests, safe release wording, visual changes and retries. CI runs the Go cases in the race suite and the Node tests in Visual review.
 
 ## License
 

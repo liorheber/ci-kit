@@ -132,7 +132,7 @@ func (idx *importerIndex) findImporters(root string) []string {
 		if _, skip := idx.exact[rel]; skip {
 			return nil
 		}
-		if !imports.IsCodeFile(rel) {
+		if !d.Type().IsRegular() || !imports.IsCodeFile(rel) {
 			return nil
 		}
 		jobs <- candidateFile{abs: p, rel: rel}
@@ -157,7 +157,11 @@ func (idx *importerIndex) findImporters(root string) []string {
 }
 
 func (idx *importerIndex) matchesFile(rel, src string, resolver *imports.Resolver) bool {
-	for _, ref := range imports.Extract(rel, src) {
+	return idx.matchesRefs(rel, imports.Extract(rel, src), src, resolver)
+}
+
+func (idx *importerIndex) matchesRefs(rel string, refs []imports.Ref, src string, resolver *imports.Resolver) bool {
+	for _, ref := range refs {
 		if idx.matchesChangedPackage(ref.Specifier) {
 			return true
 		}

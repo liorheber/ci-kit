@@ -78,7 +78,8 @@ func extractGoImports(filePath, source string) []Ref {
 		if err != nil {
 			continue
 		}
-		line := fset.Position(imp.Pos()).Line
+		// A //line directive must not redirect links away from the physical import.
+		line := fset.PositionFor(imp.Pos(), false).Line
 		key := "import:" + spec + ":" + itoa(line)
 		if _, ok := seen[key]; ok {
 			continue

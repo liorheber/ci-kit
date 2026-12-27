@@ -19,17 +19,18 @@ type Repo struct {
 }
 
 type PullRequest struct {
-	Owner   string
-	Repo    string
-	Number  int
-	Title   string
-	Body    string
-	BaseSHA string
-	HeadSHA string
-	BaseRef string
-	HeadRef string
-	Labels  []string
-	Author  string
+	Owner    string
+	Repo     string
+	Number   int
+	Title    string
+	Body     string
+	BaseSHA  string
+	HeadSHA  string
+	HeadRepo string
+	BaseRef  string
+	HeadRef  string
+	Labels   []string
+	Author   string
 }
 
 func Token(explicit string) string {
@@ -76,6 +77,9 @@ func ReadPullRequest() *PullRequest {
 				Ref string `json:"ref"`
 			} `json:"base"`
 			Head *struct {
+				Repo struct {
+					FullName string `json:"full_name"`
+				} `json:"repo"`
 				SHA string `json:"sha"`
 				Ref string `json:"ref"`
 			} `json:"head"`
@@ -104,6 +108,7 @@ func ReadPullRequest() *PullRequest {
 	}
 	if pr.Head != nil {
 		out.HeadSHA = pr.Head.SHA
+		out.HeadRepo = pr.Head.Repo.FullName
 		out.HeadRef = pr.Head.Ref
 	}
 	for _, label := range pr.Labels {
@@ -252,7 +257,10 @@ func MaybeComment(markerID, body, token string) string {
 	if token == "" || pr == nil || repo == nil || pr.Number == 0 {
 		return "skipped"
 	}
-	status, err := UpsertStickyComment(token, repo.Owner, repo.Name, pr.Number, markerID, body)
+	return commentStatus(UpsertStickyComment(token, repo.Owner, repo.Name, pr.Number, markerID, body))
+}
+
+func commentStatus(status string, err error) string {
 	if err != nil {
 		msg := singleLine(err.Error())
 		if strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403") {

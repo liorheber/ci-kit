@@ -3,5 +3,14 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          pickers: ["@base-ui/react/select"],
+        },
+      },
+    },
+  },
   plugins: [react(), tailwindcss()],
 });

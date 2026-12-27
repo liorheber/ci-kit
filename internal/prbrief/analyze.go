@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/liorheber/ci-kit/internal/changefacts"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
 )
@@ -43,20 +44,26 @@ type BlastRadius struct {
 }
 
 type Brief struct {
-	Title          string      `json:"title"`
-	Classification string      `json:"classification"`
-	Intent         string      `json:"intent"`
-	Issues         []int       `json:"issues"`
-	Author         string      `json:"author"`
-	BaseRef        string      `json:"base_ref"`
-	HeadRef        string      `json:"head_ref"`
-	Labels         []string    `json:"labels"`
-	Commits        []Commit    `json:"commits"`
-	BlastRadius    BlastRadius `json:"blast_radius"`
-	Groups         []FileGroup `json:"groups"`
-	Risks          []string    `json:"risks"`
-	Checklist      []string    `json:"checklist"`
-	Markdown       string      `json:"markdown"`
+	Changes        []changefacts.Fact `json:"changes"`
+	Dependencies   []changefacts.Fact `json:"dependencies"`
+	ChangesLimited bool               `json:"changes_limited,omitempty"`
+	ReviewPlan     []ReviewItem       `json:"review_plan"`
+	TestGaps       int                `json:"test_gaps"`
+	ScanLimited    bool               `json:"scan_limited"`
+	Title          string             `json:"title"`
+	Classification string             `json:"classification"`
+	Intent         string             `json:"intent"`
+	Issues         []int              `json:"issues"`
+	Author         string             `json:"author"`
+	BaseRef        string             `json:"base_ref"`
+	HeadRef        string             `json:"head_ref"`
+	Labels         []string           `json:"labels"`
+	Commits        []Commit           `json:"commits"`
+	BlastRadius    BlastRadius        `json:"blast_radius"`
+	Groups         []FileGroup        `json:"groups"`
+	Risks          []string           `json:"risks"`
+	Checklist      []string           `json:"checklist"`
+	Markdown       string             `json:"markdown"`
 }
 
 var (
@@ -69,7 +76,8 @@ var (
 	docsWordRE       = regexp.MustCompile(`\b(?:docs?|documentation|readme)\b`)
 	testDirRE        = regexp.MustCompile(`(^|/)(test|tests|__tests__)(/|$)`)
 	testFileRE       = regexp.MustCompile(`\.(test|spec)\.`)
-	schemaExtRE      = regexp.MustCompile(`\.(sql|prisma)$`)
+	schemaExtRE      = regexp.MustCompile(`(?i)\.(sql|prisma)$`)
+	migrationRE      = regexp.MustCompile(`(?i)(^|/)migrations?/`)
 	uiExtRE          = regexp.MustCompile(`\.(tsx|jsx|vue|svelte|css|scss)$`)
 	codeExtRE        = regexp.MustCompile(`\.(go|ts|js|mjs|cjs)$`)
 	securityPathRE   = regexp.MustCompile(`(?i)(auth|security|crypto|permission|oauth|jwt)`)
@@ -80,13 +88,17 @@ var (
 )
 
 func Analyze(in Input) Brief {
+	return analyze(in, nil)
+}
+
+func analyze(in Input, snapshot *impactIndex) Brief {
 	text := in.Title + "\n" + in.Body
 	for _, c := range in.Commits {
 		text += "\n" + c.Subject + "\n" + c.Body
 	}
 	issues := extractIssues(text)
 	groups := groupFiles(in.Files)
-	radius := blastRadius(in.Root, in.Files, groups)
+	radius := blastRadius(in.Root, in.Files, groups, snapshot)
 	intent := describeIntent(in.Body)
 	if intent == "" {
 		intent = in.Title
@@ -96,6 +108,9 @@ func Analyze(in Input) Brief {
 	}
 	class := classifyChange(in, radius.Tags)
 	brief := Brief{
+		Changes:        []changefacts.Fact{},
+		Dependencies:   []changefacts.Fact{},
+		ReviewPlan:     []ReviewItem{},
 		Title:          in.Title,
 		Classification: class,
 		Intent:         intent,
@@ -119,7 +134,9 @@ func Analyze(in Input) Brief {
 	if brief.Commits == nil {
 		brief.Commits = []Commit{}
 	}
-	brief.Markdown = Render(brief)
+	if snapshot == nil {
+		brief.Markdown = Render(brief)
+	}
 	return brief
 }
 
@@ -263,10 +280,14 @@ func groupFiles(files []gitx.ChangedFile) []FileGroup {
 	return out
 }
 
+func isTest(filePath string) bool {
+	return testDirRE.MatchString(filePath) || testFileRE.MatchString(filePath) || strings.HasSuffix(filePath, "_test.go")
+}
+
 func classifyPath(filePath string) []string {
 	var tags []string
 	base := path.Base(filePath)
-	if testDirRE.MatchString(filePath) || testFileRE.MatchString(filePath) || strings.HasSuffix(filePath, "_test.go") {
+	if isTest(filePath) {
 		tags = append(tags, "tests")
 	}
 	if strings.HasSuffix(strings.ToLower(filePath), ".md") || strings.HasSuffix(strings.ToLower(filePath), ".mdx") || strings.HasPrefix(filePath, "docs/") {
@@ -278,7 +299,7 @@ func classifyPath(filePath string) []string {
 	if base == "package.json" || base == "go.mod" || base == "go.sum" || strings.HasSuffix(base, ".lock") || base == "package-lock.json" {
 		tags = append(tags, "dependencies")
 	}
-	if schemaExtRE.MatchString(filePath) || strings.Contains(strings.ToLower(base), "schema") {
+	if schemaExtRE.MatchString(filePath) {
 		tags = append(tags, "schema")
 	}
 	if uiExtRE.MatchString(filePath) {
@@ -287,7 +308,7 @@ func classifyPath(filePath string) []string {
 	if codeExtRE.MatchString(filePath) && !contains(tags, "tests") {
 		tags = append(tags, "code")
 	}
-	if strings.Contains(strings.ToLower(filePath), "migration") {
+	if migrationRE.MatchString(filePath) {
 		tags = append(tags, "migration")
 	}
 	if securityPathRE.MatchString(filePath) {
@@ -316,7 +337,7 @@ func isPublicAPI(filePath string) bool {
 	return false
 }
 
-func blastRadius(root string, files []gitx.ChangedFile, groups []FileGroup) BlastRadius {
+func blastRadius(root string, files []gitx.ChangedFile, groups []FileGroup, snapshot *impactIndex) BlastRadius {
 	tags := map[string]int{}
 	added, modified, deleted, renamed := 0, 0, 0, 0
 	changed := map[string]struct{}{}
@@ -336,7 +357,12 @@ func blastRadius(root string, files []gitx.ChangedFile, groups []FileGroup) Blas
 			tags[tag]++
 		}
 	}
-	importers := findImporters(root, changed)
+	var importers []string
+	if snapshot != nil {
+		importers = snapshot.importers
+	} else {
+		importers = findImporters(root, changed)
+	}
 	return BlastRadius{
 		FileCount:     len(files),
 		Added:         added,
@@ -380,7 +406,7 @@ func classifyChange(in Input, tags map[string]int) string {
 	if refactorWordRE.MatchString(blob) {
 		return "refactor"
 	}
-	if docsWordRE.MatchString(blob) {
+	if docsWordRE.MatchString(blob) && tags["code"] == 0 && tags["ui"] == 0 {
 		return "docs"
 	}
 	if tags["migration"] > 0 || tags["schema"] > 0 {
@@ -486,9 +512,9 @@ func describeIntent(body string) string {
 	return cleaned
 }
 
-func Render(b Brief) string {
+func details(b Brief) string {
 	var out strings.Builder
-	out.WriteString("# PR brief\n\n")
+
 	out.WriteString("## Why this happened\n\n")
 	out.WriteString(githubx.EscapeMarkdownText(b.Intent))
 	out.WriteString("\n\n")
@@ -583,14 +609,6 @@ func Render(b Brief) string {
 			out.WriteString("- ...\n")
 		}
 		out.WriteString("\n")
-	}
-	out.WriteString("### Key risk areas\n\n")
-	for _, risk := range b.Risks {
-		out.WriteString("- " + risk + "\n")
-	}
-	out.WriteString("\n### Review checklist\n\n")
-	for _, item := range b.Checklist {
-		out.WriteString("- [ ] " + item + "\n")
 	}
 	return out.String()
 }
