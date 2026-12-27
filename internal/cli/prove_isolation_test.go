@@ -112,3 +112,40 @@ def read():
 		t.Fatalf("independent reader saw a previous write: %+v", r)
 	}
 }
+
+func TestProveDetectsTransientFileInBatch(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	// Together the two calls leave the file tree looking pristine. Running
+	// the reader against the writer's state would hide a real difference.
+	const src = `from pathlib import Path
+
+def cache(action):
+    pending = Path(__file__).with_name("pending")
+    if action == "prime":
+        pending.write_text("ready")
+        return 0
+    if pending.exists():
+        pending.unlink()
+        return 1
+    return "old"
+`
+	dir := proveRepo(t, "cache.py", src, strings.Replace(src, `"old"`, `"new"`, 1))
+	write(t, dir, "calls.jsonl", `{"path":"cache.py","function":"cache","args":["prime"]}
+{"path":"cache.py","function":"cache","args":["check"]}
+`)
+	r := proveResult(t, dir, exitcode.Findings, "--base", "HEAD^", "--trust", "--recorded-only", "--chosen", "calls.jsonl")
+	if r.Compared != 2 || r.Sources["chosen"] != 2 || len(r.Skipped) != 0 || len(r.Changes) != 1 {
+		t.Fatalf("transient file masked a change: %+v", r)
+	}
+	c := r.Changes[0]
+	if !reflect.DeepEqual(c.Input.Args, []any{"check"}) || c.Before.Value != "old" || c.After.Value != "new" || !strings.HasPrefix(c.Replay, "ci-kit prove ") {
+		t.Fatalf("incorrect change: %+v", c)
+	}
+	again := proveResult(t, dir, exitcode.Findings, strings.Fields(c.Replay)[2:]...)
+	if again.Compared != 1 || len(again.Changes) != 1 || again.Changes[0].Replay != c.Replay ||
+		!reflect.DeepEqual(again.Changes[0].Before, c.Before) || !reflect.DeepEqual(again.Changes[0].After, c.After) {
+		t.Fatalf("independent reader did not replay: %+v", again)
+	}
+}
