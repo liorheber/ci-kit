@@ -93,3 +93,27 @@ func Public(k int) int {j:=job{k}; `
 		}
 	}
 }
+
+func TestGoAutomaticCallerScope(t *testing.T) {
+	c := &Coverage{Path: "caller.go", Function: "Trigger"}
+	normal := Outcome{Kind: "return", Value: 1}
+	for _, tc := range []struct {
+		o    Options
+		src  string
+		want int
+	}{
+		{Options{}, "generated", 1},
+		{Options{}, "chosen", 0},
+		{Options{}, "recorded", 0},
+		{Options{}, "contract", 0},
+		{Options{Replay: "specific"}, "generated", 0},
+		{Options{RecordedOnly: true}, "generated", 0},
+		{Options{Explore: true}, "chosen", 1},
+	} {
+		r := comparison{options: tc.o}
+		r.keepGoExample(c, Input{Source: tc.src}, normal, normal)
+		if len(r.goExamples[c]) != tc.want {
+			t.Fatalf("unexpected tracing of %s with %+v", tc.src, tc.o)
+		}
+	}
+}

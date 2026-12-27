@@ -380,9 +380,9 @@ func Run(o Options) (Report, error) {
 			run.assist(plan)
 		}
 	}
+	run.traceGoCallers()
 	if o.Explore {
 		run.explore()
-		run.traceGoCallers()
 	}
 	for _, i := range emptyTargets {
 		if r.Coverage[i].Inputs == 0 {

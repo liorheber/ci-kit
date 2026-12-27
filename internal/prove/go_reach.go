@@ -19,7 +19,12 @@ type goReachPlan struct {
 }
 
 func (run *comparison) keepGoExample(c *Coverage, in Input, before, after Outcome) {
-	if !run.options.Explore || filepath.Ext(c.Path) != ".go" || len(in.Setup)+len(in.PriorArgs) > 0 ||
+	// Automatic tracing uses successful generated inputs only. Never repeat
+	// a recording, gate, replay or chosen call merely to collect coverage.
+	if !run.options.Explore && (in.Source != "generated" || run.options.RecordedOnly || run.options.Replay != "") {
+		return
+	}
+	if filepath.Ext(c.Path) != ".go" || len(in.Setup)+len(in.PriorArgs) > 0 ||
 		before.Kind != "return" || after.Kind != "return" || before.opaque || after.opaque ||
 		len(run.goExamples[c]) >= 3 || len(encode(in)) > 4096 || len(encode(before))+len(encode(after)) > 16384 {
 		return
@@ -41,6 +46,9 @@ func (run *comparison) traceGoCallers() {
 	plans := map[string]*goReachPlan{}
 	for i, c := range run.Coverage {
 		if c.Compared > 0 || filepath.Ext(c.Path) != ".go" {
+			continue
+		}
+		if !run.options.Explore && c.Rejections["nil_pointer"] == 0 {
 			continue
 		}
 		dir := filepath.Dir(c.Path)
@@ -96,6 +104,11 @@ func (run *comparison) traceGoCallers() {
 				for _, other := range out[1][0].entered {
 					if other == id {
 						target.EnteredVia = &CallerEvidence{Path: c.Path, Function: c.Function}
+						// Give exploration a valid path through private state.
+						// Only ordinary replays may establish a difference.
+						if f := run.frontiers[c]; f != nil && x.input.plainSeed() && len(f.novel) < 8 {
+							f.novel = append(f.novel, x.input)
+						}
 						break
 					}
 				}
