@@ -56,6 +56,31 @@ The other ten yielded zero reports, seven unchanged, two partial and one inconcl
 
 These are measured nearest-rank timings including the original cost of any reused selections. The final evaluator charges unresolved cases the full budget. **Six unresolved controls out of twenty exceed the conservative allowance of one.** The absence of observed reports on this sample does not establish a 5% noise bound. These twenty are a subset of the earlier 100, and the first ten informed development.
 
+### R21 receiver and timeout checks
+
+The same 14 development fixes yielded 5 offline hits and 13 assisted hits. Twelve approved requests matched cached responses byte for byte. One request was fresh and one case lacked an eligible target. The upper median assisted time was 11.470 seconds and the maximum was 34.175 seconds.
+
+On the same 20 controls, R21 exercised 98/108 targets and reported no changes. Offline, 17 were unchanged and three partial. With selection, 16 were unchanged and four partial. The model added 103 comparisons across 18 controls. One control had no eligible target and one rejected every model input on the base. The assisted median was 8.93 seconds and the maximum was 52.154 seconds.
+
+### R23 on the same 14 fixes
+
+R23 exposed **6/14 offline and 14/14 with selection**. Each hit matched an independent check and a pinned replay. The Python adapter combined valid string formats with receiver setup. This exposed the sixth Python fix in both arms. The other cases were five JavaScript fixes and three Go fixes. The sample contained no TypeScript fixes.
+
+Twelve eligible requests matched cached responses exactly, one received a fresh answer and one case had no eligible target. The upper median assisted time was 21.162 seconds and the maximum was 58.038 seconds, including original selection cost and both guest runs. These times exclude queue delays, manual review and independent checks. The projects informed development and remain excluded from final evaluation.
+
+### R23 on the same 20 controls
+
+| Mode | Comparisons | Reported | Unchanged | Partial | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Offline | 4,639 | 0 | 17 | 3 | 4.62 s | 25.31 s | 44.56 s |
+| Automatic selection | 4,748 | 0 | 16 | 4 | 11.73 s | 23.54 s | 99.90 s |
+
+Both modes exercised 103/108 targets. JavaScript timeouts fell to zero. A Go method, four JavaScript targets and asymmetric Python iterator results left three PRs partial. The fourth lacked an eligible model target. **Four unresolved controls exceed the allowance of one.** The evaluation charges unresolved runs the full budget.
+
+Eighteen model requests matched approved cached requests. One was fresh. The model proposed 128 calls. Prove accepted 125, skipped three duplicates and tried six additional calls with locally inferred setup. Of these 131 attempts, 109 contributed comparisons across 19 PRs and 22 threw on the base.
+
+The table includes VM queueing and, for assisted runs, both guests and original selection time. It excludes manual review. Shared runner contention varied across runs.
+
 ## Follow-up experiments
 
 The [Testora paper](https://arxiv.org/abs/2503.18597) separates reaching a change from deciding if the change was intended. [DiffTestGen](https://arxiv.org/abs/2607.16024) uses feedback about code executed on both revisions to guide further testing. These experiments use those ideas. They measure a match to an independent functional assertion. They cannot determine whether a PR author wanted a particular result.
@@ -164,10 +189,14 @@ The [synthetic harness](../scripts/prove-trial/README.md) reproduced 12 expected
 
 ## Verification references
 
-R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d06`, R16 to `62859c8`, R17 to `2e4beb9`, R18 to `c543ed4` and R20 to `4b96cfd`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
+R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d06`, R16 to `62859c8`, R17 to `2e4beb9`, R18 to `c543ed4`, R20 to `4b96cfd`, R21 to `6285ece` and R23 to `f20b514`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
 
 | Record | SHA-256 |
 | --- | --- |
+| Linux arm64 R23 | `90998ae90e6e60db5ce04d9dd8c634be9721da834fe48bbf1abe910cf676296e` |
+| Supplemental controls R23 | `62d60cf530fde4f029b5253c7129898db39dfd1feea5432acd3e5e827dce97c5` |
+| Linux arm64 R21 | `b992a23f7d572f6a3991222648edd4439ca05b638c0fa95406ad6203bc0bf68c` |
+| Supplemental controls R21 | `7443574b204ecce932a66e30f4bf6bb76aebec4fa5986e4cfefcf805473d7916` |
 | Linux arm64 R20 | `442d779b5efc4ffb80b848dd1f4debd1e3ca627a64b06d2e8bc520304b536013` |
 | Supplemental controls R20 | `c54236006ea4185dde63047c09726dff979769f5501e3308048db8c74977ae0f` |
 | First ten controls R20 | `44f06526bb1c4bef5a7ecc60740bcb7bd5ccafc24187f79cb9be739e028978f7` |
