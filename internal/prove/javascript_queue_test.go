@@ -217,3 +217,47 @@ export default function(worker, concurrency) {
 		t.Fatal(reason, encode(r))
 	}
 }
+
+func TestJSQueueRecognitionUsesCallShape(t *testing.T) {
+	ctx := context.Background()
+	root := nodeFixture(t, map[string]string{"api.mjs": `export function send(deliver) {
+  return {push: (message, finish) => deliver(message, finish)}
+}
+export const ordered = (apply, capacity) => ({
+  push(x, rank, end) { apply(x, (err,v) => end(err,v+rank)) }
+})
+export function plain(x, y) {
+  return {push(a,b) { return x+y+a+b }}
+}
+export function conflict(cb) {
+  return cb ? {push(a,b){cb(a,b)}} : {push(a,b,c){cb(a,c)}}
+}`})
+	ts, err := jsTargets(ctx, root, "api.mjs", []int{2, 5, 8, 11})
+	if err != nil || len(ts) != 4 {
+		t.Fatal(err, encode(ts))
+	}
+	for _, target := range ts {
+		var probes []Input
+		for _, in := range target.Inputs {
+			if in.Typed {
+				probes = append(probes, in)
+			}
+		}
+		if target.Name == "plain" || target.Name == "conflict" {
+			if len(probes) != 0 {
+				t.Fatal(target.Name, encode(probes))
+			}
+			continue
+		}
+		if len(probes) == 0 {
+			t.Fatal("missing structural probes", target.Name)
+		}
+		out, err := jsRun(ctx, root, target, probes)
+		if err != nil || len(out) != len(probes) || out[0].Kind != "return" {
+			t.Fatal(err, encode(out))
+		}
+		if strings.Contains(encode(probes[0]), "priorities") != (target.Name == "ordered") {
+			t.Fatal(target.Name, encode(probes))
+		}
+	}
+}

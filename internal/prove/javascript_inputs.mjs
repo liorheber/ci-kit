@@ -447,19 +447,35 @@ function boundaryInteractions(params, sets, js, construct, cases) {
   }
 }
 
-// Queue factories are higher-order APIs. A scalar worker cannot drive
-// them, and the returned object itself contains opaque functions. Keep
-// the descriptor specific to the conventional worker/concurrency signature.
+// A callable and a push method are the structural clues for a queue.
+// Only a complete worker trace at runtime can confirm the candidate. For
+// delegated factories that hide push, retain conventional API names as hints.
 function queueExamples(params, code) {
-  if (params.length < 2 || params.length > 3) return [];
-  const names = params.map(p => p.split('=', 1)[0].trim()).join(',');
-  if (!['worker,concurrency', 'worker,concurrency,payload', 'worker,payload'].includes(names)) return [];
-  const rows = params.length === 3 ? [[1,1], [1,2], [2,1]] : [[1], [2]];
+  if (params.length < 1 || params.length > 3 || code.length > 65536) return [];
+  const names = params.map(p => p.split('=', 1)[0].trim());
+  if (names.some(n => !/^[a-zA-Z_$][\w$]*$/.test(n))) return [];
+  const conventional = ['worker,concurrency','worker,concurrency,payload','worker,payload'].includes(names.join(','));
+  const widths = new Set();
+  for (const m of code.matchAll(/\bpush\s*(?:[:=]\s*(?:async\s+)?(?:function\s*[\w$]*)?\s*)?\(([^()]{1,256})\)\s*(?:=>|\{)/g)) {
+    const fields = m[1].split(',');
+    if (fields.every(field => /^\s*[\w$]+\s*$/.test(field))) widths.add(fields.length);
+  }
+  if (widths.size > 1) return [];
+  const [width] = widths;
+  if (width !== undefined && width !== 2 && width !== 3) return [];
+  if (!conventional) {
+    if (!width) return [];
+    const first = names[0].replaceAll('$','\\$');
+    const body = code.slice(code.indexOf(')') + 1);
+    const use = new RegExp('(?<![\\w$.])'+first+'\\s*\\(|\\(\\s*'+first+'\\s*[,)]');
+    if (!use.test(body)) return [];
+  }
+  const rows = params.length === 1 ? [[]] : params.length === 3 ? [[1,1], [1,2], [2,1]] : [[1], [2]];
   if (params.length === 3 && params[2].includes('=')) rows.push([1]);
-  if (params.slice(1).every(p => p.includes('='))) rows.push([]);
+  if (params.length > 1 && params.slice(1).every(p => p.includes('='))) rows.push([]);
   // Pin the push signature in the input. Looking at the queue's arity
   // during replay could silently change the calls between revisions.
-  const priority = /\bpush\b/.test(code) && /\bpriority\b/i.test(code);
+  const priority = width === 3;
   const tasks = priority ? {$queue:[1,2,3], priorities:[3,2,1]} : {$queue:[1,2]};
   return rows.map(values => ({
     args:[tasks, ...values], typed:true, source:'generated'
