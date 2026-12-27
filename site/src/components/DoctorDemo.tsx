@@ -1,4 +1,4 @@
-import { ToolScene } from "./ToolScene";
+import { DoctorScene } from "./ToolScene";
 import { Picker } from "./Picker";
 import { useId, useRef, useState } from "react";
 import { Arrow, DecisionIcon, GitHub, ToolIcon } from "./Icons";
@@ -20,34 +20,20 @@ type Stage = (typeof stages)[number];
 const checks = ["Both available", "Disagreement", "Missing provider"] as const;
 type Check = (typeof checks)[number];
 
-function Lake() {
-  return (
-    <ToolScene tool="ci-doctor">
-      <path className="water-glint" d="M612 645h58v4h-58zm450 52h48v4h-48zm328-61h34v4h-34zm160 43h80v4h-80z" />
-      <path className="water-glint" d="M521 673h66v4h-66zm384-46h44v4h-44zm302 46h72v4h-72zm251-33h30v4h-30z" />
-      <path className="water-glint" d="M798 677h52v4h-52zm183-24h34v4h-34zm336 56h58v4h-58zm180-47h46v4h-46z" />
-      <g className="lake-boat">
-        <g transform="translate(760 606) scale(4)">
-          <path fill="#101d37" d="M8 0h1v12H8zM1 12h17v1h-1v1h-1v1H3v-1H2v-1H1z" />
-          <path d="M7 2v9H1v-1h1V8h1V7h1V5h1V4h1V2zM10 2h1v2h1v1h1v2h1v1h1v2h1v1h-6z" />
-          <path fill="#ff7048" d="M9 0h4v1H9zM3 13h13v1H3zM1 10h6v1H1z" />
-          <path d="M-4 15h10v1H-4zm14 0h6v1h-6z" />
-        </g>
-      </g>
-    </ToolScene>
-  );
-}
-
 function Log({ sample }: { sample: Case }) {
   return (
     <div className="flow-window flow-run case-log">
       <h3>
         <GitHub /> Sample run #{sampleRun(sample.id)} <span>Attempt 1</span>
       </h3>
-      <div className="mono">
-        <strong><span className="sr-only">Failed job</span>{sample.job}</strong>
-        <pre>$ {sample.command}{"\n"}{sample.context}</pre>
-        <mark>{sample.evidence}</mark>
+      <div className="case-variants">
+        {cases.map((item) => (
+          <div key={item.id} className="mono" aria-hidden={item !== sample}>
+            <strong><span className="sr-only">Failed job</span>{item.job}</strong>
+            <pre>$ {item.command}{"\n"}{item.context}</pre>
+            <mark>{item.evidence}</mark>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -107,7 +93,10 @@ export function DoctorDemo({ caseId, onCaseChange }: DoctorDemoProps) {
           />
         </div>
       </div>
-      <Investigation key={sample.id} sample={sample} ai={ai} setAI={setAI} />
+      <div className="case-stage">
+        <DoctorScene active={sample.id} />
+        <Investigation key={sample.id} sample={sample} ai={ai} setAI={setAI} />
+      </div>
     </div>
   );
 }
@@ -280,19 +269,26 @@ function Investigation({ sample, ai, setAI }: { sample: Case; ai: boolean; setAI
   return (
     <>
       <div className="case-overview">
-        <Lake />
         <Log sample={sample} />
         <div className="case-route" aria-hidden="true">
           <ToolIcon name="ci-doctor" />
         </div>
         <div className="flow-window case-result" data-decision={decision}>
-          <div role="status">
-            <h3><DecisionIcon decision={decision} /> {result}</h3>
-            <p>{blocked ? prevented : ai ? sample.cause : sample.rule}</p>
+          <div role="status" className="case-variants">
+            {cases.map((item) => (
+              <div key={item.id} aria-hidden={item !== sample}>
+                <h3><DecisionIcon decision={decision} /> {blocked ? result : item.next}</h3>
+                <p>{blocked ? prevented : ai ? item.cause : item.rule}</p>
+              </div>
+            ))}
           </div>
-          <button className="case-history" onClick={() => show("Repository memory")}>
-            <HistoryPreview scenario={sample.id} />
-            {sample.history} <Arrow />
+          <button className="case-history case-variants" onClick={() => show("Repository memory")}>
+            {cases.map((item) => (
+              <span key={item.id} aria-hidden={item !== sample}>
+                <HistoryPreview scenario={item.id} />
+                {item.history} <Arrow />
+              </span>
+            ))}
           </button>
         </div>
       </div>
