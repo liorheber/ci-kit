@@ -1,16 +1,77 @@
 import type { ReactNode } from "react";
+import { cases, type Case } from "./doctor-cases";
 import type { Tool } from "../examples";
 import "./tool-scene.css";
 
-// Keep the moving sprites in the same coordinate space as the painted terrain.
-export function ToolScene({ tool, children }: { tool: Tool["name"]; children: ReactNode }) {
+type SceneProps = { tool: Tool["name"]; children: ReactNode };
+
+function Scene({ tool, children }: SceneProps) {
   return (
     <div className="tool-scene" data-scene={tool} aria-hidden="true">
       <div className="scene-clouds" />
-      <svg className="scene-ground" viewBox="0 0 2172 724" fill="white" shapeRendering="crispEdges">
-        {children}
-      </svg>
+      {children}
     </div>
+  );
+}
+
+// Keep the moving sprites in the same coordinate space as the painted terrain.
+function Ground({ children, scenario, active }: { children: ReactNode; scenario?: Case["id"]; active?: boolean }) {
+  return (
+    <svg className="scene-ground" data-case={scenario} data-active={active} viewBox="0 0 2172 724" fill="white" shapeRendering="crispEdges">
+      {children}
+    </svg>
+  );
+}
+
+function ToolScene({ tool, children }: SceneProps) {
+  return <Scene tool={tool}><Ground>{children}</Ground></Scene>;
+}
+
+function Lake() {
+  return (
+    <>
+      <path className="water-glint" d="M612 645h58v4h-58zm450 52h48v4h-48zm328-61h34v4h-34zm160 43h80v4h-80z" />
+      <path className="water-glint" d="M521 673h66v4h-66zm384-46h44v4h-44zm302 46h72v4h-72zm251-33h30v4h-30z" />
+      <path className="water-glint" d="M798 677h52v4h-52zm183-24h34v4h-34zm336 56h58v4h-58zm180-47h46v4h-46z" />
+      <g className="lake-boat">
+        <g transform="translate(760 606) scale(4)">
+          <path fill="#101d37" d="M8 0h1v12H8zM1 12h17v1h-1v1h-1v1H3v-1H2v-1H1z" />
+          <path d="M7 2v9H1v-1h1V8h1V7h1V5h1V4h1V2zM10 2h1v2h1v1h1v2h1v1h1v2h1v1h-6z" />
+          <path fill="#ff7048" d="M9 0h4v1H9zM3 13h13v1H3zM1 10h6v1H1z" />
+          <path d="M-4 15h10v1H-4zm14 0h6v1h-6z" />
+        </g>
+      </g>
+    </>
+  );
+}
+
+const scenery = {
+  registry: <Lake />,
+  test: <path className="market-spark" d="M1082 506h8v14h12v8h-12v14h-8v-14h-12v-8h12z" />,
+  format: (
+    <g className="field-butterfly">
+      <path fill="#502446" d="M893 550h8v16h-8z" />
+      <path fill="#ff9e27" d="M881 544h12v18h-8v-6h-4zm20 0h12v12h-4v6h-8z" />
+    </g>
+  ),
+  deploy: (
+    <>
+      <path className="water-glint" d="M376 694h64v4h-64zm568 16h52v4h-52zm474-19h62v4h-62z" />
+      <path className="water-glint" d="M724 687h46v4h-46zm440 13h64v4h-64zm618 6h46v4h-46z" />
+    </>
+  ),
+  recurring: <path className="tower-lights" fill="#ff4738" d="M687 460h14v14h-14zm782 0h14v14h-14z" />,
+};
+
+export function DoctorScene({ active }: { active: Case["id"] }) {
+  return (
+    <Scene tool="ci-doctor">
+      {cases.map(({ id }) => (
+        <Ground key={id} scenario={id} active={id === active}>
+          {scenery[id]}
+        </Ground>
+      ))}
+    </Scene>
   );
 }
 

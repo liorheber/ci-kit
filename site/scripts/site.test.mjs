@@ -551,7 +551,11 @@ test("shared examples open the selected case and carry their own social preview"
     assert.ok(pages.get("/").includes('id="' + path.slice("/examples/".length) + '"'));
     if (tool.name === "ci-doctor") {
       const sample = cases.find(({ id }) => id === caseId);
-      assert.ok(page.includes(sample.evidence));
+      const activeLog = page.match(/class="mono" aria-hidden="false">.*?<mark>(.*?)<\/mark>/s);
+      assert.equal(activeLog?.[1], sample.evidence, path);
+      const scenes = [...page.matchAll(/data-case="([^"]+)" data-active="(true|false)"/g)];
+      assert.deepEqual(scenes.map(([, id]) => id), cases.map(({ id }) => id));
+      assert.deepEqual(scenes.filter(([, , active]) => active === "true").map(([, id]) => id), [caseId]);
       assert.ok(page.includes('aria-pressed="true">' + sample.label + '</button>'));
     }
   }

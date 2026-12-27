@@ -9,6 +9,10 @@
   pointer-events: none;
 }
 [data-scene="ci-doctor"] { --panorama: url(/alpine-lake.webp); }
+.scene-ground[data-case="test"] { --panorama: url(/invoice-market.webp); }
+.scene-ground[data-case="format"] { --panorama: url(/tulip-rows.webp); }
+.scene-ground[data-case="deploy"] { --panorama: url(/container-port.webp); }
+.scene-ground[data-case="recurring"] { --panorama: url(/relay-peaks.webp); }
 [data-scene="visual-diff"] { --panorama: url(/twin-coast.webp); }
 [data-scene="lint"] { --panorama: url(/bug-garden.webp); }
 [data-scene="pr-brief"] { --panorama: url(/review-rail.webp); }
@@ -34,7 +38,7 @@
   min-width: 480px;
   mask-image: linear-gradient(transparent 18%, black 37%);
 }
-.water-glint, .coast-light, .train-steam, .rocket-flame { opacity: 0; }
+.scene-ground[data-active="false"], .market-spark, .water-glint, .coast-light, .train-steam, .rocket-flame { opacity: 0; }
 .release-rocket[data-ready="true"] .rocket-trim { fill: #079764; }
 
 .demo :is(.demo-grid, .release-review) {
@@ -67,6 +71,9 @@
   .demo :is(.demo-grid, .release-review) > :is(.demo-panel, .release-evidence, .release-notes) { padding: 12px; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .animated .scene-ground[data-case] { transition: opacity .28s ease-in-out; }
+  .market-spark { animation: beacon 3s ease-in-out infinite; }
+  .field-butterfly { animation: field-flight 8s steps(32) alternate infinite; }
   .scene-clouds { animation: scene-drift 21s linear alternate infinite; }
   .lake-boat { animation: lake-sail 34s linear alternate infinite, lake-bob 2s steps(2) alternate infinite; }
   .water-glint { animation: water-glint 3s steps(6) infinite; }
@@ -90,6 +97,12 @@
   .demo .tool-scene * { animation-play-state: paused; }
   .animated:not(:has(dialog[open])) .demo .tool-scene * { animation-play-state: running; }
 
+  @keyframes field-flight {
+    0% { translate: -210px 12px; }
+    40% { translate: -85px -28px; }
+    75% { translate: 14px 14px; }
+    100% { translate: 90px -10px; }
+  }
   @keyframes scene-drift { from { transform: translateX(-5%); } to { transform: translateX(5%); } }
   @keyframes lake-sail { from { translate: -5% 0; } to { translate: 31% 0; } }
   @keyframes lake-bob { to { transform: translateY(6px); } }

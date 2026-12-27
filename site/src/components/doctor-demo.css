@@ -22,15 +22,23 @@
   color: var(--color-ink);
 }
 .case-picker { display: none; }
+/* Only the investigation resets on a case change. Keep the animation timelines alive. */
+.case-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  isolation: isolate;
+}
+.case-stage > .tool-scene, .case-overview { grid-area: 1 / 1; }
+.demo .case-stage > .tool-scene {
+  position: relative;
+  background: linear-gradient(#56d6fb, #b0efff 78%);
+}
 .case-overview {
   display: grid;
   align-content: center;
   min-height: calc(100cqw / 3);
   grid-template-columns: minmax(0, 1fr) 13% minmax(0, 1fr);
-  padding: clamp(32px, 4cqw, 48px) var(--pad) clamp(60px, 8cqw, 94px);
-  position: relative;
-  isolation: isolate;
-  background: linear-gradient(#56d6fb, #b0efff 78%);
+  padding: max(32px, 5cqw) var(--pad) max(76px, 13cqw);
   border-block: 2px solid var(--color-ink);
 }
 .case-route {
@@ -59,7 +67,14 @@
   border-width: 4px 4px 0 0;
   transform: rotate(45deg);
 }
+/* Overlap variants so the longest wrapped example sizes each row even on narrow screens. */
+.case-variants { display: grid; grid-template-columns: minmax(0, 1fr); }
+.case-variants > * { grid-area: 1 / 1; }
+.case-variants > [aria-hidden="true"] { visibility: hidden; }
+.case-log, .case-result, .case-result [role="status"] > div { display: flex; flex-direction: column; }
+.case-log .case-variants, .case-result [role="status"] { flex: 1; }
 .case-log .mono {
+  align-self: center;
   padding-block: 13px 16px;
   font-size: clamp(13px, 1.3cqw, 15px);
   overflow-wrap: anywhere;
@@ -76,10 +91,8 @@
   padding: 12px 16px;
   border-radius: 11px;
 }
-.case-result { display: flex; flex-direction: column; }
-.case-result [role="status"] { display: flex; flex: 1; flex-direction: column; }
 .case-result p { margin-block: auto; padding: 16px var(--edge); font-size: clamp(15px, 1.38cqw, 16px); text-wrap: pretty; }
-.case-history, .history-preview, .case-controls, .case-controls button {
+.case-history > span, .history-preview, .case-controls, .case-controls button {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -95,7 +108,7 @@
 .case-history:focus-visible { outline-offset: -4px; }
 .history-preview { gap: 3px; }
 .history-preview svg { width: 20px; height: 20px; }
-.case-history > svg { flex: none; }
+.case-history > span > svg { flex: none; }
 .case-history:hover, .case-controls button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .case-controls { justify-content: space-between; padding: 10px var(--pad); }
 .case-controls button { min-height: 44px; font-weight: 600; color: var(--color-signal); }
@@ -152,6 +165,11 @@
 .case-actions button:last-child:hover { background:#273d65; }
 .case-actions button:last-child { margin-left: auto; }
 @media (max-width: 860px) {
+  .examples[data-tool="ci-doctor"] .example-header :is(h1, h2) {
+    display: grid;
+    align-items: center;
+    min-height: 2lh;
+  }
   .case-body { display: block; }
   .case-overview {
     grid-template-columns: minmax(0, 1fr);
@@ -181,7 +199,8 @@
   .case-controls button { font-size: 13px; gap: 4px; }
   .case-controls button:last-child { padding-inline: 8px; }
   .case-controls button svg { flex: none; }
-  .case-history { font-size: clamp(13px, 3.6vw, 14px); gap: 8px; }
+  .case-history { font-size: clamp(13px, 3.6vw, 14px); }
+  .case-history > span { gap: 8px; }
   .history-preview { gap: 3px; }
   .history-preview svg { width: 16px; height: 16px; }
   .case-scores { font-size: 13px; }
