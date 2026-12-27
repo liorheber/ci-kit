@@ -450,15 +450,19 @@ function boundaryInteractions(params, sets, js, construct, cases) {
 // Queue factories are higher-order APIs. A scalar worker cannot drive
 // them, and the returned object itself contains opaque functions. Keep
 // the descriptor specific to the conventional worker/concurrency signature.
-function queueExamples(params) {
+function queueExamples(params, code) {
   if (params.length < 2 || params.length > 3) return [];
   const names = params.map(p => p.split('=', 1)[0].trim()).join(',');
   if (!['worker,concurrency', 'worker,concurrency,payload', 'worker,payload'].includes(names)) return [];
   const rows = params.length === 3 ? [[1,1], [1,2], [2,1]] : [[1], [2]];
   if (params.length === 3 && params[2].includes('=')) rows.push([1]);
   if (params.slice(1).every(p => p.includes('='))) rows.push([]);
+  // Pin the push signature in the input. Looking at the queue's arity
+  // during replay could silently change the calls between revisions.
+  const priority = /\bpush\b/.test(code) && /\bpriority\b/i.test(code);
+  const tasks = priority ? {$queue:[1,2,3], priorities:[3,2,1]} : {$queue:[1,2]};
   return rows.map(values => ({
-    args:[{$queue:[1,2]}, ...values], typed:true, source:'generated'
+    args:[tasks, ...values], typed:true, source:'generated'
   }));
 }
 
@@ -518,7 +522,7 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
   const code = mask(js);
   const nested = /(?:\breturn[ \t]+|=>\s*)((?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*\(|(?:[\w$]+|\([^()]{0,256}\))\s*=>))/.exec(code);
   const examples = !typed && !construct && params.length === 1 ? callbackExamples(params[0], code, nested) : [];
-  if (!typed && !instance && !construct) examples.push(...queueExamples(params));
+  if (!typed && !instance && !construct) examples.push(...queueExamples(params, code));
   if (!typed && !construct && params.length > 1) {
     const callbacks = new Set();
     for (const [, callee] of code.matchAll(/(?<![\w$.])([\w$]+)\s*\.\s*(?:call|apply)\s*\(/g)) {

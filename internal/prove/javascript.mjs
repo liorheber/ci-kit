@@ -261,7 +261,11 @@ function normalizeReturn(value) {
 function observeQueue(fn, owner, args) {
   const [descriptor, ...limits] = args;
   const items = descriptor.$queue;
-  if (Object.keys(descriptor).length !== 1 || !Array.isArray(items) ||
+  const priority = Object.hasOwn(descriptor, 'priorities');
+  const priorities = descriptor.priorities;
+  if (Object.keys(descriptor).length !== (priority ? 2 : 1) || !Array.isArray(items) ||
+      (priority && (!Array.isArray(priorities) || priorities.length !== items.length ||
+        !priorities.every(Number.isSafeInteger))) ||
       !items.length || items.length > 8 || !items.every(Number.isSafeInteger) ||
       limits.length > 2 || !limits.every(n => Number.isInteger(n) && n > 0 && n <= 8))
     return {kind:'invalid_fixture'};
@@ -341,7 +345,9 @@ function observeQueue(fn, owner, args) {
       if (typeof push !== 'function') return fail();
       for (const [index, item] of items.entries()) {
         if (closed) break;
-        const result = Reflect.apply(push, queue, [item, (...results) => complete(index, results)]);
+        const callback = (...results) => complete(index, results);
+        const values = priority ? [item, priorities[index], callback] : [item, callback];
+        const result = Reflect.apply(push, queue, values);
         if (result instanceof Promise) result.catch(fail);
       }
     } catch { fail(); }

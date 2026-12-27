@@ -3,6 +3,7 @@ package prove
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -122,7 +123,9 @@ func TestJSQueueFixtureValidation(t *testing.T) {
 	if err := json.Unmarshal([]byte(`[
 		{"args":[{"$queue":[1,2]}]},
 		{"typed":true,"args":[{"$literal":{"$queue":[1,2]}}]},
-		{"typed":true,"args":[{"$queue":[]}]},
+		{"typed":true,"args":[{"$queue":[1,2],"priorities":[1]}]},
+        {"typed":true,"args":[{"$queue":[1],"priorities":[null]}]},
+        {"typed":true,"args":[{"$queue":[]}]},
 		{"typed":true,"args":[{"$queue":[1],"other":1}]},
 		{"typed":true,"args":[{"$queue":[1,2,3,4,5,6,7,8,9]}]},
 		{"typed":true,"args":[{"$queue":[1]},0]},
@@ -174,5 +177,43 @@ export class Handler {
 	out, err := jsRun(ctx, root, Target{Path: "api.mjs", Name: "Handler.prototype.accept"}, fixtures)
 	if err != nil || len(out) != len(fixtures) || out[0].Kind != "invalid_fixture" {
 		t.Fatal(err, out)
+	}
+}
+
+func TestJSQueuePriorityReplay(t *testing.T) {
+	ctx := context.Background()
+	const source = `function wrap(worker) { return {} }
+export default function(worker, concurrency) {
+  const queue = wrap(worker);
+  queue.push = function(item, priority, callback) {
+    worker(item, (err, result) => callback(err, result + priority));
+  };
+  return queue;
+}`
+	roots := [2]string{
+		nodeFixture(t, map[string]string{"api.mjs": source}),
+		nodeFixture(t, map[string]string{"api.mjs": strings.Replace(source, "result + priority", "result", 1)}),
+	}
+	ts, err := jsTargets(ctx, roots[0], "api.mjs", []int{5})
+	if err != nil || len(ts) != 1 || len(ts[0].Inputs) == 0 {
+		t.Fatal(err, ts)
+	}
+	tt := ts[0]
+	tt.Inputs = tt.Inputs[:1]
+	report := Report{Sources: map[string]int{}}
+	cmp := comparison{Report: &report, ctx: ctx, roots: roots}
+	cmp.batch(tt, &Coverage{Path: tt.Path, Function: tt.Name})
+	if len(report.Changes) != 1 {
+		t.Fatal(encode(report))
+	}
+	change := report.Changes[0]
+	_, token, _ := strings.Cut(change.Replay, "--replay ")
+	cases, err := loadCases(Options{Replay: token})
+	if err != nil || len(cases) != 1 || !strings.Contains(encode(cases[0].Args), `"priorities":[3,2,1]`) {
+		t.Fatal(err, encode(cases))
+	}
+	r, reason := pair(ctx, roots, tt, []Input{cases[0].Input})
+	if reason != "" || encode(r[0][0]) != encode(change.Before) || encode(r[1][0]) != encode(change.After) || !strings.Contains(encode(change.Before), `["complete",0,[null,4]]`) {
+		t.Fatal(reason, encode(r))
 	}
 }

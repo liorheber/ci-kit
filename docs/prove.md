@@ -355,6 +355,9 @@ two jobs with concurrency one.
 {"path":"jobs.js","function":"createQueue","typed":true,"args":[{"$queue":[1,2]},1]}
 ```
 
+For `push(item, priority, callback)`, supply one priority per item in
+the same descriptor, such as `{"$queue":[1,2,3],"priorities":[3,2,1]}`.
+
 The worker returns each value asynchronously through its callback.
 Compare worker calls and completions in order. Supply up to eight safe
 integers and at most two limits from 1 to 8. Missing completions after
