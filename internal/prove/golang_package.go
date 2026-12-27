@@ -17,19 +17,20 @@ import (
 // Index one package per snapshot. Discovery and probe compilation must use
 // the same source set, including build constraints and excluding TestMain.
 type goPackage struct {
-	httpNames map[string]bool
-	name      string
-	fs        *token.FileSet
-	files     []string
-	testFiles []string
-	decls     []*goDecl
-	funcs     map[string]*goDecl
-	types     map[string]ast.Expr
-	constants map[string]ast.Expr
-	objects   map[*ast.Object]bool
-	callers   map[string][]*goDecl
-	tests     map[string][]Input
-	writers   map[string][]string
+	usesRegexp bool
+	httpNames  map[string]bool
+	name       string
+	fs         *token.FileSet
+	files      []string
+	testFiles  []string
+	decls      []*goDecl
+	funcs      map[string]*goDecl
+	types      map[string]ast.Expr
+	constants  map[string]ast.Expr
+	objects    map[*ast.Object]bool
+	callers    map[string][]*goDecl
+	tests      map[string][]Input
+	writers    map[string][]string
 }
 
 type goDecl struct {
@@ -108,7 +109,11 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 		}
 		p.name = tree.Name.Name
 		for _, imp := range tree.Imports {
-			if path, _ := strconv.Unquote(imp.Path.Value); path == "net/http" {
+			path, _ := strconv.Unquote(imp.Path.Value)
+			if path == "regexp" {
+				p.usesRegexp = true
+			}
+			if path == "net/http" {
 				if p.httpNames == nil {
 					p.httpNames = map[string]bool{}
 				}
@@ -306,6 +311,9 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 			ast.Inspect(d.node, seeds.collect)
 		}
 	}
+	if p.usesRegexp {
+		seeds.patterns = goPatternSubjects(seeds.editedStrings)
+	}
 	indirect := 0
 	for depth := 0; depth <= 3 && len(frontier) > 0; depth++ {
 		var next []*goDecl
@@ -316,7 +324,10 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 			if d.fn != nil && goName(d.fn) != "" {
 				name := goName(d.fn)
 				targetPath := filepath.ToSlash(filepath.Join(filepath.Dir(path), d.path))
-				inputs := goInputs(seeds, d.fn, p.tests[name])
+				var extra []Input
+				plain := seeds
+				plain.textExtra = &extra
+				inputs := goInputs(plain, d.fn, p.tests[name])
 				if receiver, _, method := strings.Cut(name, "."); method {
 					if len(p.writers[receiver]) != 0 {
 						inputs = goWriterInputs(seeds, d.fn, p.writers[receiver], inputs)
@@ -324,7 +335,12 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 						inputs = p.constructedInputs(seeds, d.fn, receiver, inputs)
 					}
 				}
-				targets = append(targets, Target{Path: targetPath, Name: name, Inputs: seeds.serveInputs(d.fn, inputs)})
+				inputs = seeds.serveInputs(d.fn, inputs)
+				if len(inputs) < 96 && len(extra) > 0 {
+					extra = seeds.serveInputs(d.fn, extra)
+					inputs = append(inputs, extra[:min(96-len(inputs), len(extra))]...)
+				}
+				targets = append(targets, Target{Path: targetPath, Name: name, Inputs: inputs})
 				if depth > 0 {
 					indirect++
 					if indirect == 24 {

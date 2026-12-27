@@ -137,10 +137,23 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 			}
 		}
 	}
+	if len(inputs) < 96 && seeds.textExtra != nil {
+		// Set aside optional text probes until the ordinary constructor
+		// and writer calls have claimed their slots.
+		n := len(inputs)
+		seeds.textInputs(fn, base, add)
+		*seeds.textExtra = inputs[n:]
+		inputs = inputs[:n:n]
+	}
 	return inputs
 }
 
 type goSeeds struct {
+	textExtra     *[]Input
+	patterns      []string
+	lexical       bool
+	hasLoop       bool
+	hasSwitch     bool
 	http          bool
 	httpNames     map[string]bool
 	structFields  bool
@@ -153,8 +166,16 @@ type goSeeds struct {
 }
 
 func (s *goSeeds) collect(node ast.Node) bool {
+	switch node.(type) {
+	case *ast.ForStmt, *ast.RangeStmt:
+		s.hasLoop = true
+	case *ast.SwitchStmt:
+		s.hasSwitch = true
+	}
 	if sel, ok := node.(*ast.SelectorExpr); ok {
 		switch sel.Sel.Name {
+		case "IsDigit", "IsLetter", "IsNumber", "IsSpace", "IsUpper", "IsLower", "IsPunct", "Split", "SplitN", "FieldsFunc", "IndexFunc", "DecodeRuneInString":
+			s.lexical = true
 		case "NumField", "Field", "FieldByName", "FieldByIndex", "FieldByIndexErr", "FieldByNameFunc", "VisibleFields", "Fields":
 			s.structFields = true
 		}
