@@ -572,10 +572,11 @@ function callbackExamples(param, code, nested) {
     }
   }
   // A helper may perform the binding. Require both the same computed
-  // member and its owner, and a return of the mutated argument.
+  // member and its owner as the first two arguments, followed by any
+  // helper options. Require a return of the mutated argument.
   const wrapsOwnMethod = () => {
     if (!uses(/\breturn\s+([\w$]+)/g)) return false;
-    const assigns = /(?<![\w$.])([\w$]+)\s*\[\s*([\w$]+)\s*\]\s*=\s*[\w$]+\s*\(\s*([\w$]+)\s*\[\s*([\w$]+)\s*\]\s*,\s*([\w$]+)\s*\)/g;
+    const assigns = /(?<![\w$.])([\w$]+)\s*\[\s*([\w$]+)\s*\]\s*=\s*[\w$]+\s*\(\s*([\w$]+)\s*\[\s*([\w$]+)\s*\]\s*,\s*([\w$]+)\s*(?=[,)])/g;
     for (const [, owner, slot, source, key, receiver] of code.matchAll(assigns)) {
       if (owner === param && source === owner && receiver === owner && slot === key) return true;
     }

@@ -92,9 +92,9 @@ export function inspect(x) {
 
 func TestJSCallbackWrapperUsesSameOwnerAndKey(t *testing.T) {
 	root := nodeFixture(t, map[string]string{"wrap.mjs": `
-function attach(task, context) { return (...args) => task.apply(context,args) }
+function attach(task, context, ...prefix) { return (...args) => task.apply(context,[...prefix,...args]) }
 export function configure(box) {
-  for (const label of Array.from(arguments).slice(1)) box[label] = attach(box[label], box);
+  for (const label of Array.from(arguments).slice(1)) box[label] = attach(box[label], box, label, 42);
   return box;
 }
 export function other(box) {
@@ -124,7 +124,7 @@ export function elsewhere(box) {
 			continue
 		}
 		got, err := jsRun(ctx, root, target, calls)
-		if err != nil || len(got) != 2 || encode(got[0].Value) != `{"args":[],"receiver":"owner"}` {
+		if err != nil || len(got) != 2 || encode(got[0].Value) != `{"args":["run",42],"receiver":"owner"}` {
 			t.Fatal(encode(got), err)
 		}
 	}
