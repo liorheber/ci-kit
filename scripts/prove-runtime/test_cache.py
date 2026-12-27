@@ -53,6 +53,37 @@ class TestCache(unittest.TestCase):
         self.assertEqual(self.output.exists(), ok)
         self.assertNotIn(str(self.root).encode(), result.stderr)
 
+    def test_external_locks_and_flat_archives(self):
+        blob, _ = self.entry()
+        archive = self.root / "lib-1.tgz"
+        archive.write_bytes(blob.read_bytes())
+        npm = self.root / "reviewed.json"
+        npm.write_bytes((self.repo / "package-lock.json").read_bytes())
+        # Manifest-only projects need a complete external selection.
+        (self.repo / "package-lock.json").unlink()
+        preview(self.repo, self.report, [], [])
+        wheel = self.root / "demo-1-py3-none-any.whl"
+        wheel.write_bytes(b"fixture")
+        lock = self.root / "requirements.txt"
+        args = ("--wheels", self.root, "--python-lock", lock,
+                "--npm-tarballs", self.root, "--npm-lock", npm)
+        lock.write_text("demo==1")
+        self.run_stage(*args)
+        lock.write_text("demo==1 --hash=sha256:" + hashlib.sha256(wheel.read_bytes()).hexdigest())
+        archive.write_bytes(b"wrong")
+        self.run_stage(*args)
+        archive.unlink()
+        archive.symlink_to(blob)
+        self.run_stage(*args)
+        archive.unlink()
+        archive.write_bytes(blob.read_bytes())
+        inner = self.repo / "lock"
+        inner.write_bytes(npm.read_bytes())
+        self.run_stage(*args[:-1], inner)
+        self.run_stage(*args, ok=True)
+        self.assertTrue((self.output / "node_modules/@demo/lib/lib/index.js").is_file())
+        self.assertTrue((self.output / "wheels" / wheel.name).is_file())
+
     def test_integrity_and_links(self):
         f, _ = self.entry()
         original = f.read_bytes()

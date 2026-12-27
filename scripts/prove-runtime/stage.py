@@ -166,7 +166,7 @@ def stage_wheels(pins, wheelhouse, dest):
     require(staged == needed.keys(), "missing pinned wheel")
 
 
-def stage_node(packages, source, dest, cache):
+def stage_node(packages, source, dest, cache, tarballs=None):
     def exclude(directory, entries):
         for name in entries:
             if name != "node_modules":
@@ -185,8 +185,13 @@ def stage_node(packages, source, dest, cache):
             r"(?:/node_modules/(?:@[A-Za-z0-9_.-]+/)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*", relative),
             "unsupported npm dependency path")
         path = Path(relative).relative_to("node_modules")
-        if cache:
-            file, digest = integrity_path(cache, integrity)
+        if cache or tarballs:
+            file, digest = integrity_path(cache or tarballs, integrity)
+            if tarballs:
+                require(re.fullmatch(r"[0-9][a-zA-Z0-9_.+-]{0,120}", version),
+                        "invalid npm package version")
+                file = tarballs / (path.name + "-" + version + ".tgz")
+                require(not file.is_symlink(), "linked npm tarball")
             if optional and not file.exists():
                 continue
             unpack_cached(file, digest, dest / path, remaining)
@@ -204,26 +209,47 @@ def stage_node(packages, source, dest, cache):
         shutil.copytree(package, dest / path, ignore=exclude)
 
 
+def reviewed_lock(path, repo):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size <= 4 << 20
+            and not path.resolve().is_relative_to(repo.resolve()),
+            "use a reviewed regular lock file outside the checkout")
+    return path.read_bytes()
+
+
+def add_packages(packages, data):
+    lock = json.loads(data)
+    require(lock["lockfileVersion"] in (2, 3), "expected an npm lock v2 or v3")
+    for key, entry in lock["packages"].items():
+        if not key:
+            continue
+        require(not entry.get("link") and isinstance(entry.get("version"), str),
+                "expected versioned Node packages without links")
+        version = entry["version"]
+        integrity = entry.get("integrity")
+        old, optional, previous = packages.get(key, (version, True, integrity))
+        require(integrity == previous, "conflicting npm integrity values")
+        require(old == version, "conflicting Node versions across projects or revisions")
+        packages[key] = (version, optional and entry.get("optional") is True, integrity)
+
+
 def prepare(args, dest):
     pins, packages, modules = set(), {}, set()
     report = read_json(args.preview, 16 << 20)
+    # Explicit external locks replace discovery for that runtime only.
+    # Never fall back to unpinned metadata when a lock is missing or invalid.
+    if args.python_lock:
+        require(args.wheels, "--python-lock requires --wheels")
+        pins.update(python_pins(reviewed_lock(args.python_lock, args.repo)))
+        require(pins and all(hashes for _, _, hashes in pins), "hash every external Python pin")
+    if args.npm_lock:
+        require(args.npm_cache or args.npm_tarballs, "--npm-lock requires --npm-cache or --npm-tarballs")
+        add_packages(packages, reviewed_lock(args.npm_lock, args.repo))
     for file, read in manifests(report, args.repo, args.revision):
-        if args.wheels and file.match("requirements*.txt"):
+        if args.wheels and not args.python_lock and file.match("requirements*.txt"):
             pins.update(python_pins(read(str(file))))
-        if (args.node_modules or args.npm_cache) and file.name in ("package-lock.json", "npm-shrinkwrap.json"):
-            lock = json.loads(read(str(file)))
-            require(lock["lockfileVersion"] in (2, 3), "expected an npm lock v2 or v3")
-            for key, entry in lock["packages"].items():
-                if not key:
-                    continue
-                require(not entry.get("link") and isinstance(entry.get("version"), str),
-                        "expected versioned Node packages without links")
-                version = entry["version"]
-                integrity = entry.get("integrity")
-                old, optional, previous = packages.get(key, (version, True, integrity))
-                require(integrity == previous, "conflicting npm integrity values")
-                require(old == version, "conflicting Node versions across projects or revisions")
-                packages[key] = (version, optional and entry.get("optional") is True, integrity)
+        if ((args.node_modules or args.npm_cache or args.npm_tarballs) and not args.npm_lock
+                and file.name in ("package-lock.json", "npm-shrinkwrap.json")):
+            add_packages(packages, read(str(file)))
         if args.go_proxy and file.name == "go.mod":
             mod = read(str(file))
             require(b"=>" not in mod, "Go replacements require manual review")
@@ -231,8 +257,8 @@ def prepare(args, dest):
 
     if args.wheels:
         stage_wheels(pins, args.wheels, dest / "wheels")
-    if args.node_modules or args.npm_cache:
-        stage_node(packages, args.node_modules, dest / "node_modules", args.npm_cache)
+    if args.node_modules or args.npm_cache or args.npm_tarballs:
+        stage_node(packages, args.node_modules, dest / "node_modules", args.npm_cache, args.npm_tarballs)
     if args.go_proxy:
         require(modules, "no pinned Go module found")
         helper = Path(__file__).resolve().with_name("stage-go.sh")
@@ -252,12 +278,15 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--revision", choices=("base", "head", "both"), default="both")
     node = parser.add_mutually_exclusive_group()
+    parser.add_argument("--python-lock", type=Path, help="reviewed hashed requirements outside the checkout")
+    parser.add_argument("--npm-lock", type=Path, help="reviewed npm lock outside the checkout")
+    node.add_argument("--npm-tarballs", type=Path, help="local name-version.tgz archives")
     node.add_argument("--npm-cache", type=Path)
     node.add_argument("--node-modules", type=Path)
     for flag in ("--wheels", "--go-proxy"):
         parser.add_argument(flag, type=Path)
     args = parser.parse_args()
-    sources = [s for s in (args.wheels, args.node_modules, args.npm_cache, args.go_proxy) if s]
+    sources = [s for s in (args.wheels, args.node_modules, args.npm_cache, args.npm_tarballs, args.go_proxy) if s]
     require(sources and all(s.is_dir() and not s.is_symlink() for s in sources),
             "provide reviewed plain dependency directories")
     args.output.mkdir(mode=0o700)

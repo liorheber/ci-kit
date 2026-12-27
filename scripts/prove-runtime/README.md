@@ -47,6 +47,34 @@ packages are limited to 32 MiB each, expanded archives to 96 MiB each and
 512 MiB total, with at most 100,000 entries. No registry is queried.
 Check pin provenance independently. A changed lock can refer to different code.
 
+## Projects without a complete lock
+
+For a project that specifies ranges, prepare a reviewed **runtime** lock
+outside the checkout. Include all transitive dependencies. Use the same
+lock and artifacts on both sides. Record how you chose the versions. A
+compatible environment may differ from the one used when the PR landed.
+
+- `--python-lock` replaces requirements discovery with a file of exact
+  `name==version --hash=sha256:…` pins. Every pin must have a hash.
+- `--npm-lock` replaces npm lock discovery with an npm v2/v3 lock. Supply
+  `--npm-cache` or `--npm-tarballs` and a SHA-512 integrity value for each
+  package. The latter reads a directory of `name-version.tgz` archives.
+  For `@team/tool`, use `tool-version.tgz`. Use a cache for conflicting
+  archive names. Tarballs also work with committed npm locks.
+
+Use the artifact directories and preview from the previous step.
+Omit flags for languages you do not use.
+
+```sh
+python3 -I stage.py "$work/preview.json" "$work/pinned" --repo "$repo" \
+  --wheels "$wheelhouse" --python-lock "$reviewed_requirements" \
+  --npm-tarballs "$tarballs" --npm-lock "$reviewed_npm_lock"
+```
+
+The helper checks local bytes and never downloads or resolves a package.
+Missing required packages and hash mismatches stop staging. Keep the
+reviewed locks, image IDs and reports together.
+
 ## Different dependencies on each side
 
 For a dependency upgrade, stage each revision into a new directory. This
