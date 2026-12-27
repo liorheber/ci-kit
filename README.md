@@ -179,9 +179,20 @@ Measured on Linux amd64 with Go 1.22.2. Commands: `go build -trimpath -ldflags '
 
 ## How this repository uses ci-kit
 
-The [PR checks workflow](.github/workflows/pr-checks.yml) builds ci-kit from source for release impact, a PR brief and [repository lint](.ci-kit.yml). Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Fork and Dependabot reviews run without model keys or comment writes.
+The [PR checks workflow](.github/workflows/pr-checks.yml) builds ci-kit from source for release impact, a PR brief and [repository lint](.ci-kit.yml). Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Trusted same-repository PRs use one Amazon Ergo 1.0 request through AI Gateway for [review advice](docs/pr-brief.md#optional-model-review) when the key is available. The brief sends filtered metadata only. Lint separately uses the bounded diff for matching model questions. Fork and Dependabot reviews run without model keys or comment writes.
 
-[Visual review](.github/workflows/visual-review.yml) compares the homepage, setup and docs on site or visual configuration changes. Review the desktop and mobile summaries and download the `visual-review` artifact for images and JSON. Pixel changes are advisory. Build and capture errors fail the job. [CI Doctor](.github/workflows/ci-doctor.yml) diagnoses failed or timed-out workflows in a read-only job summary.
+[Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all five demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. Download the `visual-review` artifact for images and JSON. Pixel changes are advisory. Build errors and blank captures fail the job.
+
+Run Storybook with Node 24 from the repository root.
+
+```bash
+npm ci --prefix site
+npm run storybook --prefix site
+```
+
+To preview target selection after committing a change, run `npm run build-storybook --prefix site` and then `./ci-kit visual-diff --json --dry-run --base origin/main --head-dir site/storybook-static` with a local build of ci-kit.
+
+[CI Doctor](.github/workflows/ci-doctor.yml) diagnoses failed or timed-out workflows in a read-only job summary.
 
 ## Develop
 

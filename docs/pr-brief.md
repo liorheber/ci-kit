@@ -9,7 +9,7 @@ ci-kit pr-brief --base main --json | jq '.brief.review_plan[0]'
 ci-kit schema pr-brief
 ```
 
-The terminal and Markdown show up to three review targets. Expand the Markdown details for the PR description, linked issues, commit subjects, file groups, possible importers and checklist. Use JSON for the complete plan and file inventory. The [GitHub action](../actions/pr-brief/README.md) updates one comment as a PR changes.
+The terminal and Markdown show up to three review targets. Expand the Markdown details for the PR description, linked issues, commit subjects, file groups and possible importers. Repeated checks share one prompt. The path-based `brief.risks` and `brief.checklist` remain in JSON for compatibility. Use JSON for the complete plan and file inventory. The [GitHub action](../actions/pr-brief/README.md) updates one comment as a PR changes.
 
 ## Follow the evidence
 
@@ -49,6 +49,7 @@ A successful brief returns 0 even with test gaps. Invalid input and Git errors r
 ## Optional model review
 
 ```bash
+ci-kit pr-brief --base main --ai --llm vercel --model amazon/ergo-1.0 --decision-provider off
 ci-kit pr-brief --base main --json --ai --llm anthropic --decision-provider typesafe
 ci-kit pr-brief --base main --ai --llm off --decision-provider vercel
 ```
@@ -60,6 +61,8 @@ With `--ai`, auto selection uses the first available key in each row. Use `off` 
 | Advice (`--llm`) | `openai`, `anthropic`, `vercel` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `AI_GATEWAY_API_KEY` |
 | Jev (`--decision-provider`) | `typesafe`, `vercel` | `TYPESAFE_API_KEY` or `JEV_API_KEY`, then `AI_GATEWAY_API_KEY` |
 
-`analysis.advice` gives a review focus, rationale and verification step. Jev scores whether to seek extra review before merging in `analysis.review_score` from 0 to 1. Both are advisory. Missing keys or provider failures leave the deterministic plan intact. The command skips model calls when the plan is empty.
+`analysis.advice` gives a review focus, rationale and verification step. The short report leads with the selected target, linked to the local file and line. Its one-based `target` points into the original `brief.review_plan`, which stays in local rank order. If the model abstains or chooses an unknown target, the local checks still appear.
 
-Providers receive counts and up to ten targets with filtered paths, status, categories, line references and test evidence counts. Requests exclude code, assertion examples, links, PR prose and commit messages. Paths can still contain sensitive information. Enable this only where sharing metadata is authorized. Calls may incur charges.
+Jev scores whether to seek extra review before merging in `analysis.review_score` from 0 to 1. Both are advisory. Missing keys or provider failures leave the deterministic plan intact. The command skips model calls when the plan is empty.
+
+Providers receive counts and up to ten targets with filtered paths, status, categories, line references, added and removed line counts, caller and test counts, caller change flags and test status. Requests exclude code, assertion examples, links, PR prose and commit messages. Paths can still contain sensitive information. Enable this only where sharing metadata is authorized. Calls may incur charges.

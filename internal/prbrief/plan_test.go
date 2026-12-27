@@ -243,3 +243,34 @@ func TestCommittedAliasConfigAndImports(t *testing.T) {
 		t.Fatalf("alias refs=%+v", item)
 	}
 }
+
+func TestModelFocusUsesPinnedEvidenceAndKeepsTheLocalPlan(t *testing.T) {
+	b := Brief{ReviewPlan: []ReviewItem{
+		{Path: "ci.yml", Check: "Check workflow", Reason: "Workflow change"},
+		{Path: "ci2.yml", Check: "Check workflow", Reason: "Workflow change"},
+		{Path: "ci3.yml", Check: "Check workflow", Reason: "Workflow change"},
+		{Path: "src/math.ts", Line: 9, URL: "https://github.com/octo/check/blob/head/src/math.ts#L9", Check: "Check inputs", Reason: "Calculation changed", added: 8, removed: 1},
+	}, BlastRadius: BlastRadius{FileCount: 4}}
+	offline := Render(b)
+	if strings.Count(offline, "Check workflow") != 1 || !strings.Contains(offline, "src/math.ts:9") || strings.Contains(offline, "Key risk areas") || strings.Contains(offline, "Review checklist") {
+		t.Fatal(offline)
+	}
+	raw, _ := json.Marshal(modelEvidence(b))
+	for _, expect := range []string{`"lines_added":8`, `"lines_removed":1`, `"target":4`} {
+		if !strings.Contains(string(raw), expect) {
+			t.Fatal(string(raw))
+		}
+	}
+	for _, n := range []int{4, 0, -1, 5, 11} {
+		a := &review.Analysis{LLM: &review.Provider{Name: "vercel"}, Advice: &review.Advice{Target: n, Focus: "Verify the rounding boundary", Rationale: "Changed calculation", Verification: "Compare fractional inputs"}}
+		validateTarget(a, len(b.ReviewPlan))
+		md := render(b, a)
+		if n == 4 {
+			if !strings.Contains(md, b.ReviewPlan[3].URL) || strings.Index(md, "src/math.ts:9") > strings.Index(md, "ci.yml") || strings.Count(md, "Verify the rounding boundary") != 1 || strings.Contains(md, "Check inputs") || b.ReviewPlan[0].Path != "ci.yml" {
+				t.Fatal(md)
+			}
+		} else if strings.Contains(md, "Verify the rounding boundary") || !strings.Contains(md, "Check inputs") {
+			t.Fatal(md)
+		}
+	}
+}

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "site/**"
+      - "scripts/visual-review.mjs"
       - ".ci-kit.yml"
       - ".github/workflows/visual-review.yml"
 
@@ -29,27 +30,26 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - name: Build ci-kit and both sites
+      - name: Build ci-kit, the site and Storybook at both revisions
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           go build -o ci-kit ./cmd/ci-kit
           git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base "$BASE_SHA" HEAD)"
           (cd "$RUNNER_TEMP/base/site" && npm ci && npm run build)
-          (cd site && npm ci && npm run build)
-      - name: Compare desktop and mobile
+          (cd site && npm ci && npm run build && npm run build-storybook)
+          cd "$RUNNER_TEMP/base/site"
+          if [[ -f .storybook/main.ts ]]; then
+            npm run build-storybook
+          else
+            # The first PR introducing Storybook has no baseline stories.
+            mkdir storybook-static
+            echo '{"entries":{}}' > storybook-static/index.json
+          fi
+      - name: Compare stories and desktop and mobile pages
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          mkdir -p visual-review
-          for size in 1440x900 390x844; do
-            echo "## Site at $size" >> "$GITHUB_STEP_SUMMARY"
-            ./ci-kit visual-diff --json --summary --base "$BASE_SHA" \
-              --base-dir "$RUNNER_TEMP/base/site/dist" --head-dir site/dist \
-              --viewport-width "${size%x*}" --viewport-height "${size#*x}" \
-              --output-dir "visual-review/$size" --fail-on-diff=false > "visual-review/$size.json"
-            jq -e '.results | length > 0' "visual-review/$size.json"
-          done
+        run: node scripts/visual-review.mjs "$BASE_SHA" "$RUNNER_TEMP/base/site" site
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

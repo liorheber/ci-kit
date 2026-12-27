@@ -68,9 +68,9 @@ decision:
         - question: Does this PR lack a unit or httptest covering the changed behavior?
           weight: 0.45
 
-# Compare prerendered pages directly. This site does not use Storybook.
+# Cover every tool story when shared styles, fixtures or build settings change.
 visual_diff:
   ui_globs: ["site/**"]
   stories:
-    - files: ["site/**", ".ci-kit.yml", ".github/workflows/visual-review.yml"]
-      paths: ["/", "/#start", "/docs/", "/docs/agents/"]
+    - files: ["site/**", ".ci-kit.yml", ".github/workflows/visual-review.yml", "scripts/visual-review.mjs"]
+      ids: ["*"]

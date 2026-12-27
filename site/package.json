@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build && node scripts/render.mjs",
     "preview": "vite preview",
     "test": "npm run build && node --test scripts/site.test.mjs",
-    "sprites": "node scripts/kit-sprites.mjs"
+    "sprites": "node scripts/kit-sprites.mjs",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build --disable-telemetry"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -19,11 +21,13 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@storybook/react-vite": "11.1.0",
     "@tailwindcss/vite": "^4.1.18",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.2",
     "pngjs": "^7.0.0",
+    "storybook": "11.1.0",
     "tailwindcss": "^4.1.18",
     "typescript": "^5.9.3",
     "vite": "^7.3.0"

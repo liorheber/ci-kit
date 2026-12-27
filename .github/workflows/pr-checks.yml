@@ -32,7 +32,13 @@ jobs:
       - name: PR brief
         env:
           GITHUB_TOKEN: ${{ env.TRUSTED == 'true' && github.token || '' }}
-        run: ./ci-kit pr-brief --comment="$TRUSTED" --base "$BASE_SHA" --head "$HEAD_SHA"
+          AI_GATEWAY_API_KEY: ${{ env.TRUSTED == 'true' && secrets.AI_GATEWAY_API_KEY || '' }}
+        run: |
+          args=()
+          if [[ "$TRUSTED" == true && -n "$AI_GATEWAY_API_KEY" ]]; then
+            args=(--ai --llm vercel --model amazon/ergo-1.0 --decision-provider off)
+          fi
+          ./ci-kit pr-brief "${args[@]}" --comment="$TRUSTED" --base "$BASE_SHA" --head "$HEAD_SHA"
       - name: Lint
         env:
           TYPESAFE_API_KEY: ${{ env.TRUSTED == 'true' && secrets.TYPESAFE_API_KEY || '' }}

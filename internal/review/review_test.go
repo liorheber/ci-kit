@@ -32,7 +32,13 @@ func TestReviewBoundaries(t *testing.T) {
 				case "/v1/evaluate":
 					resp.Body = io.NopCloser(strings.NewReader(`{"answers":{"inspect":{"probability":0.81}}}`))
 				case "/v1/chat/completions":
+					if strings.Contains(string(raw), `"target":{"type":"integer"}`) != (cmd == "pr-brief") {
+						t.Fatal("wrong response schema")
+					}
 					payload := `{"focus":"Inspect target 1","rationale":"Changed evidence","verification":"Check ` + "`" + " manually\\n::notice::once\"}"
+					if cmd == "pr-brief" {
+						payload = `{"target":1,` + payload[1:]
+					}
 					resp.Body = io.NopCloser(strings.NewReader(fmt.Sprintf(`{"choices":[{"finish_reason":"stop","message":{"content":%q}}]}`, payload)))
 				default:
 					t.Fatal(req.URL)
@@ -61,6 +67,9 @@ func TestReviewBoundaries(t *testing.T) {
 			a := Analyze(opt, cmd, data)
 			if a.Advice == nil || a.Score == nil || *a.Score != .81 || calls != 2 {
 				t.Fatal(a.Render(true), calls)
+			}
+			if (cmd == "pr-brief") != (a.Advice.Target == 1) {
+				t.Fatal("wrong focus target")
 			}
 			encoded, _ := json.Marshal(a)
 			for _, out := range []string{string(encoded), a.Render(true), a.Render(false)} {

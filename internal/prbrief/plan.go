@@ -13,18 +13,19 @@ import (
 )
 
 type ReviewItem struct {
-	Path       string          `json:"path"`
-	Status     gitx.FileStatus `json:"status"`
-	Line       int             `json:"line,omitempty"`
-	Side       string          `json:"side"`
-	URL        string          `json:"url,omitempty"`
-	Reason     string          `json:"reason"`
-	Check      string          `json:"check"`
-	Callers    []Reference     `json:"callers"`
-	Tests      []Reference     `json:"tests"`
-	TestStatus string          `json:"test_status,omitempty"`
-	Command    string          `json:"command,omitempty"`
-	priority   int
+	Path           string          `json:"path"`
+	Status         gitx.FileStatus `json:"status"`
+	Line           int             `json:"line,omitempty"`
+	Side           string          `json:"side"`
+	URL            string          `json:"url,omitempty"`
+	Reason         string          `json:"reason"`
+	Check          string          `json:"check"`
+	Callers        []Reference     `json:"callers"`
+	Tests          []Reference     `json:"tests"`
+	TestStatus     string          `json:"test_status,omitempty"`
+	Command        string          `json:"command,omitempty"`
+	priority       int
+	added, removed int
 }
 
 // A complete return statement with one numeric operand keeps URLs, flags,
@@ -60,6 +61,16 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 			continue
 		}
 		item := ReviewItem{Path: f.Path, Status: f.Status, Side: "head", Callers: []Reference{}, Tests: []Reference{}}
+		for _, h := range diffs[f.Path] {
+			for _, line := range h.Lines {
+				switch line.Kind {
+				case diffparse.KindAdd:
+					item.added++
+				case diffparse.KindDel:
+					item.removed++
+				}
+			}
+		}
 		item.focus(diffs[f.Path])
 		sha, name := head, f.Path
 		if item.Side == "base" {
