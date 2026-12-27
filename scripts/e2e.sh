@@ -40,9 +40,24 @@ assert report["decision"] == "rerun" and report["action"] == "none"
 PYTHON
 INITDIR="$WORK/init"
 mkdir -p "$INITDIR"
+OPENAI_API_KEY=local-only-fixture "$BIN" init --cwd "$INITDIR" --ai --dry-run --json > "$WORK/plan.json"
+python3 - "$WORK/plan.json" "$INITDIR" <<'PYTHON'
+import json, pathlib, sys
+raw = pathlib.Path(sys.argv[1]).read_text()
+plan = json.loads(raw)
+assert not list(pathlib.Path(sys.argv[2]).iterdir())
+assert plan["dry_run"] and plan["wrote"] == [] and "local-only-fixture" not in raw
+assert plan["local_providers"] == {"lint": "openai", "advice": "openai", "scoring": ""}
+assert [f["action"] for f in plan["files"]] == ["create", "create"]
+assert "secrets.OPENAI_API_KEY" in plan["files"][1]["preview"]
+PYTHON
 "$BIN" init --cwd "$INITDIR" --json | grep -q '"ok":true'
 test -f "$INITDIR/.ci-kit.yml"
-test -f "$INITDIR/.github/workflows/ci-kit.yml"
+cmp "$ROOT/internal/initcmd/templates/ci-kit.yml" "$INITDIR/.github/workflows/ci-kit.yml"
+"$BIN" init --cwd "$INITDIR" --ai --json > "$WORK/upgrade.json"
+cmp "$ROOT/internal/initcmd/templates/ci-kit-ai.yml" "$INITDIR/.github/workflows/ci-kit.yml"
+"$BIN" init --cwd "$INITDIR" --offline --json > "$WORK/offline.json"
+cmp "$ROOT/internal/initcmd/templates/ci-kit.yml" "$INITDIR/.github/workflows/ci-kit.yml"
 
 echo "== fixture repo =="
 REPO="$WORK/repo"

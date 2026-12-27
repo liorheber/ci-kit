@@ -120,7 +120,11 @@ func render(r Report, md bool) string {
 			fmt.Fprintf(&b, "Run %s to create a policy or supply %s.\n", code("ci-kit init"), code("--config"))
 		}
 	case "missing_api_key":
-		fmt.Fprintf(&b, "%s skipped · no API key for %s.\n", count(r.DecisionRules, "decision rule"), code(r.JevProvider))
+		if r.JevProvider == "" {
+			fmt.Fprintf(&b, "%s skipped · no supported API key detected.\n", count(r.DecisionRules, "decision rule"))
+		} else {
+			fmt.Fprintf(&b, "%s skipped · no API key for %s.\n", count(r.DecisionRules, "decision rule"), code(r.JevProvider))
+		}
 	case "offline":
 		fmt.Fprintf(&b, "%s skipped · offline mode.\n", count(r.DecisionRules, "decision rule"))
 	default:

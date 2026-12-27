@@ -26,7 +26,7 @@ ci-kit init --ci-doctor --remember --json
 ci-kit init --ci-doctor --remember --ai --retention-days 90 --json
 ```
 
-Review `.github/workflows/ci-doctor.yml`, pin the action to a trusted commit containing this feature and commit the file on the default branch. The installer reads the names of existing workflows and skips its own name. Add names for any unnamed workflows and update the list when adding new ones. With no names it uses `CI` as a placeholder. Existing files are left alone unless you use `--force`. If you already installed the watchdog, review local edits before regenerating.
+Review `.github/workflows/ci-doctor.yml`, verify the pinned action commit and commit the file on the default branch. The installer reads the names of existing workflows and skips its own name. Add names for any unnamed workflows and update the list when adding new ones. The source build reports an error if no named workflows are available. Use `ci-kit init --ci-doctor --dry-run --json` to preview the list. Existing files are left alone unless you use `--force`. If you already installed the watchdog, review local edits before regenerating.
 
 With memory enabled, the generated workflow uses `actions: read` and `contents: write`. It observes successful completions as well as failures from the same repository. A success updates history only when it provides new information. The watchdog never needs to check out the triggering branch. Keep untrusted code and artifacts out of this privileged workflow.
 

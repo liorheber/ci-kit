@@ -1,6 +1,6 @@
 ---
 name: ci-kit
-description: Run ci-kit visual-diff, lint, pr-brief, release and ci-doctor with --json. Use when preparing release notes, diagnosing GitHub Actions failures, reviewing a pull request, checking visual regressions scoped to changed stories, linting changed lines, generating .ci-kit.yml rules, or writing a Why/How brief.
+description: Set up ci-kit in a repository, suggest CI improvements, or run ci-kit visual-diff, lint, pr-brief, release and ci-doctor with --json. Use when preparing release notes, diagnosing GitHub Actions failures, reviewing a pull request, checking visual regressions scoped to changed stories, linting changed lines, generating .ci-kit.yml rules, or writing a Why/How brief.
 ---
 
 # ci-kit
@@ -13,6 +13,17 @@ Leading `--json` and `--cwd` flags are accepted before the subcommand. `--help` 
 
 Always pass `--json`. Read `ci-kit schema <command>` before parsing.
 
+## Repository setup
+
+Follow the [agent playbook](../../AGENTS.md). Check `ci-kit schema init` for `--dry-run` first. Use a build from this revision for setup preview.
+
+1. Run `ci-kit init --dry-run --json`. Inspect `detected`, `presets`, `files[].action`, `files[].preview` and `suggestions[]`. Read active policies and workflows. Report evidence and verification steps. Stop before writing for a suggestions-only request.
+2. For authorized setup, run `ci-kit init --json`. Preserve **keep** files. Merge missing steps without duplicating jobs. Verify `wrote` and `skipped`. Rerunning is safe. Avoid `--force`.
+3. Use `init --ai` only for approved data sharing. It wires named secret references for trusted PRs. `local_providers` shows provider names from this shell only. Never request key values. Preserve the offline fork path.
+4. Validate workflows and rerun the preview. Choose the actual PR base for the checks below, replacing `origin/main` when needed.
+
+## Review and investigate
+
 1. `ci-kit pr-brief --json --base origin/main` for `brief.review_plan[]`, linked callers and relevant tests. Verify the evidence. An unchanged assertion is a suggestion to investigate. Suggested commands require a trusted checkout.
 2. `ci-kit lint --json --offline --explain --base origin/main` for changed-line findings. Check `trace[]` for rule coverage and `decision.skip_reason` for skipped decisions. Preserve `findings[]` on exit 1.
 3. `ci-kit visual-diff --json --dry-run --base origin/main` to see which stories the diff touches. Capture with Storybook builds or URLs. Use `--base-png` and `--head-png` for existing images. Inspect `results[].regions`, `focus_png` and `diff_png`.
@@ -23,7 +34,7 @@ Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates an error
 
 ## Model access
 
-- Start with [offline lint](../../docs/lint.md). Before dropping `--offline`, confirm that the diff may be shared. Check `decision.truncated` and `decision.results` before relying on a score. Jev supports boolean, score and choice. OpenAI and Anthropic support boolean questions including weighted decisions. Use `--provider` to select the provider explicitly. Named keys require `--provider` and `--api-key-env` in the trusted workflow.
+- Start with [offline lint](../../docs/lint.md). Before dropping `--offline`, confirm that the diff may be shared. Check `decision.truncated` and `decision.results` before relying on a score. Jev supports boolean, score and choice. OpenAI and Anthropic support boolean questions including weighted decisions. Use `--provider auto` to detect Gateway, TypeSafe/Jev, OpenAI or Anthropic in that order, or name one explicitly. Named keys require `--provider` and `--api-key-env` in the trusted workflow.
 - [PR brief](../../docs/pr-brief.md) shares limited change metadata including paths when `--ai` is enabled. [Visual diff](../../docs/visual-diff.md) shares bounded measurements of failures. Use `--llm` for advice and `--decision-provider` for priority scoring. Read `analysis` as advice. Only enable when permitted.
 - Use `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` for the respective LLM, `TYPESAFE_API_KEY` or `JEV_API_KEY` for TypeSafe, or `AI_GATEWAY_API_KEY` for both roles via Vercel. Never print credentials. Keep `--comment` off unless authorized to post.
 
