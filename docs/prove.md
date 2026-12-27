@@ -295,6 +295,9 @@ The downstream handler records calls and responds with HTTP 204. Compare
 the status, sent headers and body. The middleware example returns them
 in `value`. The direct example records changes under `after.args[0]`.
 Prove tags non-UTF-8 bodies with `$bytes` and encodes them as base64.
+If a factory returns `func(http.Handler) http.Handler`, pass the factory's
+arguments and set `$serve`. Prove supplies the downstream handler. Inspect
+`value.downstream.calls` for the requests it received.
 The fixtures use `net/http/httptest` without starting a server.
 
 ### Check Python iterator consumption
@@ -341,6 +344,21 @@ For a callback argument, set `typed` and use `{"$callback":"args"}`. The callbac
 ```
 
 The second example calls the returned object’s own `run` function without a receiver to test binding. TypeScript requires explicit callback fixtures.
+
+### Check a JavaScript queue
+
+Pass `$queue` as the first argument of a factory that accepts a worker
+and returns a queue with `push(item, callback)`. This example submits
+two jobs with concurrency one.
+
+```jsonl
+{"path":"jobs.js","function":"createQueue","typed":true,"args":[{"$queue":[1,2]},1]}
+```
+
+The worker returns each value asynchronously through its callback.
+Compare worker calls and completions in order. Supply up to eight safe
+integers and at most two limits from 1 to 8. Missing completions after
+150 ms, duplicate callbacks and opaque results leave the call unsupported.
 
 ### Capture Go writer output
 
