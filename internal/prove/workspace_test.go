@@ -35,7 +35,7 @@ func TestLegacyGoWorkspace(t *testing.T) {
 	}
 	ids := containers{roots[0]: "id"}
 	_, args, err = ids.commandAt(filepath.Join(roots[0], "pkg"), "go", []string{"test", "."}, point)
-	if err != nil || !slices.Contains(args, "--env=GO111MODULE=off") || !slices.Contains(args, "--env=GOPATH=/gopath") || !slices.Contains(args, point+"/pkg") {
+	if err != nil || !slices.Contains(args, "--env=GO111MODULE=off") || !slices.Contains(args, "--env=GOPATH=/gopath:/opt/prove-gopath") || !slices.Contains(args, point+"/pkg") {
 		t.Fatal(args, err)
 	}
 }

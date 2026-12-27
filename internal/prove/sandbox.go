@@ -128,7 +128,7 @@ func (ids containers) commandAt(dir, program string, args []string, mount string
 		}
 		prefix := []string{"exec", "-i", "--workdir", workdir}
 		if program == "go" && mount != "/src" {
-			prefix = append(prefix, "--env=GO111MODULE=off", "--env=GOPATH=/gopath")
+			prefix = append(prefix, "--env=GO111MODULE=off", "--env=GOPATH=/gopath:/opt/prove-gopath")
 		}
 		prefix = append(prefix, id, program)
 		return id, append(prefix, args...), nil

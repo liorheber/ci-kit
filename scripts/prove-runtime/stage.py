@@ -13,7 +13,9 @@ import subprocess
 import sys
 import tempfile
 import tarfile
+import zipfile
 import zlib
+import stat
 
 
 class Invalid(Exception):
@@ -232,11 +234,56 @@ def add_packages(packages, data):
         packages[key] = (version, optional and entry.get("optional") is True, integrity)
 
 
+def stage_gopath(lock, repo, dest):
+    """Install a reviewed, exact module set as source for legacy GOPATH builds."""
+    entries = json.loads(reviewed_lock(lock, repo))
+    require(type(entries) is list and 1 <= len(entries) <= 256, "expected a nonempty GOPATH lock")
+    remaining, files = 512 << 20, 100000
+    modules = set()
+    for entry in entries:
+        require(type(entry) is dict and set(entry) == {"module", "version", "sha256"},
+                "expected module, version and sha256")
+        module, version = entry["module"], entry["version"]
+        require(len(module) <= 240 and all(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", part)
+                and not part.endswith(".") for part in module.split("/")), "invalid module path")
+        require(re.fullmatch(r"v[0-9][a-zA-Z0-9_.+-]{0,120}", version), "invalid module version")
+        require(not any(module == m or module.startswith(m + "/") or m.startswith(module + "/")
+                        for m in modules), "overlapping module roots")
+        modules.add(module)
+        archive = lock.parent / (module.split("/")[-1] + "@" + version + ".zip")
+        require(archive.is_file() and not archive.is_symlink() and archive.stat().st_size <= 32 << 20,
+                "expected bounded regular module zip")
+        blob = archive.read_bytes()
+        require(hashlib.sha256(blob).hexdigest() == entry["sha256"], "module zip integrity mismatch")
+        prefix = module + "@" + version + "/"
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            require(z.infolist(), "empty module zip")
+            for member in z.infolist():
+                files -= 1
+                remaining -= member.file_size
+                require(files >= 0 and remaining >= 0, "GOPATH staging limit exceeded")
+                path = member.filename
+                require(path.startswith(prefix) and len(path) <= 512 and member.orig_filename == path
+                        and stat.S_IFMT(member.external_attr >> 16) in (0, stat.S_IFREG)
+                        and not re.search(r"[\\:\x00-\x1f]", path), "unsafe module entry")
+                parts = path[len(prefix):].split("/")
+                require(len(parts) <= 48 and all(part and not part.endswith((" ", "."))
+                        and part.lower() not in (".git", ".env", ".npmrc") for part in parts),
+                        "unsafe module path")
+                target = (dest / "src" / module).joinpath(*parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(member) as src, target.open("xb") as out:
+                    shutil.copyfileobj(src, out)
+                    require(out.tell() == member.file_size, "incomplete module file")
+
+
 def prepare(args, dest):
     pins, packages, modules = set(), {}, set()
     report = read_json(args.preview, 16 << 20)
     # Explicit external locks replace discovery for that runtime only.
     # Never fall back to unpinned metadata when a lock is missing or invalid.
+    if args.gopath_lock:
+        stage_gopath(args.gopath_lock, args.repo, dest / "gopath")
     if args.python_lock:
         require(args.wheels, "--python-lock requires --wheels")
         pins.update(python_pins(reviewed_lock(args.python_lock, args.repo)))
@@ -278,6 +325,7 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--revision", choices=("base", "head", "both"), default="both")
     node = parser.add_mutually_exclusive_group()
+    parser.add_argument("--gopath-lock", type=Path, help="reviewed legacy Go module zip list")
     parser.add_argument("--python-lock", type=Path, help="reviewed hashed requirements outside the checkout")
     parser.add_argument("--npm-lock", type=Path, help="reviewed npm lock outside the checkout")
     node.add_argument("--npm-tarballs", type=Path, help="local name-version.tgz archives")
@@ -287,7 +335,8 @@ def main():
         parser.add_argument(flag, type=Path)
     args = parser.parse_args()
     sources = [s for s in (args.wheels, args.node_modules, args.npm_cache, args.npm_tarballs, args.go_proxy) if s]
-    require(sources and all(s.is_dir() and not s.is_symlink() for s in sources),
+    require(not (args.gopath_lock and args.go_proxy), "choose either a GOPATH lock or a module proxy")
+    require((sources or args.gopath_lock) and all(s.is_dir() and not s.is_symlink() for s in sources),
             "provide reviewed plain dependency directories")
     args.output.mkdir(mode=0o700)
     try:
@@ -306,5 +355,5 @@ if __name__ == "__main__":
         main()
     except Invalid as error:
         sys.exit(str(error))
-    except (OSError, tarfile.TarError, zlib.error, EOFError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+    except (OSError, zipfile.BadZipFile, RuntimeError, tarfile.TarError, zlib.error, EOFError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         sys.exit("Staging failed. Check the preview, commits, reviewed artifacts and new output path.")

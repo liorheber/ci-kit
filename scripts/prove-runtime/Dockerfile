@@ -16,6 +16,8 @@ RUN chmod -R a+rX /node_modules
 COPY gomodcache/ /opt/prove-gomodcache/
 RUN chmod -R a+rX /opt/prove-gomodcache
 ENV GOMODCACHE=/opt/prove-gomodcache
+COPY gopath/ /opt/prove-gopath/
+RUN chmod -R a+rX /opt/prove-gopath
 WORKDIR /src
 USER 65532:65532
 CMD ["sleep", "60"]

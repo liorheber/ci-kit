@@ -57,3 +57,37 @@ class TestOfflineStage(unittest.TestCase):
             finally:
                 for folder, _, _ in os.walk(root):
                     Path(folder).chmod(0o700)
+
+
+class LegacyStage(unittest.TestCase):
+    def test_go_zip(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            repo = root / "example"
+            repo.mkdir()
+            plan = root / "preview.json"
+            preview(repo, plan, [], [])
+            lock = root / "lock.json"
+            inputs = root / "inputs"
+            module = "example.org/utils"
+            record = dict(module=module, version="v1.2.3")
+            path = root / "utils@v1.2.3.zip"
+
+            def stage(entries, ok=False):
+                lock.write_text(json.dumps(entries))
+                result = subprocess.run([sys.executable, "-I", STAGER, plan, inputs, "--repo", repo,
+                                         "--gopath-lock", lock], capture_output=True)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertEqual(inputs.exists(), ok)
+
+            for file in ("../oops", "/oops", ".git/config", "utils.go"):
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr(module + "@v1.2.3/" + file, "package utils")
+                record["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+                if file != "utils.go":
+                    stage([record])
+            stage([record, record])
+            stage([dict(record, sha256="0"*64)])
+            stage([record], ok=True)
+            self.assertEqual((inputs / "gopath/src" / module / "utils.go").read_text(), "package utils")

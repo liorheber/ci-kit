@@ -23,7 +23,7 @@ if [ -e "$2/gomodcache/cache/vcs" ] || [ -L "$2/gomodcache/cache/vcs" ]; then
     echo 'refusing a Go module cache with VCS metadata' >&2
     exit 2
 fi
-for dir in wheels node_modules gomodcache; do
+for dir in wheels node_modules gomodcache gopath; do
     if [ -d "$2/$dir" ] && [ ! -L "$2/$dir" ]; then
         cp -R "$2/$dir" "$work/$dir"
         if [ "$dir" = gomodcache ]; then
