@@ -9,7 +9,7 @@ ci-kit pr-brief --base main --json | jq '.brief.review_plan[0]'
 ci-kit schema pr-brief
 ```
 
-The terminal and Markdown show up to three review targets. Expand the Markdown details for the PR description, linked issues, commit subjects, file groups and possible importers. Repeated checks share one prompt. The path-based `brief.risks` and `brief.checklist` remain in JSON for compatibility. Use JSON for the complete plan and file inventory. The [GitHub action](../actions/pr-brief/README.md) updates one comment as a PR changes. The comment leads with a verification scenario, a source link and a related test when one is available. With PR artifacts enabled, the review map groups files by shared checks and large behavior changes by directory. It keeps separate links to the code and related tests. The full ranking remains in JSON. Expand the review plan for up to three targets, caller links, test evidence and model status. A missing paired test edit can mean an existing test already covers the change.
+The terminal and Markdown show up to three review targets. Expand the Markdown details for the PR description, linked issues, commit subjects, file groups and possible importers. Repeated checks share one prompt. The path-based `brief.risks` and `brief.checklist` remain in JSON for compatibility. Use JSON for the complete plan and file inventory. The [GitHub action](../actions/pr-brief/README.md) updates one comment as a PR changes. The comment highlights observed changes, a consumer and a verification scenario with source links when available. With PR artifacts enabled, the review map groups files by shared checks and large behavior changes by directory. It keeps separate links to the code and related tests. The full ranking remains in JSON. Expand the review plan for up to three targets, caller links, test evidence and model status. A missing paired test edit can mean an existing test already covers the change.
 
 ## Follow the evidence
 
@@ -23,6 +23,20 @@ For example, a change to a price calculation might show a cart that imports the 
 For changed Go files the brief also checks for new uses of standard HTTP write methods. A retry scenario can help you investigate duplicate writes. A method argument alone cannot establish that a request ran. Tests in changed Go test files can link to the same package’s changed functions by name. The focused test command runs a related case in a trusted checkout. Inspect what it asserts before relying on it. A **Test via caller** link means the changed test appears to call a wrapper that calls the function containing the write. This lookup goes one level deep. Calls through a receiver or a different package may be missed. Recognized GitHub pull request API paths can suggest checking a denied artifact upload or retrying a review after a lost response. When the diff also enables PR comments in a workflow, check what happens if an older run finishes last. These checks use local evidence and still work when the model is unavailable. URL patterns, test names and wrapper names stay local.
 
 ## Agent contract
+
+Start with the declarations and dependency versions. Use the same commit range to inspect the evidence and run any relevant tests in a trusted checkout.
+
+```bash
+ci-kit pr-brief --json --base origin/main | jq '.brief | {
+  changes, dependencies, changes_limited, scan_limited,
+  verify: [.review_plan[] | {path, reason, check, test_command, command, callers, tests}]
+}'
+```
+
+- `brief.changes[]` highlights added, modified or removed declarations. It recognizes common Go flags, selected numeric and boolean settings, Go and JavaScript or TypeScript exports, Action inputs and workflow writes. Each observation has a `name`, `kind`, `change`, `check` and location (`sha`, `path`, `line`). Compare `before` and `after` when present. A removal points to the base. Moving a flag between files can make availability ambiguous, so the brief suppresses paired additions and removals.
+- `brief.dependencies[]` compares requirements in committed `go.mod` and `package.json` files. Check the lockfile separately for resolved versions. The scanner reads up to 12 manifests of at most 256 KiB each and returns up to 100 facts per list. Check `changes_limited` for skipped manifests or capped lists. Unsupported syntaxes and dynamic declarations can be missed even on a complete scan.
+- `functions` names up to 12 Go functions containing added lines. A caller with a `symbol` points to a matching selector in a changed file that imports the package. Verify resolution and shadowing. A package import alone says nothing about which function ran. `test_command` narrows the package command to a matching changed Go test when possible.
+
 
 Read `brief.review_plan` in order. Each item identifies `path`, `status`, `side` and, when available, `line` and `url`. Use `reason` and `check` for the review task. `command` is an optional suggested Go package test to run from the repository root in a trusted checkout. Always inspect suggestions before running them.
 

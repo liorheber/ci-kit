@@ -14,7 +14,7 @@ ci-kit schema lint
 ci-kit pr-brief --base "$BASE" --json
 ci-kit lint --base "$BASE" --offline --explain --json
 ${readReports} ${readOnly}
-Verify the riskiest change against callers and tests.
+When available, use brief.changes and brief.dependencies to explain what changed. Verify the riskiest change against callers and tests.
 Cite file and line for each finding. Flag any skipped checks.`;
 
 const prBase = "Set BASE to the PR target. Ask if unclear.";
@@ -44,7 +44,7 @@ export const toolPrompts = {
     `Review my committed changes. ${prBase}`,
     "pr-brief",
     '--base "$BASE"',
-    "Trace the riskiest change in brief.review_plan through callers and tests. Cite file and line for each finding.",
+    "Summarize added and removed interfaces and dependency version changes when available. Trace the riskiest change in brief.review_plan through callers and tests. Cite file and line for each finding.",
   ),
   lint: prompt(
     `Check my committed changes against repo rules. ${prBase}`,
@@ -62,7 +62,7 @@ export const toolPrompts = {
     "Check release readiness with full history and tags. Set PREVIOUS_TAG to the last release tag or ask me for it.",
     "release",
     '--check --since "$PREVIOUS_TAG"',
-    "Report blockers, missing upgrade steps and empty releases. Do not publish.",
+    "Report blockers, missing upgrade steps and empty releases. If review[] is available, verify its suggestions against the linked changes before proposing wording. Do not publish.",
   ),
 } satisfies Record<Tool["name"], string>;
 

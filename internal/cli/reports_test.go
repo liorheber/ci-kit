@@ -48,7 +48,7 @@ func TestReportExports(t *testing.T) {
 	}{
 		{"pr-brief", "--base HEAD^", "src/b.ts", "Review map", 0},
 		{"lint", "--base HEAD^ --offline", "no-debug", "Remove the debugger", 1},
-		{"release", "--since HEAD^", "developers", "adjust count", 0},
+		{"release", "--since HEAD^", "Adjust count", "adjust count", 0},
 		{"ci-doctor", "--log failure.log", "Service availability", "503", 1},
 		{"visual-diff", "--base-png a.png --head-png b.png", "data:image/png;base64,", "pair.focus.png", 1},
 		{"visual-diff", "--base-png a.png --head-png a.png", "within limits", "0.000%", 0},
@@ -80,7 +80,7 @@ func TestReportExports(t *testing.T) {
 		})
 	}
 	summary := read("summary")
-	for _, want := range []string{"| Importer | Changed file | Related test |", "| Rule | Scope | Result |", "| From | Target | Audience |", "| Job | Diagnosis | Check first |", "| Target | Difference | Largest region |"} {
+	for _, want := range []string{"Export a · 1 → 2", "src/b.ts", "| Rule | Scope | Result |", "Before publishing", "Draft based on the title", "| Job | Diagnosis | Check first |", "| Target | Difference | Largest region |"} {
 		if !strings.Contains(summary, want) {
 			t.Error("missing " + want)
 		}

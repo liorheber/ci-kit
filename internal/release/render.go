@@ -361,6 +361,7 @@ func (r Report) CommentMarkdown() string {
 
 		r.previewChecks(&b)
 	}
+	r.writeReview(&b, true)
 	b.WriteString("<details><summary>Release details</summary>\n\n")
 	fmt.Fprintf(&b, "- **Audience** · %s\n", escape(r.Audience))
 	if s := r.exclusions(); s != "" {
@@ -429,6 +430,7 @@ func (r Report) Summary() string {
 		b.WriteString("No changes selected for this audience. Check the range and exclusions.\n\n")
 	}
 	r.previewChecks(&b)
+	r.writeReview(&b, true)
 	if r.Quality.Included > 0 {
 		b.WriteString(r.coverage() + "\n\n")
 	}
@@ -520,6 +522,7 @@ func (r Report) Human() string {
 		}
 	}
 	b.WriteString("\n")
+	r.writeReview(&b, false)
 	if r.Quality.Included > 0 {
 		b.WriteString(r.coverage() + "\n")
 	}

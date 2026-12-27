@@ -16,6 +16,17 @@ git fetch origin main refs/pull/184/head
 ci-kit release --pr 184 --repo OWNER/REPO
 ```
 
+### Review the upgrade before publishing
+
+Compare the proposed note with the changes that affect consumers. For example, if a new `--preview` flag defaults to false, the report can point to its declaration, check whether the note names the flag and suggest how to explain opting in. A removed option without guidance puts the migration task ahead of wording suggestions.
+
+```bash
+ci-kit release --json --since v1.2.0 | jq '{ready: .quality.ready, blockers: .quality.blockers,
+  review: [.review[] | {kind, impact, check, url, declaration, named_in_note, suggested_copy}]}'
+```
+
+`review[]` is an advisory list for reviewers and agents. It highlights blockers, migrations, rollout flags, deprecations, dependency changes, selected defaults and exclusions. Follow `source` to the committed evidence. A declaration's `named_in_note` checks for the literal name in that change's note. An author may already have explained the behavior in other words. Validate any `suggested_copy` against the CLI before using it. These suggestions never change `notes`, `quality.ready`, labels or the exit code. Use `--report` for the review and `--markdown` for the release copy.
+
 [Install the action](../actions/release/README.md) for PR previews, label synchronization or a draft that follows the main branch.
 
 ## Review a proposed note

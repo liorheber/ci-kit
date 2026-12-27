@@ -101,6 +101,7 @@ func ignored(name string) bool {
 }
 
 type Reference struct {
+	Symbol    string          `json:"symbol,omitempty"`
 	Assertion string          `json:"assertion,omitempty"`
 	Path      string          `json:"path"`
 	Line      int             `json:"line,omitempty"`

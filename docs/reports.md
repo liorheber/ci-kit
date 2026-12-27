@@ -4,10 +4,10 @@ The five review commands produce Markdown overviews without an API key. Run a bi
 
 | Command | What to look for |
 | --- | --- |
-| PR brief | Follow up to three priority changes from a representative importer to a related test. Package imports show dependencies. They cannot prove that a specific function runs. A missing test match can still have shared coverage. |
+| PR brief | Start with the highest-risk change. Compare defaults and dependency versions, follow an affected consumer and inspect the suggested test. [Read the JSON evidence](pr-brief.md#agent-contract). |
 | Lint | Start with blocking rules and their locations. Check decision scores against thresholds. Coverage distinguishes skipped rules from checks that ran cleanly. |
 | Visual diff | Inspect the largest region of the failing target with the most changed pixels. The SVG shows before and after, briefly wipes between them and settles on the pixel mask. Reduced motion keeps the mask visible. The report lists the other targets and full PNG filenames. |
-| Release | Verify the comparison range, target, audience and blockers. A ready preview still needs release review. |
+| Release | Check the draft against changed options and rollout conditions. Resolve migration blockers before using the note. [Inspect upgrade tasks](release.md#review-the-upgrade-before-publishing). |
 | CI Doctor | Trace each of the first three failures from its job to a likely cause and the first check to make. Read the evidence below before acting. History mode shows observed outcomes. |
 
 ## Local files
