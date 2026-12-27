@@ -597,6 +597,8 @@ Use `Class.method` for the top-level Java class matching the filename. For examp
 
 A Go function or method can move between files in the same package directory. Prove checks the package and receiver-qualified name and requires the named file on at least one revision. Required calls must match the base file. A missing declaration gives `base_declaration_unavailable` or `head_declaration_unavailable`.
 
+For Go arrays, slices and string-keyed maps of one numeric type, prove uses `$complex` for real and imaginary parts and `$float` for NaN and infinities. This includes nested collections. The outcome’s `after.numeric_results` maps each encoded result’s zero-based index to its type, such as `[]complex128`. Keep this field in `expect` to distinguish encoded numbers from literal maps with those keys.
+
 For a Go function returning a struct with private state and an optional trailing error, use a public zero-argument method with one result. The report identifies the method and its return value. Missing methods, a nil receiver or unreadable results leave the call unverified. Discovery tries simple getters and in-memory requests for concrete HTTP handlers. It skips opaque results that would otherwise serialize as an empty object.
 
 ```json

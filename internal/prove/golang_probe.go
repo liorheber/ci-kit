@@ -166,7 +166,7 @@ func ciKitStandard(typ ciReflect.Type, s string) (interface{}, func() interface{
 	return nil, nil
 }
 
-` + goProbeReflect + goProbeOptions + goProbeDynamic + goProbeVisibility + goProbeRead + `// A nil callback in an otherwise plain options struct makes json.Marshal
+` + goProbeReflect + goProbeNumericResult + goProbeOptions + goProbeDynamic + goProbeVisibility + goProbeRead + `// A nil callback in an otherwise plain options struct makes json.Marshal
 // reject the entire value. Preserve its nil state for comparison, but never
 // report the same state for a live callback or inspect hidden fields.
 func ciKitPlain(x interface{}) interface{} {
@@ -744,6 +744,7 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		changes["args"] = ciJSON.RawMessage(after)
 	}
 	observe(resp)
+	numeric := map[int]string{}
 	var callErr error
 	if l := len(out); l > 0 && ft.Out(l-1) == ciReflect.TypeOf((*error)(nil)).Elem() {
 		callErr, _ = out[l-1].Interface().(error)
@@ -752,11 +753,11 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 	switch len(out) {
 	case 0:
 	case 1:
-		resp["value"] = ciKitResult(out[0])
+		resp["value"] = ciKitReturnValue(out[0], 0, numeric)
 	default:
 		list := make([]interface{}, len(out))
 		for i, v := range out {
-			list[i] = ciKitResult(v)
+			list[i] = ciKitReturnValue(v, i, numeric)
 		}
 		resp["value"] = list
 	}
@@ -767,7 +768,12 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		resp["kind"] = "throw"
 		resp["value"] = map[string]interface{}{"error": callErr.Error(), "result": resp["value"]}
 	}
+	if len(numeric) != 0 {
+		changes["numeric_results"] = numeric
+		resp["after"] = changes
+	}
 	result, _ = ciJSON.Marshal(resp)
+	if len(numeric) != 0 && len(result) > 16384 { return nil }
 	return result
 }
 `
