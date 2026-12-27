@@ -9,7 +9,7 @@
   pointer-events: none;
 }
 [data-scene="ci-doctor"] { --panorama: url(/alpine-lake.webp); }
-.scene-ground[data-case="test"] { --panorama: url(/invoice-market.webp); }
+[data-scene="prove"], .scene-ground[data-case="test"] { --panorama: url(/invoice-market.webp); }
 .scene-ground[data-case="format"] { --panorama: url(/tulip-rows.webp); }
 .scene-ground[data-case="deploy"] { --panorama: url(/container-port.webp); }
 .scene-ground[data-case="recurring"] { --panorama: url(/relay-peaks.webp); }

@@ -75,6 +75,8 @@ func newCommand(name string, global globalFlags) commandSpec {
 		return newVersion(global)
 	case "init":
 		return newInit(global)
+	case "prove":
+		return newProve(global)
 	case "visual-diff":
 		return newVisualDiff(global)
 	case "lint", "jev-lint":
@@ -171,6 +173,7 @@ Usage:
   ci-kit <command> [flags]
 
 Commands:
+  prove         Compare trusted revisions on recorded and generated calls
   visual-diff   Locate changed regions in affected stories or a PNG pair
   lint          Check changed lines and explain policy decisions (alias jev-lint)
   pr-brief      Prioritize changed lines, affected callers and test gaps

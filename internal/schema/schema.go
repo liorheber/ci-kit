@@ -57,7 +57,7 @@ func For(command string) (any, error) {
 	}
 	schema, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use visual-diff, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
+		return nil, fmt.Errorf("unknown command %q; use prove, visual-diff, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
 	}
 	return schema, nil
 }
@@ -70,6 +70,56 @@ func All() map[string]CommandSchema {
 	}
 	review := Field{Name: "analysis", Type: "object", Doc: "optional advisory review, llm and decision providers, review_score (0–1), advice (focus, rationale, verification), skipped reason or provider errors"}
 	return map[string]CommandSchema{
+		"prove": {
+			Command: "prove", Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/prove.md", Example: "ci-kit prove --dry-run --json --base origin/main",
+			ExitCodes: map[string]string{"0": "preview, no applicable files or no observed changes", "1": "confirmed differences (check skips and timeout)", "2": "invalid arguments, incomplete comparison or runtime failure"},
+			Fields: []Field{
+				{"command", "string", "prove"}, {"ok", "boolean", "true for successful preview, no applicable files or unchanged results"},
+				{"base", "string", "old commit SHA"}, {"head", "string", "new commit SHA"},
+				{"status", "string", "preview, no_targets, unchanged, changed, inconclusive, partial or timeout"},
+				{"edits", "object[]", "edit hunk path, base_start, base_count, head_start, head_count using Git line numbering"},
+				{"files", "string[]", "candidate changed files"}, {"targets", "integer", "function count"},
+				{"exercised", "integer", "targets with at least one usable comparison"},
+				{"gate", "object", "optional base contract path, blob, scope (listed_calls or contract+discovery), status (preview, passed, blocked, incomplete), required, verified and cases"},
+				{"gate.cases", "object[]", "base JSONL line, path, function, status (pending, unchanged, changed or incomplete) and optional reason, replay, expected and actual base outcome"},
+				{"coverage[].rejections", "object", "counts by base rejection category for skipped speculative calls, excluding error text"},
+				{"coverage[].obstacles", "object", "counts of base rejections, timeouts, invalid fixtures and unsupported outcomes, including Go receiver, argument, snapshot and result failures"},
+				{"coverage", "object[]", "per-target path, function, unique inputs, compared pairs, optional ai_compared, confirmed changes and optional Go entered_via caller evidence"},
+				{"base_image", "string", "pinned local image ID for the base and recorder, if sandboxed"},
+				{"head_image", "string", "pinned local image ID for the head, if sandboxed"},
+				{"base_project", "object", "preview of committed base manifests, lockfiles, source roots and possible recording workloads"},
+				{"head_project", "object", "preview of committed head project layout and workload paths"},
+				{"input_checks", "object[]", "advisory dry-run checks of supplied paths and identifier spellings on both commits"},
+				{"reductions", "object[]", "optional shorter inputs with zero-based change_index and replay for the same two outcomes"},
+				{"exploration", "object", "optional attempts, compared and changes from offline input exploration"},
+				{"decisions", "object", "optional advisory reviews, zero-based change_index and separate reachability, observability, contract risk and description scores"},
+				{"ai", "object", "optional input selection provider, model, eligible_targets and exercised_targets"},
+				{"ai.status", "string", "complete, no_eligible_targets, no_new_comparisons, context_excluded, budget, selection_timeout, provider_failed, agent_failed, invalid_action or invalid_input"},
+				{"ai.agent", "string", "fx when requested with --ai --agent fx"},
+				{"ai.stop_reason", "string", "optional end of investigation reason (round_limit, input_limit, agent_stopped or changes_confirmed)"},
+				{"ai.rounds", "object[]", "per-round proposed, rejected, duplicates, limited, accepted, compared and changes counts, selection_ms and duration_ms"},
+				{"ai.rounds[].configured", "integer", "additional calls using locally inferred setup, when any"},
+				{"ai.rounds[].issue", "string", "fx planner issue (invalid_action, invalid_input or no_comparison), eligible for correction within remaining rounds"},
+				{"ai.rounds[].strategy", "string", "fx action when selected (boundary, guard, caller, sequence, fixture, combination, inspect or stop)"},
+				{"ai.rounds[].inspected_files", "integer", "edited files with additional static context collected for fx, when any"},
+				{"ai.rounds[].feedback", "object[]", "fx outcomes in accepted proposal order, excluding additional configured calls"},
+				{"ai.rounds[].feedback[].setup_step", "integer", "first failed setup or prior_args call, one-based, when known"},
+				{"ai.rounds[].feedback[].rejection", "string", "base or setup rejection hint, one of type, domain, bounds, missing_key, attribute, missing_file, division, nil_pointer, returned_error, panic or other"},
+				{"ai.rounds[].feedback[].status", "string", "same, changed, unconfirmed, base_rejected, base_prior_call_failed, head_prior_call_failed, js_timeout, invalid_fixture, unsupported, asymmetric_unsupported, go_argument, go_receiver, go_snapshot, go_result or go_stream"},
+				{"ai.rounds[].feedback[].base", "integer[]", "edited lines observed on the base for this proposal, when available"},
+				{"ai.rounds[].feedback[].head", "integer[]", "edited lines observed on the head for this proposal, when available"},
+				{"line_coverage", "object[]", "edited lines reached in Python or, with --explore, JavaScript, with optional verified_caller path and function"},
+				{"changes[].input", "object", "args, source and optional kwargs, prior_args, setup calls, typed fixtures, Python receiver, prepare and observe steps, or Python and JS/TS then operations"},
+				{"compared", "integer", "usable input pairs"}, {"sources", "object", "comparisons by source (contract, recorded, chosen, proposed, test, generated, ai, replay)"},
+				{"changes", "object[]", "path, function, input, before, after, replay, mentioned and optional evidence"},
+				{"changes[].mentioned", "boolean|null", "possible literal match in PR text, null when unavailable"},
+				{"skipped", "object[]", "path, function, count and reason for untested or unconfirmed calls and files"},
+				{"proposals_loaded", "integer", "valid lines read from --proposals before deduplication, limits or baseline rejection"},
+				{"saved_contract", "integer", "confirmed calls with base expectations written by --save-contract, when any"},
+				{"saved_inputs", "integer", "calls written with --save-inputs, when any"},
+				{"duration_ms", "integer", "wall time in milliseconds"},
+			},
+		},
 		"release": {
 			Command: "release", Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/release.md", Example: "ci-kit release --json --check",
 			ExitCodes: map[string]string{"0": "preview or requested checks passed", "1": "--check or --draft blocked or empty", "2": "invalid configuration, Git or GitHub error"},

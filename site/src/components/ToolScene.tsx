@@ -156,6 +156,14 @@ export function Railway({ stop }: { stop: number }) {
   );
 }
 
+export function Market() {
+  return (
+    <ToolScene tool="prove">
+      <path className="market-spark" d="M1082 506h8v14h12v8h-12v14h-8v-14h-12v-8h12z" />
+    </ToolScene>
+  );
+}
+
 export function Spaceport({ ready }: { ready: boolean }) {
   return (
     <ToolScene tool="release">

@@ -66,13 +66,13 @@ try {
     "dist/llms.txt",
     `# ci-kit
 
-> One CLI for GitHub Actions failures, pull request reviews and release notes. These guides cover ${ACTION_REF}.
+> One CLI for GitHub Actions failures, pull request reviews and release notes. These guides cover ${ACTION_REF} and source previews such as Prove.
 
 ## For coding agents
 
 - [Read-only checks and prompts](${pageUrl("/docs/agents.md")})
 
-Run \`ci-kit schema <command>\` before parsing reports. Use \`--json\`. Keep stdout on exit 0 or 1. Read stderr on exit 2.
+Run \`ci-kit schema <command>\` before parsing reports. Use \`--json\`. Keep stdout on exit 0 or 1. On exit 2 read stderr and check stdout for partial Prove results.
 
 ## Guides
 

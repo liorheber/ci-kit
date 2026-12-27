@@ -135,6 +135,15 @@ export const illustrations = {
       <path className="check" d="M7 10h2v1h1v1h1v-1h1v-1h1V9h1V8h1V7h2v3h-1v1h-1v1h-1v1h-1v1h-1v1h-2v-1H9v-1H8v-1H7z"/>
     </>
   ),
+  prove: (
+    <>
+      <path d="M3 2h7v2H9v8h1v2h1v2h1v5h-1v1H2v-1H1v-5h1v-2h1v-2h1V4H3zm11 0h7v2h-1v8h1v2h1v2h1v5h-1v1h-9v-1h-1v-5h1v-2h1v-2h1V4h-1z" />
+      <path fill="#edffff" d="M5 4h3v9h1v2h1v2H3v-2h1v-2h1zm11 0h3v9h1v2h1v2h-7v-2h1v-2h1z" />
+      <path fill="#2ad4ce" d="M4 15h5v2h2v4H2v-4h2z" />
+      <path fill="#ffb059" d="M15 15h5v2h2v4h-9v-4h2z" />
+      <path fill="#fff" d="M4 17h1v2H4zm11 0h1v2h-1z" />
+    </>
+  ),
   "pr-brief": (
     <>
       <path d="M5 2h15v1h1v1h1v5h-5v11h-1v1h-1v1H2v-1H1v-5h3V4h1z"/>
