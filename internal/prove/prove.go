@@ -342,6 +342,7 @@ func Run(o Options) (Report, error) {
 	}
 	if o.Explore {
 		run.explore()
+		run.traceGoCallers()
 	}
 	for _, i := range emptyTargets {
 		if r.Coverage[i].Inputs == 0 {
@@ -547,7 +548,8 @@ func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]
 func supported(o Outcome) bool { return o.Kind == "return" || o.Kind == "throw" }
 
 type comparison struct {
-	frontiers map[*Coverage]*frontier
+	goExamples map[*Coverage][]candidate
+	frontiers  map[*Coverage]*frontier
 	*Report
 	ctx         context.Context
 	roots       [2]string
@@ -632,6 +634,7 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			if before.Kind == "return" {
 				run.frontiers[c].observe(in, fresh)
 				run.verifyCaller(t, in, before, after)
+				run.keepGoExample(c, in, before, after)
 			}
 			run.count(c, in)
 			continue
@@ -672,6 +675,7 @@ func (run *comparison) confirm(x candidate) {
 	m, evidence := mention(run.description, t, in, x.before, x.after)
 	cmd := run.replayCommand(t, in)
 	run.Changes = append(run.Changes, Change{t.Path, t.Name, in, x.before, x.after, cmd, m, evidence})
+	run.keepGoExample(c, in, x.before, x.after)
 	c.Changes++
 	run.count(c, in)
 }
@@ -708,6 +712,11 @@ func Human(r Report) string {
 			if c.Compared == 0 {
 				fmt.Fprintf(&b, "  untested %q · %q\n", c.Path, c.Function)
 			}
+		}
+	}
+	for _, c := range r.Coverage {
+		if via := c.EnteredVia; via != nil {
+			fmt.Fprintf(&b, "  %q · %q entered through %q · %q on both revisions (no direct comparison)\n", c.Path, c.Function, via.Path, via.Function)
 		}
 	}
 	for _, hit := range r.LineCoverage {

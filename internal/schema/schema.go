@@ -80,7 +80,7 @@ func All() map[string]CommandSchema {
 				{"edits", "object[]", "edit hunk path, base_start, base_count, head_start, head_count using Git line numbering"},
 				{"files", "string[]", "candidate changed files"}, {"targets", "integer", "function count"},
 				{"exercised", "integer", "targets with at least one usable comparison"},
-				{"coverage", "object[]", "per-target path, function, unique inputs, compared pairs, optional ai_compared and confirmed changes"},
+				{"coverage", "object[]", "per-target path, function, unique inputs, compared pairs, optional ai_compared, confirmed changes and optional Go entered_via caller evidence"},
 				{"base_image", "string", "pinned local image ID for the base and recorder, if sandboxed"},
 				{"head_image", "string", "pinned local image ID for the head, if sandboxed"},
 				{"base_project", "object", "preview of committed base manifests, lockfiles, source roots and possible recording workloads"},

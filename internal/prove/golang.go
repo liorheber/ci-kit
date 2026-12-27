@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,10 @@ func goName(fn *ast.FuncDecl) string {
 // Each revision lives in its own immutable snapshot for one comparison. Reuse
 // the compiled probe, but start a fresh process for each confirmation.
 type goCacheKey struct{}
-type goProbeKey struct{ root, path string }
+type goProbeKey struct {
+	root, path string
+	trace      *goReachPlan
+}
 type goCache struct {
 	mu       sync.Mutex
 	binaries map[goProbeKey]string
@@ -76,7 +80,8 @@ func goRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 	if d := pkg.funcs[t.Name]; d == nil || d.path != filepath.Base(t.Path) {
 		return nil, fmt.Errorf("go: declaration not found")
 	}
-	key := goProbeKey{root, dir}
+	plan, _ := ctx.Value(goReachKey{}).(*goReachPlan)
+	key := goProbeKey{root, dir, plan}
 	c.mu.Lock()
 	binary, err := c.binaries[key], c.failures[key]
 	c.mu.Unlock()
@@ -146,6 +151,12 @@ func goProbeBatch(ctx context.Context, dir, binary, name string, inputs []Input)
 	if err := decoder.Decode(&outcomes); err != nil || len(outcomes) != len(inputs) {
 		return nil, fmt.Errorf("go: invalid probe results")
 	}
+	if ctx.Value(goReachKey{}) != nil && len(outcomes) == 1 {
+		var hits []int
+		if decoder.Decode(&hits) == nil && len(hits) <= 128 {
+			outcomes[0].entered = hits
+		}
+	}
 	return outcomes, nil
 }
 
@@ -181,7 +192,12 @@ func buildGoProbe(ctx context.Context, root, dir string, pkg *goPackage) (string
 	if len(pkg.httpNames) > 0 {
 		webImports, webProbe = goProbeHTTPImports, goProbeHTTP
 	}
-	_, err = fmt.Fprintf(probe, goProbeSource, pkg.name, webImports, functions.String(), webProbe+pkg.streamProbe()+pkg.recorders.probe())
+	var entries, begin string
+	plan, _ := ctx.Value(goReachKey{}).(*goReachPlan)
+	if plan != nil {
+		entries, begin = goEntryProbe, "defer ciKitStartEntries()()"
+	}
+	_, err = fmt.Fprintf(probe, goProbeSource, pkg.name, webImports, functions.String(), webProbe+pkg.streamProbe()+pkg.recorders.probe()+entries, begin)
 	closeErr := probe.Close()
 	if err != nil {
 		return "", err
@@ -195,16 +211,30 @@ func buildGoProbe(ctx context.Context, root, dir string, pkg *goPackage) (string
 	}
 	binary := filepath.Join(out, "probe.test")
 	args := []string{"test", "-c", "-vet=off", "-o", binary}
-	if goWorkspace(ctx, dir) != "" || hasGoModule(root, dir) {
+	module := goWorkspace(ctx, dir) != "" || hasGoModule(root, dir)
+	if module || plan != nil {
+		var replacements map[string]string
+		if plan != nil {
+			files, cleanup, err := goEntryOverlay(dir, pkg, plan)
+			defer cleanup()
+			if err != nil {
+				os.RemoveAll(out)
+				return "", err
+			}
+			replacements = maps.Clone(files)
+		}
 		// Compile the actual package (including assembly and embedded files)
 		// while excluding existing tests, test-only imports and TestMain.
-		overlay, err := goTestOverlay(ctx, dir, pkg.testFiles)
+		overlay, err := goTestOverlay(ctx, dir, pkg.testFiles, replacements)
 		if err != nil {
 			os.RemoveAll(out)
 			return "", err
 		}
 		defer os.Remove(overlay)
-		args = append(args, "-overlay="+filepath.Base(overlay), ".")
+		args = append(args, "-overlay="+filepath.Base(overlay))
+	}
+	if module {
+		args = append(args, ".")
 	} else {
 		// Standalone Go sources need no go.mod.
 		args = append(args, pkg.files...)
@@ -229,7 +259,7 @@ func hasGoModule(root, dir string) bool {
 	}
 }
 
-func goTestOverlay(ctx context.Context, dir string, tests []string) (string, error) {
+func goTestOverlay(ctx context.Context, dir string, tests []string, replace map[string]string) (string, error) {
 	f, err := os.CreateTemp(dir, ".ci-kit-overlay-*.json")
 	if err != nil {
 		return "", err
@@ -238,7 +268,9 @@ func goTestOverlay(ctx context.Context, dir string, tests []string) (string, err
 		err = f.Chmod(0644)
 	}
 	if err == nil {
-		replace := map[string]string{}
+		if replace == nil {
+			replace = map[string]string{}
+		}
 		for _, name := range tests {
 			replace[name] = ""
 		}

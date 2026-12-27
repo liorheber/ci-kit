@@ -50,6 +50,7 @@ func TestCIKitProbe(t *ciTesting.T) {
 	if !fn.IsValid() {
 		t.Fatal("missing function")
 	}
+	%s
 	inputs := request.Inputs
 	results := make([]ciJSON.RawMessage, len(inputs))
 	for i, input := range inputs {

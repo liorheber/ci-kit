@@ -15,8 +15,8 @@ type LineCoverage struct {
 	Head           []int           `json:"head"`
 }
 
-// CallerEvidence identifies the public entry point whose single call reached
-// all edited lines on both revisions and matched a fresh, untraced run.
+// CallerEvidence identifies the call that reached a target in both revisions.
+// The traced and ordinary results must match.
 type CallerEvidence struct {
 	Path     string `json:"path"`
 	Function string `json:"function"`

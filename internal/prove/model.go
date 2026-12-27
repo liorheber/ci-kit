@@ -77,11 +77,12 @@ type Case struct {
 }
 
 type Outcome struct {
-	opaque bool
-	lines  []LineHit
-	Kind   string `json:"kind"`
-	Value  any    `json:"value"`
-	After  any    `json:"after,omitempty"`
+	entered []int
+	opaque  bool
+	lines   []LineHit
+	Kind    string `json:"kind"`
+	Value   any    `json:"value"`
+	After   any    `json:"after,omitempty"`
 }
 
 type Change struct {
@@ -104,12 +105,13 @@ type Skip struct {
 
 // Coverage counts pairs actually compared, not merely generated inputs.
 type Coverage struct {
-	AICompared int    `json:"ai_compared,omitempty"`
-	Path       string `json:"path"`
-	Function   string `json:"function"`
-	Inputs     int    `json:"inputs"`
-	Compared   int    `json:"compared"`
-	Changes    int    `json:"changes"`
+	EnteredVia *CallerEvidence `json:"entered_via,omitempty"`
+	AICompared int             `json:"ai_compared,omitempty"`
+	Path       string          `json:"path"`
+	Function   string          `json:"function"`
+	Inputs     int             `json:"inputs"`
+	Compared   int             `json:"compared"`
+	Changes    int             `json:"changes"`
 }
 
 type Report struct {

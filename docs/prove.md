@@ -291,6 +291,10 @@ When a function returns a single receive-capable channel, compare the emitted it
 
 The channel must close within 100 ms after return and fit 64 items and 16 KiB of serialized values. A struct with hidden fields can expose a public `String` projection alongside its visible fields. This can miss changes in private state. A nil, stalled, oversized or unsupported stream leaves a `go_stream_` skip. Prove never closes a project channel.
 
+If a method needs private state, try `--explore`. Prove can follow a chain of state functions to a producer that starts the loop and returns its output channel. A separate Go build traces entry into targets without direct comparisons. It retries up to 12 accepted caller inputs within 12 seconds or one third of the remaining time, whichever is shorter.
+
+`coverage[].entered_via` identifies a caller that reached the target on both sides with the same input and reproduced both ordinary results. Entry alone cannot establish which branches ran. This evidence leaves direct comparison counts and unresolved results unchanged.
+
 ### Compare Go diagnostics
 
 A validator can return the same boolean while reporting a different error. Supply a recorder for an interface with `Errorf(string, ...any)` and an optional `Helper()` method.
