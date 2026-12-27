@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { COFFEE, REPO } from "./data";
 import { CodeBlock } from "./components/CodeBlock";
 import { Landscape } from "./components/Landscape";
-import { Arrow, Coffee, GitHub, Heart, ToolIcon } from "./components/Icons";
+import { Arrow, Coffee, GitHub, Heart, ToolIcon, FailureIcon } from "./components/Icons";
 import { LintDemo } from "./components/LintDemo";
 import { PrBriefDemo } from "./components/PrBriefDemo";
 import { VisualDiffDemo } from "./components/VisualDiffDemo";
@@ -12,16 +12,17 @@ import { Docs, Help } from "./components/Docs";
 import { Setup } from "./components/Setup";
 import { ReleaseDemo } from "./components/ReleaseDemo";
 import { DoctorDemo } from "./components/DoctorDemo";
-import { DOCTOR_OFFLINE } from "./doctor";
-import { firstRun } from "./workflows";
+import { AgentPrompt } from "./components/AgentPrompt";
+import { ShareExample } from "./components/ShareExample";
+import { examples as tools, examplePages, examplePath, type Tool, type Example } from "./examples";
 
-const tools = [
-  { name: "ci-doctor", label: "CI Doctor", summary: "Investigate failures and remember fixes", Demo: DoctorDemo },
-  { name: "visual-diff", label: "Visual Diff", summary: "Compare PNGs or Storybook builds", Demo: VisualDiffDemo },
-  { name: "lint", label: "Lint", summary: "Trace policy rules and fix violations", Demo: LintDemo },
-  { name: "pr-brief", label: "PR Brief", summary: "Follow risky lines to callers and tests", Demo: PrBriefDemo },
-  { name: "release", label: "Release", summary: "Check upgrade instructions", Demo: ReleaseDemo },
-] as const;
+const demos = {
+  "ci-doctor": DoctorDemo,
+  "visual-diff": VisualDiffDemo,
+  lint: LintDemo,
+  "pr-brief": PrBriefDemo,
+  release: ReleaseDemo,
+};
 
 function Brand() {
   return (
@@ -39,8 +40,6 @@ function CoffeeLink() {
     </a>
   );
 }
-
-type Tool = (typeof tools)[number];
 
 function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool }) {
   const docs = path.startsWith("/docs");
@@ -82,7 +81,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
   }
 
   return (
-    <header className={docs || scrolled ? "site-nav solid" : "site-nav"}>
+    <header className={path !== "/" || scrolled ? "site-nav solid" : "site-nav"}>
       <div
         className="wrap header"
         onKeyDown={(event) => {
@@ -99,7 +98,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
         <Brand />
         <div className="nav-actions">
           <a className="button star" href={REPO} aria-label="Star us on GitHub">
-            <GitHub /> Star us
+            <GitHub /> <span>GitHub</span>
             <svg
               width="18"
               height="18"
@@ -121,16 +120,13 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
           aria-label="Navigation menu"
           aria-expanded={open}
           aria-controls="navigation"
-          onClick={() => open ? closeNavigation() : setOpen(true)}
+          onClick={() => (open ? closeNavigation() : setOpen(true))}
         >
           <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d={open ? "M5 5l14 14M19 5 5 19" : "M2 6h20M2 12h20M2 18h20"} />
           </svg>
         </button>
         <nav id="navigation" aria-label="Main" className={open ? "open" : ""}>
-          <a onClick={closeNavigation} href="/#how-it-works" aria-current={current === "how-it-works" ? "location" : undefined}>
-            How it works
-          </a>
           <div className="examples-nav">
             <button
               ref={examplesButton}
@@ -141,26 +137,46 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
             >
               Examples
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <path
+                  d="m4 6 4 4 4-4"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
               </svg>
             </button>
             <div className="example-links" id="example-links" hidden={!examplesOpen}>
               {tools.map(({ name, label, summary }) => (
-                <a key={name} href={"/#" + name} onClick={closeNavigation}
-                  aria-current={current === "examples" && tool.name === name ? "location" : undefined}>
+                <a
+                  key={name}
+                  href={"/#" + name}
+                  onClick={closeNavigation}
+                  aria-current={current === "examples" && tool.name === name ? "location" : undefined}
+                >
                   <ToolIcon name={name} />
-                  <span>{label}<small>{summary}</small></span>
+                  <span>
+                    {label}
+                    <small>{summary}</small>
+                  </span>
                 </a>
               ))}
             </div>
           </div>
           <a
             onClick={closeNavigation}
+            href="/#how-it-works"
+            aria-current={current === "how-it-works" ? "location" : undefined}
+          >
+            How it works
+          </a>
+          <a
+            onClick={closeNavigation}
             href={
               "/#start" +
-              (current === "examples"
+              (!docs
                 ? "/" + tool.name
-                : tools.some((t) => path === "/docs/" + t.name)
+                : path === "/docs/agents" ? "/agents" : tools.some((t) => path === "/docs/" + t.name)
                   ? "/" + path.split("/")[2]
                   : "")
             }
@@ -168,10 +184,18 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
           >
             Setup
           </a>
-          <a onClick={closeNavigation} href="/docs" aria-current={docs ? "page" : undefined}>
+          <a onClick={closeNavigation} href="/docs" aria-current={docs && path !== "/docs/agents" ? "page" : undefined}>
             Docs
           </a>
-          <button onClick={() => { closeNavigation(); ask(); }}>
+          <a onClick={closeNavigation} href="/docs/agents" aria-current={path === "/docs/agents" ? "page" : undefined}>
+            For agents
+          </a>
+          <button
+            onClick={() => {
+              closeNavigation();
+              ask();
+            }}
+          >
             Ask Kit
             <svg
               width="17"
@@ -192,28 +216,68 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
   );
 }
 
-function Hero() {
+const stories = {
+  "ci-doctor": {
+    first: "CI failed.", second: "Retry or fix?",
+    input: "Give CI Doctor a GitHub Actions run URL.",
+    result: "See what failed and what to try next.",
+    reply: "Give your agent the run URL too.",
+  },
+  "visual-diff": {
+    first: "Price cut.", second: "Layout bug?",
+    input: "Visual Diff compares screenshots.",
+    result: "“Pay now” moved 36 pixels to the right.",
+    reply: "Give your agent both PNG paths.",
+  },
+  lint: {
+    first: "New logic.", second: "Same tests?",
+    input: "Lint checks changes against repo rules.",
+    result: "Flag a debug log and a missing test update.",
+    reply: "Paste into your coding agent.",
+  },
+  "pr-brief": {
+    first: "10% off.", second: "Guests too?",
+    input: "PR Brief maps callers and tests.",
+    result: "Find where to check membership.",
+    reply: "Paste into your coding agent.",
+  },
+  release: {
+    first: "Signed out.", second: "Too soon?",
+    input: "Sessions went from 30 days to 7.",
+    result: "Check release notes for missing steps.",
+    reply: "Give your agent the last release tag.",
+  },
+} satisfies Record<Tool["name"], { first: string; second: string; input: string; result: string; reply: string }>;
+
+function Hero({ example }: { example: Example }) {
+  const { tool } = example;
+  const story = stories[tool.name];
+  const [copiedFor, setCopiedFor] = useState<Tool>();
+  const copied = copiedFor === tool;
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopiedFor(undefined), 4200);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  useEffect(() => setCopiedFor(undefined), [tool]);
+
   return (
     <section className="hero" aria-label="ci-kit">
-      <Landscape />
+      <Landscape tool={tool} reply={copied ? story.reply : undefined} />
       <div className="wrap hero-copy">
-        <h1>
-          CI failed.
+        <h1 key={tool.name}>
+          {story.first}
+          {tool.name === "ci-doctor" ? <FailureIcon /> : <ToolIcon name={tool.name} />}
           <br />
-          Know why.
+          {story.second}
         </h1>
-        <p>
-          CI Doctor reads logs and remembers past fixes.
-          <br /> Review PRs with <a href="#lint">ci-kit lint</a>, <a href="#pr-brief">PR Brief</a> and{" "}
-          <a href="#visual-diff">Visual Diff</a>.
-          <br /> Draft upgrade notes with <a href="#release">Release</a>.
+        <p key={tool.name + "-description"}>
+          {story.input} <br />{story.result}
         </p>
         <div className="actions">
-          <a className="button primary" href="#ci-doctor">
-            Try CI Doctor <Arrow direction="down" />
-          </a>
-          <a className="button" href="#how-it-works">
-            How it works <Arrow />
+          <AgentPrompt key={tool.name} tool={tool} copied={copied} onCopy={() => setCopiedFor(tool)} />
+          <a className="button" href={example.path.replace("/examples/", "#")}>
+            See example <Arrow direction="down" />
           </a>
         </div>
       </div>
@@ -221,93 +285,137 @@ function Hero() {
   );
 }
 
-function Examples({ tool, setTool }: { tool: Tool; setTool: (item: Tool) => void }) {
+function Examples({
+  example,
+  setExample,
+  standalone,
+  advance,
+}: {
+  advance?: () => void;
+  example: Example;
+  setExample: (page: Example) => void;
+  standalone: boolean;
+}) {
+  const { tool, caseId, path, title } = example;
   useEffect(() => {
-    const update = () => {
-      const hash = location.hash === "#examples" ? "#visual-diff" : location.hash.replace(/^#jev-lint$/, "#lint");
-      const current = tools.find(({ name }) => hash === "#" + name);
-      if (current) setTool(current);
-    };
+    if (standalone) return;
+    function update() {
+      const slug = location.hash
+        .slice(1)
+        .replace(/^jev-lint$/, "lint")
+        .replace(/^examples$/, "ci-doctor");
+      const page = examplePages.find((item) => item.path === "/examples/" + slug);
+      if (page) setExample(page);
+    }
     update();
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
-  }, [setTool]);
+  }, [setExample, standalone]);
+
+  function select(url: string) {
+    const page = examplePages.find((item) => item.path === url);
+    if (!page) return;
+    setExample(page);
+    history.replaceState(null, "", standalone ? url : url.replace("/examples/", "#"));
+    if (standalone) document.title = page.title + " | ci-kit";
+  }
+
   return (
-    <section className="playground">
-      <div className="wrap examples" id="examples">
+    <section className={standalone ? "playground standalone" : "playground"}>
+      <div className="wrap examples" id="examples" data-tool={tool.name}>
         <span className="anchor" id="tools" />
         <span className="anchor" id="jev-lint" />
-        {tools.map(({ name }) => (
-          <span key={name} className="anchor" id={name} />
+        {examplePages.map(({ path }) => (
+          <span key={path} className="anchor" id={path.slice("/examples/".length)} />
         ))}
-        <h2>Try the five tools</h2>
-        <nav className="toolkit" aria-label="Command examples">
-          {tools.map((item) => {
-            const { name, summary } = item;
-            return (
+        <div className="example-header">
+          {standalone ? <h1>{title}</h1> : <h2>{title}</h2>}
+          <nav className="toolkit" aria-label="Command examples">
+            {tools.map((item) => (
               <a
                 className="tool"
-                key={name}
-                href={"#" + name}
-                aria-current={tool.name === name ? "true" : undefined}
+                data-tool={item.name}
+                key={item.name}
+                href={standalone ? examplePath(item) : "#" + item.name}
+                aria-label={item.label}
+                title={item.summary}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                  event.preventDefault();
+                  const delta = event.key === "ArrowLeft" ? -1 : 1;
+                  const next = (tools.indexOf(item) + delta + tools.length) % tools.length;
+                  const link = event.currentTarget.parentElement?.querySelectorAll("a")[next];
+                  link?.focus({ preventScroll: true });
+                  link?.click();
+                }}
+                aria-current={tool.name === item.name ? "true" : undefined}
                 onClick={(event) => {
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
-                  setTool(item);
-                  history.replaceState(null, "", "#" + name);
+                  select(examplePath(item));
                 }}
               >
-                <ToolIcon name={name} />
-                <span>
-                  <b className="mono">{name}</b>
-                  <small>{summary}</small>
-                </span>
+                <ToolIcon name={item.name} />
+                <span>{item.label}</span>
+                {advance && tool.name === item.name && (
+                  <span className="rotation" aria-hidden="true" onAnimationEnd={advance} />
+                )}
               </a>
+            ))}
+          </nav>
+          <ShareExample key={path} path={path} title={title} />
+        </div>
+        {standalone && <h2 className="sr-only">{tool.label} example</h2>}
+        <div className="demo">
+          {tools.map(({ name }) => {
+            if (standalone && name !== tool.name) return null;
+            const Demo = demos[name];
+            return (
+              <div key={name} hidden={name !== tool.name}>
+                <Demo caseId={caseId} onCaseChange={(id) => select(examplePath(tool, id))} />
+              </div>
             );
           })}
-        </nav>
-        <div className="demo">
-          {tools.map(({ name, Demo }) => (
-            <div key={name} hidden={name !== tool.name}>
-              <Demo />
-            </div>
-          ))}
         </div>
-        <div className="demo-links">
+        <div className="example-next">
           <a className="text-link" href={"/docs/" + tool.name}>
-            Read the {tool.name} guide <Arrow />
+            {tool.label} guide <Arrow />
           </a>
-          <a className="text-link" href={"#start/" + tool.name}>
-            Set up {tool.name} <Arrow direction="down" />
+          <a className="button primary setup-tool" href={"/#start/" + tool.name}>
+            Set up {tool.label} <Arrow direction={standalone ? "right" : "down"} />
           </a>
+          <details className="local-run" key={tool.name}>
+            <summary>{tool.name === "ci-doctor" ? "Try offline" : "Run locally"}</summary>
+            <p>
+              <a href="/docs/cli">Install the CLI</a>, then{" "}
+              {tool.name === "ci-doctor" ? (
+                caseId === "recurring" ? (
+                  "try this log in Bash. Without the two failed retries in its history, ci-kit recommends a retry."
+                ) : (
+                  "run this log in Bash. No token or repository needed."
+                )
+              ) : tool.name === "release" ? (
+                "use a checkout with full history and tags. This previews changes since the nearest version tag."
+              ) : tool.name === "visual-diff" ? (
+                <>
+                  save{" "}
+                  <a href="/checkout/before.png" download>
+                    before.png
+                  </a>{" "}
+                  and{" "}
+                  <a href="/checkout/after.png" download>
+                    after.png
+                  </a>{" "}
+                  in one folder and run the command there.
+                </>
+              ) : (
+                "run this from your repo root with committed changes."
+              )}
+              {tool.name === "lint" && " Save the starter rules in .ci-kit.yml first."}
+            </p>
+            <CodeBlock title="Terminal" code={example.localCommand} />
+          </details>
         </div>
-        <details className="local-run" key={tool.name}>
-          <summary>Run locally</summary>
-          <p>
-            <a href="/docs/cli">Install the CLI</a>, then{" "}
-            {tool.name === "ci-doctor" ? (
-              "try this sample log offline. No token or repository required."
-            ) : tool.name === "release" ? (
-              "use a checkout with full history and tags. This previews changes since the nearest version tag."
-            ) : tool.name === "visual-diff" ? (
-              <>
-                save{" "}
-                <a href="/checkout/before.png" download>
-                  before.png
-                </a>{" "}
-                and{" "}
-                <a href="/checkout/after.png" download>
-                  after.png
-                </a>{" "}
-                in one folder. Run this there without Chrome.
-              </>
-            ) : (
-              "run this from your repo root with committed changes."
-            )}
-            {tool.name === "lint" && " Save the starter rules in .ci-kit.yml first."}
-          </p>
-          <CodeBlock title="Terminal" code={tool.name === "ci-doctor" ? DOCTOR_OFFLINE : tool.name === "release" ? "ci-kit release --report" : firstRun[tool.name]} />
-        </details>
       </div>
     </section>
   );
@@ -327,8 +435,7 @@ function Support() {
           Support ci-kit <Heart />
         </h2>
         <p>
-          I’m <a href="https://liorheber.com">Lior Heber</a>, the developer behind ci-kit.
-          <br /> If the toolkit saves you time, you can buy me a coffee.
+          I’m <a href="https://liorheber.com">Lior Heber</a>. I build and maintain ci-kit.
         </p>
         <CoffeeLink />
       </div>
@@ -338,7 +445,40 @@ function Support() {
 
 export default function App({ path = "/" }: { path?: string }) {
   const isDocs = path.startsWith("/docs");
-  const [tool, setTool] = useState<Tool>(tools[0]);
+  const shared = examplePages.find((item) => item.path === path);
+  const [example, setExample] = useState(shared ?? examplePages[0]);
+  // A shared link or deliberate interaction pins the example. Automatic changes never write history.
+  const [rotating, setRotating] = useState(false);
+  const [visible, setVisible] = useState(true);
+  const choose = useCallback((page: Example) => {
+    setRotating(false);
+    setExample(page);
+  }, []);
+  useEffect(() => {
+    if (path !== "/" || location.hash || window.scrollY > 60) return;
+    setRotating(true);
+    const controller = new AbortController();
+    const updateVisibility = () => setVisible(!document.hidden);
+    updateVisibility();
+    document.addEventListener("visibilitychange", updateVisibility, { signal: controller.signal });
+    const stop = (event: Event) => {
+      if (event.type === "scroll" && window.scrollY <= 60) return;
+      if (event.target instanceof Element && event.target.closest(".motion-toggle")) return;
+      setRotating(false);
+      controller.abort();
+    };
+    for (const type of ["scroll", "focusin", "pointerdown", "hashchange"]) {
+      window.addEventListener(type, stop, { signal: controller.signal });
+    }
+    return () => controller.abort();
+  }, [path]);
+
+  function advance() {
+    if (!rotating || document.hidden || window.scrollY > 60) return;
+    const next = tools[(tools.indexOf(example.tool) + 1) % tools.length];
+    setExample(examplePages.find((page) => page.tool === next)!);
+  }
+
   const [animated, setAnimated] = useState(true);
   const dialog = useRef<HTMLDialogElement>(null);
   const [topic, setTopic] = useState<string>();
@@ -357,8 +497,9 @@ export default function App({ path = "/" }: { path?: string }) {
     anchor?.scrollIntoView({ behavior: "instant" });
     function shortcut(event: KeyboardEvent) {
       if (
-        dialog.current?.open ||
-        (event.target instanceof HTMLElement && event.target.matches("input, [role=combobox], [role=option], textarea, [contenteditable]"))
+        document.querySelector("dialog[open]") ||
+        (event.target instanceof HTMLElement &&
+          event.target.matches("input, [role=combobox], [role=option], textarea, [contenteditable]"))
       )
         return;
       if (event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key === "k")) {
@@ -398,20 +539,34 @@ export default function App({ path = "/" }: { path?: string }) {
         Skip to content
       </a>
       <AskKit value={ask}>
-        <Header tool={tool} path={path} ask={() => ask(isDocs ? (path.split("/")[2] ?? "start") : undefined)} />
+        <Header tool={example.tool} path={path} ask={() => ask(isDocs ? (path.split("/")[2] ?? "start") : undefined)} />
         {isDocs ? (
           <Docs path={path} ask={() => ask()} motion={control} />
+        ) : shared ? (
+          <main id="main">
+            <Examples example={example} setExample={setExample} standalone />
+          </main>
         ) : (
           <main id="main">
             <div className="scene">
-              <Hero />
+              <Hero example={example} />
               {control}
             </div>
+            <Examples
+              example={example}
+              setExample={choose}
+              standalone={false}
+              advance={rotating && animated && visible ? advance : undefined}
+            />
             <section className="wrap how" id="how-it-works">
-              <Walkthrough animated={animated} suspended={!!topic} />
+              <Walkthrough
+                key={example.tool.name}
+                startWithFailure={example.tool.name === "ci-doctor"}
+                animated={animated}
+                suspended={!!topic}
+              />
             </section>
-            <Examples tool={tool} setTool={setTool} />
-            <Setup />
+            <Setup preferredTool={example.tool.name} />
             <Support />
           </main>
         )}
@@ -422,7 +577,7 @@ export default function App({ path = "/" }: { path?: string }) {
           </a>
           <a href={REPO + "/blob/main/LICENSE"}>MIT License</a>
           <a href={REPO}>
-            <GitHub /> GitHub
+            <GitHub /> <span>GitHub</span>
           </a>
           <a href="#top" aria-label="Back to top">
             <Arrow direction="up" />

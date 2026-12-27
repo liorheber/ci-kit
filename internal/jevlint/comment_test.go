@@ -22,7 +22,7 @@ func TestCommentAdvisory(t *testing.T) {
 	}
 	r.traceDecisions([]config.JevRule{{
 		ID: "coverage", Type: "noul", Message: "Check the tests for the changed behavior.", WarnThreshold: f64(.55), FailThreshold: f64(.80),
-	}}, map[string]int{"coverage": 8}, r.Findings)
+	}}, map[string]*decisionMatch{"coverage": {files: 8}}, r.Findings)
 	md := commentMarkdown(r, 0)
 	visible, details, _ := strings.Cut(md, "<details>")
 	if strings.TrimSpace(visible) != "### Lint · Passed · 1 warning\n\n**AI advisory** · Check the tests for the changed behavior." ||

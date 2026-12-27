@@ -8,8 +8,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/githubx"
 )
 
-// Only findings that were not posted inline belong in the status comment.
-func commentMarkdown(r Report, inline int) string {
+func (r Report) coverage() (int, int, int) {
 	local, decisions, skipped := r.DeterministicRules, r.DecisionRules, 0
 	if r.JevSkipped {
 		decisions, skipped = 0, decisions
@@ -28,6 +27,12 @@ func commentMarkdown(r Report, inline int) string {
 		}
 	}
 
+	return local, decisions, skipped
+}
+
+// Only findings that were not posted inline belong in the status comment.
+func commentMarkdown(r Report, inline int) string {
+	local, decisions, skipped := r.coverage()
 	title := "Passed"
 	switch {
 	case !r.OK:
@@ -85,7 +90,7 @@ func commentMarkdown(r Report, inline int) string {
 	}
 	fmt.Fprintf(&b, "\n<details><summary>%s · %s ran · %d skipped</summary>\n\n", label, count(local+decisions, "rule"), skipped)
 	b.WriteString(details)
-	fmt.Fprintf(&b, "\n%s · ", count(r.ChangedFiles, "changed file"))
+	fmt.Fprintf(&b, "\n%s · ", r.fileSummary())
 	if r.Base != "" && r.Head != "" {
 		fmt.Fprintf(&b, "%s · ", commentCode(fmt.Sprintf("%.8s..%.8s", r.Base, r.Head)))
 	}
@@ -229,4 +234,12 @@ func commentCode(s string) string {
 		return githubx.EscapeMarkdownInline(s)
 	}
 	return githubx.EscapeInlineCode(s)
+}
+
+func (r Report) fileSummary() string {
+	text := count(r.ChangedFiles, "changed file")
+	if r.IgnoredFiles > 0 {
+		text += fmt.Sprintf(" · %d ignored", r.IgnoredFiles)
+	}
+	return text
 }

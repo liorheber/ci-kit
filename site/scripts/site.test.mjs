@@ -99,7 +99,7 @@ test("the five demos and CI Doctor setup are linked in prerendered HTML", () => 
     assert.ok(home.includes(`id="${id}"`));
     assert.ok(home.includes(`id="start/${id}"`));
   }
-  for (const label of ["Registry outage", "Unit test", "Go format", "Deployment", "4 of 5 previous retries passed"]) {
+  for (const label of ["Registry outage", "Unit test", "Go format", "Deployment", "4 of 5 retries passed"]) {
     assert.ok(home.includes(label), label);
   }
   const guide = pages.get("/docs/ci-doctor").replace(/<[^>]*>/g, "");
@@ -150,7 +150,7 @@ test("CI Doctor's five investigations include both recovery paths and cases that
   ]) {
     assert.ok(home.includes('title="' + stage + '"'), stage);
   }
-  for (const detail of ["AI-assisted", "Local rules", "96%", "4%", "4 of 5 previous retries passed"])
+  for (const detail of ["AI-assisted", "Local rules", "96%", "4%", "4 of 5 retries passed"])
     assert.ok(pageText("/").includes(detail), detail);
 });
 
@@ -532,4 +532,41 @@ test("one workflow previews releases independently and diagnoses failed jobs wit
 test("all nine documentation links use pixel art in the sidebar", () => {
   const sidebar = pages.get("/docs").match(/<nav[^>]*id="chapters"[^>]*>(.*?)<\/nav>/s)[1];
   assert.equal((sidebar.match(/shape-rendering="crispEdges"/g) ?? []).length, 9);
+});
+
+test("shared examples open the selected case and carry their own social preview", async () => {
+  const { module: { examplePages } } = await runnerImport("./src/examples.ts");
+  const { module: { cases } } = await runnerImport("./src/components/doctor-cases.ts");
+  const images = new Set();
+  for (const { path, title, caseId, tool } of examplePages) {
+    const page = pages.get(path);
+    assert.ok(page, path);
+    assert.ok(page.includes("<h1>" + title + "</h1>"));
+    assert.ok(page.includes('property="og:url" content="https://ci-kit.com' + path + '"'));
+    assert.ok(page.includes('property="og:title" content="' + title + ' | ci-kit"'));
+    const [, image] = page.match(/property="og:image" content="https:\/\/ci-kit\.com(\/share\/[^"]+\.jpg)"/);
+    assert.ok(page.includes('name="twitter:image" content="https://ci-kit.com' + image + '"'));
+    assert.ok(readFileSync("dist" + image).length > 0);
+    images.add(image);
+    assert.ok(pages.get("/").includes('id="' + path.slice("/examples/".length) + '"'));
+    if (tool.name === "ci-doctor") {
+      const sample = cases.find(({ id }) => id === caseId);
+      const activeLog = page.match(/class="mono" aria-hidden="false">.*?<mark>(.*?)<\/mark>/s);
+      assert.equal(activeLog?.[1], sample.evidence, path);
+      const scenes = [...page.matchAll(/data-case="([^"]+)" data-active="(true|false)"/g)];
+      assert.deepEqual(scenes.map(([, id]) => id), cases.map(({ id }) => id));
+      assert.deepEqual(scenes.filter(([, , active]) => active === "true").map(([, id]) => id), [caseId]);
+      assert.ok(page.includes('aria-pressed="true">' + sample.label + '</button>'));
+    }
+  }
+  assert.equal(images.size, cases.length + 4);
+});
+
+test("the header and project README both link to Buy Me a Coffee", async () => {
+  const { module: { COFFEE } } = await runnerImport("./src/data.ts");
+  for (const [path, page] of pages) {
+    const header = page.match(/<header\b.*?<\/header>/s)?.[0];
+    assert.ok(header?.includes('href="' + COFFEE + '" aria-label="Buy me a coffee"'), path);
+  }
+  assert.ok(readFileSync("../README.md", "utf8").includes("Buy me a coffee](" + COFFEE + ")"));
 });

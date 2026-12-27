@@ -5,6 +5,12 @@ branding:
   icon: check-circle
   color: blue
 inputs:
+  report-dir:
+    description: Write Markdown and light and dark SVG previews to this directory.
+    default: ""
+  publish-assets:
+    description: Publish inline images to ci-kit-reports on trusted pull requests. Requires contents write and commenting.
+    default: "false"
   config:
     description: Path to the rules YAML file. Defaults to .ci-kit.yml or .github/jev-lint.yml.
     required: false
@@ -62,6 +68,9 @@ inputs:
     required: false
     default: ${{ github.token }}
 outputs:
+  report-images:
+    description: Published images return published. A Markdown fallback returns fallback. Empty when disabled.
+    value: ${{ steps.lint.outputs.report-images }}
   errors:
     description: Number of error findings.
     value: ${{ steps.lint.outputs.errors }}
@@ -104,6 +113,9 @@ runs:
         INPUT_EXPLAIN: ${{ inputs.explain }}
         INPUT_COMMENT: ${{ inputs.comment }}
         INPUT_ZDR: ${{ inputs.zero-data-retention }}
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
+        CI_KIT_VERSION: ${{ inputs.version }}
+        INPUT_PUBLISH_ASSETS: ${{ inputs.publish-assets }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_PROVIDER: ${{ inputs.provider }}
@@ -117,6 +129,9 @@ runs:
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
         args=(lint --annotate)
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
+        if [[ -n "$GITHUB_STEP_SUMMARY" && ( -z "$CI_KIT_VERSION" || "$CI_KIT_VERSION" == source ) ]]; then args+=(--summary); fi
+        if [[ "$INPUT_PUBLISH_ASSETS" == true ]]; then args+=(--publish-assets); fi
         for value in "$INPUT_OFFLINE" "$INPUT_EXPLAIN" "$INPUT_COMMENT" "$INPUT_ZDR" "$INPUT_FAIL_ON_WARNING"; do
           if [[ "$value" != true && "$value" != false ]]; then
             echo "Boolean lint inputs must be true or false." >&2

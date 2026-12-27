@@ -63,7 +63,7 @@ decision_rules:
 		t.Fatal(result, err)
 	}
 	report := Report{Truncated: true, JevResults: result.Results}
-	report.traceDecisions(cfg.Jev.Rules, map[string]int{"gap": 2, "other": 2}, result.Findings)
+	report.traceDecisions(cfg.Jev.Rules, map[string]*decisionMatch{"gap": {files: 2, partial: true}, "other": {files: 2}}, result.Findings)
 	if report.Trace[0].Status != "skipped" || report.Trace[0].Reason != "partial_diff" || report.Trace[1].Status != "matched" || !strings.Contains(commentMarkdown(report, 0), "skipped 1 rule") {
 		t.Fatal(report.Trace)
 	}

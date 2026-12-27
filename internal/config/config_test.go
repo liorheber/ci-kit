@@ -326,11 +326,10 @@ func TestParseRejectsIncompleteDeterministicRules(t *testing.T) {
 	}{
 		{"tokens missing pattern", "version: 1\ntokens:\n  - id: t1\n    message: deprecated\n"},
 		{"layers missing name", "version: 1\nlayers:\n  - paths: ['src/ui/**']\n    cannot_import: ['src/db/**']\n"},
-		{"layers missing paths", "version: 1\nlayers:\n  - name: ui\n    cannot_import: ['src/db/**']\n"},
 		{"layers missing cannot_import", "version: 1\nlayers:\n  - name: ui\n    paths: ['src/ui/**']\n"},
+		{"layers invalid import_pattern", "version: 1\nlayers:\n  - name: ui\n    cannot_import: ['src/db/**']\n    import_pattern: 'import'\n"},
 		{"pairs missing when_changed", "version: 1\npairs:\n  - id: p1\n    require_changed: ['a_test.go']\n    message: need test\n"},
 		{"pairs missing require_changed", "version: 1\npairs:\n  - id: p1\n    when_changed: ['a.go']\n    message: need test\n"},
-		{"pairs missing message", "version: 1\npairs:\n  - id: p1\n    when_changed: ['a.go']\n    require_changed: ['a_test.go']\n"},
 		{"limits missing bounds", "version: 1\nlimits:\n  - id: l1\n    paths: ['**/*.go']\n"},
 		{"limits negative max_lines", "version: 1\nlimits:\n  - id: l1\n    max_lines: -1\n"},
 		{"limits negative max_bytes", "version: 1\nlimits:\n  - id: l1\n    max_bytes: -5\n"},

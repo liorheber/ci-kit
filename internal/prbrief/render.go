@@ -80,6 +80,9 @@ func summary(b Brief, analysis *review.Analysis, md bool) string {
 		intent = githubx.EscapeMarkdownInline(intent)
 	}
 	out.WriteString(intent + "\n")
+	if digest := b.digest(md); digest != "" {
+		out.WriteString("\n" + digest)
+	}
 	if b.ScanLimited {
 		out.WriteString("\nSome source files exceeded scan limits. Reference and test matches are partial.\n")
 	}

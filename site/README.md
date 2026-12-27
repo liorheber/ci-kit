@@ -1,6 +1,6 @@
 # ci-kit site
 
-[ci-kit.com](https://ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage and nine guides are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
+[ci-kit.com](https://ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage, nine guides and nine shareable examples are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
 
 ## Develop and test
 
@@ -39,3 +39,9 @@ The script uses `ci-kit` on the shell path if `CI_KIT_BIN` is unset. Review the 
 Set the root directory to `site`, the framework to Vite, the build command to `npm run build` and the output directory to `dist`. The build writes each article, its metadata and the sitemap. The legacy `/docs/jev-lint` route serves the canonical Lint article and preserves section bookmarks. Keep direct requests to `/docs` and its child routes mapped to the generated HTML.
 
 Kit’s six pixel-art poses are drawn in `scripts/kit-sprites.mjs`. Run `npm run sprites` after editing the tiles to rebuild `public/kit.png`. Each pose has an opening gesture and a looping idle animation.
+
+## Agent and social previews
+
+The build writes `/llms.txt` and `/docs/agents.md` from the guides and the read-only prompts in `src/agents.ts`. Each homepage tool copies its own prompt from the same source. The hero starts with CI Doctor and advances every eight seconds. Choosing a tool, focusing a control, or scrolling into an example stops the rotation. Deep links and reduced motion skip it. Link to `/#start/agents` for a review prompt customized to the selected checks.
+
+The Share button links to prerendered examples such as `/examples/ci-doctor/test`. These links preserve the selected tool and failure case. They omit local edits, credentials and setup choices. Edit the titles in `src/examples.ts`. Run `npm run cards` with Chrome installed to refresh the 1200 × 630 previews in `public/og.png` and `public/share/` after changing titles, fonts or artwork. Production builds use these checked-in files.

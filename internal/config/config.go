@@ -28,38 +28,47 @@ const (
 )
 
 type ForbiddenRule struct {
-	ID       string   `yaml:"id" json:"id"`
-	Pattern  string   `yaml:"pattern" json:"pattern"`
-	Flags    string   `yaml:"flags" json:"flags,omitempty"`
-	Message  string   `yaml:"message" json:"message"`
-	Paths    []string `yaml:"paths" json:"paths,omitempty"`
-	Exclude  []string `yaml:"exclude" json:"exclude,omitempty"`
-	Severity Severity `yaml:"severity" json:"severity,omitempty"`
-	Disabled bool     `yaml:"disabled" json:"disabled,omitempty"`
+	ID        string   `yaml:"id" json:"id"`
+	Paths     []string `yaml:"paths" json:"paths,omitempty"`
+	FileTypes []string `yaml:"file_types" json:"file_types,omitempty"`
+	Exclude   []string `yaml:"exclude" json:"exclude,omitempty"`
+	Pattern   string   `yaml:"pattern" json:"pattern"`
+	Flags     string   `yaml:"flags" json:"flags,omitempty"`
+	Message   string   `yaml:"message" json:"message"`
+	Severity  Severity `yaml:"severity" json:"severity,omitempty"`
+	Disabled  bool     `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 type LayerRule struct {
-	Name         string   `yaml:"name" json:"name"`
-	Paths        []string `yaml:"paths" json:"paths"`
-	CannotImport []string `yaml:"cannot_import" json:"cannot_import"`
-	Message      string   `yaml:"message" json:"message,omitempty"`
-	Severity     Severity `yaml:"severity" json:"severity,omitempty"`
-	Disabled     bool     `yaml:"disabled" json:"disabled,omitempty"`
+	Name          string   `yaml:"name" json:"name"`
+	Paths         []string `yaml:"paths" json:"paths"`
+	FileTypes     []string `yaml:"file_types" json:"file_types,omitempty"`
+	Exclude       []string `yaml:"exclude" json:"exclude,omitempty"`
+	ImportPattern string   `yaml:"import_pattern" json:"import_pattern,omitempty"`
+	CannotImport  []string `yaml:"cannot_import" json:"cannot_import"`
+	Message       string   `yaml:"message" json:"message,omitempty"`
+	Severity      Severity `yaml:"severity" json:"severity,omitempty"`
+	Disabled      bool     `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 type TokenRule struct {
 	ID          string   `yaml:"id" json:"id"`
+	Paths       []string `yaml:"paths" json:"paths,omitempty"`
+	FileTypes   []string `yaml:"file_types" json:"file_types,omitempty"`
+	Exclude     []string `yaml:"exclude" json:"exclude,omitempty"`
 	Pattern     string   `yaml:"pattern" json:"pattern"`
 	Flags       string   `yaml:"flags" json:"flags,omitempty"`
 	Replacement string   `yaml:"replacement" json:"replacement,omitempty"`
 	Message     string   `yaml:"message" json:"message,omitempty"`
-	Paths       []string `yaml:"paths" json:"paths,omitempty"`
 	Severity    Severity `yaml:"severity" json:"severity,omitempty"`
 	Disabled    bool     `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 type PairRule struct {
 	ID             string   `yaml:"id" json:"id"`
+	Paths          []string `yaml:"paths" json:"paths,omitempty"`
+	FileTypes      []string `yaml:"file_types" json:"file_types,omitempty"`
+	Exclude        []string `yaml:"exclude" json:"exclude,omitempty"`
 	WhenChanged    []string `yaml:"when_changed" json:"when_changed"`
 	RequireChanged []string `yaml:"require_changed" json:"require_changed"`
 	Message        string   `yaml:"message" json:"message"`
@@ -68,13 +77,15 @@ type PairRule struct {
 }
 
 type LimitRule struct {
-	ID       string   `yaml:"id" json:"id"`
-	Paths    []string `yaml:"paths" json:"paths,omitempty"`
-	MaxLines int      `yaml:"max_lines" json:"max_lines,omitempty"`
-	MaxBytes int      `yaml:"max_bytes" json:"max_bytes,omitempty"`
-	Message  string   `yaml:"message" json:"message,omitempty"`
-	Severity Severity `yaml:"severity" json:"severity,omitempty"`
-	Disabled bool     `yaml:"disabled" json:"disabled,omitempty"`
+	ID        string   `yaml:"id" json:"id"`
+	Paths     []string `yaml:"paths" json:"paths,omitempty"`
+	FileTypes []string `yaml:"file_types" json:"file_types,omitempty"`
+	Exclude   []string `yaml:"exclude" json:"exclude,omitempty"`
+	MaxLines  int      `yaml:"max_lines" json:"max_lines,omitempty"`
+	MaxBytes  int      `yaml:"max_bytes" json:"max_bytes,omitempty"`
+	Message   string   `yaml:"message" json:"message,omitempty"`
+	Severity  Severity `yaml:"severity" json:"severity,omitempty"`
+	Disabled  bool     `yaml:"disabled" json:"disabled,omitempty"`
 }
 
 type JevQuestion struct {
@@ -84,10 +95,13 @@ type JevQuestion struct {
 }
 
 type JevRule struct {
+	ID              string        `yaml:"id" json:"id"`
+	Paths           []string      `yaml:"paths" json:"paths,omitempty"`
+	FileTypes       []string      `yaml:"file_types" json:"file_types,omitempty"`
+	Exclude         []string      `yaml:"exclude" json:"exclude,omitempty"`
+	WhenChanged     []string      `yaml:"when_changed" json:"when_changed,omitempty"`
 	Combine         string        `yaml:"combine" json:"combine,omitempty"`
 	RequireFullDiff bool          `yaml:"require_full_diff" json:"require_full_diff,omitempty"`
-	WhenChanged     []string      `yaml:"when_changed" json:"when_changed,omitempty"`
-	ID              string        `yaml:"id" json:"id"`
 	Type            string        `yaml:"type" json:"type,omitempty"`
 	Instructions    string        `yaml:"instructions" json:"instructions,omitempty"`
 	Description     string        `yaml:"description" json:"description,omitempty"`
@@ -147,6 +161,8 @@ type File struct {
 	Version   int             `yaml:"version" json:"version"`
 	Presets   []string        `yaml:"presets" json:"presets,omitempty"`
 	Disable   []string        `yaml:"disable" json:"disable,omitempty"`
+	FileTypes []string        `yaml:"file_types" json:"file_types,omitempty"`
+	Ignore    []string        `yaml:"ignore" json:"ignore,omitempty"`
 	Forbidden []ForbiddenRule `yaml:"forbidden" json:"forbidden,omitempty"`
 	Layers    []LayerRule     `yaml:"layers" json:"layers,omitempty"`
 	Tokens    []TokenRule     `yaml:"tokens" json:"tokens,omitempty"`
@@ -168,28 +184,39 @@ var DefaultPaths = []string{
 }
 
 func Load(cwd, explicit string) (File, string, error) {
+	raw, path, err := readConfig(cwd, explicit)
+	if err != nil {
+		return File{}, "", err
+	}
+	if path == "" {
+		return Default(), "", nil
+	}
+	cfg, err := Parse(raw)
+	return cfg, path, err
+}
+
+func readConfig(cwd, explicit string) ([]byte, string, error) {
+	candidates := DefaultPaths
 	if explicit != "" {
-		path := explicit
+		candidates = []string{explicit}
+	}
+	for _, candidate := range candidates {
+		path := candidate
 		if !filepath.IsAbs(path) {
-			path = filepath.Join(cwd, explicit)
+			path = filepath.Join(cwd, path)
 		}
 		raw, err := os.ReadFile(path)
-		if err != nil {
-			return File{}, "", fmt.Errorf("config not found: %s", explicit)
+		if err == nil {
+			return raw, candidate, nil
 		}
-		cfg, err := Parse(raw)
-		return cfg, explicit, err
-	}
-	for _, candidate := range DefaultPaths {
-		path := filepath.Join(cwd, candidate)
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			continue
+		if explicit != "" {
+			return nil, "", fmt.Errorf("config not found: %s", explicit)
 		}
-		cfg, err := Parse(raw)
-		return cfg, candidate, err
+		if !os.IsNotExist(err) {
+			return nil, "", err
+		}
 	}
-	return Default(), "", nil
+	return nil, "", nil
 }
 
 func MustLoad(cwd, explicit string) (File, string, error) {
@@ -207,8 +234,9 @@ func Parse(raw []byte) (File, error) {
 	// Normalize both generations of the config before applying preset overrides.
 	var doc struct {
 		File          `yaml:",inline"`
-		Decision      *JevConfig `yaml:"decision"`
-		DecisionRules []JevRule  `yaml:"decision_rules"`
+		Targets       map[string]lintTarget `yaml:"targets"`
+		Decision      *JevConfig            `yaml:"decision"`
+		DecisionRules []JevRule             `yaml:"decision_rules"`
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
@@ -253,6 +281,9 @@ func Parse(raw []byte) (File, error) {
 	cfg.Tokens = dropDisabledTokens(cfg.Tokens, disabled)
 	cfg.Pairs = dropDisabledPairs(cfg.Pairs, disabled)
 	cfg.Limits = dropDisabledLimits(cfg.Limits, disabled)
+	if err := configureTargets(&cfg, doc.Targets); err != nil {
+		return File{}, err
+	}
 	if err := validateDeterministicRules(cfg); err != nil {
 		return File{}, err
 	}
@@ -401,6 +432,9 @@ func validateDeterministicRules(cfg File) error {
 			return fmt.Errorf("forbidden[%d] needs pattern and message", i)
 		}
 		if _, err := CompileRegex(rule.Pattern, rule.Flags); err != nil {
+			if rule.ID != "" {
+				return fmt.Errorf("forbidden[%d] (%s): %w", i, rule.ID, err)
+			}
 			return fmt.Errorf("forbidden[%d]: %w", i, err)
 		}
 	}
@@ -408,10 +442,10 @@ func validateDeterministicRules(cfg File) error {
 		if strings.TrimSpace(rule.Name) == "" {
 			return fmt.Errorf("layers[%d].name is required", i)
 		}
-		if err := validateNonEmptyList(rule.Paths, fmt.Sprintf("layers[%d].paths", i)); err != nil {
+		if err := validateNonEmptyList(rule.CannotImport, fmt.Sprintf("layers[%d].cannot_import", i)); err != nil {
 			return err
 		}
-		if err := validateNonEmptyList(rule.CannotImport, fmt.Sprintf("layers[%d].cannot_import", i)); err != nil {
+		if _, err := rule.ImportRegexp(); err != nil {
 			return err
 		}
 	}
@@ -420,18 +454,23 @@ func validateDeterministicRules(cfg File) error {
 			return fmt.Errorf("tokens[%d].pattern is required", i)
 		}
 		if _, err := CompileRegex(rule.Pattern, rule.Flags); err != nil {
+			if rule.ID != "" {
+				return fmt.Errorf("tokens[%d] (%s): %w", i, rule.ID, err)
+			}
 			return fmt.Errorf("tokens[%d]: %w", i, err)
 		}
 	}
 	for i, rule := range cfg.Pairs {
-		if err := validateNonEmptyList(rule.WhenChanged, fmt.Sprintf("pairs[%d].when_changed", i)); err != nil {
-			return err
+		if len(rule.WhenChanged) == 0 && len(rule.Paths) == 0 && len(rule.FileTypes) == 0 {
+			return fmt.Errorf("pairs[%d] needs when_changed, paths, or file_types", i)
+		}
+		if len(rule.WhenChanged) > 0 {
+			if err := validateNonEmptyList(rule.WhenChanged, fmt.Sprintf("pairs[%d].when_changed", i)); err != nil {
+				return err
+			}
 		}
 		if err := validateNonEmptyList(rule.RequireChanged, fmt.Sprintf("pairs[%d].require_changed", i)); err != nil {
 			return err
-		}
-		if strings.TrimSpace(rule.Message) == "" {
-			return fmt.Errorf("pairs[%d].message is required", i)
 		}
 	}
 	for i, rule := range cfg.Limits {
@@ -584,9 +623,11 @@ func ScaffoldYAML(presets []string) string {
 		presets = []string{"security"}
 	}
 	var b strings.Builder
+	b.WriteString("# yaml-language-server: $schema=" + SchemaURL + "\n")
 	b.WriteString("version: 1\n\n")
 	b.WriteString("# Run ci-kit lint --offline --explain to see which rules apply.\n")
 	b.WriteString("# Override a rule by id or disable it with disable: [rule-id].\n")
+	b.WriteString("# ignore: [node_modules, dist, \"**/*.generated.go\"]\n")
 	b.WriteString("presets:\n")
 	for _, name := range presets {
 		b.WriteString("  - ")

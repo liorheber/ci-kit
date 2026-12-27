@@ -165,3 +165,5 @@ html:has(.help[open]) { overflow: hidden; }
 .doc-report summary { color: var(--color-signal); font-weight: 590; cursor: pointer; padding-block: 6px; }
 .doc-report .snippet { margin-top: 8px; }
 .doc-report pre { max-height: min(420px, 60vh); }
+
+.docs #copy-a-prompt .snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -81,3 +81,7 @@ Alternatively use `llm: openai` with `openai-api-key` or `llm: anthropic` with `
 Only bounded [measurements](../../docs/visual-diff.md#optional-review) from failing comparisons go to providers. Advice is optional and cannot change the pixel gate. Keep secrets out of untrusted pull request builds.
 
 [Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. For inline images, [configure trusted publishing](../../docs/reports.md#inline-images) before enabling `publish-assets: "true"`.

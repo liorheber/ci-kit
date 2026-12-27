@@ -30,7 +30,7 @@ func commentWithReport(client *http.Client, base, marker, body, token string, ar
 	if token == "" || pr == nil || pr.Number <= 0 {
 		return "skipped"
 	}
-	if os.Getenv("CI_KIT_PR_ARTIFACTS") == "auto" && artifact.Head != "" && artifact.Head == pr.HeadSHA &&
+	if artifact.Render != nil && os.Getenv("CI_KIT_PR_ARTIFACTS") == "auto" && artifact.Head != "" && artifact.Head == pr.HeadSHA &&
 		os.Getenv("GITHUB_EVENT_NAME") == "pull_request" && pr.HeadRepo == pr.Owner+"/"+pr.Repo &&
 		pr.Author != "dependabot[bot]" && os.Getenv("GITHUB_ACTOR") != "dependabot[bot]" {
 		preview := *client

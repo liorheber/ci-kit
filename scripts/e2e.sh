@@ -53,6 +53,15 @@ assert "secrets.OPENAI_API_KEY" in plan["files"][1]["preview"]
 PYTHON
 "$BIN" init --cwd "$INITDIR" --json | grep -q '"ok":true'
 test -f "$INITDIR/.ci-kit.yml"
+"$BIN" schema config > "$WORK/ci-kit.schema.json"
+"$BIN" lint --cwd "$INITDIR" --validate-config --json > "$WORK/valid.json"
+python3 - "$WORK" <<'PYTHON'
+import json, pathlib, sys
+work = pathlib.Path(sys.argv[1])
+schema = json.loads((work / "ci-kit.schema.json").read_text())
+assert (work / "init/.ci-kit.yml").read_text().startswith("# yaml-language-server: $schema=" + schema["$id"])
+assert json.loads((work / "valid.json").read_text())["valid"]
+PYTHON
 cmp "$ROOT/internal/initcmd/templates/ci-kit.yml" "$INITDIR/.github/workflows/ci-kit.yml"
 "$BIN" init --cwd "$INITDIR" --ai --json > "$WORK/upgrade.json"
 cmp "$ROOT/internal/initcmd/templates/ci-kit-ai.yml" "$INITDIR/.github/workflows/ci-kit.yml"
