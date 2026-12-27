@@ -2,6 +2,39 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R41 development checks
+
+**Keep Prove advisory.** One Linux arm64 build (`a1dbf2d`) ran on previously studied projects in disposable offline VMs. The [final check](#final-check) is pending. The runs measure replay on known cases. No new model requests were made. [Linux CI](https://github.com/liorheber/ci-kit/actions/runs/52130392797) also verified isolated comparison and replay on synthetic commits in Python, JavaScript, TypeScript and Go.
+
+| Real fixes | Default | With archived proposals | Default calls | Combined calls |
+| --- | ---: | ---: | ---: | ---: |
+| Python | 4/6 | 6/6 | 278 | 302 |
+| JavaScript | 3/5 | 5/5 | 419 | 456 |
+| Go | 3/3 | 3/3 | 575 | 595 |
+| Total | 10/14 | 14/14 | 1,272 | 1,353 |
+
+Each hit required an independent assertion and a fresh pinned replay. Default inputs exposed three additional bugs since R31–35. Go now generates inputs from regular expressions and token boundaries. JavaScript combines option values with mixed tokens, line endings and decimal boundaries. The assisted run reused the same 92 suggestions. Prove compared 86. Six raised on the base. These results cannot establish fresh input selection quality or detection on real TypeScript or Java fixes.
+
+### How often the check finished
+
+| Setup | Unchanged | Partial | Inconclusive | Excluded | Targets exercised | Calls compared |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| R31–35 | 47 | 14 | 33 | 6 | 352/486 | 14,666 |
+| R41 | 54 | 13 | 27 | 6 | 377/486 | 15,295 |
+| R41 with additional dependencies | 60 | 17 | 17 | 6 | 407/496 | 15,907 |
+
+No reports on the 77 controls that reached comparison with staged dependencies. Counting partial, inconclusive and excluded cases leaves **40 unresolved against a limit of five**. Only 60 controls finished unchanged. The two setup rows describe the same 100 controls.
+
+- The ordinary run kept reviewed project import settings. The staged run replaced 14 results with runs using separately pinned dependencies. Ten additional projects reached comparison. Six finished unchanged. Some projects specified ranges, so their original environments may have differed. See [offline staging](../scripts/prove-runtime/README.md#projects-without-a-complete-lock).
+- The 17 inconclusive results included five missing dependencies, four cases with no accepted base input, two syntax failures, two discovery misses, two execution failures, one timeout and one unsupported case. Unsupported calls or results were the main blocker in nine partial runs.
+- Across all 100 controls the upper median wall time was 8.899 seconds ordinary and 3.494 seconds staged. Each unresolved case was charged 120 seconds. Observed p95 across the 94 attempts was 17.362 and 25.800 seconds respectively. Wall time includes waiting for a shared guest. This sample cannot establish latency on typical PRs.
+
+The wider sample includes the 20 paired controls. All finished unchanged both with and without prior suggestions. Both runs exercised all 142 targets. Prove compared 106 of 128 suggestions across 19 supplied archives. One control had no suggestions. Total comparisons rose from 5,917 to 6,020 after deduplication. Including historical selection time, the assisted median was 7.409 seconds and p95 was 10.133 seconds.
+
+The [Testora results](#testora-with-configured-objects) below are from earlier builds. The original driver and archived inputs were unavailable for an R41 rerun.
+
+The [pilot runner](../scripts/prove-shadow/README.md#repeat-with-archived-proposals) accepts selection time for each PR, including abstentions. Use a separately labeled cohort before enabling a merge gate.
+
 ## R31–35 development checks
 
 **The production targets remain unverified.** Evaluators reused 14 known fixes and 100 development controls. These projects informed implementation. There were no fresh provider calls or real TypeScript or Java fixes. Each hit required a pinned replay and an independent assertion.
@@ -322,7 +355,7 @@ The target and call counts and timings cover all ten PRs. Chosen inputs can add 
 
 ## Synthetic checks
 
-The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
+The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30 and R41. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
 
 ## Verification references
 
@@ -330,6 +363,18 @@ R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d0
 
 | Record | SHA-256 |
 | --- | --- |
+| Linux arm64 R41 | `78508dfb6b4d1ddb78b3e0fdc7d4775889a7dc46303519643b340ede8c73cbba` |
+| JavaScript fixes R41 | `a1fc524731f18f5ec4575ad6055ff303532443db5d80d388ddb199d797fc77f5` |
+| Wider controls R41 | `69dd995f202301a047fe81bdd334142366570b5b067eb6d1e6e2b49982afa4e7` |
+| Ordinary R41 | `f6590f85496062f6cd0b8eb889ff2aeab3f18851cb08da51cd10cb285d88ec14` |
+| Staged R41 | `26b80074950fa89338c61392cb669570ebfeb1b9050f605b8b123864bf78949b` |
+| Additional runtime checks R41 | `6d5b00142a6ff2bc306ec1ef35e6e6e75154545de1a9e1987c45b713e4335305` |
+| Paired default R41 | `bfa32d3ebde9390c6ea7f46dbf740a36a478cf9382a5d63b0b683cb0722c36c7` |
+| Paired proposals R41 | `c932280fd01abe6a650c3f546dac301ff42b066f1a84e1259e694cad481b3934` |
+| Wider controls R37–38 | `e8f5d73c34ed2756db5c8a3a4c79268e98914e34050a22ebb4d87c972007e600` |
+| Wider controls R39–40 | `f6503ddc65ef82d6072fb58878aea472b5d35023c18d17d0a4e2e63fc9a3ca3b` |
+| Python fixes R41 | `c03fcd4f875dbc83ea488ad2816d92f523cf07f8b140e713e2ed42ae1c4d7394` |
+| Go fixes R41 | `8eb11b8e8f6a5698d67360aa0dd393d0135b5a10e36dbca6a05455a1c20dc41e` |
 | Wider controls R31, R32, R35 | `94e0e727624351ba28a38550a15cb7f6209a2997f706b50aca4388eeaacbabcd` |
 | Paired default R31, R32, R35 | `9cb8ce3b148e47de77d06eba0a7a3563348012038e2ef35d287d704ab2587668` |
 | Paired proposals R34–35 | `f35fa966ef3bb1854e674d5764d393076f75848d1aa6687cf1e5621ce214c122` |
