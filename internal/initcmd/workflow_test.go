@@ -91,33 +91,47 @@ func TestRefuseLinkedOutputBeforeWriting(t *testing.T) {
 }
 
 func TestStandalonePRWorkflows(t *testing.T) {
+	type step struct {
+		Uses, Run, If string
+		With          map[string]string
+	}
+	type jobSpec struct {
+		Permissions, Env map[string]string
+		Needs            any
+		Steps            []step
+	}
 	for _, ai := range []bool{false, true} {
 		var workflow struct {
 			On          string
 			Permissions map[string]string
-			Jobs        struct {
-				Review struct {
-					Env   map[string]string
-					Steps []struct {
-						Uses, Run string
-						With      map[string]string
-					}
-				}
-			}
+			Jobs        map[string]jobSpec
 		}
 		body := prWorkflow(ai)
 		if err := yaml.Unmarshal([]byte(body), &workflow); err != nil {
 			t.Fatal(err)
 		}
-		job := workflow.Jobs.Review
-		if workflow.On != "pull_request" || workflow.Permissions["contents"] != "read" || len(workflow.Permissions) != 2 || len(job.Steps) != 4 || !strings.Contains(job.Env["TRUSTED"], "head.repo.full_name == github.repository") || !strings.Contains(job.Env["TRUSTED"], "dependabot[bot]") {
+		job, release := workflow.Jobs["review"], workflow.Jobs["release"]
+		if workflow.On != "pull_request" || workflow.Permissions["contents"] != "read" || workflow.Permissions["actions"] != "read" || workflow.Permissions["pull-requests"] != "write" || len(workflow.Permissions) != 3 || len(job.Steps) != 5 || !strings.Contains(job.Env["TRUSTED"], "head.repo.full_name == github.repository") || !strings.Contains(job.Env["TRUSTED"], "dependabot[bot]") {
 			t.Fatal(body)
 		}
 		checkout, brief, fallback, lint := job.Steps[0], job.Steps[1], job.Steps[2], job.Steps[3]
 		if checkout.With["fetch-depth"] != "0" || checkout.With["persist-credentials"] != "false" || !strings.Contains(brief.With["github-token"], "env.TRUSTED") || !strings.Contains(lint.With["comment"], "env.TRUSTED") {
 			t.Fatal(body)
 		}
-		for _, s := range job.Steps {
+		if len(workflow.Jobs) != 2 || len(release.Steps) != 3 || release.Needs != nil || len(release.Permissions) != 3 || release.Permissions["actions"] != "read" || release.Permissions["contents"] != "read" || release.Permissions["pull-requests"] != "read" {
+			t.Fatal("release must run independently with read-only permissions", release)
+		}
+		preview := release.Steps[1]
+		if release.Steps[0].Uses != checkout.Uses || release.Steps[0].With["fetch-depth"] != "0" || release.Steps[0].With["persist-credentials"] != "false" || !strings.Contains(preview.Uses, "/release@") || preview.With["audience"] != "developers" || preview.With["version"] != "v0.4.0" || len(preview.With) != 2 {
+			t.Fatal(release.Steps)
+		}
+		for _, j := range workflow.Jobs {
+			last := j.Steps[len(j.Steps)-1]
+			if last.If != "failure()" || !strings.Contains(last.Uses, "/ci-doctor@") || last.With["version"] != "v0.4.0" || len(last.With) != 1 {
+				t.Fatal("expected read-only diagnosis on failure", last)
+			}
+		}
+		for _, s := range slices.Concat(job.Steps, release.Steps) {
 			if s.Uses == "" {
 				continue
 			}
@@ -192,5 +206,20 @@ func TestExplicitOfflineAndCollision(t *testing.T) {
 	}
 	if _, err := Run(Options{Cwd: dir, Offline: true, AI: true}); err == nil {
 		t.Fatal("accepted conflicting modes")
+	}
+}
+
+func TestTwoCheckWorkflowUpgrade(t *testing.T) {
+	for _, ai := range []bool{true, false} {
+		previous, _, _ := strings.Cut(prWorkflow(ai), "      - if: failure()")
+		previous = strings.Replace(previous, "  actions: read\n", "", 1)
+		var result Result
+		if result.planPRUpdate(Options{}, previous, prFile) != "keep" {
+			t.Fatal("plain init upgraded existing workflow")
+		}
+		opt := Options{Offline: ai, AI: !ai}
+		if result.planPRUpdate(opt, previous, prFile) != "replace" || result.planPRUpdate(opt, previous+"# customized", prFile) != "keep" {
+			t.Fatal("mode change must recognize only exact prior templates")
+		}
 	}
 }

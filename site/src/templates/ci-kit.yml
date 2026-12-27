@@ -2,6 +2,7 @@ name: ci-kit
 on: pull_request
 
 permissions:
+  actions: read
   contents: read
   pull-requests: write
 
@@ -36,3 +37,27 @@ jobs:
           explain: 'true'
           comment: ${{ env.TRUSTED == 'true' }}
           offline: 'true'
+      - if: failure()
+        uses: liorheber/ci-kit/actions/ci-doctor@2514fda884c8ba940e5084a28fa79e01c69fedd2
+        with:
+          version: v0.4.0
+
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: liorheber/ci-kit/actions/release@2514fda884c8ba940e5084a28fa79e01c69fedd2
+        with:
+          version: v0.4.0
+          audience: developers
+      - if: failure()
+        uses: liorheber/ci-kit/actions/ci-doctor@2514fda884c8ba940e5084a28fa79e01c69fedd2
+        with:
+          version: v0.4.0

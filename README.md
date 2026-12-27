@@ -6,11 +6,11 @@ Review a pull request, check repository rules, compare screenshots, prepare rele
 
 ## Add PR checks in one paste
 
-Copy [**ci-kit.yml**](internal/initcmd/templates/ci-kit.yml) into `.github/workflows/ci-kit.yml` and open a pull request. That's the entire setup. You get a review plan, changed-line annotations and policy checks. The workflow uses a temporary policy until you add your own. No local installation, build command or API key is required.
+Copy [**ci-kit.yml**](internal/initcmd/templates/ci-kit.yml) into `.github/workflows/ci-kit.yml` and open a pull request. That's the entire setup. PR Brief prioritizes the review, Lint checks changed lines and Release previews notes without publishing. If a job fails, CI Doctor adds a diagnosis to its summary. The workflow uses a temporary policy until you add your own. No local installation, build command or API key is required.
 
-**Want model review?** Paste [**ci-kit-ai.yml**](internal/initcmd/templates/ci-kit-ai.yml) at the **same path** instead. Use this version only if trusted same-repository PRs may share changed lines, questions and review metadata with the [providers below](#optional-model-providers). It uses any matching Actions secrets already available to the job. Adding a key later needs no workflow edit. Fork and Dependabot PRs get local checks without model keys or comments.
+**Want model review?** Paste [**ci-kit-ai.yml**](internal/initcmd/templates/ci-kit-ai.yml) at the **same path** instead. Use this version only if trusted same-repository PRs may share changed lines, questions and review metadata with the [providers below](#optional-model-providers). PR Brief and Lint use matching Actions secrets. Release and CI Doctor stay local. Adding a key later needs no workflow edit. Fork and Dependabot PRs get local checks without model keys or comments.
 
-**Prefer a policy tailored to your repo?** Use a [source build](#install) for setup preview and AI selection. In the target repository, run
+**Prefer a policy tailored to your repo?** Use a [source build](#install) to generate this workflow, preview setup and select AI. In the target repository, run
 
 ```sh
 ci-kit init
@@ -95,7 +95,7 @@ Use [local checks and decision rules](docs/lint.md#write-a-policy) for team conv
 
 A full release tag such as `@v0.4.0` selects the matching executable. The action verifies its checksum and stops on missing or invalid assets. The job needs Bash (Git Bash on Windows) and no Go setup. Branches, local actions and commit SHAs build the action checkout with Go 1.22.2 or later. To pin a reviewed action SHA and still download a binary, set `with.version` to the release tag. `version: source` forces a build. `version: latest` follows the latest release.
 
-The [offline workflow](internal/initcmd/templates/ci-kit.yml) and [AI workflow](internal/initcmd/templates/ci-kit-ai.yml) pin action commits and the binary version. Both run one checkout with full history. Same-repository reviews use `pull-requests: write` for sticky comments. For a read-only job, remove that permission, set PR brief’s `github-token: ""` and lint’s `comment: "false"`.
+The [offline workflow](internal/initcmd/templates/ci-kit.yml) and [AI workflow](internal/initcmd/templates/ci-kit-ai.yml) pin action commits and the binary version. Each workflow runs two jobs with full history. The independent release preview uses `contents: read` and `pull-requests: read` so a lint failure cannot skip it. Both jobs use `actions: read` for the final CI Doctor step on failure. Same-repository reviews use `pull-requests: write` for sticky comments. For a read-only job, remove that permission, set PR brief’s `github-token: ""` and lint’s `comment: "false"`.
 
 ## Optional model providers
 

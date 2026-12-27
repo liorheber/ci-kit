@@ -1,6 +1,7 @@
 package initcmd
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -170,6 +171,14 @@ func localProviders(doctor bool) map[string]string {
 
 // A mode switch can replace a stock template, never a customized workflow.
 func (r *Result) planPRUpdate(opt Options, current, existing string) string {
+	// Recognize only byte-identical two-check templates from #42. An explicit
+	// mode change can upgrade those files, but plain init still leaves them alone.
+	switch fmt.Sprintf("%x", sha256.Sum256([]byte(current))) {
+	case "a1c0e6d6934f3984437c4fab67aa79fcb471ac20ec675c87742ae195790c218f":
+		current = offlineWorkflow
+	case "447c46344f7ee9b4c87c35272087e394b0ea456ebb62a33db1e63c978424959e":
+		current = aiWorkflow
+	}
 	switch current {
 	case offlineWorkflow:
 		if opt.AI {
