@@ -180,6 +180,10 @@ func ciKitPlain(x interface{}) interface{} {
 	if r, ok := x.(ciReflect.Value); ok {
 		return ciKitReflected{r}
 	}
+	switch x.(type) {
+	case []ciReflect.Value, []ciReflect.Type, map[string]ciReflect.Value, map[string]ciReflect.Type:
+		return ciKitReflectCollection{ciReflect.ValueOf(x)}
+	}
 	v := ciReflect.ValueOf(x)
 	if !v.IsValid() {
 		return nil
@@ -559,31 +563,14 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 		isType := typ == ciReflect.TypeOf((*ciReflect.Type)(nil)).Elem()
 		if typ == ciReflect.TypeOf(ciReflect.Value{}) || (isType && !ciBytes.Equal(data, []byte("null"))) {
-			var x interface{}
-			dec := ciJSON.NewDecoder(ciBytes.NewReader(data))
-			dec.UseNumber()
-			if dec.Decode(&x) != nil {
+			value, ok := ciKitReflectArgument(data, typed, isType)
+			if !ok {
 				return nil
-			}
-			x, err := ciKitReflectInput(x)
-			if err != nil {
-				return nil
-			}
-			if obj, ok := x.(map[string]interface{}); typed && ok {
-				if fields, present := obj["$struct"]; present {
-					if len(obj) != 1 {
-						return nil
-					}
-					x, ok = ciKitReflectStruct(fields)
-					if !ok {
-						return nil
-					}
-				}
 			}
 			if isType {
-				values[i] = ciReflect.TypeOf(x)
+				values[i] = value.Type()
 			} else {
-				values[i] = ciReflect.ValueOf(x)
+				values[i] = value
 			}
 			args[i] = ciReflect.ValueOf(values[i])
 			continue

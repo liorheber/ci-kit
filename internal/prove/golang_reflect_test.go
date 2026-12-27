@@ -123,3 +123,111 @@ func Result(which string) interface{} {
 		t.Errorf("nested integer mutation: %s", encode(got))
 	}
 }
+
+func TestGoWritableReflectReplay(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go unavailable")
+	}
+	const src = `package fixture
+import r "reflect"
+func Update(v r.Value) []r.Value {
+ if v.Kind()==r.Ptr {v=v.Elem()}
+ if v.CanSet() && v.Kind()==r.Int { v.SetInt(9) }
+ return []r.Value{v}
+}
+func Fields(v r.Value) map[string]r.Value {
+ if v.Kind()!=r.Struct || v.NumField()==0 {return nil}
+ f:=v.Field(0)
+ if f.CanSet() && f.Kind()==r.Int {f.SetInt(9)}
+ return map[string]r.Value{"first": f}
+}
+func Types(t r.Type) []r.Type {return []r.Type{t,t.Elem(),nil}}
+func Results(which string) interface{} {
+ switch which{
+ case "nil":return []r.Value(nil)
+ case "empty":return []r.Value{}
+ case "types":return map[string]r.Type{"key":r.TypeOf(1)}
+ case "bad":return []r.Value{r.ValueOf(1),r.ValueOf(struct{hidden string}{"private"}).Field(0)}
+ case "huge":return make([]r.Value,4097)
+ case "fun":return map[string]r.Value{"x":r.ValueOf(func(){})}
+ }
+ return nil
+}
+`
+	roots := [2]string{t.TempDir(), t.TempDir()}
+	for i, source := range []string{src, strings.ReplaceAll(src, "SetInt(9)", "SetInt(4)")} {
+		if err := os.WriteFile(filepath.Join(roots[i], "demo.go"), []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cleanup := withGoCache(context.Background())
+	defer cleanup()
+	targets, err := goTargets(ctx, roots[0], "demo.go", []int{5, 11, 14})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]Target{}
+	for _, tt := range targets {
+		byName[tt.Name] = tt
+	}
+	for _, tc := range []struct{ name, fixture string }{
+		{"Update", `[{"$pointer":1}]`},
+		{"Update", `[{"$settable":1}]`},
+		{"Fields", `[{"$settable":{"$struct":{"Count":2,"Name":"abc"}}}]`},
+		{"Types", `[{"$pointer":1}]`},
+	} {
+		tt := byName[tc.name]
+		var found Input
+		for _, in := range tt.Inputs {
+			if in.Typed && encode(in.Args) == tc.fixture {
+				found = in
+				break
+			}
+		}
+		if !found.Typed {
+			t.Fatalf("%s: no %s in %s", tc.name, tc.fixture, encode(tt.Inputs))
+		}
+		_, token, _ := strings.Cut(replay("base", "head", tt, found), "--replay ")
+		cases, err := loadCases(Options{Replay: token})
+		if err != nil || len(cases) != 1 {
+			t.Fatal(err)
+		}
+		for i, root := range roots {
+			out, err := goRun(ctx, root, tt, []Input{found, cases[0].Input})
+			if err != nil || len(out) != 2 || out[0].Kind != "return" || encode(out[0]) != encode(out[1]) {
+				t.Fatal(err, encode(out))
+			}
+			if tc.name == "Types" {
+				if encode(out[0].Value) != `[{"$type":"*int"},{"$type":"int"},null]` {
+					t.Fatal(encode(out[0]))
+				}
+				continue
+			}
+			want := []string{`"value":9`, `"value":4`}[i]
+			if !strings.Contains(encode(out[0].Value), want) || !strings.Contains(encode(out[0].After), want) {
+				t.Fatal(tc.name, encode(out[0]))
+			}
+		}
+	}
+	var inputs []Input
+	for _, name := range []string{"nil", "empty", "types", "bad", "huge", "fun"} {
+		inputs = append(inputs, Input{Step: "Results", Args: []any{name}})
+	}
+	for _, arg := range []any{map[string]any{"$pointer": nil}, map[string]any{"$pointer": 1, "extra": 1}, map[string]any{"$settable": map[string]any{"$pointer": 1}}} {
+		inputs = append(inputs, Input{Typed: true, Args: []any{arg}})
+	}
+	out, err := goRun(ctx, roots[0], byName["Update"], inputs)
+	if err != nil || len(out) != len(inputs) {
+		t.Fatal(err, encode(out))
+	}
+	for i, want := range []string{"null", "[]", `{"key":{"$type":"int"}}`} {
+		if out[i].Kind != "return" || encode(out[i].Value) != want {
+			t.Fatal(i, encode(out[i]))
+		}
+	}
+	for _, v := range out[3:] {
+		if v.Kind != "unsupported" {
+			t.Fatal(encode(v))
+		}
+	}
+}

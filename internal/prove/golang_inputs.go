@@ -158,6 +158,8 @@ type goSeeds struct {
 	http          bool
 	httpNames     map[string]bool
 	structFields  bool
+	settable      bool
+	indirect      bool
 	editedStrings []string
 	types         map[string]ast.Expr
 	formats       map[ast.Expr]string
@@ -196,6 +198,10 @@ func (s *goSeeds) collect(node ast.Node) bool {
 		switch sel.Sel.Name {
 		case "IsDigit", "IsLetter", "IsNumber", "IsSpace", "IsUpper", "IsLower", "IsPunct", "Split", "SplitN", "FieldsFunc", "IndexFunc", "DecodeRuneInString":
 			s.lexical = true
+		case "Addr", "CanAddr", "CanSet", "Set", "SetBool", "SetBytes", "SetFloat", "SetInt", "SetLen", "SetString", "SetUint", "SetZero":
+			s.settable = true
+		case "Elem", "Indirect":
+			s.indirect = true
 		case "NumField", "Field", "FieldByName", "FieldByIndex", "FieldByIndexErr", "FieldByNameFunc", "VisibleFields", "Fields":
 			s.structFields = true
 		}
@@ -301,6 +307,24 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 					goFixtureArg{"$struct": map[string]any{"Name": "abc"}},
 					goFixtureArg{"$struct": map[string]any{"Name": ""}},
 				}, values...)
+			}
+			// JSON alone cannot create addressable storage. Keep the original
+			// choices, including invalid values, ahead of writable variants.
+			if depth == 0 && (s.formats[t] == "reflect.Value" || s.formats[t] == "reflect.Type") {
+				for _, mode := range []string{"$settable", "$pointer"} {
+					if mode == "$settable" && (!s.settable || s.formats[t] != "reflect.Value") || mode == "$pointer" && !s.indirect {
+						continue
+					}
+					for _, v := range values[:min(len(values), 10)] {
+						if v == nil {
+							continue
+						}
+						if fixture, ok := v.(goFixtureArg); ok && fixture["$struct"] == nil {
+							continue
+						}
+						values = append(values, goFixtureArg{mode: v})
+					}
+				}
 			}
 			for _, v := range s.editedStrings {
 				values = append(values, v)

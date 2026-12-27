@@ -122,7 +122,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 			if path == "regexp" {
 				p.usesRegexp = true
 			}
-			if path != "io" && path != "strings" && path != "bytes" && path != "net/http" && path != "time" && path != "net" {
+			if path != "io" && path != "strings" && path != "bytes" && path != "net/http" && path != "time" && path != "net" && path != "reflect" {
 				continue
 			}
 			key := strings.TrimPrefix(path, "net/")
@@ -272,11 +272,11 @@ func (p *goPackage) indexUses(d *goDecl, imports map[string]string) {
 			if id, ok := x.X.(*ast.Ident); ok {
 				if id.Obj != nil {
 					add("." + x.Sel.Name)
-				} else if path := imports[id.Name]; path == "net" || path == "time" {
+				} else if path := imports[id.Name]; path == "net" || path == "time" || path == "reflect" {
 					// Imported aliases are file-local. A shadowed variable or
 					// a look-alike selector cannot authorize a fixture.
 					switch key := path + "." + x.Sel.Name; key {
-					case "net.IP", "net.ParseIP", "time.Duration", "time.ParseDuration":
+					case "net.IP", "net.ParseIP", "time.Duration", "time.ParseDuration", "reflect.Value", "reflect.Type":
 						p.formats[x] = key
 					}
 				}

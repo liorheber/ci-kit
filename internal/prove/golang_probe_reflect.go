@@ -36,6 +36,103 @@ func ciKitReflectInput(x interface{}) (interface{}, error) {
 	return x, nil
 }
 
+// A reflect.Value argument must remain bound to the same storage while
+// the target runs, so the after-snapshot sees mutations through Set and Elem.
+func ciKitReflectArgument(data []byte, typed, isType bool) (ciReflect.Value, bool) {
+	var x interface{}
+	dec := ciJSON.NewDecoder(ciBytes.NewReader(data))
+	dec.UseNumber()
+	if dec.Decode(&x) != nil {
+		return ciReflect.Value{}, false
+	}
+	x, err := ciKitReflectInput(x)
+	if err != nil {
+		return ciReflect.Value{}, false
+	}
+	mode := ""
+	if obj, ok := x.(map[string]interface{}); typed && ok {
+		for _, k := range []string{"$settable", "$pointer"} {
+			if inner, present := obj[k]; present {
+				if len(obj) != 1 || inner == nil || (k == "$settable" && isType) {
+					return ciReflect.Value{}, false
+				}
+				mode, x = k, inner
+				break
+			}
+		}
+		if inner, ok := x.(map[string]interface{}); ok {
+			if _, nested := inner["$pointer"]; nested {
+				return ciReflect.Value{}, false
+			}
+			if _, nested := inner["$settable"]; nested {
+				return ciReflect.Value{}, false
+			}
+			if fields, present := inner["$struct"]; present {
+				if len(inner) != 1 {
+					return ciReflect.Value{}, false
+				}
+				x, ok = ciKitReflectStruct(fields)
+				if !ok {
+					return ciReflect.Value{}, false
+				}
+			}
+		}
+	}
+	v := ciReflect.ValueOf(x)
+	if mode == "" {
+		return v, true
+	}
+	ptr := ciReflect.New(v.Type())
+	ptr.Elem().Set(v)
+	if mode == "$pointer" {
+		return ptr, true
+	}
+	return ptr.Elem(), true
+}
+
+// encoding/json collapses collections of reflect.Value to empty objects.
+// Preserve concrete type, contents and nilness under one collection budget.
+type ciKitReflectCollection struct{ v ciReflect.Value }
+
+func (r ciKitReflectCollection) MarshalJSON() ([]byte, error) {
+	v := r.v
+	if v.IsNil() {
+		return []byte("null"), nil
+	}
+	budget := 4096
+	if v.Len() > budget {
+		return nil, ciKitOpaque
+	}
+	item := func(val ciReflect.Value) (interface{}, error) {
+		if x, ok := val.Interface().(ciReflect.Value); ok {
+			return ciKitReflectData(x, 0, &budget)
+		}
+		return ciKitPlain(val.Interface()), nil
+	}
+	if v.Kind() == ciReflect.Map {
+		res := map[string]interface{}{}
+		it := v.MapRange()
+		for it.Next() {
+			key := it.Key().String()
+			data, err := item(it.Value())
+			if err != nil || !ciUTF8.ValidString(key) {
+				return nil, ciKitOpaque
+			}
+			res[key] = data
+		}
+		return ciJSON.Marshal(res)
+	}
+	res := make([]interface{}, v.Len())
+	for i := range res {
+		data, err := item(v.Index(i))
+		if err != nil {
+			return nil, err
+		}
+		res[i] = data
+	}
+	return ciJSON.Marshal(res)
+}
+
 // StructOf caches its types. Limit descriptors to small, flat structs and
 // give fields a stable order for Field(i) and type-sensitive snapshots.
 func ciKitReflectStruct(raw interface{}) (interface{}, bool) {
