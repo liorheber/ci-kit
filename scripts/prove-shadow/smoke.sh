@@ -44,7 +44,20 @@ cat "$work/result"
 jq -e '.prs == 2 and .changed == 1 and .unchanged == 1 and .changes > 0
     and .verified_replays == .changes and .controls == 1
     and .noisy_controls == 0 and .unresolved_controls == 0
+    and .prs_with_proposals == 0 and .proposed_compared == 0
     and .control_noise_or_unresolved == 0 and .charged_p50_ms == .p50_ms' "$work/result"
+
+# Repeat the exact cohort with one proposed call and one explicit abstention.
+archive="$work/proposals"
+mkdir "$archive"
+printf '%s\n' '{"path":"delivery.py","function":"fee","args":[50]}' >"$archive/$base-$head.jsonl"
+: >"$archive/$head-$control.jsonl"
+python3 -I "$(dirname "$0")/shadow.py" "$work/index" --repo "$repo" \
+    --ci-kit "$binary" --sandbox "$image" --proposals-dir "$archive" --resolve-js >"$work/result"
+jq -e '.prs == 2 and .changed == 1 and .unchanged == 1 and .controls == 1
+    and .prs_with_proposals == 1 and .proposed_compared == 1
+    and .verified_proposed_replays == 1 and .verified_replays == .changes
+    and .noisy_controls == 0 and .unresolved_controls == 0' "$work/result"
 
 # Two locally pinned images simulate a dependency returning a different
 # version. No build context, installer or fetch is involved.

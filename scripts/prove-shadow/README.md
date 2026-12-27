@@ -40,6 +40,11 @@ For cohorts sharing a dependency upgrade, add `--head-sandbox "$head_image_id"`.
 Both IDs must match the corresponding replay command. Group PRs by
 runtime pair and attribute changes to the combination of code and dependencies.
 
+Use `--go-import example.org/team/project` for a reviewed legacy GOPATH
+layout or `--resolve-js` for extensionless local JavaScript imports.
+These settings apply to the whole cohort. Each replay must specify the
+same layout. Keep the flags fixed when comparing two runs.
+
 The runner constructs its own offline arguments, clears inherited credentials
 from the child environment and always requests Docker isolation. It never
 evaluates a report command. For each change it checks the replay token
@@ -49,6 +54,30 @@ commits and images, report both requested image IDs, compare one call, and repro
 outcomes. Reports and inputs remain in memory in the runner. It suppresses
 child diagnostics and prints one aggregate. Protect the host, memory,
 temporary checkout files and Docker daemon as sensitive.
+
+## Repeat with archived proposals
+
+Keep the same index, binary, commits and runtime IDs. The runner checks
+that the checkout root is clean before and after each pilot. Store the
+archive in a trusted, private directory outside the checkout. Use its
+absolute canonical path. Create a regular `<base>-<head>.jsonl` file for
+**every** ordered pair, including controls. Use a zero-byte file for no
+suggestions. Missing files, links and files over 8 MiB are rejected.
+Each line is a plain call accepted by `prove --proposals`, for example
+`{"path":"delivery.py","function":"fee","args":[50]}`.
+
+```sh
+python3 -I shadow.py "$index" --repo "$absolute_checkout" \
+  --ci-kit "$absolute_binary" --sandbox "$image_id" --proposals-dir "$archive"
+```
+
+Nonempty files go to the initial comparison via `--proposals /dev/stdin`.
+Replays still receive only the verified case. `prs_with_proposals` counts
+nonempty files, `proposed_compared` sums `sources.proposed`, and
+`verified_proposed_replays` counts verified changes attributed to proposals
+in the initial report. Timings exclude selecting and archiving proposals.
+These counts cannot establish incremental bugs. An automatically generated
+call can overlap a proposal, and a reproducible difference can be intentional.
 
 ## Interpret the counts
 
@@ -87,4 +116,5 @@ synthetic comparison. To repeat it with a local image on a disposable
 Linux VM, run `bash scripts/prove-shadow/smoke.sh "$binary" "$image"`
 from a trusted ci-kit build. Use an absolute binary path and a local
 image ID. The test checks the guest UID, read-only snapshot, loopback-only
-network, a changed fee, its replay and an equivalent edit. A second run verifies a difference caused by a separate local head image.
+network, a changed fee, its replay and an equivalent edit. It repeats that
+cohort with proposals and separately checks a different local head image.

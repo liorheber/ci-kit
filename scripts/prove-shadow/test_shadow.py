@@ -1,6 +1,7 @@
 """Invented reports only. Never run Docker, ci-kit or an enrolled project."""
 import base64
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -26,6 +27,107 @@ def report(argv, data=None, timeout=120):
 
 
 class TestShadow(unittest.TestCase):
+    def test_proposals_only_on_initial_comparison(self):
+        secret = b'{"path":"demo.py","function":"fee","args":["private"]}\n'
+        control = dict(ROW, base=ROW["head"], head="d" * 40)
+        seen = []
+
+        def execute(argv, data=None, timeout=120, *, proposals=None):
+            seen.append((data, proposals))
+            code, result = report(argv, data)
+            if proposals:
+                result["sources"] = shadow.decode('{"proposed":1}')
+                result["changes"][0]["input"]["source"] = "proposed"
+            return code, result
+
+        result = shadow.summarize([ROW, control], IMAGE, execute,
+                                  read_proposals=lambda r: secret if r == ROW else b"")
+        self.assertEqual([p for _, p in seen], [secret, None, None, None])
+        self.assertEqual([d is not None for d, _ in seen], [False, True, False, True])
+        self.assertEqual(result["prs_with_proposals"], 1)
+        self.assertEqual(result["proposed_compared"], 1)
+        self.assertEqual(result["verified_replays"], 2)
+        self.assertEqual(result["verified_proposed_replays"], 1)
+        self.assertNotIn("private", json.dumps(result))
+        with patch("shadow.subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, stdout=b'{"compared":1}')
+            shadow.runner("/trusted/ci-kit", "/repo", "/tmp")(["prove"], proposals=secret)
+            args, opts = run.call_args
+            self.assertEqual(args[0][-2:], ["--proposals", "/dev/stdin"])
+            self.assertNotIn("--recorded-only", args[0])
+            self.assertNotIn("private", str(args))
+            self.assertEqual(opts["input"], secret)
+
+    def test_only_verified_proposals_count(self):
+        def execute(argv, data=None, timeout=120, *, proposals=None):
+            code, result = report(argv, data)
+            if proposals:
+                result["sources"] = {"proposed": count}
+                result["changes"][0]["input"]["source"] = "proposed"
+            else:
+                result["changes"][0]["after"]["value"] = 42
+            return code, result
+
+        count = 1
+        result = shadow.summarize([ROW], IMAGE, execute, read_proposals=lambda _: b"private")
+        self.assertEqual(result["failed_replays"], 1)
+        self.assertEqual(result["verified_proposed_replays"], 0)
+        for count in (True, "1", -1, 0, 2):
+            result = shadow.summarize([ROW], IMAGE, execute, read_proposals=lambda _: b"private")
+            self.assertEqual(result["failure"], 1)
+            self.assertEqual(result["proposed_compared"], 0)
+
+    def test_archive_requires_regular_private_files_for_every_pair(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            repo, archive = root / "repo", root / "archive"
+            repo.mkdir()
+            archive.mkdir()
+            path = archive / (ROW["base"] + "-" + ROW["head"] + ".jsonl")
+            path.write_bytes(b"")
+            with shadow.archive(archive, repo, [ROW]) as read:
+                self.assertEqual(read(ROW), b"")
+            with self.assertRaises(FileNotFoundError), shadow.archive(
+                    archive, repo, [ROW, dict(ROW, head="d" * 40)]):
+                self.fail("missing pair must abort preflight")
+            alias = root / "alias"
+            alias.symlink_to(archive)
+            for bad in (alias, repo, Path("relative")):
+                with self.assertRaises(ValueError), shadow.archive(bad, repo, [ROW]):
+                    self.fail("unsafe directory")
+            with path.open("wb") as stream:
+                stream.truncate((8 << 20) + 1)
+            with self.assertRaises(ValueError), shadow.archive(archive, repo, [ROW]):
+                self.fail("oversized file")
+            target = root / "private"
+            target.write_bytes(b"private")
+            path.unlink()
+            for create in (lambda: path.symlink_to(target), lambda: os.link(target, path),
+                           lambda: os.mkfifo(path)):
+                create()
+                with self.assertRaises(ValueError), shadow.archive(archive, repo, [ROW]):
+                    self.fail("unsafe proposal file")
+                path.unlink()
+            path.write_bytes(b"example")
+            with shadow.archive(archive, repo, [ROW]) as read:
+                self.assertEqual(read(ROW), b"example")
+                path.unlink()
+                path.symlink_to(target)
+                with self.assertRaises(OSError):
+                    read(ROW)
+
+    def test_dirty_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp).resolve() / "repo"
+            subprocess.run(["git", "init", "-q", str(repo)], env=shadow.child_env(temp), check=True)
+            shadow.clean_checkout(repo, temp)
+            (repo / "private").write_bytes(b"example")
+            with self.assertRaises(ValueError):
+                shadow.clean_checkout(repo, temp)
+            subprocess.run(["git", "add", "private"], cwd=repo, env=shadow.child_env(temp), check=True)
+            with self.assertRaises(ValueError):
+                shadow.clean_checkout(repo, temp)
+
     def test_replay_private(self):
         result = shadow.summarize([ROW], IMAGE, report)
         self.assertEqual(result["verified_replays"], 1)
@@ -67,6 +169,31 @@ class TestShadow(unittest.TestCase):
         self.assertNotEqual(shadow.evidence(change["before"]), shadow.evidence(change["after"]))
         for value in ('"0"', "false", "0.0", "1e-1000"):
             self.assertNotEqual(shadow.evidence(shadow.decode(value)), shadow.evidence(shadow.decode("0")))
+
+    def test_layout_is_pinned_on_initial_and_replay(self):
+        prefix = "example.org/team/project"
+        layout = ["--go-import", prefix, "--resolve-js"]
+
+        def check(argv, data=None, timeout=120):
+            self.assertEqual(argv[-3:], layout)
+            code, r = report(argv[:-3], data)
+            r["changes"][0]["replay"] += " " + " ".join(layout)
+            return code, r
+
+        def tamper(argv, data=None, timeout=120):
+            code, r = check(argv, data, timeout)
+            if data:
+                r["changes"][0]["replay"] = r["changes"][0]["replay"].removesuffix(" --resolve-js")
+            return code, r
+
+        for fn, verified in [(check, 1), (tamper, 0)]:
+            result = shadow.summarize([ROW], IMAGE, fn, go_import=prefix, resolve_js=True)
+            self.assertEqual(result["verified_replays"], verified)
+            self.assertEqual(result["failed_replays"], 1 - verified)
+            self.assertNotIn(prefix, json.dumps(result))
+        for invalid in ("--trust", "a/../b", "a -b", "/tmp", "x.", "x" * 241):
+            with self.assertRaises(ValueError):
+                shadow.summarize([ROW], IMAGE, report, go_import=invalid)
 
     def test_two_runtimes(self):
         other = "sha256:" + "d" * 64

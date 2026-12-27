@@ -2,10 +2,12 @@
 import argparse
 import base64
 from collections import Counter
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -51,13 +53,15 @@ def evidence(value):
     return type(value), value
 
 
-def checked_case(change, argv):
+def checked_case(change, argv, layout=()):
     # Validate the exact command shape, but never run report text. Preserve
     # property order in the replayed argument bytes, including nested objects.
     prefix = "ci-kit " + " ".join(argv) + " --replay "
     replay = change["replay"]
     require(replay.startswith(prefix))
-    token = replay[len(prefix):]
+    suffix = " " + " ".join(layout) if layout else ""
+    require(replay.endswith(suffix))
+    token = replay.removesuffix(suffix)[len(prefix):]
     require(re.fullmatch(r"[a-zA-Z0-9_-]{1,43691}", token))
     data = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
     require(base64.urlsafe_b64encode(data).rstrip(b"=") == token.encode())
@@ -72,17 +76,75 @@ def checked_case(change, argv):
     return data
 
 
+def child_env(home):
+    return {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": home,
+            "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1",
+            "GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def clean_checkout(repo, home):
+    def git(*args):
+        result = subprocess.run(["git", "--no-optional-locks", *args], cwd=repo,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, env=child_env(home), timeout=30)
+        require(result.returncode == 0)
+        return result.stdout
+
+    require(git("rev-parse", "--show-toplevel") == os.fsencode(repo) + b"\n")
+    require(not git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"))
+
+
+MAX_PROPOSALS = 8 << 20
+
+
+@contextmanager
+def archive(directory, repo, rows):
+    if directory is None:
+        yield None
+        return
+    # Require a canonical path so intermediate symlinks cannot redirect the archive.
+    require(directory.is_absolute() and directory.resolve(strict=True) == directory)
+    require(not directory.is_relative_to(repo))
+    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        def name(row):
+            return row["base"] + "-" + row["head"] + ".jsonl"
+
+        def check(info):
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= MAX_PROPOSALS)
+
+        # Check every pair before starting. Recheck the opened file and bound
+        # the read, keeping only one PR's calls in memory at a time.
+        for row in rows:
+            check(os.stat(name(row), dir_fd=fd, follow_symlinks=False))
+
+        def read(row):
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(name(row), flags, dir_fd=fd), "rb") as stream:
+                info = os.fstat(stream.fileno())
+                check(info)
+                data = stream.read(MAX_PROPOSALS + 1)
+                require(len(data) == info.st_size and (not data or data.strip()))
+                return data
+
+        yield read
+    finally:
+        os.close(fd)
+
+
 def runner(binary, repo, home):
-    def run(argv, data=None, timeout=120):
+    def run(argv, data=None, timeout=120, *, proposals=None):
         cmd = [binary, *argv, "--cwd", repo, "--timeout", "110s", "--json"]
-        if data is not None:
+        if proposals is not None:
+            require(data is None)
+            cmd.extend(["--proposals", "/dev/stdin"])
+            data = proposals
+        elif data is not None:
             # Replay one call without exposing reversible arguments in argv.
             cmd.extend(["--recorded-only", "--inputs", "/dev/stdin"])
         result = subprocess.run(cmd, cwd=home, input=data or b"", stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, timeout=timeout,
-                                env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": home,
-                                     "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1",
-                                     "GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1"})
+                                env=child_env(home))
         report = decode(result.stdout)
         compared = report["compared"]
         require(type(compared) is Number and compared.isdigit())
@@ -136,23 +198,44 @@ def skip_categories(report):
     return categories
 
 
-def summarize(rows, sandbox, run, head_sandbox=None):
+def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_import=None, resolve_js=False):
+    # Layout flags follow the token in a replay. Only accept values supplied
+    # by the operator and require both invocations to use the same settings.
+    layout = []
+    if go_import is not None:
+        require(len(go_import) <= 240 and all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", part)
+                and not part.endswith(".") for part in go_import.split("/")))
+        layout.extend(["--go-import", go_import])
+    if resolve_js:
+        layout.append("--resolve-js")
     require(head_sandbox is None or re.fullmatch("sha256:[0-9a-f]{64}", head_sandbox))
     require(re.fullmatch("sha256:[0-9a-f]{64}", sandbox))
     counts = Counter(dict.fromkeys(("changed", "unchanged", "partial", "inconclusive", "no_targets",
                                     "timeout", "failure", "changes", "verified_replays", "failed_replays",
-                                    "replay_timeouts", "controls", "noisy_controls", "unresolved_controls"), 0))
+                                    "replay_timeouts", "controls", "noisy_controls", "unresolved_controls",
+                                    "prs_with_proposals", "proposed_compared", "verified_proposed_replays"), 0))
     durations, charged = [], []
     skips = Counter()
     for row in rows:
         argv = ["prove", "--sandbox", sandbox, "--base", row["base"], "--head", row["head"]]
         if head_sandbox:
             argv.extend(["--head-sandbox", head_sandbox])
+        proposals = read_proposals(row) if read_proposals else None
+        if proposals:
+            counts["prs_with_proposals"] += 1
         started = time.monotonic()
         changes = []
         try:
-            report = validate(run(argv), row, sandbox, head_sandbox)
+            initial = run(argv + layout, proposals=proposals) if proposals else run(argv + layout)
+            report = validate(initial, row, sandbox, head_sandbox)
+            proposed = report.get("sources", {}).get("proposed", 0)
+            if type(proposed) is Number and proposed.isdigit():
+                proposed = int(proposed)
+            require(type(proposed) is int and 0 <= proposed <= report["compared"])
+            require(not proposed or proposals)
+            require(sum(1 for item in report["changes"] if item["input"].get("source") == "proposed") <= proposed)
             skips.update(skip_categories(report))
+            counts["proposed_compared"] += proposed
             status, changes = report["status"], report["changes"]
         except subprocess.TimeoutExpired:
             status = "timeout"
@@ -172,20 +255,22 @@ def summarize(rows, sandbox, run, head_sandbox=None):
         until = time.monotonic() + 120
         for change in changes:
             try:
-                data = checked_case(change, argv)
+                data = checked_case(change, argv, layout)
                 left = until - time.monotonic()
                 if left <= 0:
                     counts["replay_timeouts"] += 1
                     continue
-                replay = validate(run(argv, data, left), row, sandbox, head_sandbox)
+                replay = validate(run(argv + layout, data, left), row, sandbox, head_sandbox)
                 if replay["status"] == "timeout":
                     counts["replay_timeouts"] += 1
                     continue
                 require(replay["status"] == "changed" and replay["compared"] == 1)
                 other, = replay["changes"]
-                require(checked_case(other, argv) == data)
+                require(checked_case(other, argv, layout) == data)
                 require(all(evidence(change[key]) == evidence(other[key]) for key in ("before", "after")))
                 counts["verified_replays"] += 1
+                if change["input"].get("source") == "proposed":
+                    counts["verified_proposed_replays"] += 1
             except subprocess.TimeoutExpired:
                 counts["replay_timeouts"] += 1
             except ERRORS:
@@ -209,17 +294,25 @@ def main():
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--sandbox", required=True)
     parser.add_argument("--head-sandbox")
+    parser.add_argument("--go-import", help="reviewed GOPATH prefix for a legacy Go repository")
+    parser.add_argument("--resolve-js", action="store_true", help="resolve extensionless local JS imports")
+    parser.add_argument("--proposals-dir", type=Path, help="absolute directory of archived per-pair proposals")
     args = parser.parse_args()
     require(args.ci_kit.is_absolute() and args.repo.is_absolute())
     binary, repo = args.ci_kit.resolve(), args.repo.resolve()
     require(binary.is_file() and os.access(binary, os.X_OK) and repo.is_dir())
     require(not binary.is_relative_to(repo))
-    with tempfile.TemporaryDirectory(dir="/tmp") as home:
-        print(json.dumps(summarize(cohort(args.index), args.sandbox, runner(binary, repo, home), args.head_sandbox)))
+    rows = cohort(args.index)
+    with tempfile.TemporaryDirectory(dir="/tmp") as home, archive(args.proposals_dir, repo, rows) as read:
+        clean_checkout(repo, home)
+        result = summarize(rows, args.sandbox, runner(binary, repo, home), args.head_sandbox, read,
+                           go_import=args.go_import, resolve_js=args.resolve_js)
+        clean_checkout(repo, home)
+        print(json.dumps(result))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except ERRORS:
-        sys.exit("Invalid shadow setup. Check the trusted executable, checkout, index and local image ID.")
+    except (*ERRORS, subprocess.TimeoutExpired, RuntimeError):
+        sys.exit("Invalid shadow setup. Check the executable, clean checkout, index, proposal archive and image ID.")

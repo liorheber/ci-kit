@@ -457,7 +457,7 @@ Only the aggregate is logged. Review the full evidence in a private environment.
 
 ### Measure before gating
 
-Use the [shadow runner](../scripts/prove-shadow/README.md) to compare a preselected cohort in a disposable VM. It checks each replay and emits aggregate counts, control noise and timings. Review incomplete controls alongside reports. Keep this advisory until independent tests establish detection and noise rates.
+Use the [shadow runner](../scripts/prove-shadow/README.md) to compare a preselected cohort in a disposable VM. It checks each replay and emits aggregate counts, control noise and timings. Repeat the same cohort with [archived suggestions](../scripts/prove-shadow/README.md#repeat-with-archived-proposals) to measure how many proposed calls ran and replayed. Include selection time separately. Review incomplete controls alongside reports. Keep this advisory until independent tests establish detection and noise rates.
 
 ## Checks for coding agents
 
