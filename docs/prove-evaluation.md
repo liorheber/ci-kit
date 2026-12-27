@@ -2,6 +2,40 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R31–35 development checks
+
+**The production targets remain unverified.** Evaluators reused 14 known fixes and 100 development controls. These projects informed implementation. There were no fresh provider calls or real TypeScript or Java fixes. Each hit required a pinned replay and an independent assertion.
+
+| Language | Default | Default with archived `--proposals` | Fixes exposed directly by proposals | Proposed calls compared |
+| --- | ---: | ---: | ---: | ---: |
+| Python | 4/6 | 6/6 | 4/6 | 27/33 |
+| JavaScript | 2/5 | 5/5 | 5/5 | 37/37 |
+| Go | 1/3 | 3/3 | 3/3 | 22/22 |
+| Total | 7/14 | 14/14 | 12/14 | 86/92 |
+
+Default runs used Go R31 (`11e6674`), Python R32 (`c716f78`) and JavaScript R35 (`815bf69`). Proposal runs used R34 (`52c92e2`) for Python and Go and R35 for JavaScript. The combined runs used the same plain JSONL policy in every language. Six Python suggestions raised on the base. The other 86 ran. A direct hit can overlap a default hit. With historical selection time added, the upper median was 12.199 seconds and the maximum was 23.781 seconds. This excludes human review and independent verification. Fresh selection quality and latency remain unknown.
+
+### Refactors
+
+All 20 paired controls finished unchanged in both runs. Both exercised 142/142 targets. Nineteen had 128 archived suggestions and one ran with no suggestions. Prove compared 106 suggestions, bringing the total from 5,835 to 5,938 after deduplication. Including historical selection, the median was 7.805 seconds and p95 was 17.921 seconds.
+
+- On one Python refactor, four exception differences replayed when the evaluator used `--chosen`. Five of the six inputs already threw on the base. With `--proposals`, only the remaining input ran through comparison. Use `--include-rejected` when changes to error behavior matter.
+- Paired V8 seeds cleared an earlier random sampling alert on exact replay. Following reordered callback arguments through a JavaScript factory covered two additional exports. That control now exercises 90/90 targets.
+- On two other TypeScript controls, Node 24 could transform the syntax. One still needed a custom constructor and the other a missing export. Both remained inconclusive.
+
+### Wider coverage
+
+The wider sample includes the paired controls. **47 finished unchanged, 14 were partial, 33 were inconclusive and six were excluded.** No changes were reported among the 61 that reached comparison. Counting all unresolved cases leaves 53/100 against a maximum of five. Across 94 attempts, the observed VM median was 2.665 seconds and p95 was 17.290 seconds. Charging incomplete runs the full budget puts the median at 120 seconds. Fast failures cannot establish the timing goal.
+
+| Development run | Targets exercised | Calls compared | Unchanged controls |
+| --- | ---: | ---: | ---: |
+| R29 | 273/443 | 7,994 | 38/100 |
+| R31, R32 and R35 | 352/486 | 14,666 | 47/100 |
+
+The 33 inconclusive cases included 19 missing dependencies (11 JavaScript, five Go and three Python), five unsupported inputs or results, three base rejections, two loader failures, two discovery misses, one execution failure and one timeout. Of 16 previously blocked projects with reviewed import settings or staged modules, 13 now reached comparison and eight finished unchanged. These results include that setup.
+
+Use the [shadow runner](../scripts/prove-shadow/README.md) to repeat a cohort with and without archived suggestions. The runner verifies replay inputs, outcomes, image IDs and import settings. Measure input selection and setup separately.
+
 ## R30 Python recheck
 
 Build `f588744` pairs Python’s default random generator across revisions and requires differences to reproduce under two additional seeds. It also records public property reads after method calls with `--sequence` and recognizes simple getters with docstrings.
@@ -296,6 +330,32 @@ R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d0
 
 | Record | SHA-256 |
 | --- | --- |
+| Wider controls R31, R32, R35 | `94e0e727624351ba28a38550a15cb7f6209a2997f706b50aca4388eeaacbabcd` |
+| Paired default R31, R32, R35 | `9cb8ce3b148e47de77d06eba0a7a3563348012038e2ef35d287d704ab2587668` |
+| Paired proposals R34–35 | `f35fa966ef3bb1854e674d5764d393076f75848d1aa6687cf1e5621ce214c122` |
+| 19 proposal controls R34–35 | `383697d8a533dad4534a007c54c8c6c8b3f312db5259586335191a5b866c0166` |
+| JavaScript controls R35 | `fc99387ac3a1c0720ae3eefe3b1706c8a3c90afbb6294a2adc89cd09398b029c` |
+| Linux arm64 R35 | `5205549f29f39c21756fc0db549f23f2abd2d3f9b144c48c9215e8591ccba78c` |
+| JavaScript fixes R35 | `1760e9a1c528f9239ddf5f27d7ccd9688acf8ee4cfb9ff81ac0b73f2f42d0904` |
+| Go proposals R34 | `abf7e815c88b8b84e37b08b2477a4438ecb9e1940dee9e6e1bae0c265a3ab4d3` |
+| Python proposals R34 | `bbe78124a5ad86ae642980f8797ebfdb5f9796740352e63055c1cb3b72818b91` |
+| JavaScript proposals R34 | `9eb15ce0eb09ac9bf96d5b3d53d5514b2e2421f95a9552a63d382810ae3d0c58` |
+| Paired controls R34 | `a9ebd6ca520e7af35e8e75e150ceb5ac20aa8468744e63784851b86def7f3b40` |
+| 19 proposal controls R34 | `5380e884f85fa85a9b934d9545b026bcdc602501fe128a6b65be3d0cdcfd299f` |
+| Linux arm64 R31 | `d57298f65df21a1a25538aa95d241d43e6143a1f775fa27fd01f9ce88e1b61cc` |
+| Linux arm64 R32 | `567159bf94ef659c4295498246281303a95d551a51797f2ff32e3c1500115d18` |
+| Linux arm64 R33 | `8d1f453a7803fa9ef9a72b9095f30617b7474dc0035ed91c8d2b9eeeac784325` |
+| Linux arm64 R34 | `bf4a4edded3c5a0bf0f31e485cfb1219abd2abc8e824d58302741eace841a433` |
+| Go fixes R31 | `e193928f936ee1219419ce5ac3fe18903686207ecde9939e7e443567d6aa1b97` |
+| Python fixes R32 | `33368ddf0d24867781cd70f7f56848eb5fe7e3dc478072238178f2f44d63bf23` |
+| JavaScript fixes R33 | `02d9ef99866e8a1cd01405ac709f285b694a99bfc1d68ada3f56b42f1690490c` |
+| Python controls R32 | `4d225b8f98acf69de591d1b3c1f9ca9ceb3996f95e1e2c1b2aa23130c51839d1` |
+| Wider controls R31–33 | `312bd3b33308b1341dc0c9780bddd22789770dd47b66f6ab3490f10b8b898d31` |
+| Paired offline R31–33 | `2d95d4e09a2f89c2a133168e6d2435b44d302fac462458d535004421809e45aa` |
+| Paired cache R31–33 | `472040cc990e62659d8c04d4f86da05f6aebca6fc2d9c4995b0c0c9d5ef9f955` |
+| Extra JavaScript control R33 | `6a4195bd99715814e0e931dd9869cb7b537fd7f9efee7b57efc5634a31f8e6bb` |
+| Explicit Python error replays R32 | `39b795c93d225c624ce0b80ebc9f52dc2ee4f2c2c441a431c2790bb9d761f8fd` |
+| Node 24 control pair R33 | `a79ac5b83816beade4ad7525dccb0a94d399905071ba704aa101fbebd7fe2195` |
 | Linux arm64 R30 | `fb331c62de81751dd39c62efd8ba08c556fb4f95e1ae5929e02d840b6bfce9a3` |
 | Python controls R30 | `71b5359a2b37d94480e2353502c7769ed54afaf70ebb7a90b063500713541586` |
 | Python fixes R30 | `f7ff3ef4579040fc809df9a8574391b808620a11c08848c083809fa7981984e2` |
