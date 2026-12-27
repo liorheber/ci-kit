@@ -91,9 +91,10 @@ func inputKey(in Input) string {
 // Feedback is parallel to previous. Only describe direct proposals from
 // this provider. Never copy runtime values, error strings or local setup.
 type callFeedback struct {
-	Status string `json:"status"`
-	Base   []int  `json:"base,omitempty"`
-	Head   []int  `json:"head,omitempty"`
+	Rejection string `json:"rejection,omitempty"`
+	Status    string `json:"status"`
+	Base      []int  `json:"base,omitempty"`
+	Head      []int  `json:"head,omitempty"`
 }
 
 type aiRequest struct {
@@ -423,6 +424,9 @@ func (run *comparison) feedback(t Target, in Input, status string, before, after
 		}
 		f := &p.feedback[i]
 		f.Status = status
+		if status == "base_rejected" && run.options.Agent == "fx" {
+			f.Rejection = rejectionKind(t.Path, before)
+		}
 		trace, ok := run.ctx.Value(lineTraceKey{}).(*lineTrace)
 		if !ok || status == "base_rejected" {
 			return

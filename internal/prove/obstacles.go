@@ -20,11 +20,15 @@ func probeObstacle(before, after Outcome) string {
 }
 
 func (run *comparison) blocked(c *Coverage, t Target, in Input, status string) {
+	c.obstacle(status)
+	if run.options.Agent == "fx" {
+		run.feedback(t, in, status, Outcome{}, Outcome{})
+	}
+}
+
+func (c *Coverage) obstacle(status string) {
 	if c.Obstacles == nil {
 		c.Obstacles = make(map[string]int)
 	}
 	c.Obstacles[status]++
-	if run.options.Agent == "fx" || status == "base_rejected" {
-		run.feedback(t, in, status, Outcome{}, Outcome{})
-	}
 }

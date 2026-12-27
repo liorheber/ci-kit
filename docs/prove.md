@@ -238,6 +238,8 @@ For direct JavaScript and TypeScript functions, fx can request a callback trace.
 
 Inspect `coverage[].obstacles` for counts by target. For example, `go_argument` means the adapter could not bind a parameter. A `go_result` failure means it could not represent the return value. The agent receives these categories and can revise the next call. Neither counts as a successful comparison.
 
+For rejected suggestions, `coverage[].rejections` groups failures by category. The fx agent also sees `feedback[].rejection` for its own rejected calls. For example, `bounds` suggests a longer collection and `missing_key` suggests checking the caller for a required field. These hints omit exception messages, keys and runtime values. A rejected suggestion supplies no evidence of equal behavior.
+
 Inspect `ai.agent`, `ai.status` and `ai.stop_reason`. Each entry in `ai.rounds[]` can show `strategy`, `inspected_files`, `feedback`, `compared` and `changes`. Check remaining coverage gaps after `round_limit`, `input_limit` or `agent_stopped`. If `ai.status` is `agent_failed`, check the fx version and loopback access. Verify findings with `changes[].replay` offline.
 
 ### Rank changes with Jev

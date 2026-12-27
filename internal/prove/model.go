@@ -110,6 +110,7 @@ type Skip struct {
 
 // Coverage counts pairs actually compared, not merely generated inputs.
 type Coverage struct {
+	Rejections map[string]int  `json:"rejections,omitempty"`
 	Obstacles  map[string]int  `json:"obstacles,omitempty"`
 	EnteredVia *CallerEvidence `json:"entered_via,omitempty"`
 	AICompared int             `json:"ai_compared,omitempty"`

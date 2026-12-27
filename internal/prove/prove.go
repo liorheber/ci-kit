@@ -659,8 +659,7 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			continue
 		}
 		if !run.options.IncludeRejected && in.speculative() && before.Kind == "throw" {
-			run.blocked(c, t, in, "base_rejected")
-			run.skip(t, "base_rejected", 1)
+			run.rejected(c, t, in, before)
 			continue
 		}
 		if encode(before) == encode(after) {
