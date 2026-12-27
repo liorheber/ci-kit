@@ -280,6 +280,7 @@ def record_samples(name, body):
         return getattr(node, "id", None) or getattr(node, "attr", None)
 
     widths = set()
+    checked_width = False
     starred = set()
     for expr in body:
         if isinstance(expr, (ast.For, ast.comprehension)) and getattr(expr.iter, "id", None) == name:
@@ -308,6 +309,7 @@ def record_samples(name, body):
                     and isinstance(check, ast.Call) and getattr(check.func, "id", None) == "len"
                     and len(check.args) == 1 and getattr(check.args[0], "id", None) in starred):
                 widths.add(size.value)
+                checked_width = True
     if len(widths) != 1:
         return
     width = widths.pop()
@@ -316,8 +318,12 @@ def record_samples(name, body):
     rows = [[1] * width, list(range(1, width + 1)), ["a"] * width, [0] * width]
     if width == 2:
         rows.extend([["a", 0], ["b", 2], ["a", 1], [1, "x"]])
-    ragged = [[rows[2][:n]] for n in (width - 1, 0)]
-    ragged.extend([[rows[2] + ["b"]], [rows[2], rows[2][:-1]], [rows[0][:-1], rows[0]]])
+    # Width inferred from unpacking or starmap alone is a precondition.
+    # A short row may turn a finite repeat into an infinite iterator.
+    ragged = []
+    if checked_width:
+        ragged = [[rows[2][:-1]], [[]], [rows[2] + ["b"]],
+                  [rows[2], rows[2][:-1]], [rows[0][:-1], rows[0]]]
     return [[], *[[row] for row in rows], rows[:2], rows[1::-1], [rows[0], rows[0]],
             *([rows[4:7], rows[5:7]] if width == 2 else []), *ragged]
 
