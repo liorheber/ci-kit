@@ -75,6 +75,27 @@ The helper checks local bytes and never downloads or resolves a package.
 Missing required packages and hash mismatches stop staging. Keep the
 reviewed locks, image IDs and reports together.
 
+## Legacy Go dependencies
+
+Use `--gopath-lock` when the project uses GOPATH and its dependencies are
+absent from `vendor`. Supply a reviewed JSON array outside the checkout.
+Each entry contains `module`, `version` and the lowercase `sha256` of the
+exact module zip. For `example.org/team/util` at `v1.0.0`, place
+`util@v1.0.0.zip` beside the lock. Include all dependencies. Check the
+archives against a trusted source before pinning them.
+
+```sh
+python3 -I stage.py "$work/preview.json" "$work/legacy" --repo "$repo" \
+  --gopath-lock "$reviewed_go_lock"
+```
+
+Build the image from `$work/legacy`. Run Prove with `--sandbox` and
+`--go-import` using the checkout's canonical import path. The container
+searches its snapshot first and `/opt/prove-gopath/src` second. Module
+mode and the developer's local workspace remain outside this lookup.
+The lock accepts up to 256 nonoverlapping module roots. Each archive
+is limited to 32 MiB and the expanded tree to 512 MiB and 100,000 files.
+
 ## Different dependencies on each side
 
 For a dependency upgrade, stage each revision into a new directory. This

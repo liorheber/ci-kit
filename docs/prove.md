@@ -236,6 +236,7 @@ With `typed: true`, the adapter recognizes these nested descriptors in arguments
 | `$date`, `$datetime`, `$time` | ISO string, including UTC offsets where supported |
 | `$timedelta`, `$decimal`, `$bytes` | Duration keyword object, decimal string or hex string |
 | `$tuple`, `$set`, `$frozenset` | JSON array of elements |
+| `$ast` | A Python syntax node kind such as `Name`, `FunctionDef` or `Module`. Prove parses its own fixed example and supplies a fresh node. Unknown kinds are rejected. |
 | `$iterator` | A JSON array of up to 512 items. Reads advance a single cursor. |
 | `$callback` | Use `"identity"` to return the sole argument and record up to 64 calls. |
 | `$type` | A common built-in type or a public class already in scope |
@@ -267,6 +268,34 @@ A validator can return the same boolean while reporting a different error. Suppl
 ```
 
 Read the messages in `before.after.args[0].diagnostics` and `after.after.args[0].diagnostics`. More than 32 messages, more than 16 KiB of text, invalid UTF-8 or additional required methods leave the input unsupported.
+
+### Exercise Go callbacks and HTTP handlers
+
+Use a callback to observe calls even when the return value stays the same.
+The callback returns the zero value for each result in its signature.
+
+```jsonl
+{"path":"exports.go","function":"Export","typed":true,"args":[{"$callback":"zero"}]}
+```
+
+For `Export(write func(int)) int`, compare `after.args[0].calls` in each
+outcome. More than 32 invocations or 16 KiB of captured arguments make the
+input unsupported.
+
+To exercise middleware, pass a downstream handler and send an in-memory
+GET to the returned handler. For a function that takes a response writer
+and request directly, pass both as arguments.
+
+```jsonl
+{"path":"exports.go","function":"Protect","typed":true,"args":[{"$handler":true}],"kwargs":{"$serve":"/invoices/42"}}
+{"path":"exports.go","function":"Serve","typed":true,"args":[{"$response":true},{"$request":"/invoices/42"}]}
+```
+
+The downstream handler records calls and responds with HTTP 204. Compare
+the status, sent headers and body. The middleware example returns them
+in `value`. The direct example records changes under `after.args[0]`.
+Prove tags non-UTF-8 bodies with `$bytes` and encodes them as base64.
+The fixtures use `net/http/httptest` without starting a server.
 
 ### Check Python iterator consumption
 
@@ -364,7 +393,7 @@ ci-kit prove --trust --base HEAD^ --recorded-only --inputs checked.jsonl
 
 By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper.
 
-Python probes infer row widths from tuple unpacking and common starred calls. Explicit row-length checks also get short and long rows. For a local instance in a base test, Prove can extract a literal constructor, up to four prior public calls and the changed method. It can read a property or call a zero-argument getter in the following assertion. A branch, reassignment or nonliteral argument stops that sequence.
+Python probes infer row widths from tuple unpacking and common starred calls. Explicit row-length checks also get short and long rows. For constructors that dispatch on syntax node types, Prove can pass `$ast` fixtures and choose method arguments from field reads. For a local instance in a base test, Prove can extract a literal constructor, up to four prior public calls and the changed method. It can read a property or call a zero-argument getter in the following assertion. A branch, reassignment or nonliteral argument stops that sequence.
 
 Python probes also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes.
 
@@ -399,7 +428,7 @@ With `--json`, completed comparisons write a report to stdout. Setup errors writ
 | Runtime | Supported starting points | Common gaps |
 | --- | --- | --- |
 | Python 3.9+ | Functions, coroutines, finite generators and iterators up to 512 items within the 16 KiB outcome limit, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
-| JavaScript and TypeScript | CommonJS and ES module exports, explicit re-exports, prototype methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. Prove can transform some additional syntax in local TypeScript dependencies. For class methods with constructor parameter properties, Prove uses the runtime source map to locate edits. Unmapped signatures can require explicit calls. |
+| JavaScript and TypeScript | CommonJS and ES module exports, explicit re-exports, prototype methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. Prove can transform some additional syntax in local TypeScript dependencies. For class methods with constructor parameter properties, Prove uses the runtime source map to locate edits. Unmapped signatures can require explicit calls. Prove follows one named import for local TypeScript types. It can compare a returned class instance through a data method named `toJSON` on the instance or its immediate prototype. |
 | Go 1.22.2+ | Same-package callers, unexported functions, variadic calls, multiple results, panics, errors, simple streams and methods | Generic functions without concrete callers, custom build tags, cgo and missing modules. Vendor dependencies or stage a reviewed offline Go module cache. |
 | JDK 17+ | Public static methods and zero-argument instances, primitive and boxed values, strings, one-dimensional arrays, exceptions and setup calls | Ambiguous overloads, complex objects, annotation processing, external jars and custom builds |
 
@@ -413,8 +442,8 @@ Discovery follows some changed constants and callers, including nearby files. Fo
 
 Choose the same loader and dependency layout that the project uses. Both options apply to both revisions and are carried in the replay command. Neither downloads missing dependencies.
 
-- `--go-import example.org/team/project` places each revision under a separate temporary `GOPATH/src/example.org/team/project` and sets `GO111MODULE=off` for Go builds and base tests. Use the canonical import path of the checkout for legacy projects with internal imports or GOPATH-style vendoring. This explicitly disables module mode even if a `go.mod` exists. It never mounts the developer's GOPATH. For Docker, the snapshot is mounted under `/gopath/src/` instead of `/src`.
-- `--resolve-js` enables a local ESM fallback for projects normally built with an extension-resolving loader. After native resolution fails for a relative extensionless import, it tries a unique matching `.js`, `.mjs` or `index.js` inside the checkout. Ambiguous names and bare packages still fail. It requires Node with `module.register`. This setting applies to comparison and discovery. The Node recorder continues to use the project's own loader.
+- `--go-import example.org/team/project` places each revision under a separate temporary `GOPATH/src/example.org/team/project` and sets `GO111MODULE=off` for Go builds and base tests. Use the canonical import path of the checkout for legacy projects with internal imports or GOPATH-style vendoring. This explicitly disables module mode even if a `go.mod` exists. It never mounts the developer's GOPATH. For Docker, the snapshot is mounted under `/gopath/src/`. Go also searches [staged dependencies](../scripts/prove-runtime/README.md#legacy-go-dependencies) under `/opt/prove-gopath/src/` in the pinned image.
+- `--resolve-js` enables a local ESM fallback for projects normally built with an extension-resolving loader. After native resolution fails for a relative extensionless import, it tries a unique matching `.js`, `.mjs` or `index.js` inside the checkout. For an extensionless package subpath such as `tools/parser`, it retries `tools/parser.js` through Node after a module lookup failure. Package export restrictions still apply. Prove never adds extensions to bare package names. It requires Node with `module.register`. This setting applies to comparison and discovery. The Node recorder continues to use the project's own loader.
 
 ## GitHub Actions
 
