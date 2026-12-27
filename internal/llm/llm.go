@@ -48,6 +48,10 @@ func Complete(client Doer, provider, model, key, instructions, name string, sche
 		payload["store"] = false
 		payload["messages"] = []any{map[string]string{"role": "system", "content": instructions}, user}
 		payload["max_completion_tokens"] = 2000
+		// Reasoning shares the completion budget with the short JSON answer.
+		if provider == "vercel" && model == "amazon/ergo-1.0" && name == "review_advice" {
+			payload["reasoning"] = map[string]string{"effort": "low"}
+		}
 		payload["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": name, "strict": true, "schema": schema}}
 	}
 	body, err := json.Marshal(payload)

@@ -63,6 +63,10 @@ func has(s string, phrases ...string) bool {
 func classify(line string) Finding {
 	s := strings.ToLower(line)
 	switch {
+	case has(s, "chrome screenshot timed out"):
+		return Finding{Category: "timeout", Decision: "review", Advice: "Check Chrome startup and runner load. Reproduce with fewer parallel captures before adjusting the timeout."}
+	case strings.HasPrefix(s, "error: visual comparison failed for "):
+		return Finding{Category: "visual", Decision: "review", Advice: "The comparison did not finish. Check the visual-review report for per-capture errors before reviewing any screenshots."}
 	case scriptFailure.MatchString(s):
 		advice := "Reproduce the failing script check on this commit and compare its expected and actual behavior."
 		if has(s, "without pinned version", "unpinned version", "version is not pinned") {

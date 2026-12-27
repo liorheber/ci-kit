@@ -18,6 +18,14 @@ ci-kit release --pr 184 --repo OWNER/REPO
 
 [Install the action](../actions/release/README.md) for PR previews, label synchronization or a draft that follows the main branch.
 
+## Review a proposed note
+
+On a trusted PR, `release --pr 184 --comment` updates the preview. When the diff adds a Go CLI flag or changes a GitHub Action input fallback, follow the linked declaration to verify the effect. Detection covers direct declarations on a local Go flag set and simple changes from an input to a GitHub event fallback. The comment shows up to three such changes.
+
+For developer previews, the comment and report can suggest a `Release-Note:` from a newly added paragraph in a README or Markdown guide under `docs/`. The paragraph must fit on one plain-text line of up to 200 characters, share at least three distinct terms with the author’s note or title, and add new detail. Follow the source link to verify the wording and audience. Breaking changes, rollout flags, migration guidance, manual edits and blocked previews keep their existing copy.
+
+Expand **Release details** to compare the current draft and inspect linked interface changes. Without a matching paragraph, ci-kit can suggest an addition about opt-in flags and fallback behavior if it fits the same length limit. To accept a suggestion, replace the trailer in the PR description. Suggestions leave the description, release gate and published copy untouched.
+
 ## Fix a blocked release
 
 Suppose a PR titled “Simplify authentication middleware” shortens session lifetime. A reviewer sees the changed value, where to check it and what is still missing.
@@ -43,6 +51,7 @@ Each override selects one active commit by a unique prefix of at least seven cha
 | Default | Review blockers and proposed copy in a terminal |
 | `--report` | Read a GitHub Markdown review including sources, exclusions and a preview |
 | `--markdown` | Get release copy alone. Blocked copy carries a draft warning |
+| `--comment` | Update one preview on a trusted GitHub PR. Review the proposed copy and migration steps, then expand Release details for source links and exclusions. Requires a matching `--pr`, PR event and `pull-requests: write`. Read `comment` in JSON to verify posting. |
 | `--summary` | Append the review to `GITHUB_STEP_SUMMARY` in addition to the chosen output |
 | `--json` | Inspect the complete decision, including changes omitted from the notes |
 

@@ -105,8 +105,17 @@ func isInternal(p string) bool {
 
 // Walk file boundaries in the same order as the raw diff. This keeps paths
 // with spaces and binary changes aligned, even without a unified hunk.
-func detect(ch *Change, r revision, files []fileEdit, patch string) {
+func detect(ch *Change, r revision, files []fileEdit, patch, cwd string, preview bool) {
 	var signals signalSet
+	var paragraph docProposal
+	var subject map[string]bool
+	if preview && !ch.Truncated && !omit(*ch) {
+		text := ch.Note
+		if text == "" {
+			text = ch.Title
+		}
+		subject = topics(text)
+	}
 	var first, doc, other Evidence
 	var actions []Evidence
 	onlyDocs, onlyInternal := true, true
@@ -124,6 +133,7 @@ func detect(ch *Change, r revision, files []fileEdit, patch string) {
 		}
 		ch.Files = append(ch.Files, p)
 		docs, internal := isDocumentation(p), isInternal(p)
+		checkDoc := subject != nil && docs && !internal && publicDoc(p)
 		if !docs {
 			onlyDocs = false
 		}
@@ -143,7 +153,15 @@ func detect(ch *Change, r revision, files []fileEdit, patch string) {
 		parsed := diffparse.ParseUnified(part)
 		if len(parsed) > 0 {
 			for _, h := range parsed[0].Hunks {
+				if preview && len(ch.preview) < maxPreviewPoints {
+					if point, ok := actionFallback(p, r.sha, h); ok {
+						ch.preview = append(ch.preview, point)
+					}
+				}
 				for _, line := range h.Lines {
+					if checkDoc && line.Kind == diffparse.KindAdd {
+						paragraph.consider(subject, Evidence{Path: p, SHA: r.sha, Line: line.NewLine}, strings.TrimSuffix(line.Text, "\r"))
+					}
 					if line.Kind == diffparse.KindDel && removedLine == 0 {
 						removedLine = line.OldLine
 					}
@@ -184,6 +202,12 @@ func detect(ch *Change, r revision, files []fileEdit, patch string) {
 		}
 	}
 	signals.finish(ch)
+	if preview && !ch.Truncated {
+		if !onlyDocs && !onlyInternal && paragraph.standalone(cwd) {
+			ch.proposal = &paragraph
+		}
+		ch.preview = append(ch.preview, signals.newOptions(cwd, maxPreviewPoints-len(ch.preview))...)
+	}
 	if !ch.Truncated {
 		if onlyDocs {
 			ch.Kind = "docs"

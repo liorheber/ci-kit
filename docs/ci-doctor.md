@@ -1,6 +1,6 @@
 # ci-doctor
 
-Paste a GitHub Actions run or job link to see what failed, which evidence supports the diagnosis and what to do next. The command inspects the latest attempt of that run. A job link still checks the whole run so one flaky job cannot hide another failure.
+Paste a GitHub Actions run or job link to see what failed, which evidence supports the diagnosis and what to do next. The command inspects the latest attempt of that run by default. Use `--run 123 --attempt 1` for the original failure even after a retry. Attempt selection is read-only and supports `--history` for context. It cannot be combined with inline diagnosis, writes or automatic recovery. A job link still checks the whole run so one flaky job cannot hide another failure.
 
 ```bash
 # Use a token with Actions read access. For an authenticated GitHub CLI session

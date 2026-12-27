@@ -9,6 +9,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/diffparse"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
+	"github.com/liorheber/ci-kit/internal/globx"
 )
 
 type Options struct {
@@ -177,6 +178,9 @@ func Run(opt Options) (Report, error) {
 	}
 
 	report.ChangedFiles = len(changed)
+	allRules := cfg.Jev.Rules
+	eligible, matches := selectDecisions(allRules, changed)
+	cfg.Jev.Rules = eligible
 	report.DecisionRules = len(cfg.Jev.Rules)
 	var trace *[]RuleTrace
 	if report.Command == "lint" || opt.Explain {
@@ -220,8 +224,10 @@ func Run(opt Options) (Report, error) {
 	report.JevProvider, report.JevWire, report.JevModel = ep.Provider, ep.Wire, ep.Model
 	var decisions []Finding
 	switch {
-	case report.DecisionRules == 0:
+	case len(allRules) == 0:
 		report.SkipReason = "no_rules"
+	case report.DecisionRules == 0:
+		report.SkipReason = "out_of_scope"
 	case opt.Offline:
 		report.SkipReason = "offline"
 	case strings.TrimSpace(ep.APIKey) == "":
@@ -229,6 +235,16 @@ func Run(opt Options) (Report, error) {
 	default:
 		state := buildState(changed, diffs)
 		report.Truncated = state.Truncated
+		if state.Truncated {
+			for _, rule := range eligible {
+				if rule.RequireFullDiff {
+					report.DecisionRules--
+					if report.DecisionRules == 0 {
+						report.SkipReason = "partial_diff"
+					}
+				}
+			}
+		}
 		result, err := EvaluateEndpoint(cfg.Jev, state, ep, opt.Client)
 		if err != nil {
 			return report, err
@@ -241,11 +257,8 @@ func Run(opt Options) (Report, error) {
 	}
 	report.JevSkipped = report.SkipReason != ""
 	if trace != nil {
-		report.traceDecisions(cfg.Jev.Rules, decisions)
+		report.traceDecisions(allRules, matches, decisions)
 		report.linkFindings(findings, changed)
-		if !opt.Explain {
-			report.Trace = nil
-		}
 	}
 	findings = append(findings, decisions...)
 	if findings == nil {
@@ -269,9 +282,15 @@ func Run(opt Options) (Report, error) {
 	report.OK = errors == 0 && !(opt.FailOnWarning && warnings > 0)
 
 	if opt.Comment {
-		// Keep updating the same sticky comment across upgrades.
-		md := githubx.WrapSticky("jev-lint", Markdown(report))
-		report.Comment = githubx.MaybeComment("jev-lint", md, opt.Token)
+		if report.Command == "lint" {
+			report.Comment = postLint(report, diffs, opt.Token)
+		} else {
+			report.Comment = githubx.MaybeComment("jev-lint", githubx.WrapSticky("jev-lint", Markdown(report)), opt.Token)
+		}
+	}
+	// Comments use coverage even when CLI output omits the trace.
+	if !opt.Explain {
+		report.Trace = nil
 	}
 	return report, nil
 }
@@ -337,4 +356,26 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// Select questions before building a request. An eligible question still
+// receives the whole diff so cross-file evidence remains available.
+func selectDecisions(rules []config.JevRule, changed []gitx.ChangedFile) ([]config.JevRule, map[string]int) {
+	var selected []config.JevRule
+	matches := make(map[string]int, len(rules))
+	for _, rule := range rules {
+		if len(rule.WhenChanged) == 0 {
+			matches[rule.ID] = len(changed)
+		} else {
+			for _, file := range changed {
+				if globx.MatchAny(file.Path, rule.WhenChanged) || (file.OldPath != "" && globx.MatchAny(file.OldPath, rule.WhenChanged)) {
+					matches[rule.ID]++
+				}
+			}
+		}
+		if _, ok := matches[rule.ID]; ok {
+			selected = append(selected, rule)
+		}
+	}
+	return selected, matches
 }

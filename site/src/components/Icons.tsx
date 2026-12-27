@@ -29,6 +29,49 @@ export function Coffee() {
 }
 
 const illustrations = {
+  start: (
+    <>
+      <path d="M1 5h2V3h6v1h2v1h2V4h2V3h6v2h2v15h-8v1H9v-1H1z"/>
+      <path fill="#438bf5" d="M2 6h20v13h-8v1h-4v-1H2z"/>
+      <path fill="#a1dfff" d="M3 4h6v1h2v1h2V5h2V4h6v14h-7v1h-4v-1H3z"/>
+      <path fill="#f4fbff" d="M4 4h5v1h2v12H9v-1H4zm9 1h2V4h5v12h-5v1h-2z"/>
+      <path fill="#4784cd" d="M11 6h2v12h-2zM5 8h4v1H5zm0 3h4v1H5zm10 0h4v1h-4z"/>
+      <path fill="#ff696c" d="M16 4h3v5h-1V8h-1v1h-1z"/>
+    </>
+  ),
+  configuration: (
+    <>
+      <path d="M2 3h20v1h1v16h-1v1H2v-1H1V4h1z"/>
+      <path fill="#7895c9" d="M2 4h20v16H2z"/>
+      <path fill="#cadfff" d="M2 4h19v14H2z"/>
+      <path fill="#f2fcff" d="M2 4h19v1H3v12H2z"/>
+      <path d="M4 8h16v2H4zm0 6h16v2H4zM6 6h6v6H6zm7 6h6v6h-6z"/>
+      <path fill="#ff8e35" d="M7 7h4v4H7z"/>
+      <path fill="#ffdc72" d="M7 7h3v3H7z"/>
+      <path fill="#04a69d" d="M14 13h4v4h-4z"/>
+      <path fill="#5bf1bf" d="M14 13h3v3h-3z"/>
+    </>
+  ),
+  agents: (
+    <>
+      <path d="M10 1h4v4h-1v2h7v1h1v3h2v6h-2v3h-1v1H4v-1H3v-3H1v-6h2V8h1V7h7V5h-1z"/>
+      <path fill="#ff807e" d="M11 2h2v2h-2z"/>
+      <path fill="#9781e1" d="M4 8h16v12H4zM2 12h1v4H2zm19 0h1v4h-1z"/>
+      <path fill="#d3c7ff" d="M4 8h15v10H4z"/>
+      <path fill="#fff" d="M4 8h14v1H5v6H4z"/>
+      <path d="M7 10h10v1h1v5h-1v1H7v-1H6v-5h1z"/>
+      <path fill="#78ffe1" d="M8 12h2v3H8zm6 0h2v3h-2z"/>
+    </>
+  ),
+  search: (
+    <>
+      <path d="M6 2h8v1h2v2h2v2h1v6h-1v2h-1v1h2v2h2v2h1v2h-3v-1h-2v-2h-2v-2h-2v1H7v-1H5v-1H3v-2H2V6h1V4h2V3h1z"/>
+      <path fill="#60bcff" d="M7 4h6v1h2v2h2v6h-2v2h-2v1H7v-1H5v-2H4V7h1V5h2z"/>
+      <path fill="#cceeff" d="M7 4h6v1h2v6h-2v2H5V7h1V5h1z"/>
+      <path fill="white" d="M8 6h3v1H9v2H7v2H6V8h2z"/>
+      <path fill="#ffa546" d="M16 16h1v1h1v1h1v1h1v1h-2v-1h-1v-1h-1z"/>
+    </>
+  ),
   release: (
     <>
       <path d="M2 3h12v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v3h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-3v-1h-1v-1h-1v-1H9v-1H8v-1H7v-1H6v-1H5v-1H4v-1H3v-1H2z"/>

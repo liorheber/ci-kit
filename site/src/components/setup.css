@@ -152,13 +152,7 @@ section.setup { position: relative; background: white; padding-block: 72px; }
   .base-select { margin-top: 12px; }
 }
 
-.setup-title-row, .setup-target, .setup-target button, .doctor-foot { display: flex; align-items: center; }
-.setup-title-row { gap: 24px; flex-wrap: wrap; }
-.setup-target { gap: 16px; }
-.setup-target button { gap: 6px; font-size: 16px; font-weight: 600; padding-block: 9px; color: var(--color-mute); border-bottom: 3px solid transparent; }
-.setup-target button:hover { color: var(--color-signal); }
-.setup-target button[aria-pressed=true] { border-color: currentColor; color: var(--color-ink); }
-.setup-target svg { width: 24px; height: 24px; }
+.doctor-foot { display: flex; align-items: center; }
 .doctor-setup { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); gap: 36px 5%; }
 .doctor-setup h3 { font-size: 23px; font-weight: 670; letter-spacing: -.03em; }
 .doctor-setup .setup-direction { margin-top: 8px; }
@@ -168,13 +162,9 @@ section.setup { position: relative; background: white; padding-block: 72px; }
 .doctor-foot .kit-bubble { background: #f6f2ff; border-color: #cfc0ed; }
 .doctor-foot a { color: var(--color-signal); white-space: nowrap; }
 @media (min-width: 821px) and (max-width: 1180px) {
-  .setup-title-row { gap: 14px; }
   .setup-methods button { padding-inline: 10px; font-size: 14px; }
-  .setup-target { gap: 10px; }
-  .setup-target button { font-size: 14px; }
 }
 @media (max-width: 820px) {
-  .setup-title-row { gap: 14px 22px; }
   .doctor-setup { grid-template-columns: minmax(0,1fr); gap: 16px; }
   .doctor-setup h3 { font-size: 20px; }
   .doctor-setup .setup-direction { font-size: 15px; }
@@ -239,22 +229,13 @@ section.setup { position: relative; background: white; padding-block: 72px; }
 @media (max-width: 840px) {
   .release-setup h3 { font-size: 18px; }
 }
-@media (max-width: 500px) {
-  .setup-target { gap: 12px; }
-  .setup-target button { font-size: 14px; gap: 4px; }
-  .setup-target svg { width: 21px; height: 21px; }
-}
-@media (max-width: 350px) {
-  .setup-target { gap: 9px; }
-  .setup-target button { font-size: 13px; }
-}
-
 .first-run {
   display: grid;
   grid-template-columns: minmax(0,1.15fr) minmax(0,1fr);
   gap: 22px clamp(30px,5vw,76px);
   align-items: start;
 }
+.workflow-start { grid-template-rows: auto 1fr; }
 .first-run > * { min-width: 0; }
 .first-run h3 { font-size: clamp(22px,2vw,29px); line-height: 1.23; font-weight: 690; letter-spacing: -.035em; text-wrap: balance; }
 .first-run h4 { font-size: 21px; line-height: 1.3; font-weight: 670; letter-spacing: -.025em; }
@@ -306,7 +287,7 @@ section.setup { position: relative; background: white; padding-block: 72px; }
 .workflow-file pre:focus-visible, .prompt-box pre:focus-visible { outline-offset: -2px; }
 .workflow-file .yaml-key { color: #83f4d2; }
 .first-results { grid-column: 2; grid-row: 1 / span 2; background: #eef5ff; border: 1px solid #c7dbf3; border-radius: 16px; padding: clamp(20px,2vw,30px); }
-.result-row { display: flex; gap: 14px; padding: 17px 0; border-bottom: 1px solid #cdddf0; }
+.result-row { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid #cdddf0; }
 .result-row > svg { width: 38px; height: 38px; flex: none; }
 .result-row a { display: inline-flex; align-items: center; gap: 5px; font-size: 17px; font-weight: 680; }
 .result-row a:hover { color: var(--color-signal); }
@@ -371,3 +352,17 @@ section.setup { position: relative; background: white; padding-block: 72px; }
   .ai-choice button i { border: 1px solid; }
   .ai-choice button i::after { background: ButtonText; }
 }
+
+.advanced-setup { margin-top: 24px; border-top: 1px solid var(--color-line); }
+.advanced-setup > details > summary, .advanced-setup > a {
+  display: flex; align-items: center; gap: 10px; padding-block: 14px;
+  cursor: pointer; font-size: 15px; font-weight: 600;
+}
+.advanced-setup > details > summary::-webkit-details-marker { display: none; }
+.advanced-setup > details > summary::after { content: "+"; margin-left: auto; font-size: 18px; }
+.advanced-setup > details[open] > summary::after { content: "−"; }
+.advanced-setup > details > summary:hover, .advanced-setup > a:hover { color: var(--color-signal); }
+.advanced-setup :is(summary,a) > svg:first-child { width: 24px; height: 24px; }
+.advanced-setup > a > svg:last-child { margin-left: auto; }
+.advanced-setup > details, .advanced-setup > a { border-bottom: 1px solid var(--color-line); }
+.advanced-setup > details[open] { padding-bottom: 24px; }

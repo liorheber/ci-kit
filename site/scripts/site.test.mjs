@@ -78,7 +78,7 @@ test("both one-file workflows match the merged templates, ZIP and prerendered ex
     if (!ai) assert.ok(pageText("/").includes(expected));
     const { jobs, permissions, on } = parse(expected);
     assert.equal(on, "pull_request");
-    assert.deepEqual(permissions, { contents: "read", "pull-requests": "write" });
+    assert.deepEqual(permissions, { actions: "read", contents: "read", "pull-requests": "write" });
     const [checkout, brief, policy, lint] = jobs.review.steps;
     assert.match(checkout.uses, /^actions\/checkout@[a-f0-9]{40}$/);
     assert.deepEqual(checkout.with, { "fetch-depth": 0, "persist-credentials": false });
@@ -491,4 +491,45 @@ test("release setup only requests read permissions across audiences and checks",
       assert.match(instructions, /quality\.ready/);
     }
   }
+});
+
+test("one workflow previews releases independently and diagnoses failed jobs without model calls", async () => {
+  const { module: { workflow, defaults, workflowTools } } = await runnerImport("./src/workflows.ts");
+  const home = pages.get("/");
+  assert.doesNotMatch(home, /setup-target|What to set up/);
+  assert.deepEqual(defaults, ["pr-brief", "lint", "release", "ci-doctor"]);
+  for (const ai of [false, true]) {
+    for (const comments of [false, true]) {
+      const { permissions, jobs } = parse(workflow(defaults, "", { ai, comments }));
+      assert.deepEqual(Object.keys(jobs), ["review", "release"]);
+      assert.equal(permissions["pull-requests"], comments ? "write" : undefined);
+      assert.equal(permissions.actions, "read");
+      assert.equal(jobs.release.needs, undefined);
+      assert.deepEqual(jobs.release.permissions, { actions: "read", contents: "read", "pull-requests": "read" });
+      assert.doesNotMatch(JSON.stringify(jobs.release), /secrets\.|write|labels|draft|memory/);
+      const [checkout, preview] = jobs.release.steps;
+      assert.deepEqual(checkout, jobs.review.steps[0]);
+      assert.equal(preview.uses, "liorheber/ci-kit/actions/release@" + actionPin);
+      assert.deepEqual(preview.with, { version: "v0.4.0", audience: "developers" });
+      for (const { steps } of Object.values(jobs)) {
+        assert.deepEqual(steps.at(-1), {
+          if: "failure()", uses: "liorheber/ci-kit/actions/ci-doctor@" + actionPin, with: { version: "v0.4.0" },
+        });
+      }
+    }
+  }
+  const all = workflowTools.map((t) => t.name);
+  const { jobs } = parse(workflow(all, "trunk", { ai: true, releaseCheck: true, audience: "customers" }));
+  assert.deepEqual(jobs.storybook.permissions, { contents: "read" });
+  assert.doesNotMatch(JSON.stringify(jobs.storybook), /secrets\.|ci-doctor|github\.token/);
+  assert.equal(jobs.screenshots.steps.at(-1).if, "failure()");
+  assert.deepEqual(jobs.release.steps[1].with, { version: "v0.4.0", audience: "customers", check: "true" });
+  assert.doesNotMatch(workflow(["release"], "", { ai: true }), /write|secrets\.|actions: read|ci-doctor/);
+  assert.throws(() => workflow(["ci-doctor"]));
+  assert.doesNotMatch(workflow(["pr-brief", "lint"]), /actions: read|ci-doctor|\/release@/);
+});
+
+test("all nine documentation links use pixel art in the sidebar", () => {
+  const sidebar = pages.get("/docs").match(/<nav[^>]*id="chapters"[^>]*>(.*?)<\/nav>/s)[1];
+  assert.equal((sidebar.match(/shape-rendering="crispEdges"/g) ?? []).length, 9);
 });

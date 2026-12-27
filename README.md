@@ -6,11 +6,11 @@ Review a pull request, check repository rules, compare screenshots, prepare rele
 
 ## Add PR checks in one paste
 
-Copy [**ci-kit.yml**](internal/initcmd/templates/ci-kit.yml) into `.github/workflows/ci-kit.yml` and open a pull request. That's the entire setup. You get a review plan, changed-line annotations and policy checks. The workflow uses a temporary policy until you add your own. No local installation, build command or API key is required.
+Copy [**ci-kit.yml**](internal/initcmd/templates/ci-kit.yml) into `.github/workflows/ci-kit.yml` and open a pull request. That's the entire setup. PR Brief prioritizes the review, Lint checks changed lines and Release previews notes without publishing. If a job fails, CI Doctor adds a diagnosis to its summary. The workflow uses a temporary policy until you add your own. No local installation, build command or API key is required.
 
-**Want model review?** Paste [**ci-kit-ai.yml**](internal/initcmd/templates/ci-kit-ai.yml) at the **same path** instead. Use this version only if trusted same-repository PRs may share changed lines, questions and review metadata with the [providers below](#optional-model-providers). It uses any matching Actions secrets already available to the job. Adding a key later needs no workflow edit. Fork and Dependabot PRs get local checks without model keys or comments.
+**Want model review?** Paste [**ci-kit-ai.yml**](internal/initcmd/templates/ci-kit-ai.yml) at the **same path** instead. Use this version only if trusted same-repository PRs may share changed lines, questions and review metadata with the [providers below](#optional-model-providers). PR Brief and Lint use matching Actions secrets. Release and CI Doctor stay local. Adding a key later needs no workflow edit. Fork and Dependabot PRs get local checks without model keys or comments.
 
-**Prefer a policy tailored to your repo?** Use a [source build](#install) for setup preview and AI selection. In the target repository, run
+**Prefer a policy tailored to your repo?** Use a [source build](#install) to generate this workflow, preview setup and select AI. In the target repository, run
 
 ```sh
 ci-kit init
@@ -95,7 +95,7 @@ Use [local checks and decision rules](docs/lint.md#write-a-policy) for team conv
 
 A full release tag such as `@v0.4.0` selects the matching executable. The action verifies its checksum and stops on missing or invalid assets. The job needs Bash (Git Bash on Windows) and no Go setup. Branches, local actions and commit SHAs build the action checkout with Go 1.22.2 or later. To pin a reviewed action SHA and still download a binary, set `with.version` to the release tag. `version: source` forces a build. `version: latest` follows the latest release.
 
-The [offline workflow](internal/initcmd/templates/ci-kit.yml) and [AI workflow](internal/initcmd/templates/ci-kit-ai.yml) pin action commits and the binary version. Both run one checkout with full history. Same-repository reviews use `pull-requests: write` for sticky comments. For a read-only job, remove that permission, set PR brief’s `github-token: ""` and lint’s `comment: "false"`.
+The [offline workflow](internal/initcmd/templates/ci-kit.yml) and [AI workflow](internal/initcmd/templates/ci-kit-ai.yml) pin action commits and the binary version. Each workflow runs two jobs with full history. The independent release preview uses `contents: read` and `pull-requests: read` so a lint failure cannot skip it. Both jobs use `actions: read` for the final CI Doctor step on failure. Same-repository reviews use `pull-requests: write` for sticky comments. For a read-only job, remove that permission, set PR brief’s `github-token: ""` and lint’s `comment: "false"`.
 
 ## Optional model providers
 
@@ -177,6 +177,29 @@ Measured on Linux amd64 with Go 1.22.2. Commands: `go build -trimpath -ldflags '
 | `go test -race -count=1 ./...` | 31567 ms, 66 tests, exit 0 |
 | statement coverage | 74.8% |
 
+## How this repository uses ci-kit
+
+Compare visual changes side by side, see lint findings inline and preview release notes. Open the Artifacts tab on the PR for details, or review in comments if the tab is unavailable.
+
+The [PR checks workflow](.github/workflows/pr-checks.yml) builds ci-kit from source for release impact, a PR brief and [repository lint](.ci-kit.yml). On trusted PRs, each updates its own comment. Lint posts review threads on the exact added lines. Its status comment keeps the verdict and any findings that apply across files. Release previews the note and flags missing guidance without creating a release. Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Trusted same-repository PRs use one Amazon Ergo 1.0 request through AI Gateway for [review advice](docs/pr-brief.md#optional-model-review) when the key is available. The brief sends filtered metadata only. Lint separately uses the bounded diff for matching model questions. Fork and Dependabot reviews run without model keys or comment writes.
+
+[Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all five demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. On trusted PRs, a single comment reports no visual changes in one line or shows aligned **Before** and **After** close-ups. Expand the full screenshots for context. First captures are grouped in a collapsed gallery. Pink outlines identify the largest changed regions on both images. A separate job publishes the review PNGs to the public `ci-kit-visuals` branch on GitHub. Each snapshot includes a `site/vercel.json` that disables automatic deployments for that branch. Identical screenshots reuse the latest snapshot. Those images remain in Git history. Originals and JSON stay in the seven-day `visual-review` artifact. Use **Approve visuals** or **Request visual changes** in the comment to record a decision. These checkboxes are advisory. When you switch choices, a workflow clears the earlier tick. An ambiguous double selection clears both. A new commit or a different comparison resets them. Forks and Dependabot get the read-only Actions summary and artifact. Build errors and blank captures fail the job.
+
+**PR artifacts and fallback.** On trusted PRs in this repository, both workflows try to attach [GitHub PR artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts) to the reviewed commit. Open a comment’s report link for the ranked review targets, lint coverage, release notes and sources, or an interactive gallery of changed and new views. The gallery embeds the existing review PNGs. No gallery is needed for a clean comparison.
+
+Reviewers without preview access can still use the comments, inline findings, images and checkboxes. Each report falls back independently when the upload is unavailable, rejected, too large or times out. A failed upload never changes the check verdict. Set the Actions repository variable `CI_KIT_PR_ARTIFACTS` to `off` for comments only. Remove it to restore automatic publishing. In custom workflows using this source revision, set `CI_KIT_PR_ARTIFACTS: auto` alongside the trusted `--comment` step and pass the PR head SHA. The same `pull-requests: write` permission covers both.
+
+Run Storybook with Node 24 from the repository root.
+
+```bash
+npm ci --prefix site
+npm run storybook --prefix site
+```
+
+To preview target selection after committing a change, run `npm run build-storybook --prefix site` and then `./ci-kit visual-diff --json --dry-run --base origin/main --head-dir site/storybook-static` with a local build of ci-kit.
+
+[CI Doctor](.github/workflows/ci-doctor.yml) diagnoses the exact failed or timed-out attempt in a read-only job summary, even when someone has already started a retry.
+
 ## Develop
 
 ```bash
@@ -187,6 +210,8 @@ go build -o ci-kit ./cmd/ci-kit
 ```
 
 Go 1.22.2 or newer.
+
+Run `./scripts/review-eval.sh` with Go and Node.js 24 to replay the PR review cases offline. These fixtures cover incomplete evidence, duplicate and stale comments, missing tests, safe release wording, visual changes and retries. CI runs the Go cases in the race suite and the Node tests in Visual review.
 
 ## License
 

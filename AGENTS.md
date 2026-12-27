@@ -19,7 +19,7 @@ Check that the schema lists `--dry-run`. If ci-kit is missing or too old, build 
 
 ## 2. Apply the authorized setup
 
-Run `ci-kit init --json` for offline PR checks. Compare `wrote` and `skipped` with the preview. Preserve custom steps, legacy config names and local edits. Merge missing steps into the existing PR job when appropriate. The templates enable sticky comments on trusted PRs. For a read-only setup, remove `pull-requests: write`, set PR brief’s `github-token: ""` and lint’s `comment: "false"`. Avoid duplicate workflows. Never use `--force` as a shortcut for merging changes.
+Run `ci-kit init --json` for offline PR checks. Compare `wrote` and `skipped` with the preview. Preserve custom steps, legacy config names and local edits. Merge missing steps into the existing PR job when appropriate. The templates run PR brief before lint and preview release notes in a separate read-only job. Both jobs end with CI Doctor on failure using `actions: read`. Keep drafts, memory writes and recovery off. Only PR brief and lint enable sticky comments on trusted PRs. For a read-only setup, remove `pull-requests: write`, set PR brief’s `github-token: ""` and lint’s `comment: "false"`. Avoid duplicate workflows. Never use `--force` as a shortcut for merging changes.
 
 Prefer local rules grounded in the target repo’s instructions and repeated review feedback. For example, if API changes require updated contracts, add a [paired-file rule](docs/lint.md) and verify both a failing diff and its fix. Use weighted decision questions only when judgment is necessary.
 

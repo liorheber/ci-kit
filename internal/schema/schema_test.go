@@ -129,6 +129,7 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 		Decision: &review.Provider{Name: "typesafe", Model: "jev-latest", Error: "timeout"},
 		Score:    &reviewScore,
 		Advice: &review.Advice{
+			Target:       1,
 			Focus:        "Inspect checkout CTA alignment",
 			Rationale:    "Primary button shifted by 4px",
 			Verification: "Compare focus PNG against design tokens",
@@ -308,6 +309,16 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 					}},
 					TestStatus: "updated",
 					Command:    "go test ./src/auth/...",
+					Added:      12,
+					Removed:    3,
+					NearbyTest: &prbrief.Reference{
+						Assertion: "t.Fatalf(\"unexpected\")",
+						Path:      "src/auth/auth_test.go",
+						Line:      10,
+						URL:       "https://github.com/owner/repo/blob/def456/src/auth/auth_test.go#L10",
+						Kind:      "directory",
+						Status:    gitx.StatusModified,
+					},
 				}},
 				TestGaps:       1,
 				ScanLimited:    true,
@@ -396,6 +407,7 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 			PRURL:  "https://github.com/owner/repo/pull/29",
 		},
 		"release": release.Report{
+			Comment: "created",
 			Command: "release",
 			OK:      true,
 			Scope: release.Scope{
