@@ -176,7 +176,7 @@ collect(namespace, 'default');
 
 // Only typed inputs opt into descriptors. No source or method
 // names come from the descriptor. A literal escapes its entire subtree.
-const callbacks = new WeakSet();
+const callbacks = new WeakMap();
 function hydrate(value, methods, owner, key) {
   if (!value || typeof value !== 'object') return value;
   const keys = Object.keys(value);
@@ -188,7 +188,7 @@ function hydrate(value, methods, owner, key) {
     const fn = { callback(...args) {
       return { args, receiver: owner && this === owner ? 'owner' : null };
     } }.callback;
-    callbacks.add(fn);
+    callbacks.set(fn, 'args');
     if (owner) {
       if (!methods.has(owner)) methods.set(owner, new Map());
       methods.get(owner).set(key, fn);
@@ -208,7 +208,7 @@ function normalize(value, seen = new Set(), observed) {
   if (typeof value === 'number' && !Number.isFinite(value)) return tag(String(value));
   if (Object.is(value, -0)) return tag('-0');
   if (value === null || ['number', 'string', 'boolean'].includes(typeof value)) return value;
-  if (callbacks.has(value) && Reflect.ownKeys(value).length === 2) return tag('callback', 'args');
+  if (callbacks.has(value) && Reflect.ownKeys(value).length === 2) return tag('callback', callbacks.get(value));
   if (typeof value !== 'object' || seen.has(value) || seen.size >= 32) throw Error();
   if (value instanceof Date) return tag('date', value.toISOString());
   if (value instanceof RegExp) return tag('regexp', String(value));
@@ -272,6 +272,50 @@ function normalizeReturn(value) {
   return normalize(value);
 }
 
+// Copy argument data at invocation time, before the caller can mutate it.
+// Reject accessors, custom instances, sparse arrays and large or cyclic graphs.
+function snapshotEvent(event) {
+  const values = [event];
+  for (const v of values) {
+    if (!v || typeof v !== 'object') continue;
+    const array = Array.isArray(v), proto = Object.getPrototypeOf(v);
+    if (array ? proto !== Array.prototype || v.length > 128 : ![null, Object.prototype].includes(proto))
+      throw Error();
+    const keys = Reflect.ownKeys(v);
+    if (array && keys.length !== v.length + 1) throw Error();
+    for (const key of keys) {
+      if (array && key === 'length') continue;
+      if (typeof key !== 'string' || array && !/^(0|[1-9]\d*)$/.test(key)) throw Error();
+      const field = Object.getOwnPropertyDescriptor(v, key);
+      if (!field?.enumerable || !('value' in field) || values.length >= 128) throw Error();
+      values.push(field.value);
+    }
+  }
+  return normalize(event);
+}
+
+// Observe calls completed by the time the outer return or promise settles.
+// A failed snapshot must never throw into project code or yield a partial trace.
+function observeCallbacks(args) {
+  const log = {events:[], invalid:false};
+  for (const [index, arg] of args.entries()) {
+    if (arg?.$callback !== 'trace' || Array.isArray(arg)) continue;
+    if (Object.keys(arg).length !== 1) throw Error();
+    const fn = { callback(...values) {
+      if (log.invalid) return;
+      try {
+        if (log.events.length === 64) throw Error();
+        log.events.push({index, args:snapshotEvent(values)});
+        if (JSON.stringify(log.events).length > 8192) throw Error();
+      } catch { log.invalid = true; }
+    } }.callback;
+    callbacks.set(fn, 'trace');
+    args[index] = fn;
+    log.active = true;
+  }
+  return log.active ? log : undefined;
+}
+
 // Capture the public callback protocol, never the queue's internal
 // fields. Bound both task count and callbacks. A partial trace, a getter
 // in place of push, or a job that never completes is not evidence.
@@ -301,23 +345,7 @@ function observeQueue(fn, owner, args) {
       try {
         // Limit the graph before normalizing it. Never read a project
         // getter or walk an unbounded/cyclic callback result.
-        const values = [event];
-        for (const v of values) {
-          if (!v || typeof v !== 'object') continue;
-          const array = Array.isArray(v), proto = Object.getPrototypeOf(v);
-          if (array ? proto !== Array.prototype || v.length > 128 : ![null, Object.prototype].includes(proto))
-            return fail();
-          const keys = Reflect.ownKeys(v);
-          if (array && keys.length !== v.length + 1) return fail();
-          for (const key of keys) {
-            if (array && key === 'length') continue;
-            if (typeof key !== 'string' || array && !/^(0|[1-9]\d*)$/.test(key)) return fail();
-            const field = Object.getOwnPropertyDescriptor(v, key);
-            if (!field?.enumerable || !('value' in field) || values.length >= 128) return fail();
-            values.push(field.value);
-          }
-        }
-        trace.push(normalize(event));
+        trace.push(snapshotEvent(event));
         if (JSON.stringify(trace).length > 8192) fail();
       } catch { fail(); }
     }
@@ -376,7 +404,7 @@ async function observe({ fn, owner, instance, construct, factory }, input, sessi
   const args = input.args ?? [];
   const steps = input.then ?? [];
   const methods = new Map(), observed = new Map();
-  let initFactory;
+  let initFactory, callbackLog;
   if (input.typed) {
     if (args[0] && Object.hasOwn(args[0], '$queue')) {
       if (typed || instance || construct || steps.length || session) return {kind:'invalid_fixture'};
@@ -389,6 +417,7 @@ async function observe({ fn, owner, instance, construct, factory }, input, sessi
       args[0] = initFactory;
     }
     try {
+      callbackLog = observeCallbacks(args);
       hydrate(args, methods);
       for (const step of steps) hydrate(step.invoke, methods);
     } catch { return {kind: 'invalid_fixture'}; }
@@ -459,6 +488,11 @@ async function observe({ fn, owner, instance, construct, factory }, input, sessi
     } catch {
       if (!input.typed) throw Error();
       result.opaque = true;
+    }
+    if (callbackLog) {
+      if (callbackLog.invalid || (!callbackLog.events.length && value === undefined)) return {kind:'unsupported'};
+      result.after ??= {};
+      result.after.callbacks = callbackLog.events;
     }
     if (initFactory && value !== owner) {
       result.after ??= {};

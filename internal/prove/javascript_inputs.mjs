@@ -584,6 +584,33 @@ function factoryExamples(factory, owner, code, calls) {
   return [...result.values()];
 }
 
+// A directly called parameter needs a function rather than a JSON value.
+// Keep ordinary probes too. A callback may be optional or have an overload.
+function directCallbacks(params, js, helpers) {
+  const code = mask(js);
+  if (!params.length || code.length > 65536) return [];
+  const arrow = /^(?:async\s+)?[\w$]+\s*=>/.exec(code);
+  const body = code.slice(arrow ? arrow[0].length : code.indexOf(')') + 1);
+  // Don't infer from a nested closure or object method. It could bind
+  // a parameter of its own, or require a later call on a returned object.
+  if (/\bfunction\b|=>|\breturn\s+\{|(?:[,{?]\s*)[\w$]+\s*\([^()]{0,256}\)\s*\{/.test(body.replace(/^\s*=>/, ''))) return [];
+  const called = new Set();
+  for (const [, fn] of body.matchAll(/(?<![\w$.])([\w$]+)\s*(?:\?\.\s*)?\(/g)) called.add(fn);
+  const slots = params.map(p => {
+    const m = /^([\w$]+)(?:\s*\??\s*:\s*\([^()]*\)\s*=>\s*void)?$/.exec(p);
+    return m && called.has(m[1]);
+  });
+  if (!slots.some(Boolean)) return [];
+  const domains = params.map((p,i) => slots[i] ? [{$callback:'trace'}] : choices(p,js,helpers));
+  if (domains.some(d => !d.length)) return [];
+  const result = [];
+  for (let i=0; i<Math.min(16,Math.max(...domains.map(d=>d.length))); i++) {
+    const args = domains.map(d => d[i % d.length]);
+    result.push({args, typed:true, source:'generated'});
+  }
+  return result;
+}
+
 function inputs(name, js, source, {fn, owner, instance, construct, prototypeMethod, hints, factory}, helpers, klassSource) {
   const params = hints?.params ?? parameters(js, source);
   if (params.length > 12) return [];
@@ -597,7 +624,8 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
     if (cases.size === 32) break;
   }
   let {sets, arity} = argumentSets(params, js, helpers, fn.length);
-  if (sets.some(s => !s.length)) return [...cases.values()];
+  const traced = !construct && !hints ? directCallbacks(params, js, helpers) : [];
+  if (sets.some(s => !s.length)) return [...cases.values(), ...traced];
   // Getter/setter pairs often share one method. Probe the getter only
   // where the implementation explicitly branches on an omitted value.
   if (!typed && instance && params.length === 1 && /^[\w$]+$/.test(params[0])) {
@@ -665,7 +693,7 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
     }
   }
   boundaryInteractions(params, sets, js, construct, cases, helpers);
-  const probes = [...examples, ...cases.values()];
+  const probes = [...examples, ...traced, ...cases.values()];
   let offset;
   if (nested) offset = nested.index + nested[0].length - nested[1].length;
   else {
