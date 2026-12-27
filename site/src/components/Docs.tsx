@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { docs, matchWords, route, slug, searchDocs, type Block, type Doc } from "../docs";
+import { ACTION_REF } from "../data";
+import { ReleaseDemo } from "./ReleaseDemo";
 import { Arrow, ToolIcon } from "./Icons";
 import { LintDemo } from "./LintDemo";
 import { MemoryExample } from "./DoctorMemory";
@@ -15,6 +17,7 @@ const demos: Record<string, string> = {
   lint: "lint",
   "pr-brief": "pr-brief",
   "ci-doctor": "ci-doctor",
+  release: "release",
   configuration: "start",
   cli: "start",
   agents: "start",
@@ -38,13 +41,14 @@ function Example({ name }: { name: string }) {
   if (name === "ci-doctor") return <MemoryExample />;
   return (
     <figure className="doc-example">
-      {name !== "lint" && (
+      {name !== "lint" && name !== "release" && (
         <figcaption>
           Sample PR <span>10% loyalty discount</span>
         </figcaption>
       )}
       {name === "visual-diff" && <VisualDiffDemo />}
       {name === "lint" && <LintDemo />}
+      {name === "release" && <ReleaseDemo />}
       {name === "pr-brief" && <PrBriefDemo compact />}
     </figure>
   );
@@ -94,7 +98,8 @@ function Content({ block }: { block: Block }) {
 }
 
 function DocIcon({ id }: { id: string }) {
-  if (id === "visual-diff" || id === "lint" || id === "pr-brief" || id === "ci-doctor") return <ToolIcon name={id} />;
+  if (id === "visual-diff" || id === "lint" || id === "pr-brief" || id === "ci-doctor" || id === "release")
+    return <ToolIcon name={id} />;
   const paths: Record<string, string> = {
     start: "M2 4q4-2 10 1 6-3 10-1v15q-4-2-10 1-6-3-10-1zM12 5v15",
     configuration: "M2 7h5m4 0h11M2 17h11m4 0h5M7 4h4v6H7zM13 14h4v6h-4z",
@@ -264,6 +269,12 @@ const contextual: Record<string, Question> = {
     "Read the review plan",
     "/docs/pr-brief#plan-the-review",
   ],
+  release: [
+    "Why is the release blocked?",
+    "PR 184 shortens sessions to seven days. Check auth.ts line 1, confirm the sign-in instructions with the team and include them in a Migration trailer. Rerun the check before sharing the notes.",
+    "Resolve a missing migration",
+    "/docs/release#resolve-a-blocker",
+  ],
   start: [
     "Where should I save the two files?",
     "Put ci-kit.yml in .github/workflows/ and .ci-kit.yml in the repository root. The leading dot matters. The first file runs the workflow and the second tells ci-kit which rules to apply.",
@@ -304,7 +315,7 @@ const questions: Question[] = [
   ],
   [
     "Which branch does ci-kit check?",
-    "GitHub checks out your pull request. The @v0.3.0 in the uses line selects ci-kit’s code. The comparison uses your PR target unless you choose a different base in setup.",
+    `GitHub checks out your pull request. The @${ACTION_REF} in the uses line selects ci-kit’s code. The comparison uses your PR target unless you choose a different base in setup.`,
     "Choose a base branch",
     "/#start",
   ],
@@ -316,7 +327,7 @@ const questions: Question[] = [
   ],
   [
     "Do I need an API key?",
-    "All four tools work without an AI key. GitHub log access requires a token. CI Doctor’s deeper investigation and weighted lint rules use optional model providers.",
+    "All five tools work without a model key. GitHub log access and private PR lookups need a GitHub token. You can review a local release range offline.",
     "Try a local rule",
     "/#lint",
   ],
@@ -333,14 +344,20 @@ const questions: Question[] = [
     "/docs/cli",
   ],
   [
+    "Can ci-kit publish my notes?",
+    "It can prepare a GitHub draft with explicit permission. You still review the evidence, confirm deployment and decide when to publish.",
+    "Check draft permissions",
+    "/docs/release#authorize-writes",
+  ],
+  [
     "Why did my check fail?",
-    "Exit code 1 signals a finding, a visual change above your threshold or an unsuccessful run in ci-doctor. Read the report to see the finding. For exit code 2, check the error on stderr and verify your base ref and config.",
+    "Exit 1 can mean a policy finding, visual failure or unsuccessful CI run. For release --check or --draft, look for blockers or an empty selection. Exit 2 means the command failed. Check stderr.",
     "Read the exit codes",
     "/docs/cli#handle-exit-codes",
   ],
   [
     "Can my coding agent use ci-kit?",
-    "Yes. Use ci-kit schema to discover the commands, then have your agent request JSON and inspect the exit code before deciding what to fix.",
+    "Yes. Use ci-kit schema to discover commands, then ask for JSON and read the evidence. For release, check quality.ready even if the command exits 0.",
     "Connect an agent",
     "/docs/agents",
   ],

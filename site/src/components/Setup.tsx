@@ -1,3 +1,5 @@
+import { BranchInput } from "./BranchInput";
+import { Picker } from "./Picker";
 import { strToU8, zipSync } from "fflate";
 import { useEffect, useMemo, useState } from "react";
 import { providers } from "../doctor";
@@ -14,6 +16,7 @@ import {
   type Check,
 } from "../workflows";
 import { DoctorSetup } from "./DoctorSetup";
+import { ReleaseSetup } from "./ReleaseSetup";
 import { CodeBlock } from "./CodeBlock";
 import { Guide } from "./Guide";
 import { Arrow, Terminal, ToolIcon } from "./Icons";
@@ -39,6 +42,20 @@ function WorkflowDownload({ workflow, lint }: { workflow: string; lint?: string 
   );
 }
 
+function providerChoices(check: Check) {
+  const choices = [
+    { value: "", label: "Local checks", detail: "No key" },
+    ...Object.entries(providers).map(([value, { name }]) => ({
+      value,
+      label: name,
+      detail: value === "typesafe" ? "Jev"
+        : value === "vercel" ? (check === "lint" ? "Jev" : "Advice + Jev")
+        : check === "lint" ? "Boolean" : "Advice",
+    })),
+  ];
+  return check === "lint" ? [...choices, { value: "custom", label: "Custom decision endpoint" }] : choices;
+}
+
 function hint(method: Method, checks: Check[]) {
   if (checks.includes("visual-diff")) {
     if (method === "GitHub Actions")
@@ -55,8 +72,10 @@ function hint(method: Method, checks: Check[]) {
   return "The brief follows imports to find callers outside the diff. Check those files before you merge.";
 }
 
+const targets = ["PR checks", "ci-doctor", "release"] as const;
+
 export function Setup() {
-  const [doctor, setDoctor] = useState(false);
+  const [target, setTarget] = useState<(typeof targets)[number]>("PR checks");
   const [method, setMethod] = useState<Method>("GitHub Actions");
   const [checks, setChecks] = useState<Check[]>(defaults);
   const [options, setOptions] = useState<Options>({});
@@ -68,9 +87,9 @@ export function Setup() {
       const tool = tools.find(
         ({ name }) => location.hash.replace(/^#start\/jev-lint$/, "#start/lint") === `#start/${name}`,
       );
-      const diagnose = location.hash === "#start/ci-doctor";
-      if (!tool && !diagnose && location.hash !== "#start") return;
-      setDoctor(diagnose);
+      const selected = targets.find((name) => location.hash === `#start/${name}`);
+      if (!tool && !selected && location.hash !== "#start") return;
+      setTarget(selected ?? "PR checks");
       setOptions({});
       setChecks(tool ? [tool.name] : defaults);
       setMethod("GitHub Actions");
@@ -104,6 +123,7 @@ export function Setup() {
   return (
     <section className="setup" id="start" aria-labelledby="setup-title">
       <span className="anchor" id="start/ci-doctor" />
+      <span className="anchor" id="start/release" />
       <span className="anchor" id="start/jev-lint" />
       {tools.map(({ name }) => (
         <span className="anchor" id={`start/${name}`} key={name} />
@@ -116,25 +136,19 @@ export function Setup() {
               Get started
             </h2>
             <div className="setup-target" role="group" aria-label="What to set up">
-              <button
-                aria-pressed={!doctor}
-                onClick={() => {
-                  setDoctor(false);
-                  history.replaceState(null, "", "#start");
-                }}
-              >
-                PR checks
-              </button>
-              <button
-                aria-pressed={doctor}
-                onClick={() => {
-                  setDoctor(true);
-                  history.replaceState(null, "", "#start/ci-doctor");
-                }}
-              >
-                <ToolIcon name="ci-doctor" />
-                ci-doctor
-              </button>
+              {targets.map((name) => (
+                <button
+                  key={name}
+                  aria-pressed={target === name}
+                  onClick={() => {
+                    setTarget(name);
+                    history.replaceState(null, "", name === "PR checks" ? "#start" : `#start/${name}`);
+                  }}
+                >
+                  {name !== "PR checks" && <ToolIcon name={name} />}
+                  {name}
+                </button>
+              ))}
             </div>
           </div>
           <div className="setup-methods" role="group" aria-label="Setup method">
@@ -152,8 +166,10 @@ export function Setup() {
             ))}
           </div>
         </div>
-        {doctor ? (
+        {target === "ci-doctor" ? (
           <DoctorSetup method={method} />
+        ) : target === "release" ? (
+          <ReleaseSetup method={method} />
         ) : (
           <div className="setup-grid">
             <div className="setup-steps">
@@ -177,33 +193,17 @@ export function Setup() {
               {actions && (
                 <div className="action-options">
                   {checks.map((name) => (
-                    <label key={name}>
-                      {name} provider
-                      <select
+                    <div className="provider-field" key={name}>
+                      <Picker
+                        label={`${name} provider`}
                         value={options[name] || ""}
-                        onChange={(event) => {
+                        items={providerChoices(name)}
+                        onChange={(value) => {
                           setShowRule(false);
-                          setOptions({ ...options, [name]: event.target.value || undefined });
+                          setOptions({ ...options, [name]: value || undefined });
                         }}
-                      >
-                        <option value="">Local checks · no key</option>
-                        {Object.entries(providers).map(([key, { name: label }]) => (
-                          <option key={key} value={key}>
-                            {label} ·{" "}
-                            {name === "lint"
-                              ? key === "typesafe" || key === "vercel"
-                                ? "Jev"
-                                : "Boolean"
-                              : key === "typesafe"
-                                ? "Jev"
-                                : key === "vercel"
-                                  ? "Advice + Jev"
-                                  : "Advice"}
-                          </option>
-                        ))}
-                        {name === "lint" && <option value="custom">Custom decision endpoint</option>}
-                      </select>
-                    </label>
+                      />
+                    </div>
                   ))}
                   <label className="comment-choice">
                     <input
@@ -240,10 +240,8 @@ export function Setup() {
               )}
               <div className="base-select">
                 <label htmlFor="base-branch">Base branch</label>
-                <input
+                <BranchInput
                   id="base-branch"
-                  type="text"
-                  list="branch-presets"
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -252,15 +250,11 @@ export function Setup() {
                   placeholder={actions ? "Auto · PR target" : "Auto · main or master"}
                   aria-invalid={!valid}
                   aria-describedby="base-help"
-                  onChange={(event) => {
-                    setBranch(event.target.value);
+                  onChange={(value) => {
+                    setBranch(value);
                     setShowRule(false);
                   }}
                 />
-                <datalist id="branch-presets">
-                  <option value="main" />
-                  <option value="master" />
-                </datalist>
               </div>
               <p id="base-help" className="base-help" role="status">
                 {!valid ? (
