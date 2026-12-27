@@ -263,3 +263,77 @@ func TestJSPackageSubpathExtensions(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+func TestTransformedTSFreeFunctions(t *testing.T) {
+	if exec.Command("node", "-e", "if(!process.features.typescript||!require('node:module').registerHooks)process.exit(1)").Run() != nil {
+		t.Skip("requires Node TypeScript hooks")
+	}
+	ctx := context.Background()
+	root := nodeFixture(t, map[string]string{"price.ts": `export enum Method { Ground=5, Air=10 }
+export function cost(n: number): number {
+  return n >= 42 ? Method.Ground : Method.Air;
+}
+export function untouched(n: number) { return n }
+export const extra = (n: number) => {
+  return n > 42 ? Method.Ground : Method.Air;
+}`})
+	ts, err := jsTargets(ctx, root, "price.ts", []int{3, 7})
+	if err != nil || len(ts) != 2 {
+		t.Fatal(err, encode(ts))
+	}
+	want := map[string]string{"cost": "5", "extra": "10"}
+	for _, target := range ts {
+		for _, input := range target.Inputs {
+			if encode(input.Args) != "[42]" {
+				continue
+			}
+			out, err := jsRun(ctx, root, target, []Input{input})
+			if err != nil || len(out) != 1 || encode(out[0].Value) != want[target.Name] {
+				t.Fatal(err, encode(out))
+			}
+			delete(want, target.Name)
+			break
+		}
+	}
+	if len(want) > 0 {
+		t.Fatal(want, encode(ts))
+	}
+}
+
+func TestTSOptInErasedPackageType(t *testing.T) {
+	if exec.Command("node", "-e", "if(!process.features.typescript||!require('node:module').registerHooks)process.exit(1)").Run() != nil {
+		t.Skip("requires Node TypeScript hooks")
+	}
+	root := nodeFixture(t, map[string]string{
+		"package.json":                    `{"type":"module"}`,
+		"node_modules/units/package.json": `{"type":"module","exports":"./index.js"}`,
+		"node_modules/units/index.js":     `globalThis.loads=(globalThis.loads??0)+1; export const unit=4`,
+		"cart.ts": `import {Amount as Cost, unit} from 'units'
+export function fee(n: number) {const v: Cost=n; return v*unit+globalThis.loads}`,
+		"broken.ts": `import {Amount} from 'units'
+export function missing(n: Amount) {return Amount}`,
+		"comment.ts": `import {Amount} from 'units'
+// const x: Amount
+export function other(n: number) {return n}`,
+		"missing.ts": `import {Amount} from 'no-module'
+export function absent(n: Amount) {return 3}`,
+	})
+	ctx := context.Background()
+	if _, err := jsTargets(ctx, root, "cart.ts", []int{2}); err == nil {
+		t.Fatal("package import altered without --resolve-js")
+	}
+	ctx = context.WithValue(ctx, jsResolveKey{}, true)
+	ts, err := jsTargets(ctx, root, "cart.ts", []int{2})
+	if err != nil || len(ts) != 1 || len(ts[0].Inputs) == 0 {
+		t.Fatal(err, encode(ts))
+	}
+	out, err := jsRun(ctx, root, ts[0], []Input{{Args: []any{3}}})
+	if err != nil || len(out) != 1 || encode(out[0].Value) != "13" {
+		t.Fatal(err, encode(out))
+	}
+	for _, file := range []string{"broken.ts", "missing.ts", "comment.ts"} {
+		if _, err := jsTargets(ctx, root, file, []int{2}); err == nil {
+			t.Fatal("missing runtime import erased", file)
+		}
+	}
+}

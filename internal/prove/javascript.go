@@ -128,13 +128,13 @@ func jsRequest(ctx context.Context, root string, request map[string]any, result 
 	if err != nil {
 		return err
 	}
-	// The adapter exceeds the Windows command-line limit. Consume just
+	// Large adapters can exceed the OS limit for a single argument. Consume just
 	// the embedded source bytes, leaving the JSON request on stdin.
 	loader := jsAdapter
 	if _, run := request["name"]; run {
 		loader = jsWatchdog
 	}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || len(loader) > 96<<10 {
 		payload = append([]byte(loader), payload...)
 		loader = fmt.Sprintf(`import fs from 'node:fs';
 const code = Buffer.alloc(%d);

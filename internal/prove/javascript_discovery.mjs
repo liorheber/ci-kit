@@ -447,9 +447,21 @@ function transformedMethods({source, js}) {
   }
   const targets = [];
   for (const [name, entry] of functions) {
-    if (entry.instance === undefined || entry.prototypeMethod) continue;
-    const scope = Function.prototype.toString.call(entry.owner);
+    if (entry.prototypeMethod) continue;
     const code = Function.prototype.toString.call(entry.fn);
+    if (entry.instance === undefined) {
+      const pos = js.indexOf(code);
+      if (pos < 0 || js.lastIndexOf(code) !== pos) continue;
+      const related = relatedTo(code);
+      if (!related && !edited(pos, pos + code.length)) continue;
+      const params = signature(pos, code);
+      const examples = params
+        ? inputs(name, code, code, {...entry, hints:{params}}, related, '')
+        : [...testCalls(name, false, false)].slice(0,32).map(args => ({args, source:'test'}));
+      targets.push({name, inputs:examples});
+      continue;
+    }
+    const scope = Function.prototype.toString.call(entry.owner);
     const parent = js.indexOf(scope), inner = scope.indexOf(code);
     if (parent < 0 || inner < 0 || js.lastIndexOf(scope) !== parent) continue;
     const pos = parent + inner;
