@@ -396,6 +396,57 @@ function argumentSets(params, js, helpers, arity) {
   return {sets, arity};
 }
 
+// A single token or scalar misses interactions such as an acronym next
+// to a digit, or an empty line inside text with a formatting flag enabled.
+// Append at most eight calls after ordinary sampling. Use existing domains
+// so a bounded countdown, literal union or constructor is never widened.
+function boundaryInteractions(params, sets, js, construct, cases) {
+  const source = js.slice(0, 65536);
+  const code = mask(source);
+  const text = /\.(?:replace(?:All)?|split|to(?:Locale)?(?:Lower|Upper)Case|match(?:All)?)\s*\(/.test(code);
+  const lines = /\\[nr]|\b(?:line|lines|newline|eol)\b/i.test(source);
+  const arithmetic = /\b(?:Math|Number)\s*(?:\.|\[)|\.to(?:Fixed|Precision|Exponential)\s*\(/.test(code) ||
+    /\b(?:Number|parseFloat)\s*\(|\b(?:precision|decimals|fractionDigits)\b/.test(code);
+  if (!text && !lines && !arithmetic) return;
+  const seed = sets.map(s => s[0]);
+  const flags = sets.map((domain, i) => {
+    if (construct && i === 0) return seed[i];
+    if (domain.includes(true) && domain.every(v => typeof v === 'boolean')) return true;
+    if (domain.every(v => v && typeof v === 'object' && !Array.isArray(v))) {
+      const enabled = domain.find(v => Object.values(v).includes(true));
+      if (enabled) return enabled;
+    }
+    return seed[i];
+  });
+  const limit = cases.size + 8;
+  for (let i = construct ? 1 : 0; i < sets.length && cases.size < limit; i++) {
+    const param = params[i - (construct ? 1 : 0)];
+    const allows = (kind, sample) => sets[i].includes(sample) &&
+      (!typed || new RegExp(String.raw`^[\w$]+\s*\??\s*:\s*${kind}\s*(?:=|$)`).test(param));
+    function probe(value, base = seed) {
+      const args = base.slice();
+      args[i] = value;
+      const key = JSON.stringify(args);
+      if (cases.size < limit && !cases.has(key)) cases.set(key, {args, source:'generated'});
+    }
+    if ((text || lines) && allows('string', 'abc')) {
+      if (lines) {
+        for (const eol of ['\n', '\r\n', '\r']) {
+          const body = ['first', '', 'last'].join(eol);
+          probe(body, flags);
+          probe(body);
+        }
+      }
+      if (text) {
+        for (const separator of ['-', '_', '.']) probe(['HTTP2', 'v3X', 'alphaBeta', 'json4D'].join(separator));
+      }
+    }
+    if (arithmetic && allows('number', 0.5)) {
+      for (const n of [Number.EPSILON, -Number.EPSILON, 0.1 + 0.2]) probe(n);
+    }
+  }
+}
+
 function inputs(name, js, source, {fn, owner, instance, construct, prototypeMethod, hints}, helpers, klassSource) {
   const params = hints?.params ?? parameters(js, source);
   if (params.length > 12) return [];
@@ -472,7 +523,8 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
       }
     }
   }
-  const probes = [...examples, ...direct];
+  boundaryInteractions(params, sets, js + '\n' + helpers, construct, cases);
+  const probes = [...examples, ...cases.values()];
   let offset;
   if (nested) offset = nested.index + nested[0].length - nested[1].length;
   else {
