@@ -113,32 +113,33 @@ type Coverage struct {
 }
 
 type Report struct {
-	BaseImage    string         `json:"base_image,omitempty"`
-	HeadImage    string         `json:"head_image,omitempty"`
-	Reductions   []Reduction    `json:"reductions,omitempty"`
-	Exploration  *Exploration   `json:"exploration,omitempty"`
-	Decisions    *Decisions     `json:"decisions,omitempty"`
-	BaseProject  *ProjectPlan   `json:"base_project,omitempty"`
-	HeadProject  *ProjectPlan   `json:"head_project,omitempty"`
-	AI           *AIReport      `json:"ai,omitempty"`
-	InputChecks  []InputCheck   `json:"input_checks,omitempty"`
-	LineCoverage []LineCoverage `json:"line_coverage,omitempty"`
-	Edits        []Edit         `json:"edits,omitempty"`
-	Coverage     []Coverage     `json:"coverage"`
-	Exercised    int            `json:"exercised"`
-	Command      string         `json:"command"`
-	OK           bool           `json:"ok"`
-	Status       string         `json:"status"`
-	Base         string         `json:"base"`
-	Head         string         `json:"head"`
-	Files        []string       `json:"files"`
-	Targets      int            `json:"targets"`
-	Compared     int            `json:"compared"`
-	Sources      map[string]int `json:"sources"`
-	Changes      []Change       `json:"changes"`
-	Skipped      []Skip         `json:"skipped"`
-	SavedInputs  int            `json:"saved_inputs,omitempty"`
-	DurationMS   int64          `json:"duration_ms"`
+	ProposalsLoaded int            `json:"proposals_loaded,omitempty"`
+	BaseImage       string         `json:"base_image,omitempty"`
+	HeadImage       string         `json:"head_image,omitempty"`
+	Reductions      []Reduction    `json:"reductions,omitempty"`
+	Exploration     *Exploration   `json:"exploration,omitempty"`
+	Decisions       *Decisions     `json:"decisions,omitempty"`
+	BaseProject     *ProjectPlan   `json:"base_project,omitempty"`
+	HeadProject     *ProjectPlan   `json:"head_project,omitempty"`
+	AI              *AIReport      `json:"ai,omitempty"`
+	InputChecks     []InputCheck   `json:"input_checks,omitempty"`
+	LineCoverage    []LineCoverage `json:"line_coverage,omitempty"`
+	Edits           []Edit         `json:"edits,omitempty"`
+	Coverage        []Coverage     `json:"coverage"`
+	Exercised       int            `json:"exercised"`
+	Command         string         `json:"command"`
+	OK              bool           `json:"ok"`
+	Status          string         `json:"status"`
+	Base            string         `json:"base"`
+	Head            string         `json:"head"`
+	Files           []string       `json:"files"`
+	Targets         int            `json:"targets"`
+	Compared        int            `json:"compared"`
+	Sources         map[string]int `json:"sources"`
+	Changes         []Change       `json:"changes"`
+	Skipped         []Skip         `json:"skipped"`
+	SavedInputs     int            `json:"saved_inputs,omitempty"`
+	DurationMS      int64          `json:"duration_ms"`
 }
 
 func (r *Report) skip(t Target, reason string, n int) {

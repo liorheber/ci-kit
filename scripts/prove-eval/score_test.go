@@ -63,7 +63,7 @@ func TestScoreSynthetic(t *testing.T) {
 			}
 			return response{Base: base, Head: head, BaseTest: "pass", HeadTest: status}, nil
 		case "run":
-			r := report{nil, "prove", base, head, "changed", 1, []change{c}}
+			r := report{Command: "prove", Base: base, Head: head, Status: "changed", Compared: 1, Changes: []change{c}}
 			if calls[q.ID] == 2 {
 				if !reflect.DeepEqual(q.Argv, append(argv, "--json")) {
 					t.Fatal("incorrect orientation or hidden input leaked")
@@ -242,7 +242,7 @@ func TestAssistedSelectionBudget(t *testing.T) {
 				t.Fatal(r)
 			}
 			zero := 0
-			return response{Exit: &zero, Report: report{nil, "prove", base, head, "unchanged", 1, []change{}}}, nil
+			return response{Exit: &zero, Report: report{AI: nil, Command: "prove", Base: base, Head: head, Status: "unchanged", Compared: 1, Changes: []change{}}}, nil
 		})
 		if result.InputPolicy != "default+chosen" || result.P50 < ms {
 			t.Fatal(result)
@@ -366,7 +366,7 @@ func TestFrozenModelPolicy(t *testing.T) {
 				}
 			}
 			zero := 0
-			return response{Exit: &zero, Report: report{a, "prove", base, head, "unchanged", 1, []change{}}}, nil
+			return response{Exit: &zero, Report: report{AI: a, Command: "prove", Base: base, Head: head, Status: "unchanged", Compared: 1, Changes: []change{}}}, nil
 		})
 		if s.InputPolicy != "default+frozen-model" || s.AIRounds != 1 || (s.AIExercised == 1) != (status == "complete") || (s.Unresolved == 0) != (status == "complete") || (s.InfraErrors > 0) != (status == "provider_failed") {
 			t.Fatal(s)

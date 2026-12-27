@@ -21,12 +21,12 @@ func TestProveOfflineProposals(t *testing.T) {
 	write(t, dir, "calls", invalid+"\n"+valid)
 	write(t, dir, "negative", invalid)
 	r := proveResult(t, dir, 0, "--base", "HEAD^", "--proposals", "calls", "--dry-run")
-	if len(r.InputChecks) != 1 || r.InputChecks[0].Calls != 2 || r.Compared != 0 {
+	if r.ProposalsLoaded != 2 || len(r.InputChecks) != 1 || r.InputChecks[0].Calls != 2 || r.Compared != 0 {
 		t.Fatal(r)
 	}
 	flags := []string{"--trust", "--base", "HEAD^", "--recorded-only", "--proposals", "calls"}
 	r = proveResult(t, dir, 1, flags...)
-	if r.Compared != 1 || r.Sources["proposed"] != 1 || r.AI != nil || len(r.Changes) != 1 || r.Changes[0].Input.Source != "proposed" || len(r.Skipped) != 1 || r.Skipped[0].Reason != "base_rejected" {
+	if r.ProposalsLoaded != 2 || r.Compared != 1 || r.Sources["proposed"] != 1 || r.AI != nil || len(r.Changes) != 1 || r.Changes[0].Input.Source != "proposed" || len(r.Skipped) != 1 || r.Skipped[0].Reason != "base_rejected" {
 		t.Fatal(r)
 	}
 	replay := proveResult(t, dir, 1, strings.Fields(r.Changes[0].Replay)[2:]...)

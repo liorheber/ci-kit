@@ -13,29 +13,31 @@ import (
 )
 
 type summary struct {
-	AIRounds       int            `json:"ai_rounds,omitempty"`
-	AIExercised    int            `json:"cases_with_model_comparisons,omitempty"`
-	InputPolicy    string         `json:"input_policy"`
-	ImagesSHA256   string         `json:"images_sha256,omitempty"`
-	IndexSHA256    string         `json:"index_sha256"`
-	Indexed        int            `json:"indexed"`
-	Excluded       int            `json:"oracle_excluded"`
-	InfraErrors    int            `json:"runner_errors"`
-	Confirmed      int            `json:"confirmed_bugs"`
-	Sources        map[string]int `json:"confirmed_by_source"`
-	Hits           int            `json:"hits"`
-	Misses         int            `json:"misses"`
-	Controls       int            `json:"controls"`
-	Noisy          int            `json:"noisy_controls"`
-	Unresolved     int            `json:"unresolved_controls"`
-	InvalidReplays int            `json:"invalid_replays"`
-	Timeouts       int            `json:"timeouts"`
-	Recall         *float64       `json:"recall"`
-	Noise          *float64       `json:"observed_noise"`
-	UpperNoise     *float64       `json:"worst_case_noise"`
-	P50            int64          `json:"p50_ms"`
-	P95            int64          `json:"p95_ms"`
-	Pass           bool           `json:"pass"`
+	ProposalsLoaded   int            `json:"proposals_loaded,omitempty"`
+	ProposalsCompared int            `json:"proposals_compared,omitempty"`
+	AIRounds          int            `json:"ai_rounds,omitempty"`
+	AIExercised       int            `json:"cases_with_model_comparisons,omitempty"`
+	InputPolicy       string         `json:"input_policy"`
+	ImagesSHA256      string         `json:"images_sha256,omitempty"`
+	IndexSHA256       string         `json:"index_sha256"`
+	Indexed           int            `json:"indexed"`
+	Excluded          int            `json:"oracle_excluded"`
+	InfraErrors       int            `json:"runner_errors"`
+	Confirmed         int            `json:"confirmed_bugs"`
+	Sources           map[string]int `json:"confirmed_by_source"`
+	Hits              int            `json:"hits"`
+	Misses            int            `json:"misses"`
+	Controls          int            `json:"controls"`
+	Noisy             int            `json:"noisy_controls"`
+	Unresolved        int            `json:"unresolved_controls"`
+	InvalidReplays    int            `json:"invalid_replays"`
+	Timeouts          int            `json:"timeouts"`
+	Recall            *float64       `json:"recall"`
+	Noise             *float64       `json:"observed_noise"`
+	UpperNoise        *float64       `json:"worst_case_noise"`
+	P50               int64          `json:"p50_ms"`
+	P95               int64          `json:"p95_ms"`
+	Pass              bool           `json:"pass"`
 }
 
 type setupCall struct {
@@ -101,13 +103,15 @@ type selectionReport struct {
 	} `json:"rounds"`
 }
 type report struct {
-	AI       *selectionReport `json:"ai,omitempty"`
-	Command  string           `json:"command"`
-	Base     string           `json:"base"`
-	Head     string           `json:"head"`
-	Status   string           `json:"status"`
-	Compared int              `json:"compared"`
-	Changes  []change         `json:"changes"`
+	ProposalsLoaded int              `json:"proposals_loaded,omitempty"`
+	Sources         map[string]int   `json:"sources,omitempty"`
+	AI              *selectionReport `json:"ai,omitempty"`
+	Command         string           `json:"command"`
+	Base            string           `json:"base"`
+	Head            string           `json:"head"`
+	Status          string           `json:"status"`
+	Compared        int              `json:"compared"`
+	Changes         []change         `json:"changes"`
 }
 
 const budget = 120 * time.Second
@@ -128,7 +132,9 @@ func evaluate(rows []entry, run runner) summary {
 	s := summary{InputPolicy: "default", Indexed: len(rows), Sources: map[string]int{}}
 	if len(rows) > 0 && rows[0].SelectionMS != nil {
 		s.InputPolicy = "default+chosen"
-		if rows[0].AIRounds > 0 {
+		if rows[0].ProposalCount != nil {
+			s.InputPolicy = "default+proposals"
+		} else if rows[0].AIRounds > 0 {
 			s.InputPolicy = "default+frozen-model"
 			s.AIRounds = rows[0].AIRounds
 		}
@@ -164,7 +170,11 @@ func evaluate(rows []entry, run runner) summary {
 		initial := append([]string{}, argv...)
 		if row.SelectionMS != nil {
 			selection = time.Duration(min(*row.SelectionMS, budget.Milliseconds())) * time.Millisecond
-			if row.AIRounds > 0 {
+			if row.ProposalCount != nil {
+				if *row.ProposalCount > 0 {
+					initial = append(initial, "--proposals", "/opt/proposals.jsonl")
+				}
+			} else if row.AIRounds > 0 {
 				initial = append(initial, "--ai", "--llm", "claude-cli", "--ai-rounds", strconv.Itoa(row.AIRounds))
 			} else {
 				initial = append(initial, "--chosen", "/opt/choices.jsonl")
@@ -189,6 +199,18 @@ func evaluate(rows []entry, run runner) summary {
 		}
 		// An error or lack of coverage cannot improve the measured latency.
 		valid := err == nil && got.Exit != nil && r.Command == "prove" && r.Base == p.Base && r.Head == p.Head && r.Compared > 0 && r.Changes != nil
+		if row.ProposalCount != nil && err == nil && r.Command == "prove" {
+			// An explicit abstention costs selection time too. Only the initial
+			// comparison sees the suggestions. Some may duplicate base calls.
+			compared := r.Sources["proposed"]
+			if r.ProposalsLoaded != *row.ProposalCount || compared < 0 || compared > r.ProposalsLoaded || compared > r.Compared || r.AI != nil {
+				valid = false
+				s.InfraErrors++
+			} else {
+				s.ProposalsLoaded += r.ProposalsLoaded
+				s.ProposalsCompared += compared
+			}
+		}
 		if valid && row.AIRounds > 0 {
 			// An absent or mismatched frozen response must never degrade
 			// silently to default-only evaluation.
@@ -209,7 +231,7 @@ func evaluate(rows []entry, run runner) summary {
 				}
 			}
 		}
-		if !valid || r.Status == "partial" {
+		if !valid || (r.Status != "changed" && r.Status != "unchanged") {
 			elapsed = budget
 		}
 		durations = append(durations, elapsed.Milliseconds())

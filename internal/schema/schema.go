@@ -96,6 +96,7 @@ func All() map[string]CommandSchema {
 				{"changes", "object[]", "path, function, input, before, after, replay, mentioned and optional evidence"},
 				{"changes[].mentioned", "boolean|null", "possible literal match in PR text, null when unavailable"},
 				{"skipped", "object[]", "path, function, count and reason for untested or unconfirmed calls and files"},
+				{"proposals_loaded", "integer", "valid lines read from --proposals before deduplication, limits or baseline rejection"},
 				{"saved_inputs", "integer", "calls written with --save-inputs, when any"},
 				{"duration_ms", "integer", "wall time in milliseconds"},
 			},

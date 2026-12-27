@@ -72,7 +72,7 @@ python3 -I shadow.py "$index" --repo "$absolute_checkout" \
 ```
 
 Nonempty files go to the initial comparison via `--proposals /dev/stdin`.
-Replays still receive only the verified case. `prs_with_proposals` counts
+The runner checks `proposals_loaded` against the nonempty line count. A mismatch counts as a failure. Replays still receive only the verified case. `prs_with_proposals` counts
 nonempty files, `proposed_compared` sums `sources.proposed`, and
 `verified_proposed_replays` counts verified changes attributed to proposals
 in the initial report. Timings exclude selecting and archiving proposals.

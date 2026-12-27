@@ -65,6 +65,13 @@ func Run(o Options) (Report, error) {
 	if err != nil {
 		return r, err
 	}
+	if o.Proposals != "" {
+		for _, c := range cases {
+			if c.Source == "proposed" {
+				r.ProposalsLoaded++
+			}
+		}
+	}
 	if o.Sequence {
 		o.RecordedOnly = true
 		if o.Inputs != "" || o.Chosen != "" {

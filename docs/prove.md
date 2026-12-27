@@ -131,7 +131,7 @@ ci-kit prove --base "$BASE" --head "$HEAD_SHA" --proposals suggestions.jsonl --s
 
 Use `--proposals` for guesses. Each line accepts `path`, `function`, `args` and optional Python `kwargs`, up to 4 KiB. Sensitive-looking values, setup, typed fixtures and source labels are rejected. This flag makes no provider request. It cannot be combined with `--sequence` or `--replay`.
 
-Check `sources.proposed` for usable comparisons and `skipped[]` for `base_rejected`. If the base raises an exception, the suggestion is skipped by default. If every suggestion is rejected and no other calls compare, the result is inconclusive. A return on base and an exception on head still count as a difference.
+Check `proposals_loaded` for nonblank input lines before deduplication, `sources.proposed` for usable comparisons and `skipped[]` for `base_rejected`. If the base raises an exception, the suggestion is skipped by default. If every suggestion is rejected and no other calls compare, the result is inconclusive. A return on base and an exception on head still count as a difference.
 
 Use `--chosen` for reviewed examples, including invalid inputs when an error is part of the contract. Explicit calls and base test examples take precedence over duplicate suggestions. When you supply suggestions, Prove runs recorded and chosen calls in a separate process so a failed suggestion cannot discard their results. Add `--include-rejected` to check error behavior on all generated and proposed inputs.
 

@@ -213,7 +213,7 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
     counts = Counter(dict.fromkeys(("changed", "unchanged", "partial", "inconclusive", "no_targets",
                                     "timeout", "failure", "changes", "verified_replays", "failed_replays",
                                     "replay_timeouts", "controls", "noisy_controls", "unresolved_controls",
-                                    "prs_with_proposals", "proposed_compared", "verified_proposed_replays"), 0))
+                                    "prs_with_proposals", "proposals_loaded", "proposed_compared", "verified_proposed_replays"), 0))
     durations, charged = [], []
     skips = Counter()
     for row in rows:
@@ -232,9 +232,14 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
             if type(proposed) is Number and proposed.isdigit():
                 proposed = int(proposed)
             require(type(proposed) is int and 0 <= proposed <= report["compared"])
-            require(not proposed or proposals)
+            expected = sum(bool(line.strip()) for line in proposals.split(b"\n")) if proposals else 0
+            loaded = report.get("proposals_loaded", 0)
+            if type(loaded) is Number and loaded.isdigit():
+                loaded = int(loaded)
+            require(type(loaded) is int and loaded == expected and proposed <= loaded)
             require(sum(1 for item in report["changes"] if item["input"].get("source") == "proposed") <= proposed)
             skips.update(skip_categories(report))
+            counts["proposals_loaded"] += loaded
             counts["proposed_compared"] += proposed
             status, changes = report["status"], report["changes"]
         except subprocess.TimeoutExpired:

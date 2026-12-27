@@ -36,6 +36,7 @@ class TestShadow(unittest.TestCase):
             seen.append((data, proposals))
             code, result = report(argv, data)
             if proposals:
+                result["proposals_loaded"] = shadow.Number("1")
                 result["sources"] = shadow.decode('{"proposed":1}')
                 result["changes"][0]["input"]["source"] = "proposed"
             return code, result
@@ -45,6 +46,7 @@ class TestShadow(unittest.TestCase):
         self.assertEqual([p for _, p in seen], [secret, None, None, None])
         self.assertEqual([d is not None for d, _ in seen], [False, True, False, True])
         self.assertEqual(result["prs_with_proposals"], 1)
+        self.assertEqual(result["proposals_loaded"], 1)
         self.assertEqual(result["proposed_compared"], 1)
         self.assertEqual(result["verified_replays"], 2)
         self.assertEqual(result["verified_proposed_replays"], 1)
@@ -58,10 +60,20 @@ class TestShadow(unittest.TestCase):
             self.assertNotIn("private", str(args))
             self.assertEqual(opts["input"], secret)
 
+    def test_proposals_must_load_before_comparison(self):
+        for actual in (0, 1, 3, True, "2"):
+            def execute(argv, *, proposals):
+                _, result = report(argv)
+                return 0, dict(result, changes=[], status="unchanged", proposals_loaded=actual)
+            result = shadow.summarize([ROW], IMAGE, execute, read_proposals=lambda _: b"one\n\ntwo\n")
+            self.assertEqual(result["unresolved_controls"], 1)
+            self.assertEqual(result["failure"], 1)
+
     def test_only_verified_proposals_count(self):
         def execute(argv, data=None, timeout=120, *, proposals=None):
             code, result = report(argv, data)
             if proposals:
+                result["proposals_loaded"] = shadow.Number("1")
                 result["sources"] = {"proposed": count}
                 result["changes"][0]["input"]["source"] = "proposed"
             else:

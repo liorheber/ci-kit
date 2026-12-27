@@ -39,6 +39,23 @@ Keep the original index and run the default arm first. For a separate assisted r
 
 Use an independent input chooser that sees only public production code and the same permitted context for every case. Exclude labels, test changes, hidden assertions, issue descriptions and expected results. Store that case's JSONL calls at `/opt/choices.jsonl` in its public image. The scorer adds `--chosen /opt/choices.jsonl` only for initial comparison. Exact replay must still work without loading those calls. The summary reports `input_policy` as `default` or `default+chosen`. Selection time reduces the two-minute budget. Cases whose selection alone exhausts the budget count as misses or unresolved controls.
 
+## Compare offline proposals
+
+For speculative calls, freeze a separate index with positive `selection_ms`
+and nonnegative integer `proposal_count` on **every** row. Count nonblank
+lines before deduplication. Use zero for an explicit abstention and charge
+the actual selection time. Omit `ai_rounds`. Use the same independent
+chooser and isolation rules as for reviewed calls.
+
+When the count is positive, place the frozen JSONL in `/opt/proposals.jsonl`
+in that case’s public image. Only the initial comparison receives
+`--proposals /opt/proposals.jsonl`. The scorer checks the loaded count and
+reports `default+proposals`. A mismatched count is a runner error.
+`proposals_compared` can be lower than `proposals_loaded` because of
+duplicates, limits, unsupported inputs or calls that throw on the base.
+The judge still requires a matching witness and an independent replay.
+Keep the image hashes pinned. Counts alone cannot verify input contents.
+
 ## Replay automatic model selection offline
 
 For the automated input policy, freeze a positive `selection_ms` and the same `ai_rounds` (1–3) on **every** index row. This selects `default+frozen-model` for the aggregate. Use a separate index from the JSONL policy. The scorer includes this elapsed time in the two-minute budget and reports the number of cases with model comparisons.
