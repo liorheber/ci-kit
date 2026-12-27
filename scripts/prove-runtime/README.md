@@ -30,6 +30,7 @@ in total. It never invokes npm, pip, project scripts or a remote proxy.
 | Input | Selection |
 | --- | --- |
 | `--wheels` | All listed `requirements*.txt` files with one exact `name==version` per line. Pin transitive packages too. Provide one matching wheel per pin. When a pin has `--hash=sha256:…` entries, the wheel must match one on every applicable line. Continued lines are supported. |
+| `--wheels` with `--uv-lock` | Follow each committed uv lock’s dependency graph and check wheel filenames and SHA-256 hashes. See [uv workspaces](#uv-workspaces). |
 | `--node-modules` | npm v2/v3 `package-lock.json` or `npm-shrinkwrap.json`. Copies only the listed package directories, including scoped and nested dependencies. Checks installed versions, skips absent optional packages and rejects linked packages. |
 | `--npm-cache` | Instead of `--node-modules`, supply a reviewed npm `_cacache` directory. Requires one SHA-512 integrity value for each npm v2/v3 lock entry. Only matching local tarballs are unpacked. |
 | `--go-proxy` | Each listed `go.mod` with its sibling `go.sum`, using `stage-go.sh` below. Replacements require manual review. |
@@ -37,7 +38,7 @@ in total. It never invokes npm, pip, project scripts or a remote proxy.
 By default both commits use the same image. Conflicting Python pins or Node versions
 at the same path stop staging. Verify artifact provenance separately.
 Filename and installed version checks cannot authenticate the bytes or
-prove that dependencies are complete. Workspaces, other lock formats and
+prove that dependencies are complete. Node workspaces, other lock formats and
 project-specific build steps may need manual preparation. Review the
 staged directory before continuing to [build](#build-the-image).
 
@@ -46,6 +47,43 @@ Cached npm packages must contain plain files under `package/`. Links, bundled
 packages are limited to 32 MiB each, expanded archives to 96 MiB each and
 512 MiB total, with at most 100,000 entries. No registry is queried.
 Check pin provenance independently. A changed lock can refer to different code.
+
+## uv workspaces
+
+Use Python 3.11+ for staging. Supply one reviewed Linux wheel per selected
+package and version. The helper reads each snapshot’s `uv.lock` files from
+the preview, ignores `requirements*.txt` and follows runtime dependencies
+from editable and virtual workspace members. It includes transitive
+dependencies and extras requested by those dependencies. It neither copies
+workspace source into the image nor builds local projects. The checked-out
+code must be importable from its source roots.
+
+For one image covering both snapshots, run the following after the preview.
+
+```sh
+python3 -I stage.py "$work/preview.json" "$work/shared" --repo "$repo" \
+  --wheels "$wheelhouse" --uv-lock
+```
+
+If versions differ, stage each snapshot separately. Use separate wheelhouses
+when the same filename has different hashes. This example includes the
+`test` dependency group. Repeat `--uv-group` for additional groups or omit
+it for runtime dependencies only.
+
+```sh
+for side in base head; do
+  python3 -I stage.py "$work/preview.json" "$work/$side" --repo "$repo" \
+    --revision "$side" --wheels "$wheelhouse" --uv-lock --uv-group test || exit 1
+done
+```
+
+Inspect both directories, then [build one image per revision](#different-dependencies-on-each-side).
+The helper accepts uv lock version 1 with up to 2,048 packages and 8,192
+dependency references per lock. It uses HTTPS wheel URLs only to identify
+filenames. Missing packages, ambiguous versions, conditional dependencies,
+Git sources, source-only distributions and unverified wheels stop staging.
+For those projects, use a [reviewed runtime lock](#projects-without-a-complete-lock).
+Check that the image matches the lock’s Python and platform requirements.
 
 ## Projects without a complete lock
 

@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import tarfile
+from urllib.parse import unquote, urlsplit
 import zipfile
 import zlib
 import stat
@@ -67,7 +68,7 @@ def manifests(report, repo, revision):
         for name in names:
             require(len(name) <= 512 and re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*", name),
                     "unsafe manifest path")
-            yield Path(name), read
+            yield side, Path(name), read
 
 
 def integrity_path(cache, integrity):
@@ -131,21 +132,110 @@ def python_pins(data):
         for field in fields[1:]:
             match = re.fullmatch(r"--hash=sha256:([a-fA-F0-9]{64})", field)
             require(match, "unsupported Python pin option")
-            hashes.add(match[1].lower())
+            hashes.add(("", match[1].lower()))
         yield pin[1], pin[2], frozenset(hashes)
 
 
-def stage_wheels(pins, wheelhouse, dest):
-    def normalize(name):
-        return re.sub("[-_.]+", "-", name.lower())
+def normalize(name):
+    return re.sub("[-_.]+", "-", name.lower())
 
+
+def uv_wheels(package):
+    # URLs never become filesystem paths. Bind the exact reviewed filename
+    # to its own digest, not to all platform artifacts for this version.
+    hashes = {}
+    for wheel in package.get("wheels", []):
+        url = urlsplit(wheel["url"])
+        filename = unquote(url.path.rsplit("/", 1)[-1], errors="strict")
+        digest = re.fullmatch(r"sha256:([a-fA-F0-9]{64})", wheel["hash"])
+        require(url.scheme == "https" and url.netloc and digest and
+                re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+!-]{1,250}\.whl", filename)
+                and filename not in hashes, "expected unique uv wheel names and SHA-256 hashes")
+        hashes[filename] = digest[1].lower()
+    require(hashes, "missing locked uv wheel")
+    return frozenset(hashes.items())
+
+
+def uv_pins(data, groups, found):
+    """Walk one committed lock. Do not combine dependency edges across revisions."""
+    try:
+        import tomllib
+    except ImportError:
+        raise Invalid("--uv-lock needs Python 3.11 or later") from None
+    lock = tomllib.loads(data.decode())
+    packages = lock.get("package")
+    require(type(lock.get("version")) is int and lock["version"] == 1 and
+            isinstance(packages, list) and 1 <= len(packages) <= 2048,
+            "expected a uv v1 lock with up to 2048 packages")
+    by_name, roots, pending = {}, set(), []
+    budget = 8192
+
+    def enqueue(edges):
+        nonlocal budget
+        require(isinstance(edges, list) and len(edges) <= budget, "invalid or oversized uv dependency graph")
+        budget -= len(edges)
+        pending.extend(edges)
+
+    for package in packages:
+        name = normalize(package["name"])
+        require(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,199}", name), "invalid uv package name")
+        by_name.setdefault(name, []).append(package)
+        source = package["source"]
+        require(isinstance(source, dict), "invalid uv package source")
+        if set(source) in ({"virtual"}, {"editable"}):
+            path = next(iter(source.values()))
+            require(path == "." or re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*", path),
+                    "expected an in-project uv workspace member")
+            roots.add(name)
+            enqueue([{"name": name}])
+            dev = package.get("dev-dependencies", {})
+            require(isinstance(dev, dict), "invalid uv dependency groups")
+            for group in groups:
+                if group in dev:
+                    found.add(group)
+                    enqueue(dev[group])
+    require(roots, "uv lock has no editable or virtual project")
+    expanded = set()
+    while pending:
+        edge = pending.pop()
+        require(isinstance(edge, dict) and set(edge) <= {"name", "version", "source", "extra"},
+                "unsupported uv dependency marker or edge")
+        name = normalize(edge["name"])
+        choices = by_name.get(name, [])
+        require(len(choices) == 1, "missing or ambiguous uv dependency")
+        package = choices[0]
+        require(not package.get("resolution-markers") and
+                all(k not in edge or edge[k] == package.get(k) for k in ("version", "source")),
+                "conditional or inconsistent uv dependency")
+        extras = edge.get("extra", [])
+        require(isinstance(extras, list), "invalid uv extras")
+        for extra in extras:
+            optional = package.get("optional-dependencies", {})
+            require(isinstance(extra, str) and extra in optional, "unlocked uv extra")
+            if (name, extra) not in expanded:
+                expanded.add((name, extra))
+                enqueue(optional[extra])
+        if name in expanded:
+            continue
+        expanded.add(name)
+        enqueue(package.get("dependencies", []))
+        if name in roots:
+            continue
+        require(set(package["source"]) == {"registry"} and
+                isinstance(package["source"]["registry"], str) and package["source"]["registry"] and
+                re.fullmatch(r"[a-zA-Z0-9_.+!-]{1,128}", package["version"]),
+                "expected a versioned registry package in uv lock")
+        yield name, package["version"], uv_wheels(package)
+
+
+def stage_wheels(pins, wheelhouse, dest, *, allow_empty=False):
     needed = {normalize(name): set() for name, _, _ in pins}
     checks = {}
     for name, version, hashes in pins:
         if hashes:
             checks.setdefault(normalize(name), []).append(hashes)
         needed[normalize(name)].add(version)
-    require(needed and all(len(versions) == 1 for versions in needed.values()),
+    require((needed or allow_empty) and all(len(versions) == 1 for versions in needed.values()),
             "missing or conflicting Python pins")
     staged = set()
     dest.mkdir()
@@ -162,7 +252,8 @@ def stage_wheels(pins, wheelhouse, dest):
             for block in iter(lambda: src.read(1 << 20), b""):
                 digest.update(block)
                 dst.write(block)
-        require(all(digest.hexdigest() in hashes for hashes in checks.get(name, ())),
+        require(all((wheel.name, digest.hexdigest()) in hashes or ("", digest.hexdigest()) in hashes
+                    for hashes in checks.get(name, ())),
                 "wheel integrity mismatch")
         staged.add(name)
     require(staged == needed.keys(), "missing pinned wheel")
@@ -291,8 +382,12 @@ def prepare(args, dest):
     if args.npm_lock:
         require(args.npm_cache or args.npm_tarballs, "--npm-lock requires --npm-cache or --npm-tarballs")
         add_packages(packages, reviewed_lock(args.npm_lock, args.repo))
-    for file, read in manifests(report, args.repo, args.revision):
-        if args.wheels and not args.python_lock and file.match("requirements*.txt"):
+    uv_groups = set(args.uv_group)
+    uv_sides = {}
+    for side, file, read in manifests(report, args.repo, args.revision):
+        if args.uv_lock and file.name == "uv.lock":
+            pins.update(uv_pins(read(str(file)), uv_groups, uv_sides.setdefault(side, set())))
+        if args.wheels and not args.python_lock and not args.uv_lock and file.match("requirements*.txt"):
             pins.update(python_pins(read(str(file))))
         if ((args.node_modules or args.npm_cache or args.npm_tarballs) and not args.npm_lock
                 and file.name in ("package-lock.json", "npm-shrinkwrap.json")):
@@ -302,8 +397,13 @@ def prepare(args, dest):
             require(b"=>" not in mod, "Go replacements require manual review")
             modules.add((mod, read(str(file.with_name("go.sum")))))
 
+    if args.uv_lock:
+        sides = {"base", "head"} if args.revision == "both" else {args.revision}
+        require(uv_sides.keys() == sides, "expected a committed uv.lock for each selected revision")
+        require(all(found == uv_groups for found in uv_sides.values()),
+                "requested uv group not found on each selected revision")
     if args.wheels:
-        stage_wheels(pins, args.wheels, dest / "wheels")
+        stage_wheels(pins, args.wheels, dest / "wheels", allow_empty=args.uv_lock)
     if args.node_modules or args.npm_cache or args.npm_tarballs:
         stage_node(packages, args.node_modules, dest / "node_modules", args.npm_cache, args.npm_tarballs)
     if args.go_proxy:
@@ -326,7 +426,10 @@ def main():
     parser.add_argument("--revision", choices=("base", "head", "both"), default="both")
     node = parser.add_mutually_exclusive_group()
     parser.add_argument("--gopath-lock", type=Path, help="reviewed legacy Go module zip list")
-    parser.add_argument("--python-lock", type=Path, help="reviewed hashed requirements outside the checkout")
+    python = parser.add_mutually_exclusive_group()
+    python.add_argument("--python-lock", type=Path, help="reviewed hashed requirements outside the checkout")
+    python.add_argument("--uv-lock", action="store_true", help="stage committed uv.lock dependencies from --wheels")
+    parser.add_argument("--uv-group", action="append", default=[], help="include a locked uv dependency group")
     parser.add_argument("--npm-lock", type=Path, help="reviewed npm lock outside the checkout")
     node.add_argument("--npm-tarballs", type=Path, help="local name-version.tgz archives")
     node.add_argument("--npm-cache", type=Path)
@@ -335,6 +438,8 @@ def main():
         parser.add_argument(flag, type=Path)
     args = parser.parse_args()
     sources = [s for s in (args.wheels, args.node_modules, args.npm_cache, args.npm_tarballs, args.go_proxy) if s]
+    require(not args.uv_lock or args.wheels, "--uv-lock requires --wheels")
+    require(not args.uv_group or args.uv_lock, "--uv-group requires --uv-lock")
     require(not (args.gopath_lock and args.go_proxy), "choose either a GOPATH lock or a module proxy")
     require((sources or args.gopath_lock) and all(s.is_dir() and not s.is_symlink() for s in sources),
             "provide reviewed plain dependency directories")
