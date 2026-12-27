@@ -20,9 +20,17 @@ import (
 )
 
 type entry struct {
-	ID      string `json:"id"`
-	Source  string `json:"source"`
-	Control *bool  `json:"control"`
+	FixedAt     string `json:"fixed_at,omitempty"`
+	SelectionMS *int64 `json:"selection_ms,omitempty"`
+	ID          string `json:"id"`
+	Source      string `json:"source"`
+	Control     *bool  `json:"control"`
+}
+
+func eligibleGoFix(stamp string, now time.Time) bool {
+	date, err := time.Parse(time.RFC3339, stamp)
+	cutoff := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+	return err == nil && !date.Before(cutoff) && !date.After(now)
 }
 
 func loadIndex(data []byte, pin string) ([]entry, error) {
@@ -42,6 +50,15 @@ func loadIndex(data []byte, pin string) ([]entry, error) {
 		}
 		if err != nil || row.ID == "" || ids[row.ID] || row.Control == nil || (*row.Control && row.Source != "Control") || (!*row.Control && row.Source != "BugsInPy" && row.Source != "BugsJS" && row.Source != "Go") {
 			return nil, errors.New("invalid index or duplicate case")
+		}
+		if row.Source == "Go" && !eligibleGoFix(row.FixedAt, time.Now()) {
+			return nil, errors.New("Go fixes require a verified fixed_at timestamp after December 2026 and no later than the evaluation")
+		}
+		if row.SelectionMS != nil && *row.SelectionMS < 1 {
+			return nil, errors.New("selection_ms must be positive")
+		}
+		if len(rows) > 0 && (row.SelectionMS == nil) != (rows[0].SelectionMS == nil) {
+			return nil, errors.New("use a single input policy for all cases")
 		}
 		ids[row.ID] = true
 		rows = append(rows, row)

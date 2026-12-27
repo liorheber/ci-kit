@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestIndexFrozen(t *testing.T) {
@@ -36,10 +37,10 @@ func TestScoreSynthetic(t *testing.T) {
 	positive, control := false, true
 	rows := []entry{}
 	for _, id := range []string{"hit", "irrelevant", "invalid", "flaky", "reverse", "partial", "excluded", "timeout", "wrong-input"} {
-		rows = append(rows, entry{id, "BugsInPy", &positive})
+		rows = append(rows, entry{ID: id, Source: "BugsInPy", Control: &positive})
 	}
 	for _, id := range []string{"clean", "noise", "no-coverage"} {
-		rows = append(rows, entry{id, "Control", &control})
+		rows = append(rows, entry{ID: id, Source: "Control", Control: &control})
 	}
 	calls := map[string]int{}
 	s := evaluate(rows, func(_ context.Context, q request) (response, error) {
@@ -197,7 +198,7 @@ esac
 	}
 	t.Setenv("PATH", dir)
 	negative := false
-	rows := []entry{{"case", "BugsInPy", &negative}}
+	rows := []entry{{ID: "case", Source: "BugsInPy", Control: &negative}}
 	b, _ := json.Marshal(map[string]pair{"case": {Public: "sha256:" + strings.Repeat("a", 64), Oracle: "sha256:" + strings.Repeat("b", 64)}})
 	driver, err := dockerRunner(rows, b, fmt.Sprintf("%x", sha256.Sum256(b)))
 	if err != nil {
@@ -223,5 +224,55 @@ func TestCheckedReplayIncludesSetup(t *testing.T) {
 	c.Input.Setup[0].Function = "remove"
 	if _, ok := checkedReplay(argv, c); ok {
 		t.Fatal("accepted a different setup")
+	}
+}
+
+func TestAssistedSelectionBudget(t *testing.T) {
+	control := true
+	base, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, ms := range []int64{4000, 120000} {
+		calls := 0
+		inputs := []entry{{ID: "private", Source: "Control", Control: &control, SelectionMS: &ms}}
+		result := evaluate(inputs, func(_ context.Context, r request) (response, error) {
+			if r.Task == "verify" {
+				return response{Base: base, Head: head, BaseTest: "pass", HeadTest: "pass"}, nil
+			}
+			calls++
+			if r.Task != "run" || !strings.HasSuffix(strings.Join(r.Argv, " "), " --chosen /opt/choices.jsonl --json") {
+				t.Fatal(r)
+			}
+			zero := 0
+			return response{Exit: &zero, Report: report{"prove", base, head, "unchanged", 1, []change{}}}, nil
+		})
+		if result.InputPolicy != "default+chosen" || result.P50 < ms {
+			t.Fatal(result)
+		}
+		if ms == 4000 && (calls != 1 || result.Unresolved != 0) {
+			t.Fatal(result)
+		}
+		if ms == 120000 && (calls != 0 || result.Timeouts != 1 || result.Unresolved != 1) {
+			t.Fatal(result)
+		}
+	}
+	for _, s := range []string{
+		`{"id":"a","source":"BugsJS","control":false,"selection_ms":0}`,
+		`{"id":"a","source":"BugsJS","control":false,"selection_ms":150}{"id":"b","source":"Control","control":true}`,
+	} {
+		b := []byte(s)
+		if _, err := loadIndex(b, fmt.Sprintf("%x", sha256.Sum256(b))); err == nil {
+			t.Fatal("accepted invalid timing policy")
+		}
+	}
+}
+
+func TestGoFixCutoff(t *testing.T) {
+	now := time.Date(2027, time.January, 5, 0, 0, 0, 0, time.UTC)
+	for _, s := range []string{"", "2026-12-31T23:59:59Z", "2027-01-01T00:15:00+01:00", "2027-03-01T00:00:00Z"} {
+		if eligibleGoFix(s, now) {
+			t.Error("ineligible time accepted", s)
+		}
+	}
+	if !eligibleGoFix("2027-01-01T00:00:00Z", now) {
+		t.Error("cutoff should be inclusive")
 	}
 }

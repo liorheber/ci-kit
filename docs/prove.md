@@ -1,6 +1,6 @@
 # ci-kit prove
 
-Compare the same function calls on two Git commits. Each confirmed difference includes a concrete input, the old and new outcomes and a command that replays that call. A reviewer decides whether the change is wanted. This preview runs offline without a model key. [PR Brief](pr-brief.md) remains separate and never runs tests.
+Compare the same function calls on two Git commits. Each confirmed difference includes a concrete input, the old and new outcomes and a command that replays that call. A reviewer decides whether the change is wanted. This preview runs offline without a model key. See the [development evaluation and limitations](prove-evaluation.md). [PR Brief](pr-brief.md) remains separate and never runs tests.
 
 ## Start with a preview
 

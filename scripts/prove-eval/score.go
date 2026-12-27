@@ -11,6 +11,7 @@ import (
 )
 
 type summary struct {
+	InputPolicy    string         `json:"input_policy"`
 	ImagesSHA256   string         `json:"images_sha256,omitempty"`
 	IndexSHA256    string         `json:"index_sha256"`
 	Indexed        int            `json:"indexed"`
@@ -77,7 +78,10 @@ func invoke(run runner, req request, limit time.Duration) (response, error) {
 }
 
 func evaluate(rows []entry, run runner) summary {
-	s := summary{Indexed: len(rows), Sources: map[string]int{}}
+	s := summary{InputPolicy: "default", Indexed: len(rows), Sources: map[string]int{}}
+	if len(rows) > 0 && rows[0].SelectionMS != nil {
+		s.InputPolicy = "default+chosen"
+	}
 	var durations []int64
 	seen := map[string]bool{}
 	for _, row := range rows {
@@ -103,9 +107,22 @@ func evaluate(rows []entry, run runner) summary {
 			s.Sources[row.Source]++
 		}
 		argv := []string{"ci-kit", "prove", "--trust", "--base", p.Base, "--head", p.Head}
+		// All public images in an assisted run contain only their own
+		// precommitted calls. Charge selection time even on controls and misses.
+		var selection time.Duration
+		initial := append([]string{}, argv...)
+		if row.SelectionMS != nil {
+			selection = time.Duration(min(*row.SelectionMS, budget.Milliseconds())) * time.Millisecond
+			initial = append(initial, "--chosen", "/opt/choices.jsonl")
+		}
 		start := time.Now()
-		got, err := invoke(run, request{Task: "run", ID: row.ID, Argv: append(argv, "--json")}, budget)
-		elapsed := time.Since(start)
+		var got response
+		if selection >= budget {
+			err = context.DeadlineExceeded
+		} else {
+			got, err = invoke(run, request{Task: "run", ID: row.ID, Argv: append(initial, "--json")}, budget-selection)
+		}
+		elapsed := selection + time.Since(start)
 		r := got.Report
 		if err != nil || r.Status == "timeout" || elapsed >= budget {
 			if elapsed >= budget || r.Status == "timeout" {
