@@ -54,7 +54,7 @@ func TestExplorePrioritizesEvidence(t *testing.T) {
 	if got := neighbors(in); len(got) == 0 || encode(got[0].Args) != `[76,"tag"]` || encode(in.Args) != `[77,"tag"]` {
 		t.Fatal(got)
 	}
-	small := Change{Before: Outcome{Value: json.Number("1.0")}, After: Outcome{Value: json.Number("1.0000000000001")}}
+	small := Change{Before: Outcome{Kind: "return", Value: json.Number("1.0")}, After: Outcome{Kind: "return", Value: json.Number("1.0000000000001")}}
 	crash := Change{Before: Outcome{Kind: "return"}, After: Outcome{Kind: "throw"}}
 	if reviewPriority(small) <= reviewPriority(crash) {
 		t.Fatal("review crash first")

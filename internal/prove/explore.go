@@ -132,14 +132,72 @@ func reviewPriority(c Change) int {
 	if c.Before.Kind == "return" && c.After.Kind == "throw" {
 		rank--
 	}
-	a, aok := c.Before.Value.(json.Number)
-	b, bok := c.After.Value.(json.Number)
-	if aok && bok && strings.ContainsAny(a.String()+b.String(), ".eE") && c.Before.After == nil && c.After.After == nil {
-		x, e1 := a.Float64()
-		y, e2 := b.Float64()
-		if e1 == nil && e2 == nil && math.Abs(x-y) <= 1e-12*max(1, math.Abs(x), math.Abs(y)) {
-			rank += 8
-		}
+	if smallNumericChange(c) {
+		rank += 8
 	}
 	return rank
+}
+
+// Rank small changes in compound results consistently with scalar returns.
+// Be conservative about mixed edits, zero crossings and values beyond
+// float64 integer precision. Never round the evidence itself.
+func smallNumericChange(c Change) bool {
+	if c.Before.Kind != "return" || c.After.Kind != "return" || c.Before.After != nil || c.After.After != nil {
+		return false
+	}
+	changed := false
+	var visit func(any, any, int) bool
+	visit = func(a, b any, depth int) bool {
+		if depth > 32 {
+			return false
+		}
+		switch x := a.(type) {
+		case []any:
+			y, ok := b.([]any)
+			if !ok || len(x) != len(y) {
+				return false
+			}
+			for i, v := range x {
+				if !visit(v, y[i], depth+1) {
+					return false
+				}
+			}
+			return true
+		case map[string]any:
+			y, ok := b.(map[string]any)
+			if !ok || len(x) != len(y) {
+				return false
+			}
+			for k, v := range x {
+				w, ok := y[k]
+				if !ok || !visit(v, w, depth+1) {
+					return false
+				}
+			}
+			return true
+		case json.Number:
+			y, ok := b.(json.Number)
+			if !ok {
+				return false
+			}
+			if x == y {
+				return true
+			}
+			if !strings.ContainsAny(x.String()+y.String(), ".eE") {
+				return false
+			}
+			l, e1 := x.Float64()
+			r, e2 := y.Float64()
+			scale := max(math.Abs(l), math.Abs(r))
+			if e1 != nil || e2 != nil || l == 0 || r == 0 || l == r || scale >= 1<<53 || math.Abs(l-r) > 1e-12*scale {
+				return false
+			}
+			changed = true
+			return true
+		case nil, bool, string:
+			return a == b
+		}
+		return false
+	}
+	return visit(c.Before.Value, c.After.Value, 0) && changed
 }

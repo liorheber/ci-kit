@@ -766,6 +766,9 @@ func Human(r Report) string {
 				label = "possible PR mention " + encode(c.Evidence)
 			}
 		}
+		if smallNumericChange(c) {
+			label += " · small numeric difference"
+		}
 		fmt.Fprintf(&b, "\n%q · %q · %s\n  input   %s\n  base    %s\n  head    %s\n  %s\n", c.Path, c.Function, label, encode(c.Input), encode(c.Before), encode(c.After), c.Replay)
 	}
 	for _, short := range r.Reductions {
