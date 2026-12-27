@@ -33,51 +33,6 @@
   background: linear-gradient(#56d6fb, #b0efff 78%);
   border-block: 2px solid var(--color-ink);
 }
-.case-lake {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-}
-/* Split the panorama in the clear sky so the shore stays below the cards at any height. */
-.lake-clouds, .lake-shore {
-  position: absolute;
-  width: 100%;
-  aspect-ratio: 3;
-  background: url(/alpine-lake.webp) center / 100% 100% no-repeat;
-}
-.lake-clouds {
-  top: 0;
-  mask-image: linear-gradient(black 15%, transparent 30%),
-    linear-gradient(to right, transparent, black 6%, black 94%, transparent);
-  mask-composite: intersect;
-}
-.lake-shore {
-  bottom: 0;
-  left: 50%;
-  translate: -50%;
-  min-width: 480px;
-  mask-image: linear-gradient(transparent 18%, black 37%);
-}
-.lake-ripple { opacity: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .lake-clouds { animation: lake-drift 21s linear alternate infinite; }
-  .lake-boat { animation: lake-sail 34s linear alternate infinite, lake-bob 2s steps(2) alternate infinite; }
-  .lake-ripple { animation: lake-glint 3s steps(6) infinite; }
-  .lake-ripple:nth-child(2) { animation-delay: -1s; }
-  .lake-ripple:nth-child(3) { animation-delay: -2s; }
-  .case-lake * { animation-play-state: paused; }
-  .animated:not(:has(dialog[open])) .case-lake * { animation-play-state: running; }
-  @keyframes lake-drift { from { transform: translateX(-5%); } to { transform: translateX(5%); } }
-  @keyframes lake-sail { from { translate: -5% 0; } to { translate: 31% 0; } }
-  @keyframes lake-bob { to { transform: translateY(6px); } }
-  @keyframes lake-glint {
-    0% { opacity: 0; }
-    40% { opacity: 1; }
-    100% { opacity: 0; transform: translateX(24px); }
-  }
-}
 .case-route {
   display: grid;
   place-items: center;
