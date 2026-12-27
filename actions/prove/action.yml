@@ -1,0 +1,59 @@
+name: Prove
+description: Enforce reviewed behavior from the base commit in an offline Docker runtime.
+author: Lior Heber
+branding:
+  icon: check-square
+  color: green
+inputs:
+  version:
+    description: Binary release tag or source. Pin the action to a reviewed revision.
+    default: ""
+  image:
+    description: Full local Docker image ID, starting with sha256.
+    required: true
+  gate:
+    description: Path to reviewed JSONL calls in the base commit.
+    default: .ci/prove.jsonl
+  discover:
+    description: Include automatic discovery in the required check.
+    default: "false"
+  base:
+    description: Full base commit SHA. Defaults to the pull request base.
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: Full head commit SHA. Defaults to the pull request head.
+    default: ${{ github.event.pull_request.head.sha }}
+outputs:
+  status:
+    description: passed, blocked or incomplete.
+    value: ${{ steps.compare.outputs.status }}
+  changes:
+    description: Number of confirmed differences.
+    value: ${{ steps.compare.outputs.changes }}
+  verified:
+    description: Number of required calls that reproduced and met their base expectation.
+    value: ${{ steps.compare.outputs.verified }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
+        GOWORK: "off"
+      run: |
+        bin="$(bash "$GITHUB_ACTION_PATH/../../scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Check reviewed calls
+      id: compare
+      shell: bash
+      env:
+        PROVE_BIN: ${{ steps.install.outputs.bin }}
+        PROVE_BASE: ${{ inputs.base }}
+        PROVE_HEAD: ${{ inputs.head }}
+        PROVE_GATE: ${{ inputs.gate }}
+        PROVE_IMAGE: ${{ inputs.image }}
+        PROVE_DISCOVER: ${{ inputs.discover }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"

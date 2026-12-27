@@ -113,3 +113,26 @@ status=0
 prove_gate --gate review.jsonl --head-sandbox "$other" || status=$?
 test "$status" -eq 1
 jq -e '.gate.status=="blocked" and .changes[0].input.source=="contract" and .changes[0].before.value=="first" and .changes[0].after.value=="second"' "$work/gate"
+
+# Exercise the same private-report wrapper used by the composite action.
+action="$(cd "$(dirname "$0")/../../actions/prove" && pwd)/check.sh"
+(
+    cd "$repo"
+    export PROVE_BIN="$binary" PROVE_IMAGE="$image" PROVE_DISCOVER=false
+    export PROVE_BASE="$base" PROVE_HEAD="$head" PROVE_GATE=review.jsonl
+    export RUNNER_TEMP="$work" GITHUB_OUTPUT="$work/outputs" GITHUB_STEP_SUMMARY="$work/summary"
+    bash "$action"
+    grep -qx 'status=passed' "$GITHUB_OUTPUT"
+    export PROVE_GATE=stale.jsonl
+    status=0
+    bash "$action" || status=$?
+    test "$status" -eq 2
+    grep -qx 'status=incomplete' "$GITHUB_OUTPUT"
+    sed -i 's/"first"/"third"/' delivery.py
+    PROVE_HEAD=$(commit_example "Change the default version")
+    status=0
+    bash "$action" || status=$?
+    test "$status" -eq 1
+    grep -qx 'status=blocked' "$GITHUB_OUTPUT"
+    if grep -Eq 'first|third|delivery.py|--replay' "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"; then exit 1; fi
+)
