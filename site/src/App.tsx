@@ -10,6 +10,7 @@ import { Walkthrough } from "./components/Walkthrough";
 import { AskKit } from "./components/Guide";
 import { Docs, Help } from "./components/Docs";
 import { Setup } from "./components/Setup";
+import { ProveDemo } from "./components/ProveDemo";
 import { ReleaseDemo } from "./components/ReleaseDemo";
 import { DoctorDemo } from "./components/DoctorDemo";
 import { AgentPrompt } from "./components/AgentPrompt";
@@ -21,6 +22,7 @@ const demos = {
   "visual-diff": VisualDiffDemo,
   lint: LintDemo,
   "pr-brief": PrBriefDemo,
+  prove: ProveDemo,
   release: ReleaseDemo,
 };
 
@@ -241,6 +243,12 @@ const stories = {
     result: "Find where to check membership.",
     reply: "Paste into your coding agent.",
   },
+  prove: {
+    first: "Same cart.", second: "New total?",
+    input: "Prove runs one call on two commits.",
+    result: "See both results and replay the change.",
+    reply: "Ask your agent to preview the diff.",
+  },
   release: {
     first: "Signed out.", second: "Too soon?",
     input: "Sessions went from 30 days to 7.",
@@ -387,13 +395,17 @@ function Examples({
           <details className="local-run" key={tool.name}>
             <summary>{tool.name === "ci-doctor" ? "Try offline" : "Run locally"}</summary>
             <p>
-              <a href="/docs/cli">Install the CLI</a>, then{" "}
+              {tool.name === "prove"
+                ? <a href="/docs/prove#build-from-source">Build from source</a>
+                : <a href="/docs/cli">Install the CLI</a>}, then{" "}
               {tool.name === "ci-doctor" ? (
                 caseId === "recurring" ? (
                   "try this log in Bash. Without the two failed retries in its history, ci-kit recommends a retry."
                 ) : (
                   "run this log in Bash. No token or repository needed."
                 )
+              ) : tool.name === "prove" ? (
+                "preview the commits from your repo root. This runs no project code."
               ) : tool.name === "release" ? (
                 "use a checkout with full history and tags. This previews changes since the nearest version tag."
               ) : tool.name === "visual-diff" ? (

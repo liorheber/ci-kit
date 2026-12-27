@@ -1,6 +1,6 @@
 # ci-kit
 
-Review a pull request, check repository rules, compare screenshots, prepare release notes and diagnose failed GitHub Actions runs with one executable. All five tools work without a model key.
+Review pull requests, compare behavior and screenshots, check repository rules, prepare release notes and diagnose GitHub Actions failures. All six tools work without a model key.
 
 [Website](https://ci-kit.com) · [Download v0.4.0](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
@@ -24,17 +24,18 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 
 ## Commands
 
-| Start here | What to inspect | GitHub Action |
+| Start here | What to inspect | GitHub Actions |
 | --- | --- | --- |
 | [`ci-kit pr-brief`](docs/pr-brief.md) | Review risky changes first. Follow links from a changed line to a caller and an existing test. Try the suggested check. | [PR brief](actions/pr-brief/README.md) |
 | [`ci-kit lint`](docs/lint.md) | Find policy violations on a committed diff. See the exact evidence, fix and coverage of each rule. | [Lint](actions/lint/README.md) |
+| [`ci-kit prove`](docs/prove.md) | Compare a call on two commits. Inspect the input, both results and the command that replays the change. | [Prove](actions/prove/README.md) |
 | [`ci-kit visual-diff`](docs/visual-diff.md) | Compare PNGs or affected Storybook stories. Inspect a focused crop and see which elements moved intact. | [Visual diff](actions/visual-diff/README.md) |
 | [`ci-kit ci-doctor`](docs/ci-doctor.md) | Trace failed steps to log evidence, related incidents and a recommendation to retry, fix or investigate. | [CI Doctor](actions/ci-doctor/README.md) |
 | [`ci-kit release`](docs/release.md) | Review changes since a tag, catch missing migration steps, group related notes and prepare a draft. | [Release](actions/release/README.md) |
 
 ## Install
 
-The workflow files above run with v0.4.0. For the new setup preview, PR `init --ai` and `lint --provider auto`, build this revision from the ci-kit checkout with `go install ./cmd/ci-kit` (Go 1.22.2 or later). Run the installed command in the repository you want to check.
+The workflow files above run with v0.4.0. For `ci-kit prove`, the new setup preview, PR `init --ai` and `lint --provider auto`, build this revision from the ci-kit checkout with `go install ./cmd/ci-kit` (Go 1.22.2 or later). Run the installed command in the repository you want to check.
 
 Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
 
@@ -72,9 +73,32 @@ ci-kit visual-diff --base origin/main --base-dir storybook-base --head-dir story
 ci-kit visual-diff --base-png before.png --head-png after.png --max-diff-ratio 0.001
 ```
 
+## Compare behavior with Prove
+
+[Try the checkout example](https://ci-kit.com/examples/prove). A test expects `price(20)` to return $20. The PR returns $18. Should guests get the discount too?
+
+Use a [source build](#install) to preview the edited lines and available workloads. The preview runs no project code.
+
+```sh
+ci-kit prove --dry-run --base origin/main --head HEAD --json
+```
+
+To compare calls, [prepare a local runtime image](scripts/prove-runtime/README.md) on a disposable runner without secrets. Prove supports Python, JavaScript, TypeScript, Go and [a subset of Java](docs/prove.md#runtime-coverage).
+
+```sh
+image=$(docker image inspect --format '{{.Id}}' ci-kit-runtime:local) &&
+  ci-kit prove --sandbox "$image" --base origin/main --head HEAD --json > prove.json
+```
+
+Inspect `changes[].replay` to repeat a difference offline. Check `coverage[]` and `skipped[]` for calls Prove couldn't verify. A confirmed difference exits `1`. Keep the report private.
+
+- [Choose inputs](docs/prove.md#choose-a-run) with `--record` for a base workload, `--chosen` for reviewed calls or `--proposals` for an agent’s suggestions.
+- [Protect a result in CI](https://ci-kit.com/#start/prove). Save a call with `--save-contract review.jsonl`. Review the expected result and commit it to `.ci/prove.jsonl` on the base branch. The [Prove action](actions/prove/README.md) fails if a required call changes or cannot be verified.
+- [Measure discovery coverage](scripts/prove-shadow/README.md) before requiring it. The starter workflows leave Prove off.
+
 ## Review reports
 
-All five tools can save a Markdown review with light and dark SVGs. Use a build from this checkout for these flags. The v0.4.0 binary predates them.
+PR Brief, Lint, Visual Diff, Release and CI Doctor can save a Markdown review with light and dark SVGs. Use a build from this checkout for these flags. The v0.4.0 binary predates them.
 
 ```bash
 ci-kit pr-brief --json --base origin/main --report-dir tmp/reports
@@ -133,6 +157,8 @@ ci-kit pr-brief --base origin/main --ai --llm openai --decision-provider typesaf
 ci-kit visual-diff --base-png before.png --head-png after.png --ai --llm vercel --decision-provider vercel
 ```
 
+[Prove](docs/prove.md#model-selected-inputs) runs offline by default. Its separate `--ai` option shares edited source excerpts, paths and coverage and runs model-selected inputs. Use it only with permission for both steps. With [`--ai --agent fx`](docs/prove.md#investigate-with-fx), Vercel fx can inspect callers and refine inputs after each comparison. Optional [Jev review](docs/prove.md#rank-changes-with-jev) scores observed changes separately. Replay works offline.
+
 ## Release notes
 
 Run `ci-kit release` from a checkout with full history and tags. It compares the nearest first-parent version tag with HEAD. Use `--since` to name the previous version when HEAD is already tagged.
@@ -149,7 +175,7 @@ With `--ai`, OpenAI, Anthropic or Vercel can draft audience-specific wording. Je
 
 ## Agents
 
-Start with the [agent setup playbook](AGENTS.md). Read `ci-kit schema` and `ci-kit schema lint` for available commands, flags, defaults, examples, links and report fields. Request `--json` for one object on stdout. Preserve results on exit 1. Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates configuration or runtime errors. JSON errors go to stderr. See the [agent skill](skills/ci-kit/SKILL.md) for suggested fields and permissions.
+Start with the [agent setup playbook](AGENTS.md). Read `ci-kit schema` and `ci-kit schema lint` for available commands, flags, defaults, examples, links and report fields. Request `--json` for one object on stdout. Preserve results on exit 1. Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates configuration or runtime errors. JSON errors go to stderr. For [Prove](docs/prove.md#read-a-result), also check stdout on exit 2 for incomplete comparisons. See the [agent skill](skills/ci-kit/SKILL.md) for suggested fields and permissions.
 
 ## CI Doctor
 
@@ -198,7 +224,7 @@ Compare visual changes side by side, see lint findings inline and preview releas
 
 The [PR checks workflow](.github/workflows/pr-checks.yml) tests the proposed binary with read-only permissions for release impact, a PR brief and [repository lint](.ci-kit.yml). On trusted PRs, a separate job runs pinned actions to update each comment with a light or dark SVG. The `ci-kit-reports` branch keeps the images and a `site/vercel.json` that disables deployments for that branch. Lint posts review threads on the exact added lines. Its status comment keeps the verdict and any findings that apply across files. Release previews the note and flags missing guidance without creating a release. Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Trusted same-repository PRs use one Amazon Ergo 1.0 request through AI Gateway for [review advice](docs/pr-brief.md#optional-model-review) when the key is available. The brief sends filtered metadata only. Lint separately uses the bounded diff for matching model questions. Fork and Dependabot reviews run without model keys or comment writes.
 
-[Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all five demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. On trusted PRs, a single comment reports no visual changes in one line or shows aligned **Before** and **After** close-ups. Expand the full screenshots for context. First captures are grouped in a collapsed gallery. Pink outlines identify the largest changed regions on both images. A separate job publishes the review PNGs to the public `ci-kit-visuals` branch on GitHub. Each snapshot includes a `site/vercel.json` that disables automatic deployments for that branch. Identical screenshots reuse the latest snapshot. Those images remain in Git history. Originals and JSON stay in the seven-day `visual-review` artifact. Use **Approve visuals** or **Request visual changes** in the comment to record a decision. These checkboxes are advisory. When you switch choices, a workflow clears the earlier tick. An ambiguous double selection clears both. A new commit or a different comparison resets them. Forks and Dependabot get the read-only Actions summary and artifact. Build errors and blank captures fail the job.
+[Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all six demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. On trusted PRs, a single comment reports no visual changes in one line or shows aligned **Before** and **After** close-ups. Expand the full screenshots for context. First captures are grouped in a collapsed gallery. Pink outlines identify the largest changed regions on both images. A separate job publishes the review PNGs to the public `ci-kit-visuals` branch on GitHub. Each snapshot includes a `site/vercel.json` that disables automatic deployments for that branch. Identical screenshots reuse the latest snapshot. Those images remain in Git history. Originals and JSON stay in the seven-day `visual-review` artifact. Use **Approve visuals** or **Request visual changes** in the comment to record a decision. These checkboxes are advisory. When you switch choices, a workflow clears the earlier tick. An ambiguous double selection clears both. A new commit or a different comparison resets them. Forks and Dependabot get the read-only Actions summary and artifact. Build errors and blank captures fail the job.
 
 **PR artifacts and fallback.** On trusted PRs in this repository, both workflows try to attach [GitHub PR artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts) to the reviewed commit. Open a comment’s report link for the ranked review targets, lint coverage, release notes and sources, or an interactive gallery of changed and new views. The gallery embeds the existing review PNGs. No gallery is needed for a clean comparison.
 

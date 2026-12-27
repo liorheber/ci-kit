@@ -13,7 +13,7 @@ The terminal and Markdown show up to three review targets. Expand the Markdown d
 
 ## Follow the evidence
 
-For example, a change to a price calculation might show a cart that imports the module and an unchanged test expecting `price(20) → 20`. Replay that case. Check whether both eligible and ineligible customers still pay the expected amount. The expectation comes from the test file. Only a test run can tell you whether it passes.
+For example, a change to a price calculation might show a cart that imports the module and an unchanged test expecting `price(20) → 20`. Use [Prove’s checkout example](prove.md#replay-a-checkout-change) to compare that call on both commits. Check whether both eligible and ineligible customers still pay the expected amount. The expectation comes from the test file. Only a test run can tell you whether it passes.
 
 - The default comparison uses the merge base of `origin/main` and `HEAD`, falling back to the supplied base if no merge base is available. Fetch both histories first. Uncommitted edits and untracked files are ignored.
 - Source links use the selected commit SHA. Deletion-only hunks link to the base. Set `--repo OWNER/REPO` to override `GITHUB_REPOSITORY` or a GitHub origin for links. Other remotes still produce paths and line numbers.

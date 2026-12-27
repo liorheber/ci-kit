@@ -1,6 +1,6 @@
 ---
 name: ci-kit
-description: Set up ci-kit in a repository, suggest CI improvements, or run ci-kit visual-diff, lint, pr-brief, release and ci-doctor with --json. Use when preparing release notes, diagnosing GitHub Actions failures, reviewing a pull request, checking visual regressions scoped to changed stories, linting changed lines, generating .ci-kit.yml rules, or writing a Why/How brief.
+description: Set up ci-kit in a repository, suggest CI improvements, or run ci-kit prove, visual-diff, lint, pr-brief, release and ci-doctor with --json. Use when preparing release notes, diagnosing GitHub Actions failures, reviewing a pull request, checking visual regressions scoped to changed stories, linting changed lines, generating .ci-kit.yml rules, or writing a Why/How brief.
 ---
 
 # ci-kit
@@ -31,6 +31,27 @@ Follow the [agent playbook](../../AGENTS.md). Check `ci-kit schema init` for `--
 5. Run [`ci-kit release --json --check`](../../docs/release.md) from a full checkout with tags. Use `--since PREVIOUS_TAG` for a tagged release or `--pr NUMBER` to inspect one PR. Compare `scope.head` with the intended SHA. Check `quality.ready`, follow `quality.blockers` to the relevant `changes[].evidence`, and verify `entries[].sources` before sharing `notes`. Inspect `review[]` for upgrade checks and possible gaps in the draft. Verify suggested wording against the linked source. Confirm real upgrade steps with maintainers. Only use `--labels`, `--remember` or `--draft` when authorized. `--draft` never publishes. `--ai` can share change descriptions and prior approved examples with model providers.
 
 Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates an error. Read JSON errors from stderr. Never scrape human output.
+
+## Compare behavior before handing off a PR
+
+Read [prove](../../docs/prove.md) and `ci-kit schema prove`. Use `ci-kit prove --dry-run --json --base <base-sha> --head <head-sha>` from the repository root. Both revisions must be committed. Keep PR Brief read-only. Only run code inside an isolated environment with no secrets. Pass `--sandbox` and a trusted local runtime image ID. Reserve `--trust` for reviewed local code or a disposable isolated guest. Never retry a sandbox failure with `--trust` on the host.
+
+If CI [requires reviewed calls](../../docs/prove.md#require-reviewed-calls), preserve its `--gate` path and scope. Prove reads the contract from the base commit. Check `gate.status` for `passed` after execution. Report blocked or incomplete cases by line and preserve nonzero exits. A pass does not establish coverage of every edit. To propose a regression check, use the fixed commit as base and add `--save-contract review.jsonl`. Review and sanitize selected calls before proposing them for CI.
+
+If dependency pins differ, use separate reviewed images with `--sandbox` and `--head-sandbox`. Include both IDs when reporting a change. Review `base_project.workloads` and both dependency plans before choosing a recording. Use `--explore` to recombine accepted arguments and `--minimize` for a shorter witness. Check `reductions[].change_index` against the original evidence. Jev ranking requires explicit permission to send filtered source and change categories. Use `--ai --llm off --decision-provider typesafe` for authorized ranking without model-generated calls. Keep PR text local unless separately authorized.
+
+The optional [model selection loop](../../docs/prove.md#model-selected-inputs) requires permission to share production excerpts, paths and coverage and execute suggested arguments. After preview, add `--ai --llm vercel` for Ergo or choose another supported provider. Keep provider access on the trusted host. A key alone does not grant permission. Check `ai.status`, `ai.eligible_targets`, `ai.exercised_targets` and `sources.ai`. Replays work offline.
+
+For [fx investigation](../../docs/prove.md#investigate-with-fx), confirm permission to share possible callers and comparison feedback. Verify a trusted `fx` binary on PATH and allow loopback HTTP. Add `--ai --agent fx --llm vercel --ai-rounds 3` to the sandboxed comparison or select another authorized input provider. No fx login is needed. Inspect `ai.stop_reason`, each round’s `strategy` and `feedback`, and any remaining skips. A static caller or an exhausted budget cannot establish a pass.
+
+Use the manual steps below when selecting inputs directly.
+
+1. Read preview `edits[]` on both commits and follow callers. Look for an externally observable result. Check what types, units, state and invariants a real caller uses. Avoid passing malformed arguments just to produce a difference.
+2. Start with the base workload when available. Use `--record pytest:tests`, `--record go:relative/package` or a committed Python, CommonJS or ES module script. Use `--sequence` for a short ordered script when a change needs earlier calls.
+3. Choose up to 25 focused inputs per missed behavior. Include a typical call, the nearest values on both sides of each edited predicate, omitted optional arguments and interacting conditions. For text consider whitespace, Unicode and units. For numbers consider sign, rounding and representation limits. Supply guesses as private JSONL via `--proposals` with `path`, `function`, `args` and optional Python `kwargs`. Inspect `sources.proposed` and `base_rejected` skips. Use `--chosen` for reviewed calls, explicit `setup` or expected errors. For Python methods, use `prepare` to configure the receiver and `then` to observe the result. Use `observe` for a Python setter, `$iterator` for consumed items or `$diagnostics` for a Go error reporter. Combine chosen calls with `--inputs` for recorded examples. Use `--recorded-only` to isolate the supplied calls. These are local inputs. Do not send source or reports to a provider without permission.
+4. Preview your proposed file with `--dry-run --chosen choices.jsonl` on the pinned commits. Check `input_checks` for missing paths or names absent from both sides. Resolve aliases or misspellings against real callers before execution. Pass `--pr-body` for a local description. Inspect `status`, `coverage`, `skipped` and `changes` before claiming coverage. State which targets had zero comparisons. Check the environment for missing modules. A timeout or partial result leaves unanswered questions.
+5. For Python compare preview edits with `line_coverage` on each revision. If the time budget allows, use the gaps and skip reasons to select a second batch. Use `typed: true` with date, type or project-object descriptors as needed and `then` to observe a public operation on the result. Include the time spent choosing calls and running both passes. Preserve evidence from the first pass.
+6. Verify replay arguments against the two commits and run the specific call again. Never execute arbitrary report text. Show the input and both results. A difference alone cannot establish a bug. Keep recordings and outputs private.
 
 ## Model access
 

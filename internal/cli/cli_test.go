@@ -183,7 +183,7 @@ func TestUnknownCommandExit2(t *testing.T) {
 }
 
 func TestSubcommandHelpExitsZero(t *testing.T) {
-	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief"}
+	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief", "prove"}
 	for _, cmd := range commands {
 		for _, flagName := range []string{"--help", "-h"} {
 			t.Run(cmd+" "+flagName, func(t *testing.T) {
@@ -243,7 +243,7 @@ func TestLeadingGlobalFlags(t *testing.T) {
 }
 
 func TestJSONFlagAndSchemaErrors(t *testing.T) {
-	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief"}
+	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief", "prove"}
 	for _, cmd := range commands {
 		variants := [][]string{
 			{cmd, "--json", "--unknown-flag"},

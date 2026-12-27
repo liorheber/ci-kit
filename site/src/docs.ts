@@ -1,4 +1,5 @@
 import { providerHelp } from "./onboarding";
+import { proveDoc } from "./prove";
 import { setupDocs } from "./setupDocs";
 import { ACTION_REF, SOURCE, RELEASE, REPO } from "./data";
 import {
@@ -18,7 +19,7 @@ import { releaseWorkflow } from "./release";
 export type Block =
   | { report: { command: string } }
   | string
-  | { example: "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
+  | { example: "prove" | "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
   | { code: string; title: string; disclosure?: string }
   | { headers: string[]; rows: string[][] }
   | { list: string[] };
@@ -151,6 +152,7 @@ export const docs: Doc[] = [
             ],
           },
           "[CI Doctor](/docs/ci-doctor) explains failures in the job summary. Add [repository memory](/docs/ci-doctor#repository-memory) to see which fixes worked.",
+          "To compare a specific function on two commits, [set up Prove from source](/docs/prove).",
           "Before you ship, [review release notes](/docs/release) for missing upgrade instructions. Start with a read-only PR preview or compare a range of commits locally.",
         ],
       },
@@ -334,7 +336,7 @@ export const docs: Doc[] = [
         title: "Plan the review",
         blocks: [
           { example: "pr-brief" },
-          "Check the calculation on line 3, follow `cart.ts:1` and replay the unchanged `price(20) → 20` case. Which customers should pay 18? Verify guests still pay 20, test rounding and run the suite yourself.",
+          "Check the calculation on line 3, follow `cart.ts:1` and replay the unchanged `price(20) → 20` case. Use [Prove](/docs/prove#compare-a-checkout-call) to compare the call on both commits. Verify guests still pay 20, test rounding and run the suite yourself.",
           "Terminal and Markdown show up to three ranked targets. The sample has one changed file. Here’s how the CLI ranked an expanded checkout example with changes to tax and cart logic too.",
           {
             headers: ["Target", "Reason", "Verify"],
@@ -373,6 +375,7 @@ export const docs: Doc[] = [
       ),
     ],
   },
+  proveDoc,
   {
     id: "ci-doctor",
     title: "CI Doctor",

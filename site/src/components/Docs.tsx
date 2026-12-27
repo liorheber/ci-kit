@@ -5,6 +5,7 @@ import { ReleaseDemo } from "./ReleaseDemo";
 import { Arrow, Terminal, ToolIcon } from "./Icons";
 import { LintDemo } from "./LintDemo";
 import { MemoryExample } from "./DoctorMemory";
+import { ProveDemo } from "./ProveDemo";
 import { PrBriefDemo } from "./PrBriefDemo";
 import { VisualDiffDemo } from "./VisualDiffDemo";
 import { CodeBlock } from "./CodeBlock";
@@ -17,6 +18,7 @@ const demos: Record<string, string> = {
   lint: "lint",
   "pr-brief": "pr-brief",
   "ci-doctor": "ci-doctor",
+  prove: "prove",
   release: "release",
   configuration: "start",
   cli: "start/cli",
@@ -48,6 +50,7 @@ function Example({ name }: { name: string }) {
       )}
       {name === "visual-diff" && <VisualDiffDemo />}
       {name === "lint" && <LintDemo />}
+      {name === "prove" && <ProveDemo />}
       {name === "release" && <ReleaseDemo />}
       {name === "pr-brief" && <PrBriefDemo compact />}
     </figure>
@@ -108,7 +111,7 @@ function Content({ block }: { block: Block }) {
 function DocIcon({ id }: { id: string }) {
   if (id === "cli") return <Terminal />;
   if (id === "visual-diff" || id === "lint" || id === "pr-brief" || id === "ci-doctor" ||
-      id === "release" || id === "start" || id === "agents" || id === "configuration")
+      id === "prove" || id === "release" || id === "start" || id === "agents" || id === "configuration")
     return <ToolIcon name={id} />;
   return <ToolIcon name="search" />;
 }
@@ -254,6 +257,12 @@ const contextual: Record<string, Question> = {
     "Read the review plan",
     "/docs/pr-brief#plan-the-review",
   ],
+  prove: [
+    "Does the new total mean the discount is wrong?",
+    "The same call dropped from $20 to $18. Check whether guests can reach it. The report tells you what changed, and the caller tells you who is affected.",
+    "Read the comparison",
+    "/docs/prove#read-the-json",
+  ],
   release: [
     "Why is the release blocked?",
     "PR 184 shortens sessions to seven days. Check auth.ts line 1, confirm the sign-in instructions with the team and include them in a Migration trailer. Rerun the check before sharing the notes.",
@@ -342,7 +351,7 @@ const questions: Question[] = [
   ],
   [
     "Do I need an API key?",
-    "All five tools work without a model key. GitHub log access and private PR lookups need a GitHub token. You can review a local release range offline.",
+    "All six tools work without a model key. GitHub log access and private PR lookups need a GitHub token. You can review a local release range offline.",
     "Try a local rule",
     "/#lint",
   ],

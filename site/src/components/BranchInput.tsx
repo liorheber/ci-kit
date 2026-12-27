@@ -25,6 +25,10 @@ export function BranchInput({ value, onChange, ...input }: Props) {
 
   return (
     <div className="branch-input">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+        <path d="M1 0h6v6H5v4h4V8h4V6h-2V0h6v6h-2v4h-4v2H7v6H1v-6h2V6H1z" />
+        <path fill="#84efc7" d="M3 2h2v2H3zm10 0h2v2h-2zM3 14h2v2H3z" />
+      </svg>
       <input
         {...input}
         value={value}

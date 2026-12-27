@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/liorheber/ci-kit/internal/changefacts"
 	"github.com/liorheber/ci-kit/internal/cidoctor"
@@ -17,6 +18,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/jsonout"
 	"github.com/liorheber/ci-kit/internal/pngdiff"
 	"github.com/liorheber/ci-kit/internal/prbrief"
+	"github.com/liorheber/ci-kit/internal/prove"
 	"github.com/liorheber/ci-kit/internal/release"
 	"github.com/liorheber/ci-kit/internal/review"
 	"github.com/liorheber/ci-kit/internal/version"
@@ -24,7 +26,7 @@ import (
 )
 
 func TestForKnownAndUnknown(t *testing.T) {
-	wantCommands := []string{"visual-diff", "lint", "jev-lint", "pr-brief", "release", "ci-doctor", "init", "version", "schema", "error"}
+	wantCommands := []string{"prove", "visual-diff", "lint", "jev-lint", "pr-brief", "release", "ci-doctor", "init", "version", "schema", "error"}
 	for _, cmd := range wantCommands {
 		got, err := For(cmd)
 		if err != nil {
@@ -203,8 +205,187 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 		Check:   "Run go test ./... after dependency upgrade",
 	}
 	namedInNote := true
+	mentioned := true
+	describedScore := 0.85
+	var sampleAIRound prove.AIRound
+	if err := json.Unmarshal([]byte(`{
+		"issue": "no_comparison",
+		"strategy": "boundary",
+		"inspected_files": 1,
+		"feedback": [{
+			"setup_step": 1,
+			"rejection": "type",
+			"status": "base_rejected",
+			"base": [10],
+			"head": [12]
+		}],
+		"configured": 1,
+		"proposed": 2,
+		"rejected": 1,
+		"duplicates": 0,
+		"limited": 0,
+		"accepted": 1,
+		"compared": 1,
+		"changes": 1,
+		"selection_ms": 15,
+		"duration_ms": 25
+	}`), &sampleAIRound); err != nil {
+		t.Fatalf("unmarshal prove.AIRound: %v", err)
+	}
+	sampleProveOp := prove.Operation{
+		Invoke:   json.RawMessage(`[1]`),
+		Property: "total",
+		Function: "add",
+		Args:     json.RawMessage(`[1]`),
+		Kwargs:   json.RawMessage(`{"tax":true}`),
+	}
+	sampleProveInput := prove.Input{
+		Observe:   &sampleProveOp,
+		Receiver:  json.RawMessage(`{"$new":"Cart"}`),
+		Typed:     true,
+		Prepare:   []prove.Operation{sampleProveOp},
+		Then:      []prove.Operation{sampleProveOp},
+		Setup:     []prove.SetupCall{{Function: "reset", Args: []any{1}, Kwargs: map[string]any{"force": true}}},
+		Step:      "call",
+		PriorArgs: [][]any{{1}},
+		Args:      []any{2},
+		Kwargs:    map[string]any{"discount": 0.1},
+		Source:    "ai",
+	}
+	sampleProveOutcome := prove.Outcome{
+		Kind:  "return",
+		Value: 42,
+		After: map[string]any{"total": 42},
+	}
 
 	populated := map[string]any{
+		"prove": prove.Report{
+			SavedContract: 1,
+			Gate: &prove.Gate{
+				Path:     ".ci-kit/prove-contract.jsonl",
+				Blob:     "1111111111111111111111111111111111111111",
+				Scope:    "listed_calls",
+				Status:   "passed",
+				Required: 1,
+				Verified: 1,
+				Cases: []prove.GateCase{{
+					Replay:   "ci-kit prove --replay '{}'",
+					Expected: json.RawMessage(`{"kind":"return","value":42}`),
+					Actual:   &sampleProveOutcome,
+					Line:     1,
+					Path:     "calc.py",
+					Function: "total",
+					Status:   "unchanged",
+					Reason:   "matched",
+				}},
+			},
+			ProposalsLoaded: 1,
+			BaseImage:       "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			HeadImage:       "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+			Reductions: []prove.Reduction{{
+				ChangeIndex: 0,
+				Input:       sampleProveInput,
+				Replay:      "ci-kit prove --replay '{}'",
+			}},
+			Exploration: &prove.Exploration{Attempts: 3, Compared: 2, Changes: 1},
+			Decisions: &prove.Decisions{
+				Provider:   "typesafe",
+				Model:      "jev-latest",
+				Status:     "complete",
+				DurationMS: 12,
+				Reviews: []prove.Priority{{
+					ChangeIndex:  0,
+					ReviewScore:  0.8,
+					Reachable:    0.9,
+					Observable:   0.85,
+					ContractRisk: 0.7,
+					Described:    &describedScore,
+				}},
+			},
+			BaseProject: &prove.ProjectPlan{
+				Manifests:   []string{"pyproject.toml"},
+				Lockfiles:   []string{"uv.lock"},
+				SourceRoots: []string{"src"},
+				Workloads:   []string{"pytest"},
+				Truncated:   false,
+			},
+			HeadProject: &prove.ProjectPlan{
+				Manifests:   []string{"pyproject.toml"},
+				Lockfiles:   []string{"uv.lock"},
+				SourceRoots: []string{"src"},
+				Workloads:   []string{"pytest"},
+				Truncated:   false,
+			},
+			AI: &prove.AIReport{
+				Agent:      "fx",
+				StopReason: "changes_confirmed",
+				Eligible:   1,
+				Exercised:  1,
+				Provider:   "openai",
+				Model:      "gpt-4o",
+				Status:     "complete",
+				Rounds:     []prove.AIRound{sampleAIRound},
+			},
+			InputChecks: []prove.InputCheck{{
+				Path:     "calc.py",
+				Function: "total",
+				Calls:    1,
+				Base:     "found",
+				Head:     "found",
+			}},
+			LineCoverage: []prove.LineCoverage{{
+				VerifiedCaller: &prove.CallerEvidence{Path: "app.py", Function: "checkout"},
+				Path:           "calc.py",
+				Base:           []int{10},
+				Head:           []int{12},
+			}},
+			Edits: []prove.Edit{{
+				Path:      "calc.py",
+				BaseStart: 10,
+				BaseCount: 1,
+				HeadStart: 12,
+				HeadCount: 2,
+			}},
+			Coverage: []prove.Coverage{{
+				Rejections: map[string]int{"type": 1},
+				Obstacles:  map[string]int{"base_rejected": 1},
+				EnteredVia: &prove.CallerEvidence{Path: "app.py", Function: "checkout"},
+				AICompared: 1,
+				Path:       "calc.py",
+				Function:   "total",
+				Inputs:     2,
+				Compared:   1,
+				Changes:    1,
+			}},
+			Exercised: 1,
+			Command:   "prove",
+			OK:        false,
+			Status:    "changed",
+			Base:      "abc123",
+			Head:      "def456",
+			Files:     []string{"calc.py"},
+			Targets:   1,
+			Compared:  1,
+			Sources:   map[string]int{"ai": 1},
+			Changes: []prove.Change{{
+				Path:      "calc.py",
+				Function:  "total",
+				Input:     sampleProveInput,
+				Before:    sampleProveOutcome,
+				After:     sampleProveOutcome,
+				Replay:    "ci-kit prove --replay '{}'",
+				Mentioned: &mentioned,
+				Evidence:  "total(2) changed from 42 to 43",
+			}},
+			Skipped: []prove.Skip{{
+				Path:     "other.py",
+				Function: "helper",
+				Reason:   "unsupported",
+				Count:    1,
+			}},
+			SavedInputs: 1,
+			DurationMS:  42,
+		},
 		"visual-diff": visualdiff.Report{
 			Analysis:       sampleReview,
 			MaxDiffPixels:  10,
@@ -707,6 +888,8 @@ func verifyJSONValue(
 				if hasChildren[path] {
 					verifyJSONObject(t, cmd, path+"[].", m, schemaTypes, hasChildren, visited)
 				}
+			} else if strings.HasSuffix(elemType, "[]") {
+				verifyJSONValue(t, cmd, path+"[]", elem, elemType, schemaTypes, hasChildren, visited)
 			} else {
 				verifyJSONScalar(t, cmd, path+"[]", elem, elemType)
 			}
@@ -860,6 +1043,20 @@ func TestEmptySlicesMarshalAsEmptyArraysNotNull(t *testing.T) {
 		t.Fatalf("release.Run: %v", err)
 	}
 	assertNoNullsAndValidArrays(t, "release", releaseReport)
+
+	// 8. prove dry-run with no changed files
+	proveReport, err := prove.Run(prove.Options{
+		Cwd:       repo,
+		Base:      "HEAD",
+		Head:      "HEAD",
+		DryRun:    true,
+		Timeout:   5 * time.Second,
+		MaxInputs: 10,
+	})
+	if err != nil {
+		t.Fatalf("prove.Run: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "prove", proveReport)
 }
 
 func assertNoNullsAndValidArrays(t *testing.T, cmd string, payload any) {
@@ -952,5 +1149,36 @@ func writeFile(t *testing.T, dir, rel, body string) {
 	}
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestProveInvestigationSchema(t *testing.T) {
+	want := map[string]string{
+		"ai.status":                         "string",
+		"ai.agent":                          "string",
+		"ai.stop_reason":                    "string",
+		"ai.rounds":                         "object[]",
+		"ai.rounds[].configured":            "integer",
+		"ai.rounds[].strategy":              "string",
+		"ai.rounds[].inspected_files":       "integer",
+		"coverage[].rejections":             "object",
+		"ai.rounds[].feedback[].setup_step": "integer",
+		"ai.rounds[].feedback[].rejection":  "string",
+		"ai.rounds[].issue":                 "string",
+		"ai.rounds[].feedback":              "object[]",
+		"ai.rounds[].feedback[].status":     "string",
+		"ai.rounds[].feedback[].base":       "integer[]",
+		"ai.rounds[].feedback[].head":       "integer[]",
+	}
+	for _, field := range All()["prove"].Fields {
+		if typ, ok := want[field.Name]; ok {
+			if field.Type != typ || field.Doc == "" {
+				t.Errorf("expected documented %s, got %#v", typ, field)
+			}
+			delete(want, field.Name)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing investigation fields %v", want)
 	}
 }

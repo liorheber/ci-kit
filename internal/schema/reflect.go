@@ -1,9 +1,12 @@
 package schema
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 )
+
+var rawMessageType = reflect.TypeOf(json.RawMessage(nil))
 
 // fieldsFromStruct reflects over an exported Go struct's JSON tags and builds
 // Field definitions in declaration order, recursively expanding nested structs
@@ -85,7 +88,7 @@ func derefType(t reflect.Type) reflect.Type {
 }
 
 func jsonTypeName(t reflect.Type) string {
-	if t == nil {
+	if t == nil || t == rawMessageType {
 		return "any"
 	}
 	switch t.Kind() {

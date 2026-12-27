@@ -32,23 +32,18 @@ export function Picker<T extends string | number>({
       <Select.Trigger className="picker-trigger" data-doctor={doctor || undefined}>
         <Select.Value className="picker-text">{selected && <ChoiceText {...selected} />}</Select.Value>
         <Select.Icon className="picker-icon">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M1 4h4v2h2v2h2V6h2V4h4v3h-2v2h-2v2H9v2H7v-2H5V9H3V7H1z" />
           </svg>
         </Select.Icon>
       </Select.Trigger>
       <Select.Portal>
-        <Select.Positioner className="picker-position" sideOffset={6} align="start" alignItemWithTrigger={false}>
+        <Select.Positioner className="picker-position" sideOffset={8} align="start" alignItemWithTrigger={false}>
           <Select.Popup className="picker-popup" data-doctor={doctor || undefined}>
             <Select.List aria-label={label} className="picker-list">
               {items.map((item) => (
                 <Select.Item className="picker-item" key={item.value} value={item.value} label={item.label}>
                   <Select.ItemText className="picker-text"><ChoiceText {...item} /></Select.ItemText>
-                  <Select.ItemIndicator className="picker-check">
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="m3 8 3.4 3.4L13 4.8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </Select.ItemIndicator>
                 </Select.Item>
               ))}
             </Select.List>
