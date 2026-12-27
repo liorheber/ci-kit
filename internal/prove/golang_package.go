@@ -248,6 +248,16 @@ func (p *goPackage) indexUses(d *goDecl) {
 	var visit func(ast.Node) bool
 	visit = func(n ast.Node) bool {
 		switch x := n.(type) {
+		case *ast.AssignStmt:
+			// A discarded function literal cannot invoke its body. Keep
+			// immediate calls and closures that escape through other names.
+			if len(x.Lhs) == 1 && len(x.Rhs) == 1 {
+				id, _ := x.Lhs[0].(*ast.Ident)
+				_, literal := ast.Unparen(x.Rhs[0]).(*ast.FuncLit)
+				if id != nil && id.Name == "_" && literal {
+					return false
+				}
+			}
 		case *ast.SelectorExpr:
 			if id, ok := x.X.(*ast.Ident); ok && id.Obj != nil {
 				add("." + x.Sel.Name)
@@ -331,6 +341,14 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 	indirect := 0
 	for depth := 0; depth <= 3 && len(frontier) > 0; depth++ {
 		var next []*goDecl
+		if depth == 0 {
+			for _, producer := range p.stateProducers(frontier) {
+				if !seen[producer] {
+					seen[producer] = true
+					next = append(next, producer)
+				}
+			}
+		}
 		for _, d := range frontier {
 			if err := ctx.Err(); err != nil {
 				return nil, err
