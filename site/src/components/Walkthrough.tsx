@@ -42,69 +42,25 @@ const motionQuery = "(prefers-reduced-motion: reduce)";
 
 function Scenery() {
   return (
-    <svg
-      className="walk-scenery"
-      aria-hidden="true"
-      viewBox="0 0 400 120"
-      preserveAspectRatio="none"
-      shapeRendering="crispEdges"
-    >
-      <defs>
-        <g id="walk-cloud">
-          <path fill="#fff" d="M0 10h4V7h5V5h4V2h3V0h8v2h4v3h4v2h6v3h4v2H0z" />
-          <path fill="#ddf6ff" d="M5 10h6V8h4v2h9V7h3v3h5V9h5v3H5z" />
-        </g>
-        <g id="walk-pine">
-          <path fill="#349a9a" d="M5 0h1v3h1v3h1v2H7v2h2v3H8v2h2v2h1v2H0v-2h1v-2h2v-2H2v-3h2V8H3V6h1V3h1z" />
-          <path fill="#60c5ab" d="M5 2h1v4H5v2H4V5h1zm0 7h1v2H5v2H3v-2h2zm0 5h1v2H5v1H3v2H1v-2h2v-2h2z" />
-        </g>
-      </defs>
-      <use href="#walk-cloud" x="18" y="12" />
-      <use href="#walk-cloud" x="110" y="28" />
-      <use href="#walk-cloud" x="285" y="7" />
-      <use href="#walk-cloud" x="366" y="25" />
-      <path
-        fill="#addff3"
-        d="M0 81h8v3h8v4h9v3h24v3h9v-3h9v-3h5v-3h10v-3h5v3h8v3h8v3h12v3h8v3h18v2h30v-2h18v-3h12v-3h8v-3h9v-3h10v3h9v3h12v3h26v-3h16v-3h22v-3h6v-3h6v-3h8v3h9v3h8v3h24v-3h9v-3h6v-3h7v-3h9v44H0z"
-      />
-      <path
-        fill="#7ecfda"
-        d="M0 90h12v3h12v3h14v2h22v3h16v-2h23v-2h8v-2h13v2h7v2h11v3h22v2h32v2h21v-2h21v-3h18v-3h9v-2h9v-3h9v3h12v2h14v3h20v-3h30v-3h18v-3h11v-3h8v-3h8v34H0z"
-      />
-      <path
-        fill="#57b6bb"
-        d="M0 98h16v3h16v2h20v2h31v2h19v-2h13v-2h14v-2h7v2h9v3h9v2h18v2h34v2h38v-2h16v-3h14v-2h7v-2h5v-2h9v2h10v2h16v2h22v-2h23v-3h18v-2h7v-2h9v22H0z"
-      />
-      {[
-        [-4, 85],
-        [5, 94],
-        [17, 98],
-        [41, 99],
-        [103, 97],
-        [112, 92],
-        [128, 98],
-        [256, 95],
-        [269, 99],
-        [351, 96],
-        [367, 90],
-        [381, 94],
-        [391, 85],
-      ].map(([x, y]) => (
-        <use key={x} href="#walk-pine" x={x} y={y} />
-      ))}
-      <path
-        fill="#208b81"
-        d="M0 103h16v3h18v2h28v2h24v-2h37v2h29v2h20v2h29v2h32v-2h24v-2h26v-2h30v2h29v-2h17v-3h29v-3h12v16H0z"
-      />
-      <path
-        fill="#78ce66"
-        d="M0 105h10v2h16v2h22v2h22v2h22v-1h34v2h22v2h25v2h60v-1h19v-1h31v-2h23v2h27v-2h28v-3h23v-2h9v-2h7v13H0z"
-      />
-      <path
-        fill="#b7e976"
-        d="M1 106h7v1H1zm11 2h10v1H12zm21 2h4v1h-4zm15 2h13v1H48zm49 1h16v1H97zm35 2h8v1h-8zm110 3h8v1h-8zm44-3h18v1h-18zm52 0h11v1h-11zm27-3h15v1h-15zm22-2h5v1h-5z"
-      />
-    </svg>
+    <div className="walk-scenery" aria-hidden="true">
+      {/* The sky and the valley use different parts of one panorama. */}
+      <div className="walk-clouds" />
+      <svg className="walk-river" viewBox="0 0 2183 720" fill="white" shapeRendering="crispEdges">
+        {/* Reflections follow the bends of the river in the artwork. */}
+        <path d="M1258 533h18v4h-18zm-152 38h22v4h-22zm21 54h40v5h-40zm-192 63h29v5h-29z" />
+        <path d="M1171 547h25v4h-25zm-110 40h26v5h-26zm130 42h32v5h-32zm-161 35h27v5h-27z" />
+        <path d="M1213 539h17v4h-17zm-104 62h32v4h-32zm43 42h22v5h-22zm-142 56h44v6h-44z" />
+      </svg>
+      <div className="walk-flock">
+        {[0, 1, 2].map((bird) => (
+          <svg key={bird} width="20" height="12" viewBox="0 0 10 6" fill="currentColor" shapeRendering="crispEdges">
+            <path d="M0 0h2v1h1v1h1v1h2V2h1V1h1V0h2v1H9v1H8v1H7v1H6v1H4V4H3V3H2V2H1V1H0z" />
+            <path d="M0 2h4v1h2V2h4v1H7v1H6v1H4V4H3V3H0z" />
+            <path d="M0 5h1V4h1V3h1V2h4v1h1v1h1v1h1v1H8V5H7V4H6V3H4v1H3v1H2v1H0z" />
+          </svg>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -303,17 +259,17 @@ export function Walkthrough({
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [step, setStep] = useState(startWithFailure ? lastStep : 0);
-  const [auto, setAuto] = useState(true);
+  const [playback, setPlayback] = useState<"auto" | "manual" | "paused">("auto");
   const [ai, setAi] = useState(false);
   const [history, setHistory] = useState(true);
   const failure = step === lastStep;
-  const playing = auto && !suspended && animated && step < lastStep - 1;
+  const playing = playback === "auto" && !suspended && animated && step < lastStep - 1;
 
   useEffect(() => {
     const reducedMotion = window.matchMedia(motionQuery);
     // Start with identical server and browser markup. Reduced motion requires explicit play.
     const update = () => {
-      if (reducedMotion.matches) setAuto(false);
+      if (reducedMotion.matches) setPlayback("manual");
     };
     update();
     reducedMotion.addEventListener("change", update);
@@ -334,7 +290,7 @@ export function Walkthrough({
   }, [playing, visible, step]);
 
   function jump(next: number) {
-    setAuto(false);
+    setPlayback("manual");
     setStep(next);
   }
 
@@ -354,6 +310,7 @@ export function Walkthrough({
       <div className="walk" ref={container} role="region" aria-label="ci-kit walkthrough">
         <div
           className="walk-stage"
+          data-scenery={visible && animated && !suspended && playback !== "paused"}
           data-running={visible && animated && !suspended && (playing || failure)}
           data-step={step}
         >
@@ -422,7 +379,7 @@ export function Walkthrough({
                   type="button"
                   onClick={() => {
                     if (step === lastStep - 1) setStep(0);
-                    setAuto(!playing);
+                    setPlayback(playing ? "paused" : "auto");
                   }}
                 >
                   <svg viewBox="0 0 20 20" aria-hidden="true">

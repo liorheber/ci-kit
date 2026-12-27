@@ -50,17 +50,78 @@
   isolation: isolate;
   grid-template-columns: 30% 1fr 22% 1fr 30%;
   align-items: center;
-  padding: 24px 4% 54px;
-  background: linear-gradient(#ade6ff, #eeffff 87%);
+  padding: 44px 4% 78px;
+  background: linear-gradient(#88e1fc, #dcffff 80%);
   border-bottom: 2px solid;
 }
 .walk-scenery {
   position: absolute;
-  bottom: 0;
-  height: 100%;
-  width: 100%;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
   z-index: -1;
 }
+.walk-clouds, .walk-river {
+  position: absolute;
+  width: 100%;
+  aspect-ratio: 2183 / 720;
+  background: url(/valley.webp) center / 100% 100% no-repeat;
+}
+.walk-clouds {
+  top: -1%;
+  mask-image: linear-gradient(black 26%, transparent 42%),
+    linear-gradient(to right, transparent, black 2%, black 98%, transparent);
+  mask-composite: intersect;
+}
+.walk-river {
+  bottom: 0;
+  max-width: none;
+  mask-image: linear-gradient(transparent 28%, black 52%);
+}
+.walk-flock {
+  position: absolute;
+  left: 0;
+  top: 11px;
+  translate: 45cqw 0;
+  width: 74px;
+  height: 32px;
+  color: #285775;
+}
+.walk-flock svg { position: absolute; }
+.walk-flock svg:nth-child(2) { left: 28px; top: 12px; width: 16px; }
+.walk-flock svg:nth-child(3) { left: 51px; top: 5px; width: 14px; }
+.walk-flock path:not(:first-child) { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .walk-clouds { animation: valley-drift 24s linear alternate infinite; }
+  .walk-river path { animation: valley-ripple 3s steps(6) infinite; }
+  .walk-river path:nth-child(2) { animation-delay: -1s; }
+  .walk-river path:nth-child(3) { animation-delay: -2s; }
+  .walk-flock { animation: valley-flight 24s linear -10s infinite; }
+  .walk-flock svg:nth-child(2) { --lag: -.35s; }
+  .walk-flock svg:nth-child(3) { --lag: -.15s; }
+  .walk-flock path { animation: wings-up 1.2s steps(1) var(--lag, 0s) infinite; }
+  .walk-flock path:nth-child(2) { animation-name: glide; }
+  .walk-flock path:nth-child(3) { animation-name: wings-down; }
+  .walk-stage[data-scenery="false"] .walk-scenery * { animation-play-state: paused; }
+  @keyframes valley-drift { from { transform: translateX(-4%); } to { transform: translateX(5%); } }
+  @keyframes valley-ripple {
+    0% { opacity: 0; }
+    40% { opacity: 1; }
+    100% { opacity: 0; transform: translateX(-18px); }
+  }
+  @keyframes valley-flight {
+    0% { translate: -80px 0; transform: translateY(4px); }
+    25% { transform: translateY(-6px); }
+    42% { transform: translateY(4px); }
+    65% { transform: translateY(-6px); }
+    88%, 100% { translate: 100cqw 0; transform: translateY(4px); }
+  }
+  @keyframes wings-up { 0% { opacity: 1; } 16% { opacity: 0; } }
+  @keyframes glide { 0%, 28% { opacity: 0; } 16%, 42% { opacity: 1; } }
+  @keyframes wings-down { 0%, 42% { opacity: 0; } 28% { opacity: 1; } }
+}
+
 .walk-window {
   --edge: clamp(14px, 1.8cqw, 22px);
   border: 2px solid var(--color-ink);
@@ -141,7 +202,7 @@
   white-space: nowrap;
 }
 .walk-checks svg, .walk-doctor svg { width: clamp(28px, 3.6cqw, 42px); height: auto; }
-.walk-checks button:hover { background: #fff6d5; }
+.walk-checks button:hover { background: #fff6d5; translate: 0 -2px; box-shadow: 0 5px var(--color-ink); }
 .walk-checks button[aria-pressed="true"] { background: #ffe575; }
 .walk-checks button[data-tool="visual-diff"][aria-pressed="true"] { background: #bfeaff; }
 .walk-checks button[data-tool="lint"][aria-pressed="true"] { background: #b7f6d7; }
@@ -190,7 +251,7 @@
 .walk-route.return svg { transform: scaleX(-1); }
 .walk-route path {
   fill: none;
-  stroke: #6997b0;
+  stroke: #376887;
   stroke-width: 3;
   vector-effect: non-scaling-stroke;
   stroke-linejoin: round;
@@ -250,7 +311,7 @@
   .walk-bottom { flex-direction: column; gap: 12px; }
 }
 @container walkthrough (max-width: 750px) {
-  .walk-stage { grid-template-columns: minmax(0, 1fr); padding: 14px 3% 26px; }
+  .walk-stage { grid-template-columns: minmax(0, 1fr); padding: 38px 3% 66px; }
   .walk-stage[data-step="5"] { grid-template-rows: auto; }
   .walk-run .walk-host { padding-bottom: 4px; }
   .walk-run .walk-deletion { padding-block: 3px; }
@@ -264,7 +325,9 @@
   .walk-retry a { padding-block: 12px; }
   .walk-layers button { flex: 1; flex-direction: column; justify-content: center; gap: 4px; }
   .walk-stage[data-step="5"] .walk-route::after { transform: translate(-50%, -50%) rotate(135deg); width: 12px; height: 12px; }
-  .walk-scenery { height: 60%; width: 210%; left: -55%; }
+  .walk-river { width: max(100%, 650px); left: 50%; transform: translateX(-50%); }
+  .walk-flock { top: 9px; scale: .75; transform-origin: top left; }
+  .walk-clouds { top: 0; }
   .walk-window { width: min(100%, 384px); justify-self: center; }
   .walk-window h3 { padding-block: 6px; }
   .walk-checks {
