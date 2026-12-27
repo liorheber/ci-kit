@@ -286,18 +286,49 @@ function nearbyTests() {
     if (size > 256_000) continue;
     if ((budget -= size) < 0) break;
     const source = fs.readFileSync(p, 'utf8');
-    const code = mask(source);
+    let js = source;
+    if (/\.[cm]?ts$/.test(p) && /\bnew\s/.test(source)) {
+      try {
+        const erased = nodeModule.stripTypeScriptTypes(source);
+        if (erased.length === source.length) js = erased;
+      } catch { /* Unsupported syntax. Only accept plain literal calls. */ }
+    }
+    const code = mask(js);
     for (const m of source.matchAll(imports)) {
       if (code[m.index] !== source[m.index]) continue;
       const target = path.resolve(path.dirname(p), m[4]);
       if (m[4].startsWith('.')) {
+        if (target !== file && /\.[cm]?js$/.test(target) && fs.existsSync(target)) continue;
         if (target !== file && target !== withoutExt && path.join(target, 'index') !== withoutExt &&
             !packageDirs.has(target) && target.replace(/\.([cm]?)js$/, '.$1ts') !== file) continue;
       } else if (![...packageDirs.values()].includes(m[4])) continue;
-      found.push({ source, code, binding: m[1] || m[2] });
+      const end = m.index + m[0].length;
+      const direct = /^const\s/.test(m[0]) && /^\s*\)[ \t]*(?:;|$|\r?\n(?!\s*[.?(+\x5b]))/.test(code.slice(end));
+      let limit = code.length;
+      if (direct) {
+        let depth = 0;
+        for (const brace of code.slice(end).matchAll(/[{}]/g)) {
+          if ((depth += brace[0] === '{' ? 1 : -1) < 0) { limit = end + brace.index; break; }
+        }
+      }
+      const imported = (m[1] || direct) ? [m.index, end, limit] : null;
+      found.push({ source, code, binding: m[1] || m[2], imported });
     }
   }
   return found;
+}
+
+// A constructor name may be shadowed inside a test helper or replaced
+// after import. Require every reference outside this import to be a new
+// expression. Never follow a secondary binding or guess through a mutation.
+function unambiguousConstructor(code, root, imported) {
+  if (!imported) return false;
+  const refs = new RegExp('(?<![\\w$.])' + root + '(?![\\w$])', 'g');
+  for (const m of code.matchAll(refs)) {
+    if (m.index >= imported[0] && m.index < imported[1]) continue;
+    if (!/(?:^|[^\w$.])new\s+$/.test(code.slice(Math.max(0,m.index - 64), m.index))) return false;
+  }
+  return true;
 }
 
 let tests;
@@ -305,7 +336,7 @@ function* testCalls(name, instance, construct) {
   if (!/^[\w$]+(?:\.[\w$]+)*$/.test(name)) return;
   const [base, ...rest] = name.split('.');
   if (construct) rest.splice(-2, 1);
-  for (const { source, code, binding } of tests ??= nearbyTests()) {
+  for (const { source, code, binding, imported } of tests ??= nearbyTests()) {
     let local;
     if (binding.startsWith('{')) {
       for (const part of binding.slice(1, -1).split(',')) {
@@ -318,25 +349,35 @@ function* testCalls(name, instance, construct) {
     }
     if (!local || !/^[\w$.]+$/.test(local)) continue;
     const escape = s => s.replaceAll('$', '\\$').replaceAll('.', '\\.');
-    let callee = escape(local);
+    let callee = escape(local), adjacent;
     if (instance) {
       const method = rest.at(-1);
       if (rest.length > 1) callee += '\\.' + escape(rest.slice(0, -1).join('.'));
       const init = construct ? '\\(([^()]{0,512})\\)' : '\\(\\s*\\)';
-      callee = 'new\\s+' + callee + '\\s*' + init + '\\s*\\.\\s*' + escape(method);
+      const create = 'new\\s+' + callee + '\\s*' + init;
+      const invoke = '\\s*\\.\\s*' + escape(method);
+      callee = create + invoke;
+      if (unambiguousConstructor(code, escape(local.split('.')[0]), imported)) {
+        // Require the very next statement to use this receiver directly.
+        const bind = '(?:^|(?<=[;{}]))[ \\t]*const\\s+([a-zA-Z_$][\\w$]{0,127})\\s*=\\s*';
+        const boundary = '(?:\\s*;\\s*|[ \\t]*\\r?\\n\\s*)';
+        const check = '(?:(?:expect|assert(?:\\.(?:strictEqual|deepStrictEqual|equal|deepEqual|ok))?)\\s*\\(\\s*)?';
+        adjacent = bind + create + boundary + check + '(?:await\\s+)?\\1' + invoke;
+      }
     } else if (rest.length) callee += '\\.' + escape(rest.join('.'));
-    const call = new RegExp('(?<![\\w$.])' + callee + '\\s*\\(([^()]{0,512})\\)', 'g');
-    for (const m of code.matchAll(call)) {
+    const patterns = ['(?<![\\w$.])' + callee];
+    if (adjacent) patterns.push(adjacent);
+    for (const pattern of patterns) for (const m of code.matchAll(new RegExp(pattern + '\\s*\\(([^()]{0,512})\\)', 'gm'))) {
+      if (pattern === adjacent && (m.index < imported[1] || m.index >= imported[2])) continue;
       const end = m.index + m[0].length - 1;
       try {
         const args = literalArgs(source.slice(end - m.at(-1).length, end));
         if (construct) {
           const start = m.index + m[0].indexOf('(') + 1;
-          args.unshift(literalArgs(source.slice(start, start + m[1].length)));
+          args.unshift(literalArgs(source.slice(start, start + m.at(-2).length)));
         }
         yield args;
-      }
-      catch { /* Dynamic expressions are not recorded calls. */ }
+      } catch { /* Dynamic expressions are not recorded calls. */ }
     }
   }
 }
