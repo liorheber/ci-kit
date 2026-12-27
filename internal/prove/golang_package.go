@@ -26,6 +26,7 @@ type goPackage struct {
 	decls      []*goDecl
 	funcs      map[string]*goDecl
 	types      map[string]ast.Expr
+	formats    map[ast.Expr]string
 	constants  map[string]ast.Expr
 	objects    map[*ast.Object]bool
 	callers    map[string][]*goDecl
@@ -66,6 +67,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 		fs:        token.NewFileSet(),
 		funcs:     map[string]*goDecl{},
 		types:     map[string]ast.Expr{},
+		formats:   map[ast.Expr]string{},
 		constants: map[string]ast.Expr{},
 		objects:   map[*ast.Object]bool{},
 		callers:   map[string][]*goDecl{},
@@ -120,7 +122,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 			if path == "regexp" {
 				p.usesRegexp = true
 			}
-			if path != "io" && path != "strings" && path != "bytes" && path != "net/http" && path != "time" {
+			if path != "io" && path != "strings" && path != "bytes" && path != "net/http" && path != "time" && path != "net" {
 				continue
 			}
 			key := strings.TrimPrefix(path, "net/")
@@ -189,7 +191,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 				p.sinks[spec.Name.Name] = fields
 			}
 		}
-		p.indexUses(d)
+		p.indexUses(d, imports[d.path])
 		if d.fn != nil {
 			d.names = append(d.names, goPackageWrites(d.fn, globals)...)
 		}
@@ -245,7 +247,7 @@ func goWriterConstructor(file *ast.File, fn *ast.FuncDecl) string {
 
 // Only follow same-package names. Local variables shadow package declarations.
 // A selector call is a candidate method edge, not proof of its receiver type.
-func (p *goPackage) indexUses(d *goDecl) {
+func (p *goPackage) indexUses(d *goDecl, imports map[string]string) {
 	seen := map[string]bool{}
 	add := func(name string) {
 		if !seen[name] && name != "_" {
@@ -267,8 +269,17 @@ func (p *goPackage) indexUses(d *goDecl) {
 				}
 			}
 		case *ast.SelectorExpr:
-			if id, ok := x.X.(*ast.Ident); ok && id.Obj != nil {
-				add("." + x.Sel.Name)
+			if id, ok := x.X.(*ast.Ident); ok {
+				if id.Obj != nil {
+					add("." + x.Sel.Name)
+				} else if path := imports[id.Name]; path == "net" || path == "time" {
+					// Imported aliases are file-local. A shadowed variable or
+					// a look-alike selector cannot authorize a fixture.
+					switch key := path + "." + x.Sel.Name; key {
+					case "net.IP", "net.ParseIP", "time.Duration", "time.ParseDuration":
+						p.formats[x] = key
+					}
+				}
 			}
 			// cfg.limit depends on cfg. Visiting the whole selector would
 			// also falsely connect an unrelated package-level limit.
@@ -316,6 +327,7 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 	var targets []Target
 	var seeds goSeeds
 	seeds.types = p.types
+	seeds.formats = p.formats
 	seeds.recorders = p.recorders
 	seeds.httpNames = p.httpNames
 	seeds.http = len(p.httpNames) > 0

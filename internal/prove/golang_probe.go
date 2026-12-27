@@ -329,7 +329,8 @@ func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw
 		}
 		k := elem.Kind()
 		scalar := k == ciReflect.String || (k >= ciReflect.Bool && k <= ciReflect.Float64)
-		if !scalar || (argType == elem && ciBytes.Equal(arg, []byte("null"))) {
+		ip := elem.PkgPath() == "net" && elem.Name() == "IP"
+		if (!scalar && !ip) || (argType == elem && ciBytes.Equal(arg, []byte("null"))) {
 			return zero, zero
 		}
 		p := ciReflect.New(t.In(i))

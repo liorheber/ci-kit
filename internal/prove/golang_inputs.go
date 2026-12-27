@@ -160,6 +160,9 @@ type goSeeds struct {
 	structFields  bool
 	editedStrings []string
 	types         map[string]ast.Expr
+	formats       map[ast.Expr]string
+	ipText        bool
+	durationText  bool
 	recorders     goRecorders
 	constants     map[string]ast.Expr
 	numbers       []int
@@ -167,7 +170,22 @@ type goSeeds struct {
 	floats        []float64
 }
 
+// If a function parses a standard format or its constructor stores
+// these types, try a few valid textual values alongside ordinary seeds.
+func (s *goSeeds) formatHint(node ast.Node) bool {
+	if sel, ok := node.(*ast.SelectorExpr); ok {
+		switch s.formats[sel] {
+		case "net.ParseIP", "net.IP":
+			s.ipText = true
+		case "time.ParseDuration", "time.Duration":
+			s.durationText = true
+		}
+	}
+	return true
+}
+
 func (s *goSeeds) collect(node ast.Node) bool {
+	s.formatHint(node)
 	switch node.(type) {
 	case *ast.ForStmt, *ast.RangeStmt:
 		s.hasLoop = true
@@ -265,6 +283,9 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 	case *ast.SelectorExpr:
 		// Include useful nonzero inputs for types whose zero JSON value
 		// cannot exercise the function. The probe checks exact Go types.
+		if s.formats[t] == "net.IP" {
+			return []any{"192.0.2.1", "2001:db8::1", "0.0.0.0", "::", nil}
+		}
 		switch t.Sel.Name {
 		case "Value", "Type":
 			// reflect.ValueOf distinguishes invalid, zero and empty values.
@@ -320,7 +341,14 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 		case "bool":
 			return []any{true, false}
 		case "string":
-			values := []any{"a", "", " ", "0", "abc", "é", "\n", "a/b", " A ", "a\x00b"}
+			values := []any{"a", ""}
+			if s.ipText {
+				values = append(values, "192.0.2.1", "2001:db8::1", "0.0.0.0", "::")
+			}
+			if s.durationText {
+				values = append(values, "1s", "-1ns", "1.5ms", "1h30m")
+			}
+			values = append(values, " ", "0", "abc", "é", "\n", "a/b", " A ", "a\x00b")
 			// Numeric parsers often switch to floating point before a
 			// conversion. Exercise integer precision and width boundaries as text.
 			values = append(values, "-1", "+1", "0.5", "1e3", "9007199254740991", "9007199254740993", "9223372036854775807", "9223372036854775808", "18446744073709551615", "18446744073709551616")

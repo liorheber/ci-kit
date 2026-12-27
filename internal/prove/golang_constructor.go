@@ -43,12 +43,23 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 			keys = append(keys, key)
 		}
 	}
+	// Keep factories that require encoding standard types behind all
+	// plain factories. Their domains may still reject every input.
+	plainKeys := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if d := p.funcs[key]; d != nil && p.goConstructorParams(d.fn, receiver) != nil {
+			plainKeys = append(plainKeys, key)
+		}
+	}
+	if len(plainKeys) != 0 {
+		keys = plainKeys
+	}
 	for _, key := range keys {
 		d := p.funcs[key]
 		if d == nil {
 			continue
 		}
-		params := p.goConstructorParams(d.fn, receiver)
+		params := p.constructorParams(d.fn, receiver, true)
 		if params == nil {
 			continue
 		}
@@ -61,6 +72,7 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 		// Use the ordinary boundary and pair generator for both sets of
 		// parameters, including thresholds in the constructor body.
 		ast.Inspect(d.fn.Body, seeds.collect)
+		ast.Inspect(params, seeds.formatHint)
 		method := *fn
 		method.Recv = params
 		n := method.Recv.NumFields()
@@ -130,7 +142,12 @@ func (p *goPackage) basicFactory(fn *ast.FuncDecl, receiver string) bool {
 	return true
 }
 
+// Domain-specific factories must not suppress public caller discovery.
 func (p *goPackage) goConstructorParams(fn *ast.FuncDecl, receiver string) *ast.FieldList {
+	return p.constructorParams(fn, receiver, false)
+}
+
+func (p *goPackage) constructorParams(fn *ast.FuncDecl, receiver string, formats bool) *ast.FieldList {
 	if fn.Recv != nil || fn.Type.Results.NumFields() < 1 || fn.Type.Results.NumFields() > 2 {
 		return nil
 	}
@@ -167,20 +184,24 @@ func (p *goPackage) goConstructorParams(fn *ast.FuncDecl, receiver string) *ast.
 		if list, ok := typ.(*ast.ArrayType); ok && list.Len == nil {
 			typ = list.Elt
 		}
-		if !p.constructorScalar(typ, 0) {
+		if !p.constructorInput(typ, 0, formats) {
 			return nil
 		}
 	}
 	return &fixed
 }
 
-func (p *goPackage) constructorScalar(typ ast.Expr, depth int) bool {
+func (p *goPackage) constructorInput(typ ast.Expr, depth int, formats bool) bool {
+	switch p.formats[typ] {
+	case "net.IP", "time.Duration":
+		return formats
+	}
 	id, ok := typ.(*ast.Ident)
 	if !ok || depth > 4 {
 		return false
 	}
 	if base := p.types[id.Name]; base != nil {
-		return p.constructorScalar(base, depth+1)
+		return p.constructorInput(base, depth+1, formats)
 	}
 	switch id.Name {
 	case "bool", "string", "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune", "byte", "uint", "uint8", "uint16", "uint32", "uint64":

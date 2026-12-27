@@ -90,3 +90,87 @@ func (c *Counter) Bump() {*c.value++}
 		t.Fatal(err, encode(out))
 	}
 }
+
+func TestGoStandardConstructorTypes(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go unavailable")
+	}
+	const src = `package events
+import (ip "net"; clock "time"; "errors")
+type archive struct { dst *[]ip.IP }
+func newArchive(initial []ip.IP, dst *[]ip.IP) *archive { *dst=initial;return &archive{dst} }
+func (x *archive) Append(address string) error {
+ value:=ip.ParseIP(address)
+ if value==nil{return errors.New("invalid address")}
+ *x.dst=append(*x.dst,value)
+ return nil
+}
+type plan struct { waits *[]clock.Duration }
+func NewPlan(first []clock.Duration, out *[]clock.Duration) *plan { *out=first;return &plan{out} }
+func (p *plan) Extend(durations []string) error {
+ for _, s:=range durations { d,err:=clock.ParseDuration(s); if err!=nil{return err}; *p.waits=append(*p.waits,d) }
+ return nil
+}
+func Accept(address string) bool {return ip.ParseIP(address)!=nil}
+type pretend struct{}
+func (pretend) ParseIP(string) bool{return false}
+func Shadow(value string) bool {ip:=pretend{};return ip.ParseIP(value)}
+`
+	roots := [2]string{t.TempDir(), t.TempDir()}
+	for i, source := range []string{src, strings.NewReplacer("append(*x.dst,value)", "append(*x.dst,value,value)", "append(*p.waits,d)", "append(*p.waits,d*2)").Replace(src)} {
+		if err := os.WriteFile(filepath.Join(roots[i], "events.go"), []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cleanup := withGoCache(context.Background())
+	defer cleanup()
+	ts, err := goTargets(ctx, roots[0], "events.go", []int{5, 13, 17, 20})
+	if err != nil || len(ts) != 4 {
+		t.Fatal(err, len(ts))
+	}
+	for i, tc := range []struct{ ctor, text string }{{"newArchive", "2001:db8::1"}, {"NewPlan", "1s"}} {
+		tt := ts[i]
+		var in Input
+		for _, x := range tt.Inputs {
+			if x.Kwargs["$new"] == tc.ctor && strings.Contains(encode(x.Args[1]), tc.text) {
+				in = x
+				break
+			}
+		}
+		if len(in.Args) == 0 {
+			t.Fatal("no constructor and valid textual input for", tt.Name)
+		}
+		out, reason := pair(ctx, roots, tt, []Input{in})
+		if reason != "" || out[0][0].Kind != "return" || out[1][0].Kind != "return" || encode(out[0][0]) == encode(out[1][0]) || !strings.Contains(encode(out[0][0].After), "constructor_args") {
+			t.Fatal(reason, encode(out))
+		}
+	}
+	if !strings.Contains(encode(ts[2].Inputs), "2001:db8::1") || strings.Contains(encode(ts[3].Inputs), "2001:db8::1") {
+		t.Fatal("file-level import resolution ignored a shadow")
+	}
+}
+
+func TestGoStandardConstructorKeepsExistingSetups(t *testing.T) {
+	root := t.TempDir()
+	const source = `package sample
+import "time"
+type queue struct { delay time.Duration }
+func NewQueue(delay time.Duration) *queue { return &queue{delay} }
+func newQueue() *queue { return &queue{} }
+func (q *queue) Read() int {return int(q.delay)}
+type events struct { delay time.Duration }
+func NewEvents(delay time.Duration) *events { return &events{delay} }
+func (x *events) first() int { return int(x.delay) }
+func (x *events) second() int {return x.first()}
+func (x *events) third() int {return x.second()}
+func (x *events) fourth() int {return x.third()}
+func Inspect() int { x:=events{};return x.fourth() }
+`
+	if err := os.WriteFile(filepath.Join(root, "observe.go"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	targets, err := goTargets(context.Background(), root, "observe.go", []int{6, 9})
+	if err != nil || len(targets) != 6 || targets[0].Inputs[0].Kwargs["$new"] != "newQueue" || targets[1].Inputs[0].Kwargs["$new"] != "NewEvents" || targets[5].Name != "Inspect" {
+		t.Fatal(err, len(targets))
+	}
+}
