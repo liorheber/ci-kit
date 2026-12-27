@@ -62,7 +62,7 @@ export const proveDoc: Doc = {
             ["`--chosen` / `--inputs`", "Supply reviewer-selected calls or previously recorded JSONL."],
             ["`--record`", "Capture base calls from a committed Python, CommonJS or ES module script, `pytest:tests` or `go:internal/cart`."],
             ["`--sequence`", "Preserve call order within a single module. Use explicit `setup` steps for one observation."],
-            ["`--explore`", "Try more Python inputs guided by edited lines reached."],
+            ["`--explore`", "Combine arguments from successful calls. Python also uses edited line hits."],
             ["`--minimize`", "Find a shorter replay with the same two outcomes."],
             ["`--save-inputs`", "Save compared calls to a new private JSONL file."],
             ["`--max-inputs 2048`", "Limit unique calls per function."],

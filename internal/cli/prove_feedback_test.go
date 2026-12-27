@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -108,4 +109,50 @@ func TestProveRaggedRows(t *testing.T) {
 		}
 	}
 	t.Fatal(r)
+}
+
+func TestProveExploreCombinations(t *testing.T) {
+	const js = `export function cost(a, b) {return a[3] === "J" && b[4] === "W" ? 17 : 3}`
+	for _, tc := range []struct{ path, target, runtime, src string }{
+		{"fee.mjs", "cost", "node", js},
+		{"fee.ts", "cost", "node", strings.Replace(js, "a, b", "a: string, b: string", 1)},
+		{"fee.go", "Cost", "go", `package fee
+func Cost(a,b string) int { if len(a)>3 && a[3]=='J' && len(b)>4 && b[4]=='W' {return 17}; return 3 }`},
+		{"src/main/java/Fee.java", "Fee.cost", "javac", `public class Fee {
+  public static int cost(String a,String b) {
+    return a.length()>3 && a.charAt(3)=='J' && b.length()>4 && b.charAt(4)=='W' ? 17 : 3;
+  }
+}`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			if _, err := exec.LookPath(tc.runtime); err != nil {
+				t.Skip(err)
+			}
+			if tc.runtime == "javac" {
+				version, _ := exec.Command("javac", "-version").Output()
+				var n int
+				if _, err := fmt.Sscanf(string(version), "javac %d", &n); err != nil || n < 17 {
+					t.Skip("requires JDK 17")
+				}
+			}
+			if tc.path == "fee.ts" && exec.Command("node", "-e", "if(!process.features.typescript) process.exit(1)").Run() != nil {
+				t.Skip("requires TypeScript")
+			}
+			dir := proveRepo(t, tc.path, tc.src, strings.Replace(tc.src, "17", "19", 1))
+			seed := `{"path":"` + tc.path + `","function":"` + tc.target + `","args":`
+			write(t, dir, "calls.jsonl", seed+`["runJ","x"]}`+"\n"+seed+`["z","unitW"]}`)
+			result := proveResult(t, dir, 1, "--base", "HEAD^", "--trust", "--inputs", "calls.jsonl", "--explore")
+			if result.Exploration == nil || result.Exploration.Changes != 1 || result.Exploration.Attempts > 24 || len(result.Changes) != 1 {
+				t.Fatal(result)
+			}
+			c := result.Changes[0]
+			if c.Before.Value != float64(17) || c.After.Value != float64(19) {
+				t.Fatal(c)
+			}
+			again := proveResult(t, dir, 1, strings.Fields(c.Replay)[2:]...)
+			if len(again.Changes) != 1 || again.Changes[0].Replay != c.Replay || again.Exploration != nil {
+				t.Fatal(again)
+			}
+		})
+	}
 }

@@ -87,7 +87,7 @@ func All() map[string]CommandSchema {
 				{"head_project", "object", "preview of committed head project layout and workload paths"},
 				{"input_checks", "object[]", "advisory dry-run checks of supplied paths and identifier spellings on both commits"},
 				{"reductions", "object[]", "optional shorter inputs with zero-based change_index and replay for the same two outcomes"},
-				{"exploration", "object", "optional attempts, compared and changes from Python coverage-guided calls"},
+				{"exploration", "object", "optional attempts, compared and changes from offline input exploration"},
 				{"decisions", "object", "optional advisory reviews, zero-based change_index and separate reachability, observability, contract risk and description scores"},
 				{"ai", "object", "optional input selection provider, model, status, eligible_targets, exercised_targets, timed rounds and counts of accepted calls, rejections, comparisons and changes"},
 				{"line_coverage", "object[]", "Python path and edited line numbers observed on base and head during usable comparisons"},

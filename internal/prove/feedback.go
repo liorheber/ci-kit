@@ -24,11 +24,22 @@ type Exploration struct {
 }
 
 func (run *comparison) track(c *Coverage, inputs []Input) {
-	if !run.options.Explore || filepath.Ext(c.Path) != ".py" {
+	if !run.options.Explore {
 		return
 	}
 	f := run.frontiers[c]
 	if f == nil {
+		python := filepath.Ext(c.Path) == ".py"
+		eligible := false
+		for _, in := range inputs {
+			if in.plainSeed() && (python || (len(in.Args) >= 2 && len(in.Kwargs) == 0)) {
+				eligible = true
+				break
+			}
+		}
+		if !eligible {
+			return
+		}
 		if len(run.frontiers) >= 32 {
 			return
 		}
@@ -40,8 +51,14 @@ func (run *comparison) track(c *Coverage, inputs []Input) {
 	}
 }
 
+func (in Input) plainSeed() bool {
+	return !in.Typed && in.Step == "" && len(in.Receiver) == 0 && in.Observe == nil &&
+		len(in.Setup)+len(in.PriorArgs)+len(in.Prepare)+len(in.Then) == 0 &&
+		len(in.Args)+len(in.Kwargs) <= 8 && len(encode(in)) <= 4096
+}
+
 func (f *frontier) observe(in Input, fresh bool) {
-	if f == nil || in.Typed || in.Observe != nil || len(in.Setup)+len(in.PriorArgs)+len(in.Prepare)+len(in.Then) > 0 || len(in.Args)+len(in.Kwargs) > 8 || len(encode(in)) > 4096 {
+	if f == nil || !in.plainSeed() {
 		return
 	}
 	if fresh && len(f.novel) < 8 {
@@ -60,7 +77,7 @@ func (f *frontier) next(c *Coverage, limit int) []Input {
 	emit := func(in Input) bool {
 		in.Source = "generated"
 		key := inputKey(in)
-		if !f.seen[key] && (Case{c.Path, c.Function, in}).validate() == nil {
+		if len(key) <= 4096 && !f.seen[key] && (Case{c.Path, c.Function, in}).validate() == nil {
 			f.seen[key] = true
 			calls = append(calls, in)
 		}
@@ -74,9 +91,16 @@ func (f *frontier) next(c *Coverage, limit int) []Input {
 		fresh = f.seeds[:min(len(f.seeds), 4)]
 	}
 	f.started = true
+	// Outside Python we have no line feedback. Only recombine values the
+	// adapter has already accepted at that position. Do not perturb literal
+	// types, constructor arguments or the Go fixture protocol.
+	python := filepath.Ext(c.Path) == ".py"
 	for _, seed := range fresh {
+		if !python && (len(seed.Args) < 2 || len(seed.Kwargs) != 0) {
+			continue
+		}
 		for _, other := range f.seeds {
-			if len(other.Args) != len(seed.Args) {
+			if len(other.Args) != len(seed.Args) || (!python && len(other.Kwargs) != 0) {
 				continue
 			}
 			if len(seed.Kwargs) > 0 && len(other.Kwargs) > 0 {
@@ -113,6 +137,9 @@ func (f *frontier) next(c *Coverage, limit int) []Input {
 				}
 			}
 			for j, v := range other.Args {
+				if !python && !sameScalarKind(v, seed.Args[j]) {
+					continue
+				}
 				x := seed
 				x.Args = append([]any{}, seed.Args...)
 				x.Args[j] = v
@@ -121,6 +148,9 @@ func (f *frontier) next(c *Coverage, limit int) []Input {
 				}
 			}
 		}
+		if !python {
+			continue
+		}
 		for _, in := range neighbors(seed) {
 			if emit(in) {
 				return calls
@@ -128,6 +158,23 @@ func (f *frontier) next(c *Coverage, limit int) []Input {
 		}
 	}
 	return calls
+}
+
+func sameScalarKind(a, b any) bool {
+	// Compare numeric kinds without converting recorded integers to float64.
+	kind := func(v any) byte {
+		switch v.(type) {
+		case string:
+			return 's'
+		case bool:
+			return 'b'
+		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, json.Number:
+			return 'n'
+		}
+		return 0
+	}
+	k := kind(a)
+	return k != 0 && k == kind(b)
 }
 
 func (run *comparison) explore() {
