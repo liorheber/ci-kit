@@ -15,7 +15,7 @@ Use the actual PR base and head SHAs in CI. To compare against a branch's common
 
 ### Isolation
 
-Importing a module or compiling a package can run arbitrary code. For other people's projects, use a disposable runner without credentials, with a reviewed local Docker runtime image. Preinstall the relevant runtimes and dependencies. The [offline runtime recipe](../scripts/prove-runtime/README.md) stages local wheels and Node packages from reviewed inputs. The image must include `sleep` and must contain no credentials. Inspect the image ID before running.
+Importing a module or compiling a package can run arbitrary code. For other people's projects, use a disposable runner without credentials, with a reviewed local Docker runtime image. Preinstall the relevant runtimes and dependencies. The [offline runtime recipe](../scripts/prove-runtime/README.md) stages local wheels, Node packages and pinned Go modules from reviewed inputs. The image must include `sleep` and must contain no credentials. Inspect the image ID before running.
 
 ```sh
 image=$(docker image inspect --format '{{.Id}}' ci-kit-runtime:local) &&
@@ -148,11 +148,18 @@ With `--json`, completed comparisons write a report to stdout. Setup errors writ
 | --- | --- | --- |
 | Python 3.9+ | Functions, coroutines, finite generators and iterators up to 128 items, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
 | JavaScript and TypeScript | CommonJS and ES module exports, nested methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. |
-| Go 1.22.2+ | Same-package callers, unexported functions, variadic calls, multiple results, panics, errors, simple streams and methods | Generic functions without concrete callers, custom build tags, cgo and missing modules. Vendor dependencies for offline sandbox runs. |
+| Go 1.22.2+ | Same-package callers, unexported functions, variadic calls, multiple results, panics, errors, simple streams and methods | Generic functions without concrete callers, custom build tags, cgo and missing modules. Vendor dependencies or stage a reviewed offline Go module cache. |
 
 For Python methods with required constructor arguments, name the function `Cart().total` and supply `{"args":[10]}` as argument zero. For an explicit Python call, a short chain like `Cart().summary.total` traverses public properties before invoking the last member. For JS use `Cart.prototype.total` and `[10]` as argument zero. In named setup calls repeat the same constructor arguments to reuse an instance. For Go methods supply the receiver as argument zero on every call. Go probes accept `"background"` for a background context and a string for initial stream contents.
 
 Discovery follows some changed constants and callers, including nearby files. For small JavaScript modules with bound exports, the CLI uses a matching declaration or runtime arity to try indirect calls. Discovery can miss renames, added or removed functions, re-exports and complex call graphs. The comparison covers serialized outcomes and argument mutations. Network interactions, external databases, logs, side effects on disk and timing differences require separate checks. Rechecks reduce noise but cannot prove determinism.
+
+### Opt-in project layouts
+
+Choose the same loader and dependency layout that the project uses. Both options apply to both revisions and are carried in the replay command. Neither downloads missing dependencies.
+
+- `--go-import example.org/team/project` places each revision under a separate temporary `GOPATH/src/example.org/team/project` and sets `GO111MODULE=off` for Go builds and base tests. Use the canonical import path of the checkout for legacy projects with internal imports or GOPATH-style vendoring. This explicitly disables module mode even if a `go.mod` exists. It never mounts the developer's GOPATH. For Docker, the snapshot is mounted under `/gopath/src/` instead of `/src`.
+- `--resolve-js` enables a local ESM fallback for projects normally built with an extension-resolving loader. After native resolution fails for a relative extensionless import, it tries a unique matching `.js`, `.mjs` or `index.js` inside the checkout. Ambiguous names and bare packages still fail. It requires Node with `module.register`. This setting applies to comparison and discovery. The CommonJS recorder continues to use the project's own loader.
 
 ## GitHub Actions
 

@@ -13,6 +13,9 @@ RUN set -eu; command -v sleep; \
     fi
 COPY node_modules/ /node_modules/
 RUN chmod -R a+rX /node_modules
+COPY gomodcache/ /opt/prove-gomodcache/
+RUN chmod -R a+rX /opt/prove-gomodcache
+ENV GOMODCACHE=/opt/prove-gomodcache
 WORKDIR /src
 USER 65532:65532
 CMD ["sleep", "60"]

@@ -158,7 +158,7 @@ func buildGoProbe(ctx context.Context, root, dir string, pkg *goPackage) (string
 	}
 	binary := filepath.Join(out, "probe.test")
 	args := []string{"test", "-c", "-vet=off", "-o", binary}
-	if hasGoModule(root, dir) {
+	if goWorkspace(ctx, dir) != "" || hasGoModule(root, dir) {
 		// Compile the actual package (including assembly and embedded files)
 		// while excluding existing tests, test-only imports and TestMain.
 		overlay, err := goTestOverlay(ctx, dir, pkg.testFiles)

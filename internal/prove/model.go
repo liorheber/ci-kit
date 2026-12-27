@@ -12,6 +12,8 @@ import (
 )
 
 type Options struct {
+	ResolveJS                                                 bool
+	GoImport                                                  string
 	Sequence                                                  bool
 	Record, Chosen                                            string
 	Sandbox                                                   string

@@ -63,7 +63,7 @@ func sandboxRoots(ctx context.Context, roots []string, image string, budget time
 			cleanup()
 			return ctx, nil, err
 		}
-		out, err := exec.CommandContext(ctx, "docker", containerArgs(root, image, budget)...).Output()
+		out, err := exec.CommandContext(ctx, "docker", containerArgsAt(root, image, budget, mountPoint(ctx))...).Output()
 		id := strings.TrimSpace(string(out))
 		if err != nil || !containerID.MatchString(id) {
 			cleanup()
@@ -75,10 +75,14 @@ func sandboxRoots(ctx context.Context, roots []string, image string, budget time
 }
 
 func containerArgs(root, image string, budget time.Duration) []string {
+	return containerArgsAt(root, image, budget, "/src")
+}
+
+func containerArgsAt(root, image string, budget time.Duration, mount string) []string {
 	return []string{"run", "--detach", "--rm", "--pull=never", "--network=none", "--read-only", "--user=65532:65532", "--cap-drop=ALL",
 		"--security-opt=no-new-privileges", "--cpus=2", "--memory=2g", "--pids-limit=128", "--log-driver=none",
 		"--tmpfs=/tmp:rw,nosuid,nodev,exec,size=1024m,mode=1777",
-		"--mount", "type=bind,source=" + root + ",target=/src,readonly",
+		"--mount", "type=bind,source=" + root + ",target=" + mount + ",readonly",
 		"--env=HOME=/tmp", "--env=TMPDIR=/tmp", "--env=TZ=UTC", "--env=GOCACHE=/tmp/go-cache", "--env=GOENV=off", "--env=GOTOOLCHAIN=local",
 		"--env=GOPROXY=off", "--env=GOSUMDB=off", "--env=GOWORK=off", "--env=CGO_ENABLED=0",
 		"--entrypoint=sleep", image, strconv.Itoa(int(budget.Seconds()) + 10)}
@@ -93,12 +97,16 @@ func removeContainer(id string) {
 func guestBinary(path string) string { return "/tmp/" + filepath.Base(filepath.Dir(path)) + ".test" }
 
 func (ids containers) command(dir, program string, args []string) (string, []string, error) {
+	return ids.commandAt(dir, program, args, "/src")
+}
+
+func (ids containers) commandAt(dir, program string, args []string, mount string) (string, []string, error) {
 	for root, id := range ids {
 		rel, err := filepath.Rel(root, dir)
 		if err != nil || !filepath.IsLocal(rel) {
 			continue
 		}
-		workdir := "/src"
+		workdir := mount
 		if rel != "." {
 			workdir += "/" + filepath.ToSlash(rel)
 		}
@@ -118,7 +126,11 @@ func (ids containers) command(dir, program string, args []string) (string, []str
 			}
 			program = guestBinary(program)
 		}
-		prefix := []string{"exec", "-i", "--workdir", workdir, id, program}
+		prefix := []string{"exec", "-i", "--workdir", workdir}
+		if program == "go" && mount != "/src" {
+			prefix = append(prefix, "--env=GO111MODULE=off", "--env=GOPATH=/gopath")
+		}
+		prefix = append(prefix, id, program)
 		return id, append(prefix, args...), nil
 	}
 	return "", nil, errors.New("sandbox working directory outside snapshots")

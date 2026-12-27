@@ -14,10 +14,42 @@ if (relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw Err
 // Keep module logging out of the JSON response, including import-time output.
 process.stdout.write = process.stderr.write.bind(process.stderr);
 
+// Use the async ESM loader API for Node 20.6+ as well as newer releases.
+// The loader receives only this embedded code, never a project-chosen script.
+// Resolve relative names only after native resolution has failed. Never
+// guess between ambiguous files or synthesize missing packages.
+if (request.resolveJS) {
+  if (typeof nodeModule.register !== 'function')
+    throw new SyntaxError('--resolve-js requires Node with module.register');
+  async function resolve(specifier, context, next) {
+    try { return await next(specifier, context); }
+    catch (err) {
+      if (!['ERR_MODULE_NOT_FOUND', 'ERR_UNSUPPORTED_DIR_IMPORT'].includes(err.code) ||
+          !context.parentURL?.startsWith('file:') || !/^\.{1,2}\//.test(specifier) ||
+          /[?#\\]/.test(specifier)) throw err;
+      const base = fileURLToPath(new URL(specifier, context.parentURL));
+      const root = process.cwd() + path.sep;
+      if (path.extname(base) || !base.startsWith(root) ||
+          !fileURLToPath(context.parentURL).startsWith(root)) throw err;
+      const candidates = [base + '.js', base + '.mjs', path.join(base, 'index.js')];
+      const matches = candidates.filter(p => fs.statSync(p, { throwIfNoEntry: false })?.isFile());
+      if (matches.length !== 1) throw err;
+      const resolved = fs.realpathSync(matches[0]);
+      if (!resolved.startsWith(root)) throw err;
+      return next(pathToFileURL(resolved).href, context);
+    }
+  }
+  const loader = `import fs from 'node:fs';
+    import path from 'node:path';
+    import { fileURLToPath, pathToFileURL } from 'node:url';
+    export ${Function.prototype.toString.call(resolve)}`;
+  nodeModule.register('data:text/javascript;base64,' + Buffer.from(loader).toString('base64'));
+}
+
 // TypeScript often targets a build directory, referring to local siblings
 // by their emitted extension. Prefer Node's resolution, then look for a real
 // source file inside this snapshot. Never synthesize missing dependencies.
-if (/\.[cm]?ts$/.test(file) && nodeModule.registerHooks) {
+if (typed && nodeModule.registerHooks) {
   nodeModule.registerHooks({
     resolve(specifier, context, next) {
       try { return next(specifier, context); }

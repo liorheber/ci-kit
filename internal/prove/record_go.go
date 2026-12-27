@@ -57,7 +57,7 @@ func recordGo(ctx context.Context, o Options, root, path string, files []string)
 		return nil, 0, err
 	}
 	args := []string{"test", "-v", "-vet=off", "-count=1"}
-	if hasGoModule(root, dir) {
+	if goWorkspace(ctx, dir) != "" || hasGoModule(root, dir) {
 		args = append(args, ".")
 	} else {
 		args = append(args, pkg.files...)

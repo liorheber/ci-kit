@@ -344,3 +344,57 @@ func TestProveChosenAndRecorded(t *testing.T) {
 		t.Fatal(replay)
 	}
 }
+
+func TestProveLegacyGoWorkspace(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go")
+	}
+	dir := t.TempDir()
+	initGitRepo(t, dir)
+	write(t, dir, "units/limit.go", "package units\nconst Limit = 11\n")
+	src := `package price
+import "example.org/store/units"
+func Active(n int) bool{return n >= units.Limit}
+`
+	write(t, dir, "price/fee.go", src)
+	write(t, dir, "price/fee_test.go", `package price
+import "testing"
+func TestExample(t *testing.T){ if !Active(11){t.Fatal("unexpected threshold")} }
+`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	write(t, dir, "price/fee.go", strings.Replace(src, ">=", ">", 1))
+	git(t, dir, "commit", "-am", "head")
+	r := proveResult(t, dir, 1, "--base", "HEAD^", "--record", "go:price", "--recorded-only", "--go-import", "example.org/store", "--trust")
+	if r.Compared != 1 || len(r.Changes) != 1 || r.Changes[0].Before.Value != true || r.Changes[0].After.Value != false || !strings.Contains(r.Changes[0].Replay, "--go-import example.org/store") {
+		t.Fatal(r)
+	}
+	again := proveResult(t, dir, 1, strings.Fields(r.Changes[0].Replay)[2:]...)
+	if again.Changes[0].Replay != r.Changes[0].Replay {
+		t.Fatal(again)
+	}
+}
+
+func TestProveJSExtensionReplay(t *testing.T) {
+	if err := exec.Command("node", "-e", "if (typeof require('module').register !== 'function') process.exit(1)").Run(); err != nil {
+		t.Skip("Node ESM loader unavailable")
+	}
+	dir := t.TempDir()
+	initGitRepo(t, dir)
+	write(t, dir, "amount.mjs", "export default 7")
+	src := "import amount from './amount'; export function total(){return amount + 1}"
+	write(t, dir, "cart.mjs", src)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "before")
+	write(t, dir, "cart.mjs", strings.Replace(src, "+ 1", "+ 2", 1))
+	git(t, dir, "commit", "-am", "after")
+	write(t, dir, "choices.jsonl", `{"path":"cart.mjs","function":"total","args":[]}`)
+	r := proveResult(t, dir, 1, "--base", "HEAD^", "--chosen", "choices.jsonl", "--recorded-only", "--trust", "--resolve-js")
+	if len(r.Changes) != 1 || r.Changes[0].Before.Value != float64(8) || !strings.HasSuffix(r.Changes[0].Replay, " --resolve-js") {
+		t.Fatal(r)
+	}
+	again := proveResult(t, dir, 1, strings.Fields(r.Changes[0].Replay)[2:]...)
+	if again.Changes[0].After.Value != float64(9) {
+		t.Fatal(again)
+	}
+}

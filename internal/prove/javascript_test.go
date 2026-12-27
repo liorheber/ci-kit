@@ -670,3 +670,55 @@ func TestJSRecorderLargePipe(t *testing.T) {
 		t.Fatal("corrupted UTF-8 across pipe writes")
 	}
 }
+
+func TestJSOptionalExtensionResolution(t *testing.T) {
+	if err := exec.Command("node", "-e", "if (!require('node:module').register) process.exit(1)").Run(); err != nil {
+		t.Skip("module.register required")
+	}
+	ctx := context.Background()
+	enabled := context.WithValue(ctx, jsResolveKey{}, true)
+	root := nodeFixture(t, map[string]string{
+		"package.json":          `{"type":"module"}`,
+		"main.mjs":              "import {fee} from './lib/fee';\nexport function price(n) { return fee + n; }",
+		"lib/fee.js":            "import {tax} from '../tax'; import {discount} from './discount'; export const fee = tax - discount;",
+		"lib/discount/index.js": "export const discount = 3;",
+		"tax.mjs":               "export const tax = 5;",
+	})
+	if _, err := jsTargets(ctx, root, "main.mjs", []int{2}); err == nil {
+		t.Fatal("default must preserve Node resolution")
+	}
+	targets, err := jsTargets(enabled, root, "main.mjs", []int{2})
+	if err != nil || len(targets) != 1 {
+		t.Fatalf("targets %v, err %v", targets, err)
+	}
+	out, err := jsRun(enabled, root, targets[0], []Input{{Args: []any{6}}})
+	if err != nil || len(out) != 1 || encode(out[0].Value) != "8" {
+		t.Fatal(out, err)
+	}
+}
+
+func TestJSOptionalExtensionResolutionLimits(t *testing.T) {
+	if err := exec.Command("node", "-e", "if (!require('node:module').register) process.exit(1)").Run(); err != nil {
+		t.Skip("module.register required")
+	}
+	ctx := context.WithValue(context.Background(), jsResolveKey{}, true)
+	root := nodeFixture(t, map[string]string{
+		"outside.js":   "export default 1",
+		"src/one.js":   "export default 1",
+		"src/many.js":  "export default 1",
+		"src/many.mjs": "export default 2",
+	})
+	dir := filepath.Join(root, "src")
+	tests := []string{"one", "./one.missing", "../outside", "./many", "./one?version=1"}
+	if os.Symlink(filepath.Join(root, "outside.js"), filepath.Join(dir, "link.js")) == nil {
+		tests = append(tests, "./link")
+	}
+	for _, name := range tests {
+		if err := os.WriteFile(filepath.Join(dir, "main.mjs"), []byte(fmt.Sprintf("import x from %q; export const f = () => x;", name)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := jsTargets(ctx, dir, "main.mjs", []int{1}); err == nil {
+			t.Errorf("unexpected resolution of %q", name)
+		}
+	}
+}

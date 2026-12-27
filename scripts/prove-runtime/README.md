@@ -12,7 +12,7 @@ inputs=$(mktemp -d)
 mkdir "$inputs/wheels" "$inputs/node_modules"
 ```
 
-Leave both directories empty for standard library work, or stage reviewed
+Leave the directories empty for standard library work, or stage reviewed
 dependencies matching the image's Linux architecture, libc and runtime versions.
 
 - **Python 3.9+** — Put one wheel per package, including all transitive
@@ -22,10 +22,31 @@ dependencies matching the image's Linux architecture, libc and runtime versions.
 - **Node 24** — Copy the contents of a complete, self-contained Linux
   `node_modules` tree into `node_modules/`. Both module systems can resolve
   packages from `/node_modules`. No package manager or install hooks run.
-- **Go 1.22.2+** — Each module with external imports needs a consistent
-  `vendor/` tree including `modules.txt` in each compared commit (module
-  directive `go 1.14` or later). The read-only snapshot hides image files
-  under `/src`. The sandbox disables module downloads, workspaces and cgo.
+- **Go 1.22.2+** — Use a consistent `vendor/` tree including `modules.txt`
+  in each compared commit, or stage a dedicated module cache. The sandbox
+  disables downloads, workspaces and cgo.
+
+For non-vendored Go modules, the optional staging helper copies pinned dependencies
+from an approved local file proxy. It uses copies of `go.mod` and `go.sum`.
+Use a trusted manifest directory and a proxy containing the required module
+archives, metadata and checksums. A reviewed Go download cache in the module
+proxy layout can be used as the source. Use a simple absolute path to the proxy.
+Run once per revision if the two manifests differ.
+
+```sh
+./stage-go.sh "$inputs" "$base_manifest_dir" "$local_file_proxy"
+./stage-go.sh "$inputs" "$head_manifest_dir" "$local_file_proxy"
+```
+
+The helper disables VCS access, remote checksum lookups and toolchain
+downloads. It fails if the pinned manifests change or verification fails.
+If either command fails, discard the temporary staging directory. Never
+copy an entire developer cache into the image. The image contains only the
+staged `gomodcache/` at `/opt/prove-gomodcache`. The test command
+`python3 -B -m unittest discover -s scripts/prove-runtime` exercises this
+path with a synthetic file proxy, without Docker or network access.
+
+Build from the staged dependencies.
 
 ```sh
 ./build.sh my-linux-tools:local "$inputs" ci-kit-runtime:local

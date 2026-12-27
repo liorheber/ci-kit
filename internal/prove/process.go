@@ -39,7 +39,7 @@ func runProcess(ctx context.Context, root string, stdin []byte, program string, 
 	var cmd *exec.Cmd
 	id := ""
 	if ids, ok := ctx.Value(sandboxKey{}).(containers); ok {
-		id, args, err = ids.command(root, program, args)
+		id, args, err = ids.commandAt(root, program, args, mountPoint(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -49,6 +49,9 @@ func runProcess(ctx context.Context, root string, stdin []byte, program string, 
 		cmd.Dir = root
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + home, "TMP=" + home, "TEMP=" + home, "TZ=UTC", "LANG=C.UTF-8", "GOENV=off", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOWORK=off", "GOFLAGS=-buildvcs=false", "GOTELEMETRY=off", "PYTHONNOUSERSITE=1"}
 		if program == "go" {
+			if work := goWorkspace(ctx, root); work != "" {
+				cmd.Env = append(cmd.Env, "GO111MODULE=off", "GOPATH="+work)
+			}
 			if cache, err := os.UserCacheDir(); err == nil {
 				cmd.Env = append(cmd.Env, "GOCACHE="+filepath.Join(cache, "go-build"))
 			}

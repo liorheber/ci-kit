@@ -24,6 +24,8 @@ func newProve(global globalFlags) commandSpec {
 	fs.BoolVar(&o.Sequence, "sequence", false, "replay ordered calls in one module from --inputs or a recorded Python or CommonJS script")
 	fs.StringVar(&o.SaveInputs, "save-inputs", "", "write compared calls to a new private JSONL file (may contain sensitive data)")
 	fs.BoolVar(&o.IncludeRejected, "include-rejected", false, "include generated calls that throw on the base revision")
+	fs.BoolVar(&o.ResolveJS, "resolve-js", false, "try extensionless local JavaScript imports using a Node ESM loader")
+	fs.StringVar(&o.GoImport, "go-import", "", "build legacy Go repositories under this GOPATH import path, disabling modules")
 	fs.BoolVar(&o.NodeModules, "node-modules", false, "let both revisions resolve dependencies from the checkout's trusted node_modules")
 	fs.StringVar(&o.Description, "pr-body", "", "local PR description file for possible mention matches")
 	fs.StringVar(&o.Replay, "replay", "", "run only the encoded call from a report")

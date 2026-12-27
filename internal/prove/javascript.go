@@ -100,7 +100,12 @@ func jsRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 	return outcomes, nil
 }
 
-func jsRequest(ctx context.Context, root string, request, result any) error {
+type jsResolveKey struct{}
+
+func jsRequest(ctx context.Context, root string, request map[string]any, result any) error {
+	if enabled, _ := ctx.Value(jsResolveKey{}).(bool); enabled {
+		request["resolveJS"] = true
+	}
 	payload, err := json.Marshal(request)
 	if err != nil {
 		return err

@@ -16,6 +16,9 @@ import (
 func Run(o Options) (Report, error) {
 	start := time.Now()
 	r := Report{Command: "prove", Coverage: []Coverage{}, Files: []string{}, Changes: []Change{}, Skipped: []Skip{}, Sources: map[string]int{}}
+	if err := validatePrefix(o.GoImport); err != nil {
+		return r, err
+	}
 	if o.Sandbox != "" && (!imageID.MatchString(o.Sandbox) || o.Trust || o.NodeModules) {
 		return r, errors.New("use --sandbox with a local sha256 image ID, without --trust or --node-modules")
 	}
@@ -114,14 +117,21 @@ func Run(o Options) (Report, error) {
 			return r, err
 		}
 	}
-	roots := [2]string{filepath.Join(tmp, "base"), filepath.Join(tmp, "head")}
+	ctx, dirs, err := workspaceRoots(ctx, tmp, o.GoImport)
+	if err != nil {
+		return r, err
+	}
+	if o.ResolveJS {
+		ctx = context.WithValue(ctx, jsResolveKey{}, true)
+	}
+	roots := [2]string{dirs[0], dirs[1]}
 	for side, sha := range []string{r.Base, r.Head} {
 		if err = snapshot(ctx, o.Cwd, sha, roots[side]); err != nil {
 			return r, err
 		}
 	}
 	if o.Record != "" {
-		recorded, err := r.record(ctx, o, filepath.Join(tmp, "recorder"))
+		recorded, err := r.record(ctx, o, dirs[2])
 		if err != nil {
 			return r, err
 		}
@@ -543,6 +553,12 @@ func (run *comparison) confirm(x candidate) {
 	}
 	if run.options.NodeModules {
 		cmd += " --node-modules"
+	}
+	if run.options.GoImport != "" {
+		cmd += " --go-import " + run.options.GoImport
+	}
+	if run.options.ResolveJS {
+		cmd += " --resolve-js"
 	}
 	run.Changes = append(run.Changes, Change{t.Path, t.Name, in, x.before, x.after, cmd, m, evidence})
 	c.Changes++

@@ -19,9 +19,17 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
 # Send only these inputs, never the working tree or a Docker config directory.
-for dir in wheels node_modules; do
+if [ -e "$2/gomodcache/cache/vcs" ] || [ -L "$2/gomodcache/cache/vcs" ]; then
+    echo 'refusing a Go module cache with VCS metadata' >&2
+    exit 2
+fi
+for dir in wheels node_modules gomodcache; do
     if [ -d "$2/$dir" ] && [ ! -L "$2/$dir" ]; then
         cp -R "$2/$dir" "$work/$dir"
+        if [ "$dir" = gomodcache ]; then
+            # A Go module cache normally has read-only directories.
+            chmod -R u+w "$work/$dir"
+        fi
     elif [ -e "$2/$dir" ] || [ -L "$2/$dir" ]; then
         echo "expected a plain directory for $dir" >&2
         exit 2
