@@ -102,6 +102,8 @@ presets: [go, security]
 disable: [go-max-file-lines]
 ```
 
+The [source build](docs/lint.md#validate-the-policy) supports `ignore: [node_modules, dist]` across lint and [file types and path filters](docs/lint.md#choose-checks-from-changed-files) on every rule. Validate the policy offline with `ci-kit lint --validate-config --json`. Export the editor schema with `ci-kit schema config`. Upgrade older workflows before relying on filters for model requests.
+
 Use [local checks and decision rules](docs/lint.md#write-a-policy) for team conventions. Check `ci-kit lint --offline --explain` on a committed diff. Existing `jev-lint` workflows and policies remain supported. See the [migration guide](docs/lint.md#migration).
 
 ## GitHub Actions

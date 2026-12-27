@@ -9,7 +9,6 @@ import (
 	"github.com/liorheber/ci-kit/internal/diffparse"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
-	"github.com/liorheber/ci-kit/internal/globx"
 	"github.com/liorheber/ci-kit/internal/rich"
 )
 
@@ -56,6 +55,7 @@ type Report struct {
 	DecisionRules      int         `json:"-"`
 	DeterministicRules int         `json:"-"`
 	ChangedFiles       int         `json:"-"`
+	IgnoredFiles       int         `json:"-"`
 	Trace              []RuleTrace `json:"trace,omitempty"`
 	Comment            string      `json:"comment,omitempty"`
 	Error              string      `json:"error,omitempty"`
@@ -91,6 +91,7 @@ type JevLintWireReport struct {
 type LintWireReport struct {
 	CommonReport
 	ChangedFiles       int      `json:"changed_files"`
+	IgnoredFiles       int      `json:"ignored_files"`
 	DeterministicRules int      `json:"deterministic_rules"`
 	Decision           Decision `json:"decision"`
 }
@@ -111,6 +112,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 	return json.Marshal(LintWireReport{
 		CommonReport:       CommonReport(r),
 		ChangedFiles:       r.ChangedFiles,
+		IgnoredFiles:       r.IgnoredFiles,
 		DeterministicRules: r.DeterministicRules,
 		Decision: Decision{
 			Rules: r.DecisionRules, Provider: r.JevProvider, Wire: r.JevWire, Model: r.JevModel,
@@ -160,9 +162,18 @@ func Run(opt Options) (Report, error) {
 	if err != nil {
 		return report, err
 	}
-	diffs, err := diffparse.Load(opt.Cwd, baseSHA, headSHA)
-	if err != nil {
-		return report, err
+	report.ChangedFiles = len(changed)
+	changed = selectFiles(cfg, changed)
+	report.IgnoredFiles = report.ChangedFiles - len(changed)
+	var diffs []diffparse.FileDiff
+	if len(changed) > 0 {
+		diffs, err = diffparse.Load(opt.Cwd, baseSHA, headSHA)
+		if err != nil {
+			return report, err
+		}
+		if report.IgnoredFiles > 0 {
+			diffs = selectedDiffs(changed, diffs)
+		}
 	}
 
 	type fileReadResult struct {
@@ -179,16 +190,14 @@ func Run(opt Options) (Report, error) {
 		return content, err
 	}
 
-	report.ChangedFiles = len(changed)
 	allRules := cfg.Jev.Rules
-	eligible, matches := selectDecisions(allRules, changed)
-	cfg.Jev.Rules = eligible
-	report.DecisionRules = len(cfg.Jev.Rules)
+	batches, matches := selectDecisions(allRules, changed)
+	report.DecisionRules = len(matches)
 	var trace *[]RuleTrace
 	if report.Command == "lint" || opt.Explain {
 		trace = &report.Trace
 	}
-	findings, err := Lint(Input{
+	findings, err := lintSelected(Input{
 		Trace:        trace,
 		Rules:        cfg,
 		Diffs:        diffs,
@@ -235,27 +244,33 @@ func Run(opt Options) (Report, error) {
 	case strings.TrimSpace(ep.APIKey) == "":
 		report.SkipReason = "missing_api_key"
 	default:
-		state := buildState(changed, diffs)
-		report.Truncated = state.Truncated
-		if state.Truncated {
-			for _, rule := range eligible {
-				if rule.RequireFullDiff {
-					report.DecisionRules--
-					if report.DecisionRules == 0 {
-						report.SkipReason = "partial_diff"
+		for _, batch := range batches {
+			state := buildState(batch.files, selectedDiffs(batch.files, diffs))
+			if state.Truncated {
+				report.Truncated = true
+				for _, rule := range batch.rules {
+					if rule.RequireFullDiff {
+						matches[rule.ID].partial = true
+						report.DecisionRules--
 					}
 				}
 			}
+			group := cfg.Jev
+			group.Rules = batch.rules
+			result, err := EvaluateEndpoint(group, state, ep, opt.Client)
+			if err != nil {
+				return report, err
+			}
+			report.JevRequests += result.Requests
+			report.JevResults = append(report.JevResults, result.Results...)
+			if result.Model != "" {
+				report.JevModel = result.Model
+			}
+			decisions = append(decisions, result.Findings...)
 		}
-		result, err := EvaluateEndpoint(cfg.Jev, state, ep, opt.Client)
-		if err != nil {
-			return report, err
+		if report.DecisionRules == 0 {
+			report.SkipReason = "partial_diff"
 		}
-		report.JevRequests, report.JevResults = result.Requests, result.Results
-		if result.Model != "" {
-			report.JevModel = result.Model
-		}
-		decisions = result.Findings
 	}
 	report.JevSkipped = report.SkipReason != ""
 	if trace != nil {
@@ -363,26 +378,4 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-// Select questions before building a request. An eligible question still
-// receives the whole diff so cross-file evidence remains available.
-func selectDecisions(rules []config.JevRule, changed []gitx.ChangedFile) ([]config.JevRule, map[string]int) {
-	var selected []config.JevRule
-	matches := make(map[string]int, len(rules))
-	for _, rule := range rules {
-		if len(rule.WhenChanged) == 0 {
-			matches[rule.ID] = len(changed)
-		} else {
-			for _, file := range changed {
-				if globx.MatchAny(file.Path, rule.WhenChanged) || (file.OldPath != "" && globx.MatchAny(file.OldPath, rule.WhenChanged)) {
-					matches[rule.ID]++
-				}
-			}
-		}
-		if _, ok := matches[rule.ID]; ok {
-			selected = append(selected, rule)
-		}
-	}
-	return selected, matches
 }

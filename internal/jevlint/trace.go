@@ -13,6 +13,7 @@ type RuleTrace struct {
 	Kind          string  `json:"kind"`
 	Status        string  `json:"status"`
 	Files         int     `json:"files"`
+	SelectedFiles int     `json:"selected_files,omitempty"`
 	Findings      int     `json:"findings"`
 	Reason        string  `json:"reason,omitempty"`
 	Witness       string  `json:"witness,omitempty"`
@@ -53,7 +54,7 @@ func (t *RuleTrace) finding(f Finding, evidence, fix string, detailed bool) Find
 
 const incompleteDecision = "Incomplete decision response"
 
-func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]int, findings []Finding) {
+func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]*decisionMatch, findings []Finding) {
 	byRule := make(map[string]*Finding, len(findings))
 	for i := range findings {
 		byRule[findings[i].RuleID] = &findings[i]
@@ -63,11 +64,15 @@ func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]int, 
 		results[res.RuleID] = res
 	}
 	for _, rule := range rules {
-		files, eligible := matches[rule.ID]
-		t := RuleTrace{RuleID: rule.ID, Kind: "decision", Files: files, Status: "pass", WarnThreshold: rule.WarnThreshold, FailThreshold: rule.FailThreshold}
+		match, eligible := matches[rule.ID]
+		t := RuleTrace{RuleID: rule.ID, Kind: "decision", Status: "pass", WarnThreshold: rule.WarnThreshold, FailThreshold: rule.FailThreshold}
+		if eligible {
+			t.Files = match.files
+			t.SelectedFiles = match.selected
+		}
 		if !eligible {
 			t.Status, t.Reason = "skipped", "out_of_scope"
-		} else if rule.RequireFullDiff && r.Truncated {
+		} else if match.partial {
 			t.Status, t.Reason, t.Files = "skipped", "partial_diff", 0
 		} else if r.JevSkipped {
 			t.Status, t.Files, t.Reason = "skipped", 0, r.SkipReason

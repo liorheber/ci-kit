@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/liorheber/ci-kit/internal/config"
 	"github.com/liorheber/ci-kit/internal/exitcode"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/jevlint"
@@ -17,6 +18,7 @@ import (
 func newLint(command string, global globalFlags) commandSpec {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	opt := jevlint.Options{Command: command}
+	validateConfig := fs.Bool("validate-config", false, "validate the YAML policy against the embedded schema and exit without Git or network access")
 	markdown := fs.Bool("markdown", false, "print the GitHub report without requiring a token")
 	fs.BoolVar(&opt.Offline, "offline", false, "skip decision models, even if credentials are available")
 	fs.BoolVar(&opt.Explain, "explain", false, "trace rule coverage, skips, companion files and decision thresholds")
@@ -48,6 +50,20 @@ func newLint(command string, global globalFlags) commandSpec {
 		}
 		if *markdown && *jsonOut {
 			return fail(stderr, true, command, fmt.Errorf("choose --markdown or --json"))
+		}
+		if *validateConfig {
+			path, err := config.ValidateFile(*cwd, opt.ConfigPath)
+			if err != nil {
+				return fail(stderr, *jsonOut, command, err)
+			}
+			if *jsonOut {
+				if err := jsonout.Write(stdout, map[string]any{"ok": true, "command": command, "config": path, "valid": true}); err != nil {
+					return fail(stderr, true, command, err)
+				}
+			} else {
+				fmt.Fprintf(stdout, "Valid configuration in %s\n", path)
+			}
+			return exitcode.OK
 		}
 		opt.Cwd = *cwd
 		opt.JSON = *jsonOut

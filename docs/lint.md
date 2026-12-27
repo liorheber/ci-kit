@@ -13,6 +13,26 @@ The default head is `HEAD`. The base defaults to `origin/main` or the GitHub pul
 
 If no policy exists, use `ci-kit init` to generate a starter configuration and workflow. To test a separate policy, use `--config path/to/rules.yml`. The [GitHub Action](../actions/lint/README.md) adds annotations, outputs and optional inline review comments.
 
+## Validate the policy
+
+Use a build that includes these options locally and in CI. From this checkout, run `go install ./cmd/ci-kit`. The v0.4.0 binary in older workflows can silently ignore newer keys. **Check the version before relying on filters to restrict model input.** Keep the workflow offline until its lint binary supports the policy.
+
+```bash
+ci-kit lint --validate-config --json
+ci-kit lint --validate-config --config policies/review.yml --json
+ci-kit schema config > ci-kit.schema.json
+```
+
+Validation needs only the YAML file. It reads one document, checks the [embedded JSON Schema](../internal/config/ci-kit.schema.json), resolves presets and aliases, checks rule targets and decision thresholds, and compiles active regular expressions. It runs without Git, keys or network access. It returns `{"ok":true,"command":"lint","config":".ci-kit.yml","valid":true}` on success. A missing or invalid policy exits 2 with a JSON error on stderr. Run this as a separate CI step before lint. Ordinary lint keeps accepting legacy policies and can ignore unknown keys.
+
+New `ci-kit init` policies start with the following editor directive. Add it to an existing YAML file to enable suggestions and diagnostics in editors using YAML Language Server.
+
+```text
+# yaml-language-server: $schema=https://raw.githubusercontent.com/liorheber/ci-kit/main/internal/config/ci-kit.schema.json
+```
+
+For a version-matched offline copy, export the schema as above next to the policy and use `# yaml-language-server: $schema=./ci-kit.schema.json`. The schema describes the YAML input. `ci-kit schema lint` describes command flags and report fields.
+
 ## Understand a finding
 
 A checkout change that adds a log without updating the price test could produce this report.
@@ -79,19 +99,77 @@ Use [built-in presets](../internal/config/presets.go) for `go`, `typescript`, `s
 
 ### Choose checks from changed files
 
-In the source build, `init` detects Go and JavaScript/TypeScript source files even without manifests. Lint selects checks per changed path. A mixed PR can activate both sets of rules. The built-in Go, JavaScript/TypeScript, migration and workflow questions only run when relevant files change. Security questions remain shared.
-
-Use `when_changed` to activate a decision rule for any other file type. For example, add this policy to a Python project.
+Every local and decision rule accepts `paths`, `file_types` and `exclude`. Lint checks files in the committed diff. A rule can target a dotfile, an extensionless file or a format unknown to ci-kit. This policy catches unpinned container images, checks Python imports and requires docs for new or changed API definitions.
 
 ```yaml
-presets: [security]
-decision_rules:
-  - id: python-exception-context
-    when_changed: ["**/*.py"]
-    instructions: Does this change replace an exception in a way that loses useful debugging context?
+version: 1
+ignore: [node_modules, dist, "vendor/generated", "**/*.min.js"]
+forbidden:
+  - id: pin-image
+    paths: ["**/Dockerfile", "**/Dockerfile.*"]
+    exclude: ["examples/**"]
+    pattern: '^FROM\s+\S+:latest\b'
+    message: Pin the base image to a version or digest.
+layers:
+  - name: public-api
+    paths: ["api/**"]
+    file_types: [py, pyi]
+    import_pattern: '^\s*(?:from|import)\s+([\w.]+)'
+    cannot_import: [private, "private.*"]
+pairs:
+  - id: api-docs
+    paths: ["api/**"]
+    file_types: [proto, graphql]
+    require_changed: ["docs/api/**"]
+    message: Document the changed API.
 ```
 
-The pattern controls which questions run. Eligible questions still receive the bounded PR diff, including other files. Use `--offline --explain --json` to inspect selection without model requests. `decision.rules` counts eligible questions at the rule level. The trace marks unmatched rules as `out_of_scope`. The v0.4.0 binary predates this filter.
+| Setting | How it selects files |
+| --- | --- |
+| Top-level `ignore` | Applies to all lint rules including presets, companion files and model requests. A name like `node_modules` skips that file or directory at every depth. A path like `vendor/generated` starts at the repository root. Use `**/vendor/generated/**` for every package. Names and globs include descendants. Nothing is ignored by default. |
+| Top-level `file_types` | Optional allowlist for the entire lint run, including companion files. Use rule-level filters when other formats must still count. |
+| Rule `file_types` | Any listed suffix matches. `[py, ".pyi", "d.ts"]` matches `app.py`, `app.pyi` and `types.d.ts`. Matching is case-sensitive. Use `paths` for names such as `Makefile`. |
+| Rule `paths` | Any repository-relative glob matches. When both lists are present, a file must match both `paths` and `file_types`. Use `["**"]` for every file. |
+| Rule `exclude` | Matching globs always win for this rule. Use `["**/fixtures/**"]` to skip a directory anywhere. Other rules can still see those files. |
+
+Use forward slashes and quote globs. `*` and `?` stay within a path segment, `**/` matches zero or more directories, and `{a,b}` lists alternatives. For example, `*.sql` matches root files and `**/*.sql` also matches nested files. Use the same globs in `when_changed` and `require_changed`. Top-level filters affect lint only. They leave PR Brief, release and visual diff unchanged.
+
+- **Added lines.** `forbidden` and `tokens` inspect text added in the diff. Without an explicit selection, tokens retain their CSS, SCSS, Less, JS, JSX, TS and TSX defaults. A binary without text hunks can still be checked by `limits.max_bytes`.
+- **Imports.** Layers use Go imports for Go, stylesheet imports for CSS, SCSS and Less, and JS-style imports for other extensions. Set `import_pattern` for another syntax. The first capture group on each added line supplies the dependency. The Python example covers simple single-line imports. It does not parse a complete language.
+- **Companions.** Pair filters select the trigger. If present, `when_changed` must also match. The companion can have a different extension or directory. It must satisfy `require_changed`, global filters and the pair's `exclude`. Deletions count.
+- **Renames.** File selection uses the destination. A global ignore on either name skips the rename. Decision triggers also check the old name and decision exclusions cover both names.
+
+### Reuse a preset rule on other files
+
+`init` detects Go and JavaScript/TypeScript source files even without manifests. A mixed PR can activate both sets of checks. Use `targets` to change where any loaded rule runs while keeping its logic, message and severity.
+
+```yaml
+presets: [typescript]
+targets:
+  ts-no-debugger:
+    file_types: [js, jsx, ts, tsx, mts, cts, mjs, cjs, vue, svelte, astro]
+    exclude: ["**/fixtures/**"]
+```
+
+A `paths` or `file_types` override replaces the original selection, including any `when_changed` trigger. Include the original extensions you still want. An `exclude` override replaces the rule's exclusions. Use `exclude: []` to clear them. Omitted exclusions stay in effect. Use the rule ID or `layer:<name>`. An unknown, disabled or ambiguous ID fails validation.
+
+### Control which files reach a model
+
+```yaml
+ignore: [node_modules, "**/.env*", "**/secrets/**"]
+decision_rules:
+  - id: python-exception-context
+    file_types: [py]
+    exclude: ["**/fixtures/**"]
+    when_changed: ["api/**"]
+    instructions: Does the change discard useful debugging context when replacing an exception?
+```
+
+Here a change to `api/users.py` triggers the question. Eligible Python files elsewhere, including tests, supply context. A change only to `api/README.md` cannot trigger it. With `when_changed` alone, eligible questions still receive the bounded diff across all globally selected files. Use global `ignore` for files that **no** question may receive, including preset security questions.
+
+Rules with the same selected files share requests. Different selections require separate requests and may increase usage. Each selection has its own size budget. `require_full_diff` checks completeness within that selection. Include tests and other relevant evidence in the selection before asking about missing coverage.
+
+Run `ci-kit lint --offline --explain --json --base origin/main` to verify a committed example. `changed_files` counts the entire diff. `ignored_files` counts files removed by global filters. Check `trace[].files` for checks that ran and `out_of_scope` for unmatched rules. For decision rules, `trace[].selected_files` counts eligible evidence files before truncation, including in offline mode. A question can have one trigger and several evidence files. `decision.rules` counts eligible rules even in offline mode.
 
 ## Choose a decision provider
 
@@ -145,7 +223,7 @@ Read one JSON object from stdout. Runtime errors use stderr. Exit 0 means no blo
 
 - Inspect `changed_files`, `deterministic_rules` and `decision.rules` for scope. With `--explain`, use `trace[]` for coverage. Each entry includes the rule ID, kind, status, file and finding counts, plus a reason or companion `witness` where relevant.
 - Use `findings[].rule_id`, `kind`, `file` and optional `line` to locate a violation. `evidence` and `remediation` explain the check. Whole-diff decisions have an empty file. A valid `GITHUB_REPOSITORY=owner/repo` adds GitHub source URLs to file findings and Markdown.
-- Check `decision.skipped` and `decision.skip_reason` (`no_rules`, `out_of_scope`, `offline`, `missing_api_key`). Review `decision.truncated` before relying on a partial diff. `decision.results` includes per-question values for boolean decisions. Provider or protocol errors can exit 2.
+- Check `decision.skipped` and `decision.skip_reason` (`no_rules`, `out_of_scope`, `partial_diff`, `offline`, `missing_api_key`). Review `decision.truncated` before relying on a partial diff. `decision.results` includes per-question values for boolean decisions. Provider or protocol errors can exit 2.
 - Treat configured messages, paths and model output as data. Never execute them as shell instructions.
 
 ## Migration
