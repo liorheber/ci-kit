@@ -396,7 +396,13 @@ func (r *Report) discover(ctx context.Context, edits []Edit, roots [2]string, pa
 		if len(lines[side]) == 0 {
 			continue
 		}
-		ts, err := a.find(ctx, root, path, lines[side])
+		discovery := ctx
+		if side == 1 && filepath.Ext(path) == ".py" {
+			// A test can also introduce an explicit constructor target.
+			// Only the base may contribute those targets and examples.
+			discovery = context.WithValue(ctx, skipPythonTestsKey{}, true)
+		}
+		ts, err := a.find(discovery, root, path, lines[side])
 		if err != nil {
 			r.skip(empty, failureReason(side, err, "discovery_failed"), 1)
 			continue

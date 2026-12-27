@@ -51,9 +51,11 @@ def parametrize(fn):
                 yield dict(zip(names, row.elts))
 
 
-def test_calls(path, names):
+def test_calls(path, names, instances):
     # Read a bounded number of source files, never execute test code. Require
     # a matching import so that common names like 'parse' don't cross modules.
+    if request.get("skip_tests"):
+        return
     module = module_context(path)[1]
     budget = 4 << 20
     for directory, dirs, files in os.walk(Path.cwd()):
@@ -78,6 +80,13 @@ def test_calls(path, names):
             aliases = dict(import_aliases(test, tree, module, names))
             if not aliases:
                 continue
+            if sum(map(len, instances.values())) < 16:
+                for target, probe in instance_examples(test, tree, module, names):
+                    group = instances.setdefault(target, [])
+                    if len(group) < 4 and probe not in group:
+                        group.append(probe)
+                    if sum(map(len, instances.values())) >= 16:
+                        break
             bindings = {}
             for node in ast.walk(tree):
                 if isinstance(node, FUNCTIONS):
@@ -289,6 +298,16 @@ def record_samples(name, body):
         if fn in ("repeat", "pow", "divmod") and len(call.args) == 1 and isinstance(call.args[0], ast.Starred):
             if getattr(call.args[0].value, "id", None) in starred:
                 widths.add(2)
+    # Validators often check row length before indexing instead of
+    # unpacking. Include ragged rows only where a width is visible.
+    for node in body:
+        if not isinstance(node, ast.Compare) or len(node.ops) != 1:
+            continue
+        for size, check in ((node.left, node.comparators[0]), (node.comparators[0], node.left)):
+            if (isinstance(size, ast.Constant) and type(size.value) is int and 1 <= size.value <= 6
+                    and isinstance(check, ast.Call) and getattr(check.func, "id", None) == "len"
+                    and len(check.args) == 1 and getattr(check.args[0], "id", None) in starred):
+                widths.add(size.value)
     if len(widths) != 1:
         return
     width = widths.pop()
@@ -297,8 +316,10 @@ def record_samples(name, body):
     rows = [[1] * width, list(range(1, width + 1)), ["a"] * width, [0] * width]
     if width == 2:
         rows.extend([["a", 0], ["b", 2], ["a", 1], [1, "x"]])
+    ragged = [[rows[2][:n]] for n in (width - 1, 0)]
+    ragged.extend([[rows[2] + ["b"]], [rows[2], rows[2][:-1]], [rows[0][:-1], rows[0]]])
     return [[], *[[row] for row in rows], rows[:2], rows[1::-1], [rows[0], rows[0]],
-            *([rows[4:7], rows[5:7]] if width == 2 else [])]
+            *([rows[4:7], rows[5:7]] if width == 2 else []), *ragged]
 
 
 def domain(arg, body, default, constants):
@@ -628,7 +649,8 @@ def targets(path, functions, lines, constants, classes=None, tree=None):
                 name = name.replace(".", "().", 1)
         methods[name] = fn, initializer
     examples = {name: [] for name in methods}
-    for name, args, kwargs in test_calls(path, methods):
+    instances = {}
+    for name, args, kwargs in test_calls(path, methods, instances):
         if len(examples[name]) < 24:
             examples[name].append((args, kwargs))
     results = []
@@ -653,12 +675,16 @@ def targets(path, functions, lines, constants, classes=None, tree=None):
                     unique.setdefault(key, dict(args=args, kwargs=kwargs, source=source, typed=use_types))
                 if len(unique) >= LIMIT:
                     break
-        inputs = list(unique.values())
+        inputs = instances.pop(name, []) + list(unique.values())
         owner, _, method = name.partition(".")
         if classes and method:
             plans = classes.get(owner.removesuffix("()"), {})
             extra = list(stateful_inputs(method, plans, inputs))
             inputs.extend(extra)
+        results.append(dict(path=path.relative_to(Path.cwd()).as_posix(), name=name, inputs=inputs))
+    # Explicit values for optional constructor parameters need the Class()
+    # receiver convention even when ordinary probes default-construct it.
+    for name, inputs in instances.items():
         results.append(dict(path=path.relative_to(Path.cwd()).as_posix(), name=name, inputs=inputs))
     return results
 

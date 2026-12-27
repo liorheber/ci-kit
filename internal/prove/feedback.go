@@ -1,7 +1,10 @@
 package prove
 
 import (
+	"encoding/json"
+	"maps"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -11,6 +14,7 @@ import (
 type frontier struct {
 	seen         map[string]bool
 	seeds, novel []Input
+	started      bool
 }
 
 type Exploration struct {
@@ -37,7 +41,7 @@ func (run *comparison) track(c *Coverage, inputs []Input) {
 }
 
 func (f *frontier) observe(in Input, fresh bool) {
-	if f == nil || in.Typed || in.Observe != nil || len(in.Setup)+len(in.PriorArgs)+len(in.Prepare)+len(in.Then) > 0 || len(in.Args) > 8 || len(encode(in)) > 4096 {
+	if f == nil || in.Typed || in.Observe != nil || len(in.Setup)+len(in.PriorArgs)+len(in.Prepare)+len(in.Then) > 0 || len(in.Args)+len(in.Kwargs) > 8 || len(encode(in)) > 4096 {
 		return
 	}
 	if fresh && len(f.novel) < 8 {
@@ -49,7 +53,7 @@ func (f *frontier) observe(in Input, fresh bool) {
 }
 
 func (f *frontier) next(c *Coverage, limit int) []Input {
-	if limit <= 0 || len(f.novel) == 0 {
+	if limit <= 0 || (len(f.novel) == 0 && f.started) {
 		return nil
 	}
 	var calls []Input
@@ -64,10 +68,49 @@ func (f *frontier) next(c *Coverage, limit int) []Input {
 	}
 	fresh := f.novel
 	f.novel = nil
+	// An edit behind a compound guard may have no line hits yet. Allow
+	// one round with accepted examples before requiring new coverage.
+	if !f.started && len(fresh) == 0 {
+		fresh = f.seeds[:min(len(f.seeds), 4)]
+	}
+	f.started = true
 	for _, seed := range fresh {
 		for _, other := range f.seeds {
 			if len(other.Args) != len(seed.Args) {
 				continue
+			}
+			if len(seed.Kwargs) > 0 && len(other.Kwargs) > 0 {
+				var keys []string
+				for k := range other.Kwargs {
+					if _, present := seed.Kwargs[k]; present {
+						keys = append(keys, k)
+					}
+				}
+				sort.Strings(keys)
+				var raw map[string]json.RawMessage
+				if len(other.rawKeywords) > 0 {
+					if err := json.Unmarshal(other.rawKeywords, &raw); err != nil {
+						continue
+					}
+				}
+				for _, k := range keys {
+					x := seed
+					x.Kwargs = maps.Clone(seed.Kwargs)
+					x.Kwargs[k] = other.Kwargs[k]
+					value := raw[k]
+					if value == nil {
+						value = json.RawMessage(encode(x.Kwargs[k]))
+					}
+					if len(seed.rawKeywords) > 0 || len(raw) > 0 {
+						x.rawKeywords = swapKeyword(json.RawMessage(encode(seed.keywords())), k, value)
+						if x.rawKeywords == nil {
+							continue
+						}
+					}
+					if emit(x) {
+						return calls
+					}
+				}
 			}
 			for j, v := range other.Args {
 				x := seed

@@ -30,6 +30,18 @@ function changedHelpers(js, edited) {
     helpers.set(m[2], { start, body: js.slice(start, end), clean: text.slice(start, end),
       changed: edited(start, end), ambiguous: helpers.has(m[2]) });
   }
+  // CommonJS wrappers often delegate to a local object populated after
+  // its declaration. Index qualified assignments separately so a method
+  // with the same name on a different object is never the only link.
+  const assignments = /(?:^|(?<=[;{}]))[ \t]*([\w$]+\.[\w$]+)\s*=\s*(?=(?:async\s+)?(?:function\b|(?:[\w$]+|\([^()]{0,256}\))\s*=>))/gm;
+  while ((m = assignments.exec(text)) && helpers.size < 2048) {
+    if (m[1].startsWith('this.')) continue;
+    const start = assignments.lastIndex;
+    const end = declarationEnd(text, start, start, false);
+    assignments.lastIndex = end;
+    helpers.set(m[1], { start, body: js.slice(start, end), clean: text.slice(start, end),
+      changed: edited(m.index, end), ambiguous: helpers.has(m[1]) });
+  }
   function relatedTo(code) {
     const queue = [mask(code)];
     const seen = new Set();
@@ -41,14 +53,18 @@ function changedHelpers(js, edited) {
       const method = /^(?:static\s+)?(?:async\s+)?\*?\s*#?[\w$]+\s*\([^()]*\)\s*\{/.test(signature);
       const callable = method || /^(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\b|(?:[\w$]+|\([^()]*\))\s*=>)/.test(signature);
       const formals = new Set(callable ? parameters(signature, signature).filter(p => /^[\w$]+$/.test(p)) : []);
-      for (const m of body.matchAll(/(?<![\w$.#])[\w$]+/g)) {
-        const name = m[0];
-        if (formals.has(name) || method && m.index < body.indexOf('(')) continue;
-        if (seen.has(name) || !helpers.has(name) || seen.size >= 64) continue;
+      function follow(name) {
+        if (seen.has(name) || !helpers.has(name) || seen.size >= 64) return;
         seen.add(name);
         const helper = helpers.get(name);
+        if (helper.ambiguous && name.includes('.')) return;
         if (helper.changed) related.push(helper.body);
         queue.push(helper.clean);
+      }
+      for (const m of body.matchAll(/(?<![\w$.#])([\w$]+)(?:\.([\w$]+))?/g)) {
+        if (formals.has(m[1]) || method && m.index < body.indexOf('(')) continue;
+        follow(m[1]);
+        if (m[2]) follow(m[0]);
       }
     }
     return related.join('\n');
@@ -126,6 +142,80 @@ function boundExamples(name, entry, js, source, boundary, declaration) {
   return inputs(name, signature, signature, entry, boundary, '');
 }
 
+// An edit to an export list can change the selected implementation without
+// editing any function body. Match only explicit names. Runtime lookup and
+// replay still use the public module, never the private declaration.
+function editedExports(js, edited) {
+  const names = new Map();
+  const clean = mask(js);
+  for (const m of clean.matchAll(/\bexport\s*\{([^}]{1,4096})\}(?:\s*from\s*\?)?/g)) {
+    const from = m[0].endsWith('?');
+    const specifier = from && /^(["'])(\.{1,2}\/[^'"\\?#\n]+)\1/.exec(js.slice(m.index + m[0].length - 1))?.[2];
+    if (from && !specifier) continue;
+    const list = m.index + m[0].indexOf('{') + 1;
+    const all = edited(m.index, list) || edited(list + m[1].length, m.index + m[0].length);
+    for (const item of m[1].matchAll(/[^,]+/g)) {
+      const part = item[0].trim();
+      const binding = /^([\w$]+)(?:\s+as\s+([\w$]+))?$/.exec(part);
+      if (!binding) continue;
+      const start = list + item.index + item[0].indexOf(part);
+      if (all || edited(start, start + part.length)) names.set(binding[2] || binding[1], specifier || '');
+    }
+  }
+  // Simple local aliases. A call, property lookup or replacement via a
+  // factory needs more evidence than the name of an exported function.
+  const local = /(?:^|(?<=[;}]))[ \t]*(?:export\s+default\s+|(?:module\.exports|(?:module\.)?exports\.([\w$]+))\s*=\s*)[\w$]+[ \t]*(?=;|$)/gm;
+  for (const m of clean.matchAll(local)) {
+    if (edited(m.index, m.index + m[0].length)) names.set(m[1] || 'default', '');
+  }
+  return names;
+}
+
+// A TypeScript barrel has no signature of its own. Recover the annotation
+// only when the exported function's complete stripped source occurs exactly
+// once in a local sibling. Keep the sibling's aliases scoped to that file.
+const exportSources = new Map();
+function reExportSource(specifier) {
+  if (exportSources.has(specifier)) return exportSources.get(specifier);
+  if (exportSources.size >= 16) return;
+  exportSources.set(specifier, undefined);
+  const filePath = path.resolve(path.dirname(file), specifier);
+  if (!filePath.startsWith(here + path.sep)) return;
+  const sibling = /\.[cm]?js$/.test(filePath) ? filePath.replace(/js$/, 'ts') : filePath;
+  if (!/\.[cm]?ts$/.test(sibling) || sibling !== filePath && fs.existsSync(filePath)) return;
+  try {
+    const stat = fs.lstatSync(sibling);
+    if (!stat.isFile() || stat.size > 256_000 || !fs.realpathSync(sibling).startsWith(here + path.sep)) return;
+    const source = fs.readFileSync(sibling, 'utf8');
+    const result = {source, js:nodeModule.stripTypeScriptTypes(source)};
+    exportSources.set(specifier, result);
+    return result;
+  } catch { /* Without the local signature only literal test calls are usable. */ }
+}
+
+function reExportExamples(name, entry, specifier, code) {
+  if (!typed) return inputs(name, code, code, entry, '', '');
+  const target = reExportSource(specifier);
+  const start = target?.js.indexOf(code) ?? -1;
+  if (start < 0 || start !== target.js.lastIndexOf(code)) {
+    return [...testCalls(name, false, false)].slice(0, 32).map(args => ({args, source:'test'}));
+  }
+  const previous = new Map(aliases);
+  try {
+    aliases.clear();
+    if (!target.aliases) {
+      findAliases(target.source);
+      target.aliases = new Map(aliases);
+    } else {
+      for (const [name, type] of target.aliases) aliases.set(name, type);
+    }
+    return inputs(name, code, target.source.slice(start, start + code.length), entry, '', '');
+  } finally {
+    aliases.clear();
+    for (const [name, type] of previous) aliases.set(name, type);
+  }
+}
+
 function discover() {
   const source = fs.readFileSync(file, 'utf8');
   if (typed) findAliases(source);
@@ -135,11 +225,26 @@ function discover() {
   const edited = (start, end) => request.lines?.some(n =>
     starts[n-1] < end && (starts[n] ?? js.length) > start);
   const {relatedTo, helpers} = changedHelpers(js, edited);
+  const bindings = editedExports(js, edited);
   const classes = new Map();
   const targets = [];
   for (const [name, entry] of functions) {
     const {fn, owner, instance} = entry;
     const code = Function.prototype.toString.call(fn);
+    if (instance === undefined && bindings.get(name) && !code.includes('[native code]')) {
+      targets.push({name, inputs:reExportExamples(name, entry, bindings.get(name), code)});
+      continue;
+    }
+    if (entry.prototypeMethod) {
+      const ctor = Function.prototype.toString.call(owner);
+      const decl = js.indexOf(ctor), offset = js.indexOf(code);
+      if (decl < 0 || offset < 0 || offset !== js.lastIndexOf(code)) continue;
+      const related = relatedTo(code);
+      if (!related && !edited(offset, offset + code.length) && !edited(decl, decl + ctor.length)) continue;
+      targets.push({name, inputs: inputs(name, code, source.slice(offset, offset + code.length),
+        entry, related, source.slice(decl, decl + ctor.length))});
+      continue;
+    }
     if (code.includes('[native code]') && typeof fn.name === 'string' && fn.name.startsWith('bound ')) {
       const declaration = helpers.get(fn.name.replace(/^(?:bound )+/, ''));
       if (declaration && !declaration.ambiguous) {
@@ -162,7 +267,7 @@ function discover() {
     if (instance !== undefined && !classes.has(owner))
       classes.set(owner, classHelpers(scope, parent, edited, relatedTo));
     const related = instance === undefined ? relatedTo(code) : classes.get(owner)(code, instance);
-    if (!related && !edited(offset, offset + code.length)) continue;
+    if (!related && !bindings.has(name) && !edited(offset, offset + code.length)) continue;
     const original = source.slice(offset, offset + code.length);
     targets.push({ name, inputs: inputs(name, code, original, entry, related + '\n' + (request.boundary ?? ''), source.slice(parent, parent + scope.length)) });
   }
@@ -174,6 +279,7 @@ function discover() {
     const boundary = (request.lines ?? []).map(n => lines[n - 1] || '').join('\n').slice(0, 4096);
     if (!mask(boundary).trim()) return targets;
     for (const [name, entry] of functions) {
+      if (entry.prototypeMethod) continue;
       const code = Function.prototype.toString.call(entry.fn);
       if (code.includes('[native code]')) {
         const examples = boundExamples(name, entry, js, source, boundary);

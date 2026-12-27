@@ -9,9 +9,6 @@ import (
 // constructor, keeping the constructor arguments in the receiver slot. The
 // probe validates the signature independently on both revisions and replay.
 func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver string, plain []Input) []Input {
-	if _, ok := fn.Recv.List[0].Type.(*ast.StarExpr); !ok {
-		return plain
-	}
 	st, ok := p.types[receiver].(*ast.StructType)
 	if !ok {
 		return plain
@@ -27,12 +24,31 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 	if !private {
 		return plain
 	}
-	for _, key := range []string{"New" + receiver, "New"} {
+	// Keep previously supported pointer constructors ahead of broader
+	// factories. A newly eligible NewT must not displace a working New.
+	keys := []string{"New" + receiver, "New"}
+	specific, general := p.funcs[keys[0]], p.funcs[keys[1]]
+	if specific != nil && general != nil && !p.basicFactory(specific.fn, receiver) && p.basicFactory(general.fn, receiver) {
+		keys[0], keys[1] = keys[1], keys[0]
+	}
+	for _, d := range p.decls {
+		if d.fn == nil || d.fn.Recv != nil {
+			continue
+		}
+		key := d.fn.Name.Name
+		if key == keys[0] || key == keys[1] {
+			continue
+		}
+		if strings.HasPrefix(key, "New") || strings.HasPrefix(key, "new") && ast.IsExported(key[3:]) {
+			keys = append(keys, key)
+		}
+	}
+	for _, key := range keys {
 		d := p.funcs[key]
 		if d == nil {
 			continue
 		}
-		params := goConstructorParams(d.fn, receiver)
+		params := p.goConstructorParams(d.fn, receiver)
 		if params == nil {
 			continue
 		}
@@ -60,15 +76,32 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 	return plain
 }
 
-func goConstructorParams(fn *ast.FuncDecl, receiver string) *ast.FieldList {
+func (p *goPackage) basicFactory(fn *ast.FuncDecl, receiver string) bool {
+	params := p.goConstructorParams(fn, receiver)
+	if params == nil {
+		return false
+	}
+	if _, ok := fn.Type.Results.List[0].Type.(*ast.StarExpr); !ok {
+		return false
+	}
+	for _, field := range params.List {
+		id, ok := field.Type.(*ast.Ident)
+		if !ok || p.types[id.Name] != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *goPackage) goConstructorParams(fn *ast.FuncDecl, receiver string) *ast.FieldList {
 	if fn.Recv != nil || fn.Type.Results.NumFields() < 1 || fn.Type.Results.NumFields() > 2 {
 		return nil
 	}
-	ptr, ok := fn.Type.Results.List[0].Type.(*ast.StarExpr)
-	if !ok {
-		return nil
+	result := fn.Type.Results.List[0].Type
+	if ptr, ok := result.(*ast.StarExpr); ok {
+		result = ptr.X
 	}
-	id, ok := ptr.X.(*ast.Ident)
+	id, ok := result.(*ast.Ident)
 	if !ok || id.Name != receiver {
 		return nil
 	}
@@ -90,17 +123,33 @@ func goConstructorParams(fn *ast.FuncDecl, receiver string) *ast.FieldList {
 		return nil
 	}
 	for _, field := range fixed.List {
-		id, ok := field.Type.(*ast.Ident)
-		if !ok {
-			return nil
+		typ := field.Type
+		if ptr, ok := typ.(*ast.StarExpr); ok {
+			typ = ptr.X
 		}
-		switch id.Name {
-		case "bool", "string", "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune", "byte", "uint", "uint8", "uint16", "uint32", "uint64":
-		default:
+		if list, ok := typ.(*ast.ArrayType); ok && list.Len == nil {
+			typ = list.Elt
+		}
+		if !p.constructorScalar(typ, 0) {
 			return nil
 		}
 	}
 	return &fixed
+}
+
+func (p *goPackage) constructorScalar(typ ast.Expr, depth int) bool {
+	id, ok := typ.(*ast.Ident)
+	if !ok || depth > 4 {
+		return false
+	}
+	if base := p.types[id.Name]; base != nil {
+		return p.constructorScalar(base, depth+1)
+	}
+	switch id.Name {
+	case "bool", "string", "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune", "byte", "uint", "uint8", "uint16", "uint32", "uint64":
+		return true
+	}
+	return false
 }
 
 // Only generate a follow-up for a simple public getter of a field the

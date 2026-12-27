@@ -33,6 +33,36 @@ class CallLog:
         return {self._tag: self._calls.copy()}
 
 
+class InputIterator:
+    """Observe consumption without draining unconsumed input."""
+    def __init__(self, items):
+        self._items = items
+        self._position = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._position >= len(self._items):
+            raise StopIteration
+        self._position += 1
+        return self._items[self._position - 1]
+
+    def snapshot(self):
+        return {"$iterator": self._position, "items": stable(self._items)}
+
+
+class IdentityCallback(CallLog):
+    _tag = "$callback"
+
+    def __call__(self, value):
+        try:
+            self._record(stable(value))
+        except Exception:
+            self._invalid()
+        return value
+
+
 class FixedClock(CallLog):
     _tag = "$clock"
 
@@ -275,6 +305,12 @@ def fixture(module, value, scope, depth=0, enums=None):
         return type("ProveFixture", (project_type(fixture_type(module, data)),), fields)
     if len(value) != 1:
         raise ValueError
+    if tag == "$iterator" and type(data) is list and len(data) <= ITERATOR_LIMIT:
+        obj = InputIterator(convert(data))
+        return scope.observe(obj, obj.snapshot)
+    if tag == "$callback" and data == "identity":
+        obj = IdentityCallback()
+        return scope.observe(obj, obj.snapshot)
     if tag == "$sqlite":
         return sqlite_fixture(data, scope)
     if tag in ("$clock", "$http"):
@@ -355,7 +391,13 @@ def typed_examples(fn, method, lines, constants):
     kinds = {}
     for p in params:
         annotation = ast.unparse(p.annotation) if p.annotation else ""
+        if isinstance(p.annotation, ast.Constant) and isinstance(p.annotation.value, str):
+            annotation = p.annotation.value
         leaf = annotation.split("[")[0].split(".")[-1]
+        if leaf in ("Iterator", "Iterable"):
+            kinds[p.arg] = "iterator"
+        if leaf == "Callable":
+            kinds[p.arg] = "callback"
         if leaf in ("type", "Type", "datetime", "date", "time", "timedelta", "Decimal", "bytes", "tuple", "Tuple"):
             kinds[p.arg] = leaf.lower()
     for node in body:
@@ -379,6 +421,8 @@ def typed_examples(fn, method, lines, constants):
         "decimal": ["0", "0.10", "-1.25", "1.005", "999.995"],
         "bytes": ["", "00", "ff", "610062", "c3a9"],
         "tuple": [[], [0], [1, 2], ["a", "b"]],
+        "iterator": [[], [1], [0, 1, 1, 2], ["a", "b", "a"]],
+        "callback": ["identity"],
     }
     # Retain branch-guided values for the other arguments. Keep literal
     # dictionaries literal when another parameter enables descriptor decoding.

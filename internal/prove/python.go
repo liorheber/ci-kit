@@ -29,7 +29,12 @@ var fluentSource string
 //go:embed patterns.py
 var patternSource string
 
-var pythonAdapter = patternSource + "\n" + fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + pythonSource
+//go:embed instance_examples.py
+var sequenceSource string
+
+var pythonAdapter = sequenceSource + "\n" + patternSource + "\n" + fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + pythonSource
+
+type skipPythonTestsKey struct{}
 
 func pythonTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
 	var functions []struct {
@@ -37,7 +42,9 @@ func pythonTargets(ctx context.Context, root, path string, lines []int) ([]Targe
 		Name   string  `json:"name"`
 		Inputs []Input `json:"inputs"`
 	}
-	if err := pythonRequest(ctx, root, map[string]any{"path": path, "lines": lines}, &functions); err != nil {
+	skipTests, _ := ctx.Value(skipPythonTestsKey{}).(bool)
+	request := map[string]any{"path": path, "lines": lines, "skip_tests": skipTests}
+	if err := pythonRequest(ctx, root, request, &functions); err != nil {
 		return nil, err
 	}
 	var targets []Target

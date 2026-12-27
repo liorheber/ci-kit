@@ -106,6 +106,19 @@ function countdownMinimum(name, body) {
   }
 }
 
+// A scan that advances by the match length may never advance on an
+// empty needle. Keep explicit calls and guarded boundary checks intact.
+function advancesByNeedle(name, body) {
+  if (!name || !body.includes('indexOf')) return false;
+  const code = mask(body);
+  const loop = code.search(/\b(?:for|while|do)\b/);
+  if (loop < 0) return false;
+  const id = name.replaceAll('$', '\\$');
+  if (new RegExp(String.raw`\bif\s*\([^)]*\b${id}\b`).test(code.slice(0, loop))) return false;
+  return new RegExp(String.raw`\.indexOf\s*\(\s*${id}\s*[,)]`).test(code) &&
+    new RegExp(String.raw`\+\s*=?\s*${id}\.length\b`).test(code);
+}
+
 function choices(param, body, helpers = '') {
   const name = param.match(/^[\w$]+/)?.[0] ?? '';
   const js = body + '\n' + helpers;
@@ -131,6 +144,7 @@ function choices(param, body, helpers = '') {
   }
   nums.push(0.5, -0.5, 100, 255, 256, 1024);
   const minimum = countdownMinimum(name, body);
+  const scan = advancesByNeedle(name, body);
   const bounded = n => Number.isInteger(n) && n >= minimum && n <= 1024;
   const arrays = [[], [1], [1, 2], [2, 1], [0, 1, 0], [-1, 0, 1], ['a', 'b'], ['']];
   if (/email/i.test(name)) strings.push('name@example.org', 'first.last+tag@example.org');
@@ -142,11 +156,13 @@ function choices(param, body, helpers = '') {
       const [type] = splitType(annotation[1], '=', true);
       if (!['any', 'unknown'].includes(type)) {
         const values = typedChoices(type, nums, strings);
+        if (scan) return values.filter(v => typeof v === 'string' && v.length);
         return minimum === undefined ? values : values.filter(bounded);
       }
     } else if (param.startsWith('...')) return [];
   }
   if (minimum !== undefined) return nums.filter(bounded);
+  if (scan) return strings.filter(Boolean);
   const objects = objectChoices(name, param, js, literals);
   if (param.startsWith('[')) return arrays;
   if (param.startsWith('{')) return objects;
@@ -336,7 +352,7 @@ function callbackExamples(param, code, nested) {
   return cases;
 }
 
-function inputs(name, js, source, {fn, owner, instance, construct}, helpers, klassSource) {
+function inputs(name, js, source, {fn, owner, instance, construct, prototypeMethod}, helpers, klassSource) {
   let arity = fn.length;
   const params = parameters(js, source);
   if (params.length > 12) return [];
@@ -361,7 +377,7 @@ function inputs(name, js, source, {fn, owner, instance, construct}, helpers, kla
   }
   if (construct) {
     const klass = Function.prototype.toString.call(owner);
-    const start = mask(klass).search(/\bconstructor\s*\(/);
+    const start = prototypeMethod ? 0 : mask(klass).search(/\bconstructor\s*\(/);
     const ctor = klass.slice(start);
     const candidates = parameters(ctor, klassSource.slice(start)).map(p => choices(p, ctor));
     if (candidates.length > 12 || candidates.some(s => !s.length)) return [...cases.values()];
@@ -390,9 +406,33 @@ function inputs(name, js, source, {fn, owner, instance, construct}, helpers, kla
   const code = mask(js);
   const nested = /(?:\breturn[ \t]+|=>\s*)((?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*\(|(?:[\w$]+|\([^()]{0,256}\))\s*=>))/.exec(code);
   const examples = !typed && !construct && params.length === 1 ? callbackExamples(params[0], code, nested) : [];
+  if (!typed && !construct && params.length > 1) {
+    const callbacks = new Set();
+    for (const [, callee] of code.matchAll(/(?<![\w$.])([\w$]+)\s*\.\s*(?:call|apply)\s*\(/g)) {
+      if (params.includes(callee)) callbacks.add(callee);
+    }
+    if (callbacks.size) {
+      for (let i = 0; i < Math.min(16, Math.max(...sets.map(s => s.length))); i++) {
+        const args = params.map((p, j) => callbacks.has(p) ? {$callback:'args'} : sets[j][i % sets[j].length]);
+        examples.push({args, typed:true, source:'generated', ...(nested && {then:[{invoke:[]}]})});
+      }
+    }
+  }
   const probes = [...examples, ...direct];
-  if (!nested) return probes;
-  const offset = nested.index + nested[0].length - nested[1].length;
+  let offset;
+  if (nested) offset = nested.index + nested[0].length - nested[1].length;
+  else {
+    // A factory can attach additional methods before returning a named
+    // closure. Invoke the actual return value, never the private binding.
+    const declarations = new Map();
+    const open = code.indexOf('{');
+    for (const m of code.matchAll(/\b(?:function\s+([\w$]+)\s*\(|return[ \t]+([\w$]+)\s*(?:;|}))/g)) {
+      if (m.index <= open) continue;
+      if (m[1] && declarations.size < 64) declarations.set(m[1], m.index);
+      if (declarations.has(m[2])) { offset = declarations.get(m[2]); break; }
+    }
+  }
+  if (offset === undefined) return probes;
   const body = js.slice(offset);
   const inner = parameters(body, source.slice(offset));
   if (inner.length > 4) return probes;

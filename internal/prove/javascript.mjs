@@ -67,12 +67,29 @@ if (typed && nodeModule.registerHooks) {
         const candidates = /\.[cm]?js$/.test(base)
           ? [base.replace(/js$/, 'ts')]
           : [base + '.ts', path.join(base, 'index.ts')];
-        for (const sibling of candidates) {
-          if (fs.statSync(sibling, { throwIfNoEntry: false })?.isFile())
-            return next(pathToFileURL(sibling).href, context);
-        }
-        throw err;
+        const matches = candidates.filter(p => fs.statSync(p, {throwIfNoEntry:false})?.isFile());
+        if (matches.length !== 1 || !fs.realpathSync(matches[0]).startsWith(here + path.sep)) throw err;
+        return next(pathToFileURL(matches[0]).href, context);
       }
+    },
+    load(url, context, next) {
+      const result = next(url, context);
+      if (!url.startsWith('file:') || !['module-typescript', 'commonjs-typescript'].includes(result.format) ||
+          !result.source || result.source.length > 256_000) return result;
+      const local = fileURLToPath(url);
+      if (!local.startsWith(here + path.sep) || local.includes(path.sep + 'node_modules' + path.sep) ||
+          !fs.realpathSync(local).startsWith(here + path.sep)) return result;
+      // Transform local dependencies only when Node cannot erase their
+      // syntax. Never use rewritten offsets for edited-line discovery.
+      if (local === file && !request.name) return result;
+      const source = Buffer.from(result.source).toString('utf8');
+      try { nodeModule.stripTypeScriptTypes(source); }
+      catch (err) {
+        if (err.code !== 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX') throw err;
+        return {format:result.format.replace('-typescript', ''),
+          source:nodeModule.stripTypeScriptTypes(source, {mode:'transform'})};
+      }
+      return result;
     }
   });
 }
@@ -84,7 +101,22 @@ function collect(owner, key, name = key, ancestors = []) {
   const fn = Object.getOwnPropertyDescriptor(owner, key)?.value;
   if (!fn || key === 'module.exports' || ancestors.includes(fn)) return;
   if (typeof fn !== 'function' || !/^class\b/.test(Function.prototype.toString.call(fn))) {
-    if (typeof fn === 'function') functions.set(name, { fn, owner });
+    if (typeof fn === 'function') {
+      functions.set(name, { fn, owner });
+      // Pre-class constructors attach methods to their own prototype,
+      // sometimes through a local alias. Do not call accessors or walk
+      // inherited prototypes while enumerating them.
+      const proto = Object.getOwnPropertyDescriptor(fn, 'prototype')?.value;
+      if (proto && typeof proto === 'object' && /^function\s/.test(Function.prototype.toString.call(fn))) {
+        for (const member of Object.getOwnPropertyNames(proto).slice(0, 256)) {
+          if (++inspected > 4096) return;
+          if (member === 'constructor' || !/^[\w$]+$/.test(member)) continue;
+          const method = Object.getOwnPropertyDescriptor(proto, member)?.value;
+          if (typeof method === 'function') functions.set(name + '.prototype.' + member,
+            { fn:method, owner:fn, instance:true, construct:true, prototypeMethod:true });
+        }
+      }
+    }
     // Libraries can attach utilities to their primary callable, or group
     // functions into nested namespaces. Do not invoke getters to find them.
     if (ancestors.length < 3 && (typeof fn === 'function' ||

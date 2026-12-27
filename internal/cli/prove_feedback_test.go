@@ -55,3 +55,57 @@ func TestProveMinimize(t *testing.T) {
 		t.Fatal(replay)
 	}
 }
+
+func TestProveExploreWithoutInitialLineHits(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	const base = `def fee(*, ref: str, passcode: str):
+    if ref[::-1] == "red" and passcode[::-1] == "blue":
+        return 45
+    return 15
+`
+	dir := proveRepo(t, "app.py", base, strings.Replace(base, "return 45", "return 70", 1))
+	write(t, dir, "calls.jsonl", `{"path":"app.py","function":"fee","args":[],"kwargs":{"ref":"der","passcode":"x"}}
+{"path":"app.py","function":"fee","args":[],"kwargs":{"ref":"other","passcode":"eulb"}}
+`)
+	args := []string{"--base", "HEAD^", "--inputs", "calls.jsonl", "--trust"}
+	plain := proveResult(t, dir, 0, args...)
+	if len(plain.LineCoverage) != 1 || len(plain.LineCoverage[0].Base)+len(plain.LineCoverage[0].Head) != 0 {
+		t.Fatal(plain)
+	}
+	result := proveResult(t, dir, 1, append(args, "--explore")...)
+	if len(result.Changes) != 1 || result.Exploration.Changes != 1 || result.Exploration.Attempts > 24 {
+		t.Fatal(result)
+	}
+	c := result.Changes[0]
+	if c.Input.Kwargs["ref"] != "der" || c.Input.Kwargs["passcode"] != "eulb" {
+		t.Fatal(c)
+	}
+	replayed := proveResult(t, dir, 1, strings.Fields(c.Replay)[2:]...)
+	if len(replayed.Changes) != 1 || replayed.Changes[0].Replay != c.Replay {
+		t.Fatal(replayed)
+	}
+}
+
+func TestProveRaggedRows(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip(err)
+	}
+	const base = `def join(rows):
+    result = []
+    for row in rows:
+        if len(row) != 2:
+            continue
+        result.append(str(row[0]) + str(row[1]))
+    return result
+`
+	dir := proveRepo(t, "rows.py", base, strings.Replace(base, "!= 2", "> 2", 1))
+	r := proveResult(t, dir, 1, "--base", "HEAD^", "--trust")
+	for _, c := range r.Changes {
+		if c.After.Kind == "throw" && c.After.Value == "IndexError" && c.Before.Kind == "return" && c.Input.Source == "generated" {
+			return
+		}
+	}
+	t.Fatal(r)
+}

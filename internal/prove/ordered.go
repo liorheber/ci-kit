@@ -100,3 +100,26 @@ func (in Input) MarshalJSON() ([]byte, error) { return (Case{Input: in}).Marshal
 func (s SetupCall) MarshalJSON() ([]byte, error) {
 	return (Case{Function: s.Function, Input: Input{Args: s.Args, Kwargs: s.Kwargs, rawKeywords: s.rawKeywords}}).MarshalJSON()
 }
+
+// swapKeyword changes a single value without sorting the caller's other
+// keywords or a nested dictionary. The bytes come from a validated input.
+func swapKeyword(object json.RawMessage, key string, value json.RawMessage) json.RawMessage {
+	dec := json.NewDecoder(bytes.NewReader(object))
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return nil
+	}
+	for dec.More() {
+		name, err := dec.Token()
+		var raw json.RawMessage
+		if err != nil || dec.Decode(&raw) != nil {
+			return nil
+		}
+		if name == key {
+			end := int(dec.InputOffset())
+			out := append(json.RawMessage{}, object[:end-len(raw)]...)
+			out = append(out, value...)
+			return append(out, object[end:]...)
+		}
+	}
+	return nil
+}

@@ -18,8 +18,10 @@ import (
 	ciSort "sort"
 	ciStrconv "strconv"
 	ciStrings "strings"
+	ciSync "sync"
 	ciTesting "testing"
 	ciUTF8 "unicode/utf8"
+	ciUnicode "unicode"
 )
 
 var ciKitFunctions = map[string]interface{}{
@@ -61,6 +63,41 @@ func TestCIKitProbe(t *ciTesting.T) {
 	if err := ciJSON.NewEncoder(ciOS.Stdout).Encode(results); err != nil {
 		t.Fatal("encoding results")
 	}
+}
+
+// Capture the formatted diagnostic at the time of each call. Keep this
+// fixture separate from testing.T so a failed assertion cannot terminate
+// the probe. Unsupported methods (e.g. FailNow) must fail binding.
+type ciKitDiagnostics struct {
+	mu ciSync.Mutex
+	messages []string
+	size int
+	invalid bool
+}
+
+func (d *ciKitDiagnostics) Helper() {}
+func (d *ciKitDiagnostics) Errorf(format string, args ...interface{}) {
+	msg := ciFmt.Sprintf(format, args...)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.invalid || len(d.messages) >= 32 || len(msg) > 16384-d.size || !ciUTF8.ValidString(msg) {
+		d.invalid = true
+		return
+	}
+	d.messages = append(d.messages, msg)
+	d.size += len(msg)
+}
+
+// Marshal a snapshot separately. The recorder itself should not implement
+// extra exported methods and accidentally satisfy unrelated interfaces.
+type ciKitDiagnosticsSnapshot struct { d *ciKitDiagnostics }
+func (s ciKitDiagnosticsSnapshot) MarshalJSON() ([]byte, error) {
+	s.d.mu.Lock()
+	defer s.d.mu.Unlock()
+	if s.d.invalid {
+		return nil, ciKitOpaque
+	}
+	return ciJSON.Marshal(map[string][]string{"diagnostics": s.d.messages})
 }
 
 // Track Close calls even when no bytes were consumed. Keep seekable
@@ -483,9 +520,20 @@ func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw
 	var key, getter string
 	var data []ciJSON.RawMessage
 	var zero, observe ciReflect.Value
-	if typ.Kind() != ciReflect.Ptr || ciJSON.Unmarshal(kwargs["$new"], &key) != nil ||
-		(key != "New" && key != "New"+typ.Elem().Name()) || ciJSON.Unmarshal(raw, &data) != nil || data == nil || len(data) > 4 {
+	base := typ
+	if typ.Kind() == ciReflect.Ptr {
+		base = typ.Elem()
+	}
+	if ciJSON.Unmarshal(kwargs["$new"], &key) != nil ||
+		ciStrings.Contains(key, ".") || ciJSON.Unmarshal(raw, &data) != nil || data == nil || len(data) > 4 {
 		return zero, zero
+	}
+	if !ciStrings.HasPrefix(key, "New") {
+		tail, found := ciStrings.CutPrefix(key, "new")
+		r, _ := ciUTF8.DecodeRuneInString(tail)
+		if !found || !ciUnicode.IsUpper(r) {
+			return zero, zero
+		}
 	}
 	if len(kwargs) != 1 && (len(kwargs) != 2 || ciJSON.Unmarshal(kwargs["$observe"], &getter) != nil || getter == "") {
 		return zero, zero
@@ -499,15 +547,24 @@ func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw
 	if t.IsVariadic() {
 		fixed--
 	}
-	if fixed != len(data) || t.NumOut() < 1 || t.NumOut() > 2 || t.Out(0) != typ ||
+	if fixed != len(data) || t.NumOut() < 1 || t.NumOut() > 2 ||
+		(t.Out(0) != base && t.Out(0) != ciReflect.PointerTo(base)) ||
 		(t.NumOut() == 2 && t.Out(1) != ciReflect.TypeOf((*error)(nil)).Elem()) {
 		return zero, zero
 	}
 	args := make([]ciReflect.Value, len(data))
 	for i, arg := range data {
-		k := t.In(i).Kind()
+		argType := t.In(i)
+		elem := argType
+		if elem.Kind() == ciReflect.Ptr {
+			elem = elem.Elem()
+		}
+		if elem.Kind() == ciReflect.Slice {
+			elem = elem.Elem()
+		}
+		k := elem.Kind()
 		scalar := k == ciReflect.String || (k >= ciReflect.Bool && k <= ciReflect.Float64)
-		if !scalar || t.In(i).PkgPath() != "" || ciBytes.Equal(arg, []byte("null")) {
+		if !scalar || (argType == elem && ciBytes.Equal(arg, []byte("null"))) {
 			return zero, zero
 		}
 		p := ciReflect.New(t.In(i))
@@ -517,16 +574,24 @@ func ciKitConstruct(typ ciReflect.Type, kwargs map[string]ciJSON.RawMessage, raw
 		args[i] = p.Elem()
 	}
 	out := ciKitCall(fn, args)
-	if out[0].IsNil() || (len(out) == 2 && !out[1].IsNil()) {
+	if (out[0].Kind() == ciReflect.Ptr && out[0].IsNil()) || (len(out) == 2 && !out[1].IsNil()) {
 		return zero, zero
 	}
+	instance := out[0]
+	if instance.Kind() != ciReflect.Ptr {
+		instance = ciReflect.New(base)
+		instance.Elem().Set(out[0])
+	}
 	if getter != "" {
-		observe = out[0].MethodByName(getter)
+		observe = instance.MethodByName(getter)
 		if !observe.IsValid() || observe.Type().NumIn() != 0 || observe.Type().NumOut() != 1 {
 			return zero, zero
 		}
 	}
-	return out[0], observe
+	if typ == base {
+		return instance.Elem(), observe
+	}
+	return instance, observe
 }
 
 func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwargs map[string]ciJSON.RawMessage, typed bool) (result []byte) {
@@ -604,6 +669,20 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 			typ = ft.In(i+offset)
 		} else {
 			typ = ft.In(n).Elem()
+		}
+		if typed && typ.Kind() == ciReflect.Interface && typ.NumMethod() > 0 && len(data) > 0 && data[0] == '{' {
+			var fields map[string]ciJSON.RawMessage
+			if ciJSON.Unmarshal(data, &fields) == nil && fields["$diagnostics"] != nil {
+				d := &ciKitDiagnostics{}
+				_, hasErrorf := typ.MethodByName("Errorf")
+				if !hasErrorf || !ciReflect.TypeOf(d).Implements(typ) || len(fields) != 1 ||
+					!ciBytes.Equal(fields["$diagnostics"], []byte("true")) {
+					return nil
+				}
+				args[i] = ciReflect.ValueOf(d)
+				values[i] = ciKitDiagnosticsSnapshot{d}
+				continue
+			}
 		}
 		if typ == ciReflect.TypeOf(ciReflect.Value{}) {
 			var x interface{}

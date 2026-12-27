@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// Only generated direct reflect.Value arguments opt in to typed decoding.
+// Only generated direct fixtures opt in to typed decoding.
 // An ordinary map with the same keys must remain an ordinary map.
-type goStructArg map[string]any
+type goFixtureArg map[string]any
 
 // Keep the original method target and literal test calls. Interleave
 // constructed and plain receivers so either can run under a small budget.
@@ -62,6 +62,11 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 				typ = ellipsis.Elt
 			}
 			values := seeds.values(typ, 0)
+			if seeds.diagnostics(typ) {
+				// The probe checks the full method set on both revisions.
+				// A custom interface cannot bind ordinary JSON data.
+				values = []any{goFixtureArg{"$diagnostics": true}, nil}
+			}
 			for i := 0; i < max(1, len(field.Names)); i++ {
 				choices = append(choices, values)
 			}
@@ -76,7 +81,7 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 		data, err := json.Marshal(args)
 		typed := false
 		for _, arg := range args {
-			if _, ok := arg.(goStructArg); ok {
+			if _, ok := arg.(goFixtureArg); ok {
 				typed = true
 				break
 			}
@@ -191,6 +196,38 @@ func (s *goSeeds) collect(node ast.Node) bool {
 	return false
 }
 
+// Resolve local aliases and embedded interfaces. Leave concrete receivers
+// and empty interfaces alone, even if they have similarly named helpers.
+func (s *goSeeds) diagnostics(typ ast.Expr) bool {
+	stack := []ast.Expr{typ}
+	seen := map[ast.Expr]bool{}
+	for len(stack) > 0 && len(seen) < 64 {
+		n := len(stack) - 1
+		t := ast.Unparen(stack[n])
+		stack = stack[:n]
+		if seen[t] {
+			continue
+		}
+		seen[t] = true
+		switch t := t.(type) {
+		case *ast.Ident:
+			if decl := s.types[t.Name]; decl != nil {
+				stack = append(stack, decl)
+			}
+		case *ast.InterfaceType:
+			for _, m := range t.Methods.List {
+				if len(m.Names) == 1 && m.Names[0].Name == "Errorf" {
+					return true
+				}
+				if len(m.Names) == 0 && len(stack) < 64 {
+					stack = append(stack, m.Type)
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 	if depth > 4 {
 		return []any{nil}
@@ -211,10 +248,10 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 			}
 			if depth == 0 && s.structFields {
 				values = append([]any{
-					goStructArg{"$struct": map[string]any{"Name": "abc", "Count": 2}},
-					goStructArg{"$struct": map[string]any{}},
-					goStructArg{"$struct": map[string]any{"Name": "abc"}},
-					goStructArg{"$struct": map[string]any{"Name": ""}},
+					goFixtureArg{"$struct": map[string]any{"Name": "abc", "Count": 2}},
+					goFixtureArg{"$struct": map[string]any{}},
+					goFixtureArg{"$struct": map[string]any{"Name": "abc"}},
+					goFixtureArg{"$struct": map[string]any{"Name": ""}},
 				}, values...)
 			}
 			for _, v := range s.editedStrings {
