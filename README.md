@@ -2,7 +2,7 @@
 
 Review a pull request, check repository rules, compare screenshots, prepare release notes and diagnose failed GitHub Actions runs with one executable. All five tools work without a model key.
 
-[Website](https://ci-kit.com) · [Download v0.4.0](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [Support Lior Heber](https://buymeacoffee.com/liorheber)
+[Website](https://ci-kit.com) · [Download v0.4.0](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
 ## Add PR checks in one paste
 

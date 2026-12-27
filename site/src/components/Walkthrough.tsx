@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Guide } from "./Guide";
+import { HistoryPreview, sampleRun } from "./DoctorMemory";
+import { cases } from "./doctor-cases";
 import { Arrow, GitHub, ToolIcon } from "./Icons";
 import "./walkthrough.css";
 
@@ -7,14 +9,14 @@ const checks = [
   {
     name: "pr-brief",
     task: "Find the risky line",
-    result: "Check the calculation",
+    result: "Everyone gets 10% off",
     detail: "price.ts · line 3",
     status: "ready",
   },
   {
     name: "lint",
     task: "Check the rules",
-    result: "Log and missing test",
+    result: "Debug log, stale test",
     detail: "price.ts · line 2",
     status: "error",
   },
@@ -28,81 +30,37 @@ const checks = [
 ] as const;
 
 const narration = [
-  "I’m Kit. Let’s review a sample loyalty discount. Pick any check to jump ahead.",
-  "The cart calls price(20). The test expects 20. Which customers should pay 18?",
+  "A new discount takes 10% off every order. Should guests get it too?",
+  "The test expects $20. The cart now charges $18, even for guests.",
   "Line 2 logs the total. Remove it and cover both members and guests in price.test.ts.",
-  "The total fell by 10%. Did you also mean to move the checkout button 36 pixels right?",
-  "Run the tests and recheck the spacing. Next, let’s look at a separate CI failure.",
-  "The registry was down. With AI on, the LLM and Jev agree on a retry. Local rules still decide whether it’s allowed.",
+  "The total dropped to $54. Did you mean to move the checkout button 36 pixels too?",
+  "Before merging, check who gets the discount, update the tests and restore the button position.",
 ];
-const lastStep = narration.length - 1;
+const reviewMoods = ["curious", "happy", "alert", "alert", "guide"] as const;
+const lastStep = narration.length;
 const motionQuery = "(prefers-reduced-motion: reduce)";
 
 function Scenery() {
   return (
-    <svg
-      className="walk-scenery"
-      aria-hidden="true"
-      viewBox="0 0 400 120"
-      preserveAspectRatio="none"
-      shapeRendering="crispEdges"
-    >
-      <defs>
-        <g id="walk-cloud">
-          <path fill="#fff" d="M0 10h4V7h5V5h4V2h3V0h8v2h4v3h4v2h6v3h4v2H0z" />
-          <path fill="#ddf6ff" d="M5 10h6V8h4v2h9V7h3v3h5V9h5v3H5z" />
-        </g>
-        <g id="walk-pine">
-          <path fill="#349a9a" d="M5 0h1v3h1v3h1v2H7v2h2v3H8v2h2v2h1v2H0v-2h1v-2h2v-2H2v-3h2V8H3V6h1V3h1z" />
-          <path fill="#60c5ab" d="M5 2h1v4H5v2H4V5h1zm0 7h1v2H5v2H3v-2h2zm0 5h1v2H5v1H3v2H1v-2h2v-2h2z" />
-        </g>
-      </defs>
-      <use href="#walk-cloud" x="18" y="12" />
-      <use href="#walk-cloud" x="110" y="28" />
-      <use href="#walk-cloud" x="285" y="7" />
-      <use href="#walk-cloud" x="366" y="25" />
-      <path
-        fill="#addff3"
-        d="M0 81h8v3h8v4h9v3h24v3h9v-3h9v-3h5v-3h10v-3h5v3h8v3h8v3h12v3h8v3h18v2h30v-2h18v-3h12v-3h8v-3h9v-3h10v3h9v3h12v3h26v-3h16v-3h22v-3h6v-3h6v-3h8v3h9v3h8v3h24v-3h9v-3h6v-3h7v-3h9v44H0z"
-      />
-      <path
-        fill="#7ecfda"
-        d="M0 90h12v3h12v3h14v2h22v3h16v-2h23v-2h8v-2h13v2h7v2h11v3h22v2h32v2h21v-2h21v-3h18v-3h9v-2h9v-3h9v3h12v2h14v3h20v-3h30v-3h18v-3h11v-3h8v-3h8v34H0z"
-      />
-      <path
-        fill="#57b6bb"
-        d="M0 98h16v3h16v2h20v2h31v2h19v-2h13v-2h14v-2h7v2h9v3h9v2h18v2h34v2h38v-2h16v-3h14v-2h7v-2h5v-2h9v2h10v2h16v2h22v-2h23v-3h18v-2h7v-2h9v22H0z"
-      />
-      {[
-        [-4, 85],
-        [5, 94],
-        [17, 98],
-        [41, 99],
-        [103, 97],
-        [112, 92],
-        [128, 98],
-        [256, 95],
-        [269, 99],
-        [351, 96],
-        [367, 90],
-        [381, 94],
-        [391, 85],
-      ].map(([x, y]) => (
-        <use key={x} href="#walk-pine" x={x} y={y} />
-      ))}
-      <path
-        fill="#208b81"
-        d="M0 103h16v3h18v2h28v2h24v-2h37v2h29v2h20v2h29v2h32v-2h24v-2h26v-2h30v2h29v-2h17v-3h29v-3h12v16H0z"
-      />
-      <path
-        fill="#78ce66"
-        d="M0 105h10v2h16v2h22v2h22v2h22v-1h34v2h22v2h25v2h60v-1h19v-1h31v-2h23v2h27v-2h28v-3h23v-2h9v-2h7v13H0z"
-      />
-      <path
-        fill="#b7e976"
-        d="M1 106h7v1H1zm11 2h10v1H12zm21 2h4v1h-4zm15 2h13v1H48zm49 1h16v1H97zm35 2h8v1h-8zm110 3h8v1h-8zm44-3h18v1h-18zm52 0h11v1h-11zm27-3h15v1h-15zm22-2h5v1h-5z"
-      />
-    </svg>
+    <div className="walk-scenery" aria-hidden="true">
+      {/* The sky and the valley use different parts of one panorama. */}
+      <div className="walk-clouds" />
+      <svg className="walk-river" viewBox="0 0 2183 720" fill="white" shapeRendering="crispEdges">
+        {/* Reflections follow the bends of the river in the artwork. */}
+        <path d="M1258 533h18v4h-18zm-152 38h22v4h-22zm21 54h40v5h-40zm-192 63h29v5h-29z" />
+        <path d="M1171 547h25v4h-25zm-110 40h26v5h-26zm130 42h32v5h-32zm-161 35h27v5h-27z" />
+        <path d="M1213 539h17v4h-17zm-104 62h32v4h-32zm43 42h22v5h-22zm-142 56h44v6h-44z" />
+      </svg>
+      <div className="walk-flock">
+        {[0, 1, 2].map((bird) => (
+          <svg key={bird} width="20" height="12" viewBox="0 0 10 6" fill="currentColor" shapeRendering="crispEdges">
+            <path d="M0 0h2v1h1v1h1v1h2V2h1V1h1V0h2v1H9v1H8v1H7v1H6v1H4V4H3V3H2V2H1V1H0z" />
+            <path d="M0 2h4v1h2V2h4v1H7v1H6v1H4V4H3V3H0z" />
+            <path d="M0 5h1V4h1V3h1V2h4v1h1v1h1v1h1v1H8V5H7V4H6V3H4v1H3v1H2v1H0z" />
+          </svg>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -163,7 +121,7 @@ function Review({ step }: { step: number }) {
               <span aria-hidden="true">{arrived ? (check.status === "ready" ? "✓" : "×") : "···"}</span>
               <div>
                 <strong>{arrived ? check.result : check.task}</strong>
-                {arrived ? check.detail : i === step ? "Up next" : "In this tour"}
+                {arrived ? check.detail : check.name}
               </div>
               {arrived && (
                 <a href={"#" + check.name} aria-label={"Try " + check.name}>
@@ -200,86 +158,118 @@ function Routes({ step, returning = false }: { step: number; returning?: boolean
   );
 }
 
-function Failure() {
+// Compare the recurring example against the same log without the prior incidents.
+const recurring = cases.find((sample) => sample.id === "recurring")!;
+
+function explainFailure(history: boolean, ai: boolean) {
+  if (!history)
+    return ai
+      ? "AI favors a retry. Turn on run history to see what the log left out."
+      : "A retry might work. Turn on run history to check what happened last time.";
+  return ai
+    ? "Two failed retries and no passes block another automatic retry. AI can’t override that rule."
+    : "Turn off run history. Would you retry if you only saw the log?";
+}
+
+function Failure({
+  ai,
+  history,
+  toggleAI,
+  toggleHistory,
+}: {
+  ai: boolean;
+  history: boolean;
+  toggleAI: () => void;
+  toggleHistory: () => void;
+}) {
   return (
     <>
       <div className="walk-window walk-run">
         <h3>
-          <GitHub /> Actions run <span>#412</span>
+          <GitHub /> Sample run <span>#{sampleRun(recurring.id)}</span>
         </h3>
         <div className="walk-source mono">
-          <div>$ npm ci</div>
-          <div className="walk-host">GET registry.npmjs.org</div>
-          <div className="walk-deletion">503 Service Unavailable</div>
+          <div>{recurring.job}</div>
+          <div className="walk-host">$ docker pull …</div>
+          <div className="walk-deletion">Connection reset by peer</div>
         </div>
       </div>
       <Routes step={lastStep} />
-      <a href="#ci-doctor" className="walk-doctor">
+      <div className="walk-doctor">
         <span className="mono">
           <ToolIcon name="ci-doctor" />
           ci-doctor
         </span>
-        <span className="walk-layers">
-          <span>
-            <b>Rules</b> flag the 503
-          </span>
-          <span>
-            <b>LLM</b> explains why
-          </span>
-          <span>
-            <b>Jev</b> scores retry safety
-          </span>
-        </span>
-      </a>
-      <Routes step={lastStep} returning />
-      <div className="walk-window walk-retry">
-        <h3>
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="M2 3v6h6M2 9a8 8 0 1 1 1 6" />
-          </svg>
-          Retry failed jobs
-        </h3>
-        <p>Outage · Jev retry score 96%</p>
-        <div className="walk-memory">
-          <strong>Repository memory</strong>
-          <div aria-hidden="true">
-            {["✓", "×", "✓", "✓", "✓"].map((result, i) => (
-              <span key={i} className={result === "×" ? "walk-deletion" : "walk-addition"}>
-                {result}
-              </span>
-            ))}
-          </div>
-          4 of 5 previous retries passed
+        <div className="walk-layers">
+          <button role="switch" aria-checked={history} onClick={toggleHistory}>
+            Run history <span aria-hidden="true" />
+          </button>
+          <button role="switch" aria-checked={ai} onClick={toggleAI}>
+            AI review <span aria-hidden="true" />
+          </button>
         </div>
-        <a className="text-link" href="#ci-doctor">
-          Follow the investigation <Arrow />
+      </div>
+      <Routes key={`${history}-${ai}`} step={lastStep} returning />
+      <div className="walk-window walk-retry" data-review={history}>
+        <div aria-live="polite" aria-atomic="true">
+          <h3>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              {history ? (
+                <>
+                  <circle cx="8" cy="8" r="6" />
+                  <path d="M12 12l6 6" />
+                </>
+              ) : (
+                <path d="M2 3v6h6M2 9a8 8 0 1 1 1 6" />
+              )}
+            </svg>
+            {history ? "Ask for review" : "Retry failed jobs"}
+          </h3>
+          <div className="walk-memory">
+            {history && <HistoryPreview scenario="recurring" />}
+            {history ? "Both retries failed" : "Possible network glitch"}
+          </div>
+          {ai && <p className="walk-score">AI retry score · {history ? recurring.retry : 92}/100</p>}
+        </div>
+        <a className="text-link" href="#ci-doctor/recurring">
+          View full case <Arrow />
         </a>
       </div>
     </>
   );
 }
 
-export function Walkthrough({ animated, suspended }: { animated: boolean; suspended: boolean }) {
+export function Walkthrough({
+  animated,
+  suspended,
+  startWithFailure,
+}: {
+  animated: boolean;
+  suspended: boolean;
+  startWithFailure: boolean;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [step, setStep] = useState(0);
-  const [auto, setAuto] = useState(true);
+  const [step, setStep] = useState(startWithFailure ? lastStep : 0);
+  const [playback, setPlayback] = useState<"auto" | "manual" | "paused">("auto");
+  const [ai, setAi] = useState(false);
+  const [history, setHistory] = useState(true);
   const failure = step === lastStep;
-  const playing = auto && !suspended && animated && !failure;
+  const playing = playback === "auto" && !suspended && animated && step < lastStep - 1;
 
   useEffect(() => {
     const reducedMotion = window.matchMedia(motionQuery);
     // Start with identical server and browser markup. Reduced motion requires explicit play.
     const update = () => {
-      if (reducedMotion.matches) setAuto(false);
+      if (reducedMotion.matches) setPlayback("manual");
     };
     update();
     reducedMotion.addEventListener("change", update);
@@ -300,7 +290,7 @@ export function Walkthrough({ animated, suspended }: { animated: boolean; suspen
   }, [playing, visible, step]);
 
   function jump(next: number) {
-    setAuto(false);
+    setPlayback("manual");
     setStep(next);
   }
 
@@ -317,16 +307,16 @@ export function Walkthrough({ animated, suspended }: { animated: boolean; suspen
           </button>
         </div>
       </div>
-      <p className="lead">Follow a pull request through three checks or see CI Doctor investigate a failed run.</p>
       <div className="walk" ref={container} role="region" aria-label="ci-kit walkthrough">
         <div
           className="walk-stage"
+          data-scenery={visible && animated && !suspended && playback !== "paused"}
           data-running={visible && animated && !suspended && (playing || failure)}
           data-step={step}
         >
           <Scenery />
           {failure ? (
-            <Failure />
+            <Failure ai={ai} history={history} toggleAI={() => setAi(!ai)} toggleHistory={() => setHistory(!history)} />
           ) : (
             <>
               <Diff />
@@ -354,47 +344,58 @@ export function Walkthrough({ animated, suspended }: { animated: boolean; suspen
         <div className="walk-bottom">
           <div aria-live={playing ? "off" : "polite"} aria-atomic="true">
             <Guide
-              mood={failure ? "working" : step === 0 ? "curious" : step === 1 ? "happy" : step <= 3 ? "alert" : "guide"}
+              mood={failure ? (history ? "alert" : "working") : reviewMoods[step]}
               topic={failure ? "ci-doctor" : checks[step - 1]?.name}
-              message={narration[step]}
+              message={failure ? explainFailure(history, ai) : narration[step]}
             />
           </div>
-          <div className="walk-controls" role="group" aria-label="Walkthrough playback">
-            <button type="button" aria-label="Previous step" disabled={!step} onClick={() => jump(step - 1)}>
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M13 4 7 10l6 6" />
-              </svg>
-            </button>
-            <span aria-label={`Step ${step + 1} of ${narration.length}`}>
-              {step + 1} / {narration.length}
-            </span>
-            <button type="button" aria-label="Next step" disabled={step === lastStep} onClick={() => jump(step + 1)}>
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="m7 4 6 6-6 6" />
-              </svg>
-            </button>
-            {animated && (
+          {failure ? (
+            <a className="walk-agents text-link" href="#start/ci-doctor">
+              Set up CI Doctor <Arrow direction="down" />
+            </a>
+          ) : (
+            <div className="walk-controls" role="group" aria-label="Walkthrough playback">
+              <button type="button" aria-label="Previous step" disabled={!step} onClick={() => jump(step - 1)}>
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M13 4 7 10l6 6" />
+                </svg>
+              </button>
+              <span aria-label={`Step ${step + 1} of ${lastStep}`}>
+                {step + 1} / {lastStep}
+              </span>
               <button
-                className="walk-play"
                 type="button"
-                onClick={() => {
-                  if (step === lastStep) setStep(0);
-                  setAuto(!playing);
-                }}
+                aria-label="Next step"
+                disabled={step === lastStep - 1}
+                onClick={() => jump(step + 1)}
               >
                 <svg viewBox="0 0 20 20" aria-hidden="true">
-                  {playing ? (
-                    <path d="M7 4v12m6-12v12" strokeWidth="4" />
-                  ) : step === lastStep ? (
-                    <path d="M2 3v6h6M2 9a8 8 0 1 1 1 6" />
-                  ) : (
-                    <path d="M5 3v14l12-7z" fill="currentColor" />
-                  )}
+                  <path d="m7 4 6 6-6 6" />
                 </svg>
-                {playing ? "Pause" : step === lastStep ? "Replay" : "Play"}
               </button>
-            )}
-          </div>
+              {animated && (
+                <button
+                  className="walk-play"
+                  type="button"
+                  onClick={() => {
+                    if (step === lastStep - 1) setStep(0);
+                    setPlayback(playing ? "paused" : "auto");
+                  }}
+                >
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    {playing ? (
+                      <path d="M7 4v12m6-12v12" strokeWidth="4" />
+                    ) : step === lastStep - 1 ? (
+                      <path d="M2 3v6h6M2 9a8 8 0 1 1 1 6" />
+                    ) : (
+                      <path d="M5 3v14l12-7z" fill="currentColor" />
+                    )}
+                  </svg>
+                  {playing ? "Pause" : step === lastStep - 1 ? "Replay" : "Play"}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </>
