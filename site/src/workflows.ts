@@ -1,3 +1,4 @@
+import type { Audience } from "./release";
 import offlineTemplate from "./templates/ci-kit.yml?raw";
 import aiTemplate from "./templates/ci-kit-ai.yml?raw";
 import { providers, type Provider } from "./doctor";
@@ -54,6 +55,8 @@ export const firstRun = {
 export type Options = {
   ai?: boolean;
   comments?: boolean;
+  audience?: Audience;
+  releaseCheck?: boolean;
   lint?: Provider | "custom" | "off";
   "pr-brief"?: Provider | "off";
   "visual-diff"?: Provider | "off";
@@ -62,12 +65,16 @@ export type Options = {
 // A customized file reuses the template steps verbatim wherever possible. In
 // particular, keep the trust predicate, provider order and policy lookup in one place.
 function parts(template: string) {
-  const [header, checkout, brief, policy, lint, extra] = template.split(/(?=^      - )/m);
+  const [checks, release] = template.split(/\n(?=  release:\n)/);
+  const [header, checkout, brief, policy, lint, doctor, extra] = checks.split(/(?=^      - )/m);
+  if (!doctor?.includes("/ci-doctor@") || !release?.includes("/release@") || !release.endsWith(doctor)) {
+    throw new Error("Check the release and diagnosis template steps");
+  }
   if (extra || !brief?.includes("/pr-brief@") || !policy?.includes("id: policy") || !lint?.includes("/lint@")) {
     throw new Error("Check the ci-kit workflow template steps");
   }
   const [permissions, review] = header.split("jobs:\n");
-  return { permissions, review, checkout, brief, policy, lint };
+  return { permissions, review, checkout, brief, policy, lint, doctor, release };
 }
 
 const local = parts(offlineTemplate);
@@ -98,7 +105,7 @@ function advice(provider: Provider) {
 `;
 }
 
-function reviewSteps(checks: Check[], options: Options, base: string) {
+function reviewSteps(checks: WorkflowCheck[], options: Options, base: string) {
   let steps = "";
   if (checks.includes("pr-brief")) {
     const provider = options.ai ? options["pr-brief"] : "off";
@@ -181,16 +188,28 @@ ${visualSteps(options, base, "${{ runner.temp }}/storybooks/")}
 `;
 }
 
-export function workflow(checks: Check[], branch = "", options: Options = {}) {
+export function workflow(checks: WorkflowCheck[], branch = "", options: Options = {}) {
   if (!validBranch(branch)) throw new Error("Invalid base branch");
   const base = branch ? "refs/remotes/origin/" + branch : "";
-  const permissions = options.comments === false
-    ? local.permissions.replace("  pull-requests: write\n", "")
-    : local.permissions;
+  const diagnose = checks.includes("ci-doctor");
+  const doctor = diagnose ? local.doctor : "";
   const steps = reviewSteps(checks, options, base);
+  const visual = checks.includes("visual-diff");
+  let permissions = local.permissions;
+  if (options.comments === false || (!steps && !visual)) permissions = permissions.replace("  pull-requests: write\n", "");
+  if (!diagnose) permissions = permissions.replace("  actions: read\n", "");
+
   const jobs = [];
-  if (steps) jobs.push(local.review + local.checkout + steps);
-  if (checks.includes("visual-diff")) jobs.push(visualJobs(options, base));
+  if (steps) jobs.push(local.review + local.checkout + steps + doctor);
+  if (checks.includes("release")) {
+    let release = local.release.replace("audience: developers",
+      "audience: " + (options.audience ?? "developers") + (options.releaseCheck ? '\n          check: "true"' : ""));
+    if (!diagnose) release = release.replace("      actions: read\n", "").replace(local.doctor, "");
+    jobs.push(release);
+  }
+  // Only the comparison runner can read logs. Never give them to npm scripts.
+  if (visual) jobs.push(visualJobs(options, base) + doctor);
+  if (!jobs.length) throw new Error("CI Doctor needs a job to diagnose");
   return permissions + "jobs:\n" + jobs.join("\n");
 }
 
@@ -203,7 +222,15 @@ export const tools = [
   { name: "visual-diff", summary: "Compare Storybook screenshots" },
 ] as const;
 export type Check = (typeof tools)[number]["name"];
-export const defaults: Check[] = ["pr-brief", "lint"];
+export const localChecks: Check[] = ["pr-brief", "lint"];
+export const workflowTools = [
+  tools[0], tools[1],
+  { name: "release", summary: "Preview release notes without publishing" },
+  { name: "ci-doctor", summary: "Diagnose failed checks in the job summary" },
+  tools[2],
+] as const;
+export type WorkflowCheck = (typeof workflowTools)[number]["name"];
+export const defaults: WorkflowCheck[] = [...localChecks, "release", "ci-doctor"];
 
 // Only interpolate simple branch names into shell and workflow snippets.
 export function validBranch(branch: string) {

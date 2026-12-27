@@ -8,7 +8,7 @@ import {
   DOCTOR_OFFLINE,
   DOCTOR_WATCHDOG,
 } from "./doctor";
-import { LINT_RULE, policy, workflow, visualSteps, defaults, terminal, firstRun, type Check } from "./workflows";
+import { LINT_RULE, policy, workflow, visualSteps, defaults, localChecks, terminal, firstRun, type Check } from "./workflows";
 
 import lintReport from "./checkout-lint.json";
 import visualReport from "./checkout.json";
@@ -79,7 +79,7 @@ export const docs: Doc[] = [
     id: "start",
     title: "Getting started",
     summary:
-      "Copy one workflow. Open a pull request. PR Brief gives reviewers a plan and Lint checks the changes. No local install, ci-kit account or API key needed.",
+      "Copy one workflow. Open a pull request. Get PR Brief, Lint, a release preview and CI Doctor on failure. No local install, ci-kit account or API key needed.",
     tip: "Save the workflow in .github/workflows/ci-kit.yml. The first run works even if your repository has no lint policy.",
     sections: [
       {
@@ -89,6 +89,8 @@ export const docs: Doc[] = [
           "Copy the file from [Setup](/#start) or expand the YAML below. Commit it on your branch and open a pull request. If a workflow already runs either check, merge the missing steps there to avoid duplicate reviews.",
           { title: ".github/workflows/ci-kit.yml", code: workflow(defaults), disclosure: "Show the default workflow" },
           "[PR Brief](/docs/pr-brief) runs first. Reviewers see a summary, priority files and tests to check, even when [Lint](/docs/lint) later flags a violation. Look for changed-line annotations and the run log. On trusted PRs, each action can update one comment.",
+          "[Release](/docs/release) previews notes in a separate read-only job so a lint failure cannot skip the preview. It never publishes. Missing guidance and empty notes are advisory unless you enable the release check in Customize.",
+          "[CI Doctor](/docs/ci-doctor) runs last on failure in each job. It reads available logs and adds a diagnosis to the job summary. Watching other workflows, recording history and automatic recovery require separate setup.",
           "Lint uses your checked-in policy when present. Otherwise the runner creates a temporary policy with all five presets, `security`, `ci-workflows`, `go`, `typescript` and `migrations`. You can add your own policy later.",
           "The workflow checks out full history without saving credentials. It pins action commits and selects the verified `" + ACTION_REF + "` binary with `version`. Full release tags also install a verified binary without Go. Branches and commit SHAs without a release version build from source with Go 1.22.2 or later. Windows runners need Git Bash.",
           "Use [Customize](/#start) to change the base, pick checks or disable comments. Prefer the command line? [Initialize a repository](/docs/cli#initialize-a-repository) or [copy the setup prompt](/docs/agents#copy-a-setup-prompt).",
@@ -98,8 +100,8 @@ export const docs: Doc[] = [
         title: "Control comment writes",
         aliases: "fork Dependabot read-only sticky comments",
         blocks: [
-          "The standard workflows request `contents: read` and `pull-requests: write`. They enable sticky comments only for same-repository PRs where neither the author nor the triggering actor is Dependabot. Fork and Dependabot PRs still run both local checks without comment writes or model keys. Offline means no model calls. GitHub Actions still fetches the code and executable.",
-          'For read-only runs, remove `pull-requests: write`, keep `contents: read`, pass `github-token: ""` to PR Brief and set `comment: "false"` on Lint. If you add Visual Diff, an empty `github-token` also skips its comment. Leave fallback token variables unset. The inline CI Doctor and Release actions write job summaries without posting comments.',
+          "The review job requests `contents: read` and `pull-requests: write`. Release uses `contents: read` and `pull-requests: read`. Both jobs use `actions: read` for CI Doctor. PR Brief and Lint enable sticky comments only for same-repository PRs where neither the author nor the triggering actor is Dependabot. Fork and Dependabot PRs still run the workflow without comment writes or model keys. Offline means no model calls. GitHub Actions still fetches the code and executable.",
+          'For read-only runs, remove `pull-requests: write`, keep the read permissions, pass `github-token: ""` to PR Brief and set `comment: "false"` on Lint. If you add Visual Diff, an empty `github-token` also skips its comment. Leave fallback token variables unset. The inline CI Doctor and Release actions write job summaries without posting comments.',
           "Keep provider credentials and write tokens out of jobs that run untrusted scripts. [Visual Diff setup](/#start/visual-diff) builds Storybook separately from the comparison.",
         ],
       },
@@ -107,7 +109,7 @@ export const docs: Doc[] = [
         title: "How providers are chosen",
         aliases: "AI provider order GitHub Actions secrets",
         blocks: [
-          "Enable `Use AI on trusted PRs` in [Setup](/#start) only if you can share changed lines, file paths, policy questions and limited review metadata. Providers may charge for requests. Replace the workflow at the same path.",
+          "Enable `Use AI on trusted PRs` in [Setup](/#start) only if you can share changed lines, file paths, policy questions and limited review metadata. Providers may charge for requests. Replace the workflow at the same path. This switch covers PR Brief and Lint only. Release and CI Doctor use local rules.",
           { title: ".github/workflows/ci-kit.yml", code: workflow(defaults, "", { ai: true }), disclosure: "Show the AI workflow" },
           `Add a repository secret in [Settings → Secrets and variables → Actions](${providerHelp}). GitHub resolves only the named secrets at run time. No YAML edit is needed when you add a key. The website never sees your keys.`,
           {
@@ -375,7 +377,7 @@ export const docs: Doc[] = [
       {
         title: "Diagnose one job",
         blocks: [
-          "Add this as the last step of the job you want to investigate. Grant the job `actions: read`. The tagged action installs a verified executable without Go. Windows runners need Git Bash.",
+          "The [one-file workflow](/#start) already includes CI Doctor. For other jobs, add this as the last step of each job you want to investigate. Grant the job `actions: read`. The tagged action installs a verified executable without Go. Windows runners need Git Bash.",
           { title: "Workflow step", code: DOCTOR_INLINE },
           sources("ci-doctor"),
           "Open the job summary for the evidence and a suggested next step. Inline mode is read-only. It checks just this job, preserves its failure and never retries, opens a PR or writes history.",
@@ -403,7 +405,7 @@ export const docs: Doc[] = [
       {
         title: "Choose providers",
         blocks: [
-          "Pick a provider in [Setup](/#start/ci-doctor) for a copyable example. Use GitHub secrets in Actions or environment variables for the CLI.",
+          "Open Diagnose other workflows in [Setup](/#start/ci-doctor) and pick a provider for a copyable example. Use GitHub secrets in Actions or environment variables for the CLI.",
           {
             headers: ["Provider", "Role", "Secret"],
             rows: [
@@ -630,7 +632,7 @@ ci-kit ci-doctor --repo OWNER/REPO --run 123 --history --json`,
       {
         title: "Preview in GitHub Actions",
         blocks: [
-          "The action reads the PR number from the event and appends a review to the job summary. This workflow uses the job token with read-only access. It posts no comment and needs no model keys.",
+          "The [one-file workflow](/#start/release) already includes this preview. Use the standalone example only for a dedicated release workflow. The action reads the PR number from the event and appends a review to the job summary. This workflow uses the job token with read-only access. It posts no comment and needs no model keys.",
           { title: ".github/workflows/release.yml", code: releaseWorkflow() },
           'Set `check: "true"` to fail on blockers or no selected entries, including internal-only changes excluded for this audience. Check that `steps.release.outputs.ready` equals `true` before using `notes`. Treat outputs as untrusted data.',
           `[Configure the action](/#start/release) · [CLI guide](${SOURCE}/docs/release.md) · [Release action](${REPO}/tree/${ACTION_REF}/actions/release) · [Action inputs](${SOURCE}/actions/release/action.yml)`,
@@ -748,7 +750,7 @@ disable: [ts-no-moment]`,
         title: "Initialize a repository",
         aliases: "ci-kit init --dry-run setup preview --offline --ai",
         blocks: [
-          "Use `ci-kit init` to generate PR checks and a policy for your project. Both [one-file workflows](/docs#add-the-workflow) work with the [v0.4.0 download](/docs/cli#install-locally). Its older installer lacks the preview, PR workflow mode switches and expanded lint provider discovery. For those features, build the [current source](https://github.com/liorheber/ci-kit) with Go 1.22.2 or later.",
+          "Use `ci-kit init` to generate PR checks and a policy for your project. Both [one-file workflows](/docs#add-the-workflow) work with the [v0.4.0 download](/docs/cli#install-locally). To generate the combined workflow, preview changes, switch modes or use expanded lint provider discovery, build the [current source](https://github.com/liorheber/ci-kit) with Go 1.22.2 or later.",
           { title: "In the ci-kit source checkout", code: sourceInstall },
           "Put the installed binary on your PATH. Return to the repository you want to set up. Check that `ci-kit schema init` lists `--dry-run`, then preview without writing files.",
           { title: "In the target repository", code: "ci-kit schema init\nci-kit init --dry-run --json" },
@@ -801,7 +803,7 @@ CI_KIT_VERSION=${ACTION_REF} sh install-ci-kit.sh`,
           "Run these from your repository. The example looks for `main` or `master`, preferring remote tracking branches. For a custom base, pass `--base` to each command. The comparison starts at the common ancestor of the base and head commits, so commit the files you want to check first.",
           {
             title: "Terminal",
-            code: terminal(defaults),
+            code: terminal(localChecks),
           },
           {
             headers: ["Flag", "Purpose"],

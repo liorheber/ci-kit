@@ -26,12 +26,13 @@
 }
 .docs .motion-toggle { position: static; width: 40px; color: var(--color-ink); }
 .docs :is(.doc-search, .motion-toggle, .chapters):hover { background: var(--color-panel); }
+.doc-search svg, .help-search > svg { width: 20px; height: 20px; flex: none; }
 .doc-search { flex: auto; text-align: left; }
 .doc-search kbd { margin-left: auto; font-size: 12px; background: var(--color-panel); padding: 0 6px; border: 1px solid var(--color-line); border-radius: 4px; }
 .docs .chapters { display: none; }
 .docs nav strong { display: block; font-weight: 680; margin: 26px 0 6px 12px; }
-#chapters a { padding: 11px 13px; color: #3c4e69; font-weight: 510; border-radius: 8px; font-size: 15px; }
-#chapters a svg, .suggestions svg:first-child { width: 22px; height: 22px; }
+#chapters a { padding: 10px 13px; color: #3c4e69; font-weight: 510; border-radius: 8px; font-size: 15px; }
+#chapters a svg, .suggestions svg:first-child { width: 24px; height: 24px; flex: none; color: var(--color-ink); }
 #chapters a:hover { background: var(--color-panel); }
 #chapters [aria-current] { color: #114eaa; font-weight: 610; background: var(--tint); }
 .docs :is(aside,nav) :focus-visible { outline-offset: -3px; outline-color: var(--color-signal); }
