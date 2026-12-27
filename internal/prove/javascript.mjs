@@ -118,13 +118,16 @@ if (typed && nodeModule.registerHooks) {
 const namespace = await import(pathToFileURL(file).href);
 const functions = new Map();
 let inspected = 0;
-function collect(owner, key, name = key, ancestors = []) {
+function collect(owner, key, name = key, ancestors = [], parent) {
   if (++inspected > 4096) return;
   const fn = Object.getOwnPropertyDescriptor(owner, key)?.value;
   if (!fn || key === 'module.exports' || ancestors.includes(fn)) return;
   if (typeof fn !== 'function' || !/^class\b/.test(Function.prototype.toString.call(fn))) {
     if (typeof fn === 'function') {
-      functions.set(name, { fn, owner });
+      // Some factories expose their products' prototype as a property.
+      // Remember the direct parent. No method path comes from an input.
+      const factory = parent?.prototype === owner ? {...parent, member:key} : undefined;
+      functions.set(name, { fn, owner, factory });
       // Pre-class constructors attach methods to their own prototype,
       // sometimes through a local alias. Do not call accessors or walk
       // inherited prototypes while enumerating them.
@@ -146,7 +149,9 @@ function collect(owner, key, name = key, ancestors = []) {
       for (const member of Object.keys(fn).slice(0, 256)) {
         if (!/^[\w$]+$/.test(member)) continue;
         const prefix = name === 'default' ? '' : name + '.';
-        collect(fn, member, prefix + member, [...ancestors, fn]);
+        const next = typeof fn === 'function' ? {fn, owner}
+          : parent && !parent.prototype ? {...parent, prototype:fn} : undefined;
+        collect(fn, member, prefix + member, [...ancestors, fn], next);
       }
     }
     return;
@@ -175,7 +180,7 @@ const callbacks = new WeakSet();
 function hydrate(value, methods, owner, key) {
   if (!value || typeof value !== 'object') return value;
   const keys = Object.keys(value);
-  if (Object.hasOwn(value, '$queue')) throw Error(); // top-level worker only
+  if (Object.hasOwn(value, '$queue') || Object.hasOwn(value, '$factory')) throw Error();
   if (Object.hasOwn(value, '$literal') || Object.hasOwn(value, '$callback')) {
     if (keys.length !== 1) throw Error();
     if (keys[0] === '$literal') return value.$literal;
@@ -249,6 +254,18 @@ function normalizeReturn(value) {
       if (typeof hook?.value === 'function') {
         const result = Reflect.apply(hook.value, value, ['']);
         return tag('toJSON', normalize(result, new Set([value])));
+      }
+      // Only accept an explicit primitive projection. A default
+      // "[object Object]" would hide every difference in an opaque object.
+      if (!hook && !(value instanceof Map || value instanceof Set ||
+          value instanceof RegExp || ArrayBuffer.isView(value))) {
+        const projection = Object.getOwnPropertyDescriptor(value, 'valueOf') ??
+          Object.getOwnPropertyDescriptor(proto, 'valueOf');
+        if (typeof projection?.value === 'function') {
+          const primitive = Reflect.apply(projection.value, value, []);
+          if (['number','bigint','boolean','string'].includes(typeof primitive))
+            return tag('valueOf', normalize(primitive));
+        }
       }
     }
   }
@@ -354,15 +371,22 @@ function observeQueue(fn, owner, args) {
   });
 }
 
-async function observe({ fn, owner, instance, construct }, input, session) {
+async function observe({ fn, owner, instance, construct, factory }, input, session) {
   if (Object.keys(input.kwargs ?? {}).length) return { kind: 'unsupported' };
   const args = input.args ?? [];
   const steps = input.then ?? [];
   const methods = new Map(), observed = new Map();
+  let initFactory;
   if (input.typed) {
     if (args[0] && Object.hasOwn(args[0], '$queue')) {
       if (typed || instance || construct || steps.length || session) return {kind:'invalid_fixture'};
       return observeQueue(fn, owner, args);
+    }
+    if (args[0] && Object.hasOwn(args[0], '$factory')) {
+      initFactory = args[0].$factory;
+      if (!factory || construct || steps.length || session || Object.keys(args[0]).length !== 1 ||
+          !Array.isArray(initFactory) || initFactory.length > 12) return {kind:'invalid_fixture'};
+      args[0] = initFactory;
     }
     try {
       hydrate(args, methods);
@@ -375,6 +399,17 @@ async function observe({ fn, owner, instance, construct }, input, session) {
     before = JSON.stringify(state());
     if (construct && !Array.isArray(args[0])) return { kind: 'unsupported' };
   } catch { return { kind: 'unsupported' }; }
+  if (initFactory) {
+    try {
+      const receiver = await Reflect.apply(factory.fn, factory.owner, initFactory);
+      if (!receiver || typeof receiver !== 'object' || Object.getPrototypeOf(receiver) !== owner ||
+          Object.hasOwn(receiver, factory.member) || Object.getOwnPropertyDescriptor(owner, factory.member)?.value !== fn)
+        return {kind:'unsupported'};
+      owner = receiver;
+    } catch {
+      return {kind:'unsupported'};
+    }
+  }
   let kind = 'return', value, iterable = false;
   try {
     if (instance) {
@@ -388,7 +423,7 @@ async function observe({ fn, owner, instance, construct }, input, session) {
         session?.set(ctor, { key, instance: owner });
       }
     }
-    value = await Reflect.apply(fn, owner, construct ? args.slice(1) : args);
+    value = await Reflect.apply(fn, owner, construct || initFactory ? args.slice(1) : args);
     for (const step of steps) {
       fn = step.property && value != null
         ? Object.getOwnPropertyDescriptor(value, step.property)?.value : value;
@@ -423,6 +458,10 @@ async function observe({ fn, owner, instance, construct }, input, session) {
     } catch {
       if (!input.typed) throw Error();
       result.opaque = true;
+    }
+    if (initFactory && value !== owner) {
+      result.after ??= {};
+      result.after.receiver = normalizeReturn(owner);
     }
     if (JSON.stringify(result).length <= 16_384) return result;
   } catch {

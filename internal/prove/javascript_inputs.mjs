@@ -466,7 +466,33 @@ function queueExamples(params, code) {
   }));
 }
 
-function inputs(name, js, source, {fn, owner, instance, construct, prototypeMethod, hints}, helpers, klassSource) {
+// Probe a prototype through the factory that exposes it. Use the factory's
+// own argument domains and verify the actual receiver at execution time.
+function factoryExamples(factory, owner, code, calls) {
+  if (!factory || !calls.length || !/\bthis\b/.test(code)) return [];
+  const hook = name => typeof Object.getOwnPropertyDescriptor(owner, name)?.value === 'function';
+  if (!hook('toJSON') && !hook('valueOf')) return [];
+  const body = Function.prototype.toString.call(factory.fn);
+  if (body.length > 65536 || body.includes('[native code]')) return [];
+  const names = parameters(body, body);
+  if (names.length > 12) return [];
+  const domains = names.map(p => choices(p, body));
+  if (domains.some(d => !d.length)) return [];
+  const seeds = [0, 1, 2, 3, 4].map(i => domains.map(d => d[i % d.length]));
+  if (factory.fn.length < names.length) seeds.push(seeds[0].slice(0, factory.fn.length));
+  const result = new Map();
+  for (let i = 0; i < Math.max(calls.length, seeds.length) && result.size < 32; i++) {
+    const args = calls[i % calls.length].args;
+    for (const init of [seeds[0], seeds[i % seeds.length]]) {
+      const call = {args:[{$factory:init}, ...args], typed:true, source:'generated'};
+      const key = JSON.stringify(call);
+      if (key.length <= 4096) result.set(key, call);
+    }
+  }
+  return [...result.values()];
+}
+
+function inputs(name, js, source, {fn, owner, instance, construct, prototypeMethod, hints, factory}, helpers, klassSource) {
   const params = hints?.params ?? parameters(js, source);
   if (params.length > 12) return [];
   const cases = new Map();
@@ -522,7 +548,10 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
   const code = mask(js);
   const nested = /(?:\breturn[ \t]+|=>\s*)((?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*\(|(?:[\w$]+|\([^()]{0,256}\))\s*=>))/.exec(code);
   const examples = !typed && !construct && params.length === 1 ? callbackExamples(params[0], code, nested) : [];
-  if (!typed && !instance && !construct) examples.push(...queueExamples(params, code));
+  if (!typed && !instance && !construct) {
+    examples.push(...queueExamples(params, code));
+    examples.push(...factoryExamples(factory, owner, code, direct));
+  }
   if (!typed && !construct && params.length > 1) {
     const callbacks = new Set();
     for (const [, callee] of code.matchAll(/(?<![\w$.])([\w$]+)\s*\.\s*(?:call|apply)\s*\(/g)) {
