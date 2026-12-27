@@ -85,6 +85,8 @@ ci-kit prove --dry-run --base origin/main --head HEAD --json
 
 Use [`--proposals`](docs/prove.md#try-agent-suggestions-offline) for a coding agent’s guesses. Use `--chosen` when you also want to compare errors on invalid inputs.
 
+With permission to share filtered source and run proposed calls, add [`--ai --agent fx`](docs/prove.md#investigate-with-fx). Vercel fx can inspect possible callers, try setup steps and refine inputs after each comparison. Replays work offline.
+
 To protect a behavior in CI, add `--save-contract review.jsonl` to a replay. [Review the base result and commit the call](docs/prove.md#require-reviewed-calls) on the base branch. Use `--gate .ci/prove.jsonl --recorded-only` to fail the check if any required call changes or cannot be verified.
 
 Execution requires [isolation](docs/prove.md#isolation) or explicit trust. Configure inputs and limits with [CLI flags](docs/prove.md#choose-a-run). The starter workflows leave Prove off. For dependency upgrades, [pin a runtime for each commit](scripts/prove-runtime/README.md#different-dependencies-on-each-side). [Stage offline dependencies](scripts/prove-runtime/README.md#stage-from-a-preview) or [measure coverage and replay reliability](scripts/prove-shadow/README.md) before adding a check.

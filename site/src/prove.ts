@@ -125,7 +125,7 @@ export const proveDoc: Doc = {
       title: "Model-selected inputs",
       aliases: "AI providers model Ergo Vercel Claude OpenAI Anthropic",
       blocks: [
-        "Only use `--ai` with permission to share edited source excerpts, paths, function names and coverage and to execute proposed arguments. Excerpts can include earlier guards and loops within the 32 KiB source limit. Keep credentials on the trusted host. Separate the code under test from provider access. Requests may incur charges.",
+        "Only use `--ai` with permission to share edited source excerpts, paths, function names and coverage and to execute proposed arguments. Initial excerpts can include earlier guards and loops within 32 KiB. Keep credentials on the trusted host. Separate the code under test from provider access. Requests may incur charges.",
         {
           headers: ["Provider", "Access"],
           rows: [
@@ -138,6 +138,18 @@ export const proveDoc: Doc = {
         "Use `--model` to override the model and `--ai-rounds` for one to three rounds (default two). Omit `--recorded-only`, `--sequence`, `--replay` and `--dry-run`. The model suggests plain JSON arguments. Prove can also try them with locally inferred setup. See `ai.rounds[].configured`.",
         "With separate permission, add `--decision-provider typesafe` or `--decision-provider vercel` to [rank changes with Jev](" + proveGuide + "#rank-changes-with-jev). This sends filtered source and change categories. PR text stays local unless you add `--share-pr-body`. For ranking alone, add `--llm off`. Scores leave the evidence intact.",
         "Check `ai.status` and compare `ai.exercised_targets` with `ai.eligible_targets`. Replays need no provider. [Review the data limits and example](" + proveGuide + "#model-selected-inputs).",
+      ],
+    },
+    {
+      title: "Investigate with fx",
+      aliases: "Vercel agent feedback setup callers MCP",
+      blocks: [
+        "If a call misses the edit, fx can inspect possible callers and try a different input or a short setup sequence. Only enable it with permission to share filtered source, caller context and comparison feedback and to run proposed calls.",
+        "Install a trusted [Vercel fx](https://github.com/vercel-labs/fx) binary on PATH. Tested with v0.0.21. Configure the input provider on the host. No fx login is needed.",
+        { title: "Try up to three rounds", code: `ci-kit prove --base "$BASE" --head "$HEAD_SHA" --sandbox "$image" \\
+  --ai --agent fx --llm vercel --ai-rounds 3 --timeout 110s --json > report.json` },
+        "Prove starts fx with a temporary home and a loopback HTTP connection. It keeps provider keys out of fx and the project runtime. The agent requests probes. Prove validates and runs them.",
+        "Set `--ai-rounds` from one to six (default two). Check `ai.status`, `ai.stop_reason` and each round’s `strategy`, `feedback` and `compared`. Caller matches alone cannot verify behavior. [Review the limits](" + proveGuide + "#investigate-with-fx).",
       ],
     },
   ],

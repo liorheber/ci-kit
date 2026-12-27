@@ -132,6 +132,7 @@ Configure Prove with flags and local files. It reads no `.ci-kit.yml` policy. Th
 | Reach more branches | `--explore` combines arguments from successful calls. Python and JavaScript also use edited line hits. |
 | Find a shorter replay | `--minimize` tries fewer setup steps and smaller arguments. |
 | Request model inputs | [`--ai`, `--llm`, `--model` and `--ai-rounds`](#model-selected-inputs) require permission to share source and execute proposals. |
+| Investigate a missed change | [`--ai --agent fx`](#investigate-with-fx) can inspect possible callers, try setup steps and revise inputs after each comparison. |
 
 ### Explore and shorten calls
 
@@ -196,13 +197,13 @@ The first request follows the offline comparisons. Review both revisions before 
 
 | Request data | Limits |
 | --- | --- |
-| Source from both commits, marked edits and paths | Up to eight files, four hunks per file and 32 KiB of source, including earlier guards and loops when available. Prove filters large, generated, test-like and potentially sensitive files. |
+| Source from both commits, marked edits and paths | Up to eight files, four hunks per file and 32 KiB of initial source, including earlier guards and loops when available. Prove filters large, generated, test-like and potentially sensitive files. |
 | Functions, counts and edited Python or JavaScript lines reached | 64 KiB for the whole request. Later requests can pair each earlier proposal with its status (same, changed, base rejected or unconfirmed) and up to 16 observed edit lines per side. Missing line numbers can mean tracing was unavailable. |
 | Recordings, test inputs, PR text, return values and error messages | Excluded from the request. |
 
 Each round accepts up to 12 proposals with plain JSON arguments and Python keyword arguments. Prove can try up to 24 more calls with locally inferred Python setup or Go writer constructors. Use a reviewed `--chosen` file for explicit setup, typed objects and follow-up operations. All proposals follow the usual input cap, base rejection filter and replay checks. Only observed results determine findings.
 
-Set `--ai-rounds` from one to three. Each request has at most 25 seconds or half the remaining budget, whichever is shorter. Omit `--ai` for dry runs, replay, sequences and recorded-only runs.
+Set `--ai-rounds` from one to three, or up to six [with fx](#investigate-with-fx). Both default to two. Each request has at most 25 seconds or half the remaining budget, whichever is shorter. Omit `--ai` for dry runs, replay, sequences and recorded-only runs.
 
 | Field | What to check |
 | --- | --- |
@@ -212,6 +213,26 @@ Set `--ai-rounds` from one to three. Each request has at most 25 seconds or half
 | `sources.ai` | Total model-assisted comparisons, including local variants. |
 
 [Run the synthetic comparison](../scripts/prove-ai-trial/README.md) to check the setup.
+
+### Investigate with fx
+
+Use [Vercel fx](https://github.com/vercel-labs/fx) when a call needs setup or a guard prevents it from reaching the edit. For example, if an empty cart skips the discount, fx can inspect how callers populate the cart, then try an earlier `add` call before checking the total.
+
+Install a trusted `fx` binary on the host PATH. We tested v0.0.21. Configure the [input provider](#model-selected-inputs) on that host. No fx login is needed. Keep credentials out of the project runtime. Only proceed with permission to send filtered source, possible callers and comparison feedback to the provider and run the suggested calls.
+
+```sh
+fx --version
+ci-kit prove --base "$BASE" --head "$HEAD_SHA" --sandbox "$image" \
+  --ai --agent fx --llm vercel --ai-rounds 3 --timeout 110s --json > report.json
+```
+
+Prove starts fx with a temporary home and a local HTTP connection on `127.0.0.1`. It passes neither the user profile nor provider keys to fx. The agent requests comparisons through a single MCP tool, `probe`. Prove validates the calls, executes them on both commits and rechecks differences. It delegates no shell commands, repository access or package installation to fx.
+
+- Each round can try up to 12 calls or request context for the next round. A lookup can add up to 4 KiB per edited file within the 64 KiB request limit. Same-file callers and setup signatures are static hints. A caller match alone gives no coverage.
+- The selected provider can use skip categories, earlier proposals and observed edit lines to revise the next call. For example, it can change the input shape after `base_rejected`. Return values, error messages and recordings stay local.
+- A proposal can include up to four earlier calls to the same function (`prior_args`) or four setup calls to listed targets in the same file (`setup`). Python also accepts `$date`, `$clock`, `$bytes`, `$decimal` and `$iterator` fixtures.
+
+Inspect `ai.agent`, `ai.status` and `ai.stop_reason`. Each entry in `ai.rounds[]` can show `strategy`, `inspected_files`, `feedback`, `compared` and `changes`. Check remaining coverage gaps after `round_limit`, `input_limit` or `agent_stopped`. If `ai.status` is `agent_failed`, check the fx version and loopback access. Verify findings with `changes[].replay` offline.
 
 ### Rank changes with Jev
 
