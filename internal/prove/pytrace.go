@@ -3,6 +3,7 @@ package prove
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"sort"
 )
 
@@ -214,13 +215,14 @@ func (run *comparison) verifyCaller(t Target, in Input, before, after Outcome) {
 	if !ok {
 		return
 	}
-	if len(trace.checked) >= 12 {
-		return
-	}
 	if trace.checked == nil {
 		trace.checked = make(map[string]*CallerEvidence)
 	}
+	var verified []int
 	for i, skip := range run.Skipped {
+		if len(trace.checked) >= 12 {
+			break
+		}
 		if skip.Reason != "indirect_exports_only" || !plainJS(skip.Path) {
 			continue
 		}
@@ -230,16 +232,20 @@ func (run *comparison) verifyCaller(t Target, in Input, before, after Outcome) {
 		if _, done := trace.checked[skip.Path]; done || !trace.coveredByPair(skip.Path, before, after) {
 			continue
 		}
-		// At most one extra pair per file, sharing the overall deadline.
-		// A mismatched untraced observation leaves the original skip intact.
-		trace.checked[skip.Path] = nil
-		check, reason := pair(pairedContext(run.ctx, 1), run.roots, t, []Input{in})
-		if reason != "" || check[0][0].opaque || check[1][0].opaque ||
-			encode(check[0][0]) != encode(before) || encode(check[1][0]) != encode(after) {
-			return
+		// Replay the same call once without tracing. Each file still needs
+		// complete hits from this input in both revisions.
+		if len(verified) == 0 {
+			trace.checked[skip.Path] = nil
+			check, reason := pair(pairedContext(run.ctx, 1), run.roots, t, []Input{in})
+			if reason != "" || check[0][0].opaque || check[1][0].opaque ||
+				encode(check[0][0]) != encode(before) || encode(check[1][0]) != encode(after) {
+				return
+			}
 		}
 		trace.checked[skip.Path] = &CallerEvidence{Path: t.Path, Function: t.Name}
-		run.Skipped = append(run.Skipped[:i], run.Skipped[i+1:]...)
-		return
+		verified = append(verified, i)
+	}
+	for i := len(verified) - 1; i >= 0; i-- {
+		run.Skipped = slices.Delete(run.Skipped, verified[i], verified[i]+1)
 	}
 }

@@ -187,3 +187,56 @@ export function price(n) {return internal(n)}`
 		}
 	}
 }
+
+func TestIndirectVerificationScopesSharedReplay(t *testing.T) {
+	const api = "export function read(n) { return n }"
+	roots := [2]string{nodeFixture(t, map[string]string{"api.mjs": api}), nodeFixture(t, map[string]string{"api.mjs": api})}
+	target := Target{Path: "api.mjs", Name: "read", Indirect: true}
+	files := []string{"a.mjs", "unlinked.mjs", "partial.mjs", "b.mjs", "limit.mjs"}
+	edits := []Edit{}
+	var fallback jsFallback
+	for _, file := range files {
+		edits = append(edits, Edit{file, 1, 1, 1, 1})
+		ctx := fallback.discovery(context.Background(), file, false)
+		caller := target
+		if file == "unlinked.mjs" {
+			caller.Name = "another"
+		}
+		fallback.remember(ctx, file, caller)
+	}
+	for _, test := range []struct {
+		name string
+		arg  int
+		want []string
+	}{
+		{"two slots remaining", 1, []string{"unlinked.mjs", "partial.mjs", "limit.mjs"}},
+		{"replay mismatch", 2, files},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			run := comparison{Report: &Report{Edits: edits}, roots: roots}
+			for _, file := range files {
+				run.skip(Target{Path: file}, "indirect_exports_only", 1)
+			}
+			run.skip(target, "base_rejected", 1)
+			run.ctx = fallback.trace(context.Background(), roots, run.Report)
+			trace := run.ctx.Value(lineTraceKey{}).(*lineTrace)
+			trace.checked = make(map[string]*CallerEvidence)
+			for i := range 10 {
+				trace.checked[string(rune('a'+i))+".js"] = nil
+			}
+			// A guest can claim an unrelated file or supply disjoint hits.
+			// The shared normal replay must not validate either one.
+			before := Outcome{Kind: "return", Value: 1, lines: []LineHit{{0, 1}, {1, 1}, {2, 1}, {3, 1}, {4, 1}}}
+			after := Outcome{Kind: "return", Value: 1, lines: []LineHit{{0, 1}, {1, 1}, {2, 2}, {3, 1}, {4, 1}}}
+			run.verifyCaller(target, Input{Args: []any{test.arg}}, before, after)
+			if len(trace.checked) > 12 || len(run.Skipped) != len(test.want)+1 || run.Skipped[len(test.want)].Reason != "base_rejected" {
+				t.Fatal(trace.checked, run.Skipped)
+			}
+			for i, path := range test.want {
+				if run.Skipped[i].Path != path || run.Skipped[i].Reason != "indirect_exports_only" || trace.checked[path] != nil {
+					t.Fatal(trace.checked, run.Skipped)
+				}
+			}
+		})
+	}
+}
