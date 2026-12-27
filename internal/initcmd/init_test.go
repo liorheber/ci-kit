@@ -13,8 +13,8 @@ func TestInitWritesScaffold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.OK || result.Error != "" {
-		t.Fatalf("first run ok=%v error=%q", result.OK, result.Error)
+	if !result.OK {
+		t.Fatalf("first run: %+v", result)
 	}
 	if len(result.Wrote) != 2 {
 		t.Fatalf("wrote=%v", result.Wrote)
@@ -29,14 +29,14 @@ func TestInitWritesScaffold(t *testing.T) {
 	if len(again.Skipped) != 2 {
 		t.Fatalf("skipped=%v", again.Skipped)
 	}
-	if again.OK || again.Error == "" {
-		t.Fatalf("expected second run ok=false with error, got ok=%v error=%q", again.OK, again.Error)
+	if !again.OK || len(again.Wrote) != 0 {
+		t.Fatalf("expected successful no-op, got %+v", again)
 	}
 	forced, err := Run(Options{Cwd: dir, Force: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !forced.OK || forced.Error != "" || len(forced.Wrote) != 2 {
+	if !forced.OK || len(forced.Wrote) != 2 {
 		t.Fatalf("expected forced run to succeed, got %#v", forced)
 	}
 }

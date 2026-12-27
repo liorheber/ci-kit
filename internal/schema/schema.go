@@ -205,10 +205,16 @@ func All() map[string]CommandSchema {
 		},
 		"init": {
 			Command:   "init",
+			Docs:      "https://github.com/liorheber/ci-kit/blob/main/AGENTS.md",
+			Example:   "ci-kit init --dry-run --json",
 			ExitCodes: exits,
 			Fields: []Field{
-				{Name: "ok", Type: "boolean", Doc: "true when scaffolding finished"},
-				{Name: "wrote", Type: "string[]", Doc: "files created"},
+				{Name: "ok", Type: "boolean", Doc: "true for a successful preview, write or unchanged setup"},
+				{Name: "dry_run", Type: "boolean", Doc: "true when previewing without writes"},
+				{Name: "files", Type: "object[]", Doc: "path, action (create, replace, keep), and in a dry run the proposed preview when available. Never the existing file contents"},
+				{Name: "wrote", Type: "string[]", Doc: "files created or replaced, empty for previews"},
+				{Name: "suggestions", Type: "object[]", Doc: "repository-specific tool, reason and optional preview command. Check refs before running"},
+				{Name: "local_providers", Type: "object", Doc: "with --ai, local auto selections for advice, scoring and (PR setup only) lint. Empty means no local key. GitHub resolves secrets independently"},
 				{Name: "skipped", Type: "string[]", Doc: "files left in place"},
 				{Name: "presets", Type: "string[]", Doc: "presets selected from the repository layout"},
 				{Name: "detected", Type: "string[]", Doc: "stack signals or workflow names selected for ci-doctor"},

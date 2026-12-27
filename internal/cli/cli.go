@@ -175,7 +175,7 @@ Commands:
   pr-brief      Prioritize changed lines, affected callers and test gaps
   release       Prepare release notes, check migrations and manage drafts
   ci-doctor     Diagnose failed GitHub Actions jobs and propose a rerun or fix
-  init          Scaffold .ci-kit.yml and a GitHub Actions workflow
+  init          Set up PR checks or preview with init --dry-run
   schema        Print the JSON output schema for a command
   version       Print version
 
@@ -251,12 +251,17 @@ func newInit(global globalFlags) commandSpec {
 	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
 	cwd := fs.String("cwd", global.cwd, "working directory")
 	force := fs.Bool("force", false, "overwrite existing files")
-	ai := fs.Bool("ai", false, "wire model secrets into the CI doctor watchdog")
+	dryRun := fs.Bool("dry-run", false, "preview files and repository suggestions without writing anything")
+	offline := fs.Bool("offline", false, "switch an unmodified PR workflow back to offline checks")
+	ai := fs.Bool("ai", false, "wire named Actions secrets for trusted PRs (diff and review metadata) or CI Doctor (filtered evidence)")
 	days := fs.Int("retention-days", 0, "remove old followed-up CI history records with --ci-doctor --remember")
 	doctor := fs.Bool("ci-doctor", false, "scaffold only a GitHub Actions failure watchdog")
 	remember := fs.Bool("remember", false, "allow the watchdog to record outcomes on a separate history branch")
 	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
-		result, err := initcmd.Run(initcmd.Options{Cwd: *cwd, Force: *force, CIDoctor: *doctor, Remember: *remember, AI: *ai, RetentionDays: *days})
+		result, err := initcmd.Run(initcmd.Options{
+			Cwd: *cwd, Force: *force, DryRun: *dryRun, AI: *ai, Offline: *offline,
+			CIDoctor: *doctor, Remember: *remember, RetentionDays: *days,
+		})
 		if err != nil {
 			return fail(stderr, *jsonOut, "init", err)
 		}
