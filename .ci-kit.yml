@@ -60,6 +60,7 @@ decision:
     - id: missing-tests-for-behavior
       when_changed: ["cmd/**/*.go", "internal/**/*.go"]
       description: Flag behavior changes that land without tests
+      message: Check that CLI tests cover the new output and the exit code on failure.
       fail_threshold: 0.80
       warn_threshold: 0.55
       questions:

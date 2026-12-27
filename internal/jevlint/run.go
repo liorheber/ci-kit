@@ -228,9 +228,6 @@ func Run(opt Options) (Report, error) {
 	if trace != nil {
 		report.traceDecisions(allRules, matches, decisions)
 		report.linkFindings(findings, changed)
-		if !opt.Explain {
-			report.Trace = nil
-		}
 	}
 	findings = append(findings, decisions...)
 	if findings == nil {
@@ -255,8 +252,16 @@ func Run(opt Options) (Report, error) {
 
 	if opt.Comment {
 		// Keep updating the same sticky comment across upgrades.
-		md := githubx.WrapSticky("jev-lint", Markdown(report))
+		renderComment := Markdown
+		if report.Command == "lint" {
+			renderComment = CommentMarkdown
+		}
+		md := githubx.WrapSticky("jev-lint", renderComment(report))
 		report.Comment = githubx.MaybeComment("jev-lint", md, opt.Token)
+	}
+	// Comments use coverage even when CLI output omits the trace.
+	if !opt.Explain {
+		report.Trace = nil
 	}
 	return report, nil
 }

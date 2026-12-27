@@ -30,8 +30,8 @@ export function markChanges(image, regions) {
 // Copy the same rectangle from both annotated captures so reviewers can
 // see movement. Clamp at the viewport edges without losing the outline.
 export function detailCrop(image, region) {
-  const width = Math.min(image.width, Math.max(320, region.width + 80));
-  const height = Math.min(image.height, Math.max(130, region.height + 72));
+  const width = Math.min(image.width, Math.max(144, region.width + 36));
+  const height = Math.min(image.height, Math.max(76, region.height + 36));
   const x = Math.min(image.width - width, Math.max(0, Math.floor(region.x + (region.width - width) / 2)));
   const y = Math.min(image.height - height, Math.max(0, Math.floor(region.y + (region.height - height) / 2)));
   const data = Buffer.alloc(width * height * 4);

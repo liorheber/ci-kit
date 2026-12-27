@@ -51,6 +51,8 @@ func (t *RuleTrace) finding(f Finding, evidence, fix string, detailed bool) Find
 	return f
 }
 
+const incompleteDecision = "Incomplete decision response"
+
 func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]int, findings []Finding) {
 	byRule := make(map[string]*Finding, len(findings))
 	for i := range findings {
@@ -77,7 +79,7 @@ func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]int, 
 			res := results[rule.ID]
 			if rule.Type == "noul" {
 				if len(res.Questions) == 0 || rule.MultiQuestion() && len(res.Questions) != len(rule.Questions) {
-					evidence = "Incomplete decision response"
+					evidence = incompleteDecision
 					fix = "Check provider compatibility and retry the decision."
 				} else {
 					f.Message = rule.Message

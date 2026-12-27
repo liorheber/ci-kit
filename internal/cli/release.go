@@ -84,7 +84,7 @@ func newRelease(global globalFlags) commandSpec {
 			}
 		}
 		if *comment {
-			r.Comment = githubx.MaybeComment("release", githubx.WrapSticky("release", r.Summary()), opt.Token)
+			r.Comment = githubx.MaybeComment("release", githubx.WrapSticky("release", r.CommentMarkdown()), opt.Token)
 			if r.Comment == "posted" || r.Comment == "updated" {
 				r.Actions = append(r.Actions, "comment")
 			} else if !*jsonOut {

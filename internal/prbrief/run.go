@@ -122,7 +122,7 @@ func Run(opt Options) (Report, error) {
 	brief.Markdown = render(brief, report.Analysis)
 	report.Brief = brief
 	if opt.Comment {
-		md := githubx.WrapSticky("pr-brief", brief.Markdown)
+		md := githubx.WrapSticky("pr-brief", CommentMarkdown(brief, report.Analysis))
 		report.Comment = githubx.MaybeComment("pr-brief", md, opt.Token)
 	}
 	return report, nil

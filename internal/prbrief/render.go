@@ -54,16 +54,7 @@ func summary(b Brief, analysis *review.Analysis, md bool) string {
 		title, subtitle, indent = "## ", "### ", "> "
 		code = func(s string) string { return githubx.EscapeInlineCode(clean(s)) }
 	}
-	location := func(name string, line int, link string) string {
-		if line > 0 {
-			name += ":" + itoa(line)
-		}
-		label := code(name)
-		if md && link != "" {
-			return "[" + label + "](" + link + ")"
-		}
-		return label
-	}
+	location := locationLabel(md, code)
 	fmt.Fprintf(&out, "%sPR brief · %s · %d file", title, b.Classification, b.BlastRadius.FileCount)
 	if b.BlastRadius.FileCount != 1 {
 		out.WriteString("s")
@@ -118,35 +109,7 @@ func summary(b Brief, analysis *review.Analysis, md bool) string {
 		if md {
 			out.WriteString("\n")
 		}
-		evidence := []string{}
-		if len(item.Callers) > 0 {
-			first := item.Callers[0]
-			label := "Imported by "
-			if first.Kind == "package" {
-				label = "Package imported by "
-			}
-			ref := label + location(first.Path, first.Line, first.URL)
-			if len(item.Callers) > 1 {
-				ref += " and " + itoa(len(item.Callers)-1) + " more"
-			}
-			evidence = append(evidence, ref)
-		}
-		test := map[string]string{"changed": "Updated test", "removed": "Removed test", "unchanged": "Unchanged test", "no_match": "No matching test found", "unknown": "Test match unknown"}[item.TestStatus]
-		if ref := item.NearbyTest; ref != nil {
-			test = "No direct match. Go test changed in the same directory · " + location(ref.Path, ref.Line, ref.URL)
-		}
-		if test != "" {
-			for _, ref := range item.Tests {
-				if ref.testStatus() == item.TestStatus {
-					test += " " + location(ref.Path, ref.Line, ref.URL)
-					if ref.Assertion != "" {
-						test += " expects " + code(ref.Assertion)
-					}
-					break
-				}
-			}
-			evidence = append(evidence, test)
-		}
+		evidence := targetEvidence(item, location, code)
 		if len(evidence) > 0 {
 			sep := "\n"
 			if md {
@@ -209,4 +172,50 @@ func summaryTargets(plan []ReviewItem, selected int) []int {
 		targets = append(targets, i)
 	}
 	return append(targets, extra[:min(len(extra), 3-len(targets))]...)
+}
+
+func locationLabel(md bool, code func(string) string) func(string, int, string) string {
+	return func(name string, line int, link string) string {
+		if line > 0 {
+			name += ":" + itoa(line)
+		}
+		label := code(name)
+		if md && link != "" {
+			return "[" + label + "](" + link + ")"
+		}
+		return label
+	}
+}
+
+func targetEvidence(item ReviewItem, location func(string, int, string) string, code func(string) string) []string {
+	evidence := []string{}
+	if len(item.Callers) > 0 {
+		first := item.Callers[0]
+		label := "Imported by "
+		if first.Kind == "package" {
+			label = "Package imported by "
+		}
+		ref := label + location(first.Path, first.Line, first.URL)
+		if len(item.Callers) > 1 {
+			ref += " and " + itoa(len(item.Callers)-1) + " more"
+		}
+		evidence = append(evidence, ref)
+	}
+	test := map[string]string{"changed": "Updated test", "removed": "Removed test", "unchanged": "Unchanged test", "no_match": "No matching test found", "unknown": "Test match unknown"}[item.TestStatus]
+	if ref := item.NearbyTest; ref != nil {
+		test = "No direct match. Go test changed in the same directory · " + location(ref.Path, ref.Line, ref.URL)
+	}
+	if test != "" {
+		for _, ref := range item.Tests {
+			if ref.testStatus() == item.TestStatus {
+				test += " " + location(ref.Path, ref.Line, ref.URL)
+				if ref.Assertion != "" {
+					test += " expects " + code(ref.Assertion)
+				}
+				break
+			}
+		}
+		evidence = append(evidence, test)
+	}
+	return evidence
 }

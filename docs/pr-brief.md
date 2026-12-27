@@ -9,7 +9,7 @@ ci-kit pr-brief --base main --json | jq '.brief.review_plan[0]'
 ci-kit schema pr-brief
 ```
 
-The terminal and Markdown show up to three review targets. Expand the Markdown details for the PR description, linked issues, commit subjects, file groups and possible importers. Repeated checks share one prompt. The path-based `brief.risks` and `brief.checklist` remain in JSON for compatibility. Use JSON for the complete plan and file inventory. The [GitHub action](../actions/pr-brief/README.md) updates one comment as a PR changes.
+The terminal and Markdown show up to three review targets. Expand the Markdown details for the PR description, linked issues, commit subjects, file groups and possible importers. Repeated checks share one prompt. The path-based `brief.risks` and `brief.checklist` remain in JSON for compatibility. Use JSON for the complete plan and file inventory. The [GitHub action](../actions/pr-brief/README.md) updates one comment as a PR changes. The comment leads with a linked review target and a check to perform. Expand the review plan for full paths, callers, test matches and model status. A missing paired test edit can mean an existing test already covers the change.
 
 ## Follow the evidence
 

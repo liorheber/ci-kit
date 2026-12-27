@@ -6,7 +6,7 @@ import { comment } from "./visual-comment.mjs";
 const context = { head: "a".repeat(40), digest: "1234", run: "https://example.org/run", root: "https://example.org/png" };
 const pass = { label: "Site-390", name: "home", status: "pass", pixels: 0, files: [] };
 const changed = { ...pass, status: "fail", pixels: 42, files: ["home.base.png", "home.head.png"], details: ["before.detail.png", "after.detail.png"] };
-const fresh = { label: "Storybook", name: "tools--lint", status: "new", pixels: 0, files: ["new.png"] };
+const fresh = { label: "Storybook", name: "tools--lint-passed", status: "new", pixels: 0, files: ["new.png"] };
 
 test("a clean run has a count and no approval task", () => {
   const text = comment({ ...context, rows: [pass] });
@@ -19,11 +19,13 @@ test("show before and after only for changed captures", () => {
   assert.match(text, /1 changed · 1 new · 1 unchanged/);
   assert.match(text, /42 changed pixels/);
   assert.match(text, /Before \| After/);
-  assert.match(text, /New views/);
+  assert.match(text, /Review new Storybook view · “Lint Passed”/);
+  assert.match(text, /Expand \*\*Lint Passed\*\*\. Pick one.*aaaaaaa/);
+  assert.ok(text.indexOf("Pick one") > text.lastIndexOf("</details>"));
   assert.equal(text.match(/!\[/g).length, 5);
   assert.ok(text.indexOf("before.detail.png") < text.indexOf("<details><summary>Full screenshots"));
   assert.match(text, /before\.detail\.png\)\]\(https:\/\/example.org\/png\/home.base.png/);
-  assert.ok(text.indexOf("after.detail.png") < text.indexOf("New views"));
+  assert.ok(text.indexOf("after.detail.png") < text.indexOf("Review new Storybook view"));
   assert.ok(text.includes("- [ ] Approve visuals") && text.includes("- [ ] Request visual changes"));
 });
 
@@ -53,7 +55,7 @@ test("the same bounds are visible on light and dark captures without obscuring t
 
 test("new views have individual headings inside one closed gallery", () => {
   const text = comment({ ...context, rows: [fresh, { ...fresh, name: "tools--release" }] });
-  assert.match(text, /<details><summary>New views \(2\)/);
+  assert.match(text, /<details><summary>Review 2 new views/);
   assert.match(text, /#### Lint[\s\S]+#### Release[\s\S]+<\/details>/);
   assert.doesNotMatch(text, /Before \||After \||<details open/);
 });
@@ -64,9 +66,23 @@ test("detail crops keep the same bounds on both images, including at edges", () 
   const region = { x: 1430, y: 890, width: 10, height: 10 };
   data[data.length - 1] = 87;
   const crop = detailCrop({ width, height, data }, region);
-  assert.deepEqual([crop.width, crop.height], [320, 130]);
+  assert.deepEqual([crop.width, crop.height], [144, 76]);
   assert.equal(crop.data.at(-1), 87);
   data[0] = 33;
   const full = detailCrop({ width, height, data }, { x: 0, y: 0, width, height });
   assert.deepEqual(full.data, data);
+});
+
+test("small changes fill the close-up and keep the complete outline", () => {
+  const width = 900, height = 600;
+  const region = { x: 450, y: 100, width: 117, height: 29 };
+  const image = { width, height, data: Buffer.alloc(width * height * 4) };
+  markChanges(image, [region]);
+  const crop = detailCrop(image, region);
+  assert.ok(region.width / crop.width > 0.75);
+  const redAt = x => crop.data[(Math.floor(crop.height / 2) * crop.width + x) * 4];
+  assert.equal(redAt(0), 0);
+  assert.equal(redAt(10), 225);
+  assert.equal(redAt(crop.width - 11), 225);
+  assert.equal(redAt(crop.width - 1), 0);
 });

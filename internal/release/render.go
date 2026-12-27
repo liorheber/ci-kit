@@ -98,7 +98,7 @@ func count(n int, name string) string {
 	}
 	return fmt.Sprintf("%d %s", n, name)
 }
-func (r Report) headline() string {
+func (r Report) previewStatus() string {
 	status := "Ready for review"
 	if len(r.Entries) == 0 {
 		status = "No release notes"
@@ -106,6 +106,9 @@ func (r Report) headline() string {
 	if n := len(r.Quality.Blockers); n > 0 {
 		status = count(n, "blocker")
 	}
+	return status
+}
+func (r Report) headline() string {
 	title := "Release"
 	if r.Tag != "" {
 		title += " " + r.Tag
@@ -113,7 +116,7 @@ func (r Report) headline() string {
 	if r.Scope.PR > 0 {
 		title = fmt.Sprintf("Release preview · PR #%d", r.Scope.PR)
 	}
-	return title + " · " + status
+	return title + " · " + r.previewStatus()
 }
 func (r Report) stats() string {
 	summary := fmt.Sprintf("%d of %s included in %s", r.Quality.Included, count(len(r.Changes), "change"), count(len(r.Entries), "note"))
@@ -227,6 +230,58 @@ func (r Report) status() []string {
 		out = append(out, "GitHub · "+strings.Join(r.Actions, ", "))
 	}
 	return out
+}
+
+// CommentMarkdown renders the single comparison from --pr without repeating
+// the PR title and links that belong in the standalone summary.
+func (r Report) CommentMarkdown() string {
+	var b strings.Builder
+	escape := githubx.EscapeMarkdownInline
+	fmt.Fprintf(&b, "### Release preview · %s\n\n", r.previewStatus())
+	for _, f := range r.Quality.Blockers {
+		fix := escape(f.Fix)
+		switch f.Reason {
+		case "Missing migration guidance":
+			fix = "End the PR description with `Migration:` explaining who is affected and what to do."
+		case "Missing release copy":
+			fix = "Add a `Release-Note:` line at the end of the PR description."
+		}
+		fmt.Fprintf(&b, "> **%s** · %s\n\n", escape(f.Reason), fix)
+	}
+	by := r.index()
+	for _, e := range r.Entries {
+		fmt.Fprintf(&b, "**%s**\n\n- %s", escape(e.Section), escape(e.Text))
+		for _, id := range e.Sources {
+			if m := by[id].Migration; m != "" {
+				fmt.Fprintf(&b, "\n\n**Migration** · %s", escape(sentence(m)))
+			}
+		}
+		b.WriteString("\n\n")
+	}
+
+	b.WriteString("<details><summary>Release details</summary>\n\n")
+	fmt.Fprintf(&b, "- **Audience** · %s\n", escape(r.Audience))
+	if s := r.exclusions(); s != "" {
+		fmt.Fprintf(&b, "- %s\n", escape(s))
+	}
+	for _, c := range r.Changes {
+		if c.Source != "" && c.Excluded == "" {
+			source := map[string]string{
+				"trailer": "`Release-Note:` in the PR description",
+				"title":   "PR title", "evidence": "Code changes",
+				"model": "AI suggestion", "editor": "Manual edit", "memory": "Saved edit",
+			}[c.Source]
+			fmt.Fprintf(&b, "- **Source** · %s\n", source)
+		}
+		if len(c.Labels) > 0 {
+			fmt.Fprintf(&b, "- **Classification** · %s\n", escape(strings.Join(c.Labels, ", ")))
+		}
+		for _, e := range c.Evidence {
+			fmt.Fprintf(&b, "- %s · %s\n", escape(e.Detail), anchor(r.Scope.Repo, e, true))
+		}
+	}
+	b.WriteString("\n</details>\n")
+	return b.String()
 }
 
 func (r Report) Summary() string {

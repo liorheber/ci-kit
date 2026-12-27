@@ -48,7 +48,7 @@ export function collect(head) {
 
 function title(row) {
   const names = new Map([
-    ["ci-doctor", "CI Doctor"], ["pr-brief", "PR Brief"], ["setup-form", "Setup"], ["visual-diff", "Visual Diff"],
+    ["lint", "Lint error state"], ["ci-doctor", "CI Doctor"], ["pr-brief", "PR Brief"], ["setup-form", "Setup"], ["visual-diff", "Visual Diff"],
   ]);
   const key = row.name.replace(/^tools--/, "");
   const name = names.get(key) ?? key.replaceAll("-", " ").replace(/\b[a-z]/g, c => c.toUpperCase());
@@ -61,11 +61,11 @@ export function comment({ head, run, rows, root, previous = "", digest }) {
   const same = rows.length - changed.length - fresh.length;
   const revision = `[${head.slice(0, 7)}](${run})`;
   if (same === rows.length) {
-    return `${marker}\n✅ **No visual changes** · ${same} captures · ${revision}`;
+    return `${marker}\n✅ **No visual changes** · ${same} capture${same === 1 ? "" : "s"} · ${revision}`;
   }
 
-  const lines = [marker, `## Visual review · ${revision}`, "",
-    `**${changed.length} changed · ${fresh.length} new · ${same} unchanged**`];
+  const lines = [marker, "### Visual review", "",
+    `${changed.length} changed · ${fresh.length} new · ${same} unchanged`];
   const picture = (file, alt, link = file) => `[![${alt}](${root}/${file})](${root}/${link})`;
   function pair(row, files) {
     const name = title(row);
@@ -74,17 +74,19 @@ export function comment({ head, run, rows, root, previous = "", digest }) {
   }
 
   if (changed.length) {
-    lines.push("", "Pink outlines mark changed areas. Each close-up shows the largest region. Select either image to open the full screenshot.");
     for (const row of changed) {
-      lines.push("", `### ${title(row)} · ${row.pixels.toLocaleString("en-US")} changed pixels`);
+      lines.push("", `**${row.label === "Storybook" ? "Storybook · " : ""}${title(row)}** · ${row.pixels.toLocaleString("en-US")} changed pixel${row.pixels === 1 ? "" : "s"}`);
       pair(row, row.details);
-      lines.push("", "<details><summary>Full screenshots</summary>");
+      lines.push("", "<details><summary>Full screenshots with changes outlined</summary>");
       pair(row, row.files);
       lines.push("", "</details>");
     }
   }
   if (fresh.length) {
-    lines.push("", `<details><summary>New views (${fresh.length}) · First captures</summary>`, "",
+    const gallery = fresh.length === 1
+      ? `Review new ${fresh[0].label === "Storybook" ? "Storybook " : ""}view · “${title(fresh[0])}”`
+      : `Review ${fresh.length} new views`;
+    lines.push("", `<details><summary>${gallery}</summary>`, "",
       "These views have no previous screenshot to compare.");
     for (const row of fresh) {
       lines.push("", `#### ${title(row)}`, "", picture(row.files[0], title(row)));
@@ -93,7 +95,9 @@ export function comment({ head, run, rows, root, previous = "", digest }) {
   }
 
   const stamp = `<!-- reviewed:${head}:${digest} -->`;
-  lines.push("", "Choose one for this revision.", "", stamp);
+  const prompt = fresh.length === 1 ? `Expand **${title(fresh[0])}**. Pick one`
+    : fresh.length ? "Review all new views, then check one box" : "Check one box";
+  lines.push("", `${prompt} for ${revision}.`, "", stamp, "");
   for (const choice of ["Approve visuals", "Request visual changes"]) {
     const checked = previous.includes(stamp) && previous.includes(`- [x] ${choice}`);
     lines.push(`- [${checked ? "x" : " "}] ${choice}`);

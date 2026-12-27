@@ -153,3 +153,62 @@ func TestPRSummaryNamesReleasePreview(t *testing.T) {
 		t.Fatal(r.Summary())
 	}
 }
+
+func TestPRCommentShowsNoteAndFoldsEvidence(t *testing.T) {
+	r := Report{
+		Scope: Scope{Repo: remoteProject, PR: 46, Head: remoteHead}, Audience: "developers",
+		Changes: []Change{{
+			SHA: remoteHead, PR: 46, Kind: "change", Title: "Update checkout",
+			Note: "Choose a payment method", Source: "trailer",
+			Evidence: []Evidence{
+				{Path: "checkout.go", SHA: remoteHead, Line: 25, Detail: "Changed file"},
+				{Path: "README.md", SHA: remoteHead, Line: 5, Detail: "Documentation updated"},
+			},
+		}},
+	}
+	r.prepare()
+	r.Notes = r.markdown()
+	body := r.CommentMarkdown()
+	preview, details, ok := strings.Cut(body, "<details><summary>Release details</summary>")
+	if !ok || preview != "### Release preview · Ready for review\n\n**Improvements**\n\n- Choose a payment method.\n\n" {
+		t.Fatal(body)
+	}
+	for _, want := range []string{"developers", "`Release-Note:`", "release:change", "/blob/" + remoteHead + "/checkout.go#L25", "/README.md#L5"} {
+		if !strings.Contains(details, want) {
+			t.Errorf("missing %q in %s", want, details)
+		}
+	}
+	for _, s := range []string{"#46", "/pull/46", "Update checkout"} {
+		if strings.Contains(body, s) || !strings.Contains(r.Summary(), s) {
+			t.Errorf("expected %q only in standalone summary, got %s", s, body)
+		}
+	}
+}
+
+func TestPRCommentBlockersMigrationAndExclusions(t *testing.T) {
+	comment := func(c Change) string {
+		r := Report{Audience: "developers", Scope: Scope{PR: 7}, Changes: []Change{c}}
+		r.prepare()
+		return r.CommentMarkdown()
+	}
+	c := Change{Kind: "change", Breaking: true, Note: "Remove [link](#x) @team\n# heading", Evidence: []Evidence{{Path: "cli.go", Detail: "<details> @team"}}}
+	body := comment(c)
+	preview, _, _ := strings.Cut(body, "<details>")
+	if !strings.HasPrefix(preview, "### Release preview · 1 blocker") || !strings.Contains(preview, "Missing migration guidance") || !strings.Contains(preview, "`Migration:`") {
+		t.Fatal(body)
+	}
+	c.Migration = "switch to the new command @team"
+	body = comment(c)
+	preview, _, _ = strings.Cut(body, "<details>")
+	if !strings.Contains(preview, "**Migration** · Switch to the new command") || !strings.Contains(preview, "Breaking changes") {
+		t.Fatal(body)
+	}
+	if strings.Contains(body, "@team") || strings.Contains(body, "[link](#x)") || strings.Contains(body, "\n# heading") || strings.Count(body, "<details>") != 1 {
+		t.Fatal(body)
+	}
+	body = comment(Change{Kind: "internal", Title: "Update tests"})
+	preview, details, _ := strings.Cut(body, "<details>")
+	if strings.TrimSpace(preview) != "### Release preview · No release notes" || !strings.Contains(details, "Excluded · 1 internal") {
+		t.Fatal(body)
+	}
+}
