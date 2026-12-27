@@ -31,6 +31,7 @@ type goPackage struct {
 	callers    map[string][]*goDecl
 	tests      map[string][]Input
 	writers    map[string][]string
+	streams    map[string]map[string]string
 }
 
 type goDecl struct {
@@ -67,6 +68,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 		objects:   map[*ast.Object]bool{},
 		callers:   map[string][]*goDecl{},
 		writers:   map[string][]string{},
+		streams:   map[string]map[string]string{},
 	}
 	globals := map[string]*ast.Object{}
 	budget := int64(16 << 20)
@@ -108,18 +110,23 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 			return nil, fmt.Errorf("go: mixed packages")
 		}
 		p.name = tree.Name.Name
+		streamImports := map[string]string{}
 		for _, imp := range tree.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
 			if path == "regexp" {
 				p.usesRegexp = true
 			}
+			if path != "io" && path != "strings" && path != "bytes" && path != "net/http" {
+				continue
+			}
+			key := strings.TrimPrefix(path, "net/")
+			if imp.Name != nil {
+				key = imp.Name.Name
+			}
+			streamImports[key] = path
 			if path == "net/http" {
 				if p.httpNames == nil {
 					p.httpNames = map[string]bool{}
-				}
-				key := "http"
-				if imp.Name != nil {
-					key = imp.Name.Name
 				}
 				p.httpNames[key] = true
 			}
@@ -158,6 +165,9 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 						}
 					case *ast.TypeSpec:
 						p.types[s.Name.Name] = s.Type
+						if fields := goStreamFields(streamImports, s); len(fields) > 0 {
+							p.streams[s.Name.Name] = fields
+						}
 						names = []string{s.Name.Name}
 					default:
 						continue
@@ -333,6 +343,9 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 						inputs = goWriterInputs(seeds, d.fn, p.writers[receiver], inputs)
 					} else {
 						inputs = p.constructedInputs(seeds, d.fn, receiver, inputs)
+						if fields := p.streams[receiver]; len(fields) > 0 {
+							inputs = goStreamInputs(seeds, d.fn, fields, inputs)
+						}
 					}
 				}
 				inputs = seeds.serveInputs(d.fn, inputs)

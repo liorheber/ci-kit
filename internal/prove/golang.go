@@ -148,7 +148,7 @@ func buildGoProbe(ctx context.Context, root, dir string, pkg *goPackage) (string
 	if len(pkg.httpNames) > 0 {
 		webImports, webProbe = goProbeHTTPImports, goProbeHTTP
 	}
-	_, err = fmt.Fprintf(probe, goProbeSource, pkg.name, webImports, functions.String(), webProbe)
+	_, err = fmt.Fprintf(probe, goProbeSource, pkg.name, webImports, functions.String(), webProbe+pkg.streamProbe())
 	closeErr := probe.Close()
 	if err != nil {
 		return "", err

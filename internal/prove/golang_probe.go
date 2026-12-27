@@ -31,7 +31,7 @@ var ciKitFunctions = map[string]interface{}{
 var ciKitWebArg func(ciReflect.Type, []byte) (ciReflect.Value, func() interface{})
 var ciKitServeRequest func(ciReflect.Type, string) func(ciReflect.Value) interface{}
 %s
-` + goProbeCallbacks + `
+` + goProbeCallbacks + goProbeStreams + `
 func TestCIKitProbe(t *ciTesting.T) {
 	var request struct {
 		Name   string
@@ -397,7 +397,30 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 	offset := 0
 	var constructor, receiver, getter ciReflect.Value
 	var initArgs ciJSON.RawMessage
-	if _, ok := kwargs["$new"]; ok {
+	var streams ciKitStreamSet
+	if data, ok := kwargs["$streams"]; ok {
+		stage = "go_receiver"
+		var fields map[string]string
+		if !typed || !method || len(kwargs) != 1 || ciJSON.Unmarshal(data, &fields) != nil {
+			return nil
+		}
+		t := ft.In(0)
+		if t.Kind() == ciReflect.Ptr {
+			t = t.Elem()
+		}
+		makeStreams := ciKitStreamFactories[t]
+		if makeStreams == nil {
+			return nil
+		}
+		receiver, streams = makeStreams(fields)
+		if !receiver.IsValid() || len(streams) == 0 {
+			return nil
+		}
+		if ft.In(0) == t {
+			receiver = receiver.Elem()
+		}
+		offset = 1
+	} else if _, ok := kwargs["$new"]; ok {
 		stage = "go_receiver"
 		if !method || len(raw) == 0 {
 			return nil
@@ -531,6 +554,13 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 		args[i] = ptr.Elem()
 		values[i] = args[i].Interface()
+	}
+	if streams != nil {
+		stage = "go_snapshot"
+		snapshot := func() interface{} { return streams.snapshot(receiver) }
+		args = append([]ciReflect.Value{receiver}, args...)
+		values = append([]interface{}{snapshot()}, values...)
+		snapshots = append([]func() interface{}{snapshot}, snapshots...)
 	}
 	if initArgs != nil {
 		stage = "go_receiver"
