@@ -169,12 +169,13 @@ for (const name of Object.keys(namespace)) if (name !== 'default') collect(names
 // the receiver when possible, including non-exported properties on "this".
 collect(namespace, 'default');
 
-// Only typed inputs opt into these two descriptors. No source or method
+// Only typed inputs opt into descriptors. No source or method
 // names come from the descriptor. A literal escapes its entire subtree.
 const callbacks = new WeakSet();
 function hydrate(value, methods, owner, key) {
   if (!value || typeof value !== 'object') return value;
   const keys = Object.keys(value);
+  if (Object.hasOwn(value, '$queue')) throw Error(); // top-level worker only
   if (Object.hasOwn(value, '$literal') || Object.hasOwn(value, '$callback')) {
     if (keys.length !== 1) throw Error();
     if (keys[0] === '$literal') return value.$literal;
@@ -254,12 +255,109 @@ function normalizeReturn(value) {
   return normalize(value);
 }
 
+// Capture the public callback protocol, never the queue's internal
+// fields. Bound both task count and callbacks. A partial trace, a getter
+// in place of push, or a job that never completes is not evidence.
+function observeQueue(fn, owner, args) {
+  const [descriptor, ...limits] = args;
+  const items = descriptor.$queue;
+  if (Object.keys(descriptor).length !== 1 || !Array.isArray(items) ||
+      !items.length || items.length > 8 || !items.every(Number.isSafeInteger) ||
+      limits.length > 2 || !limits.every(n => Number.isInteger(n) && n > 0 && n <= 8))
+    return {kind:'invalid_fixture'};
+
+  return new Promise(resolve => {
+    const trace = [], completed = new Set();
+    let closed = false, pending = 0, workers = 0;
+    const timer = setTimeout(fail, 150);
+    function finish(result) {
+      closed = true;
+      clearTimeout(timer);
+      resolve(result);
+    }
+    function fail() { finish({kind:'unsupported'}); }
+    function record(event) {
+      try {
+        // Limit the graph before normalizing it. Never read a project
+        // getter or walk an unbounded/cyclic callback result.
+        const values = [event];
+        for (const v of values) {
+          if (!v || typeof v !== 'object') continue;
+          const array = Array.isArray(v), proto = Object.getPrototypeOf(v);
+          if (array ? proto !== Array.prototype || v.length > 128 : ![null, Object.prototype].includes(proto))
+            return fail();
+          const keys = Reflect.ownKeys(v);
+          if (array && keys.length !== v.length + 1) return fail();
+          for (const key of keys) {
+            if (array && key === 'length') continue;
+            if (typeof key !== 'string' || array && !/^(0|[1-9]\d*)$/.test(key)) return fail();
+            const field = Object.getOwnPropertyDescriptor(v, key);
+            if (!field?.enumerable || !('value' in field) || values.length >= 128) return fail();
+            values.push(field.value);
+          }
+        }
+        trace.push(normalize(event));
+        if (JSON.stringify(trace).length > 8192) fail();
+      } catch { fail(); }
+    }
+    function worker(value, done) {
+      if (closed || typeof done !== 'function' || ++workers > 16) return fail();
+      record(['worker', value]);
+      pending++;
+      queueMicrotask(() => {
+        if (closed) return;
+        pending--;
+        try {
+          const result = done(null, value);
+          if (result instanceof Promise) result.catch(fail);
+        } catch { fail(); }
+      });
+    }
+    function complete(index, results) {
+      if (closed || workers === pending || completed.has(index) || results.length > 8) return fail();
+      completed.add(index);
+      try {
+        if (results[0] instanceof Error) {
+          const error = results[0];
+          const name = Object.getOwnPropertyDescriptor(error, 'name') ??
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(error), 'name');
+          if (typeof name?.value !== 'string') return fail();
+          record(['error', index, name.value, results.slice(1)]);
+        } else record(['complete', index, results]);
+      } catch { return fail(); }
+      if (completed.size !== items.length) return;
+      // Drain the current turn so a duplicate or premature completion is
+      // not mistaken for a fully observed call.
+      setImmediate(() => {
+        if (!closed && !pending) finish({kind:'return', value:tag('queue', trace)});
+        else fail();
+      });
+    }
+    try {
+      const queue = Reflect.apply(fn, owner, [worker, ...limits]);
+      if (queue instanceof Promise) { queue.catch(fail); return fail(); }
+      if (!queue || typeof queue !== 'object' || Array.isArray(queue) || Object.isFrozen(queue)) return fail();
+      const push = Object.getOwnPropertyDescriptor(queue, 'push')?.value;
+      if (typeof push !== 'function') return fail();
+      for (const [index, item] of items.entries()) {
+        if (closed) break;
+        const result = Reflect.apply(push, queue, [item, (...results) => complete(index, results)]);
+        if (result instanceof Promise) result.catch(fail);
+      }
+    } catch { fail(); }
+  });
+}
+
 async function observe({ fn, owner, instance, construct }, input, session) {
   if (Object.keys(input.kwargs ?? {}).length) return { kind: 'unsupported' };
   const args = input.args ?? [];
   const steps = input.then ?? [];
   const methods = new Map(), observed = new Map();
   if (input.typed) {
+    if (args[0] && Object.hasOwn(args[0], '$queue')) {
+      if (typed || instance || construct || steps.length || session) return {kind:'invalid_fixture'};
+      return observeQueue(fn, owner, args);
+    }
     try {
       hydrate(args, methods);
       for (const step of steps) hydrate(step.invoke, methods);
