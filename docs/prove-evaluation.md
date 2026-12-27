@@ -2,6 +2,21 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R58 fx investigation
+
+The [live input trial](../scripts/prove-ai-trial/README.md) used Vercel fx 0.0.21 with Claude CLI, up to three rounds per case, on the code in `311e0d4`. An independent predicate checked each synthetic witness before and after a fresh offline replay. Each bug had a matching harmless edit.
+
+| Synthetic set | Default reproduced | With fx reproduced | Clean controls with fx | Median with fx | Slowest with fx |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original, four languages | 1/5 | 5/5 | 5/5 | 4.63 s | 13.27 s |
+| Stateful JS and typed Python | 0/2 | 2/2 | 2/2 | 5.75 s | 6.93 s |
+
+The offline generator supplied one witness. Six came from the agent. Direct Claude selection missed both extended bugs and finished both controls clean. Its plain JSON format cannot express either witness. This comparison tests the combined effect of the agent and its richer inputs. It cannot isolate the benefit of reflection.
+
+In an earlier run three cases had no new agent comparisons. The agent stopped early on two controls and duplicated automatic inputs on a bug. The revised prompt asks for concrete tests of apparent equivalence and less obvious inputs. Duplicate-only rounds can now continue even when the offline generator found a change.
+
+Times include model requests and confirmation. They exclude project setup and independent replay. These examples are public, deliberately constructed and sensitive to model variation. They contribute nothing to the [sealed test](#final-check).
+
 ## R57 development checks
 
 The [required job](../actions/prove/README.md) enforces reviewed calls. Discovery outside those calls still needs evaluation. These projects informed development. The [sealed test](#final-check) is pending.

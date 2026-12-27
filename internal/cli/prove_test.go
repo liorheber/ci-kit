@@ -55,6 +55,9 @@ func TestProvePreviewAndTrust(t *testing.T) {
 	for _, flags := range [][]string{
 		{}, {"--trust", "--base", "missing-ref"},
 		{"--trust", "--ai"}, {"--trust", "--ai", "--llm", "unknown"}, {"--trust", "--llm", "vercel"},
+		{"--trust", "--agent", "fx"}, {"--trust", "--ai", "--agent", "unknown"},
+		{"--trust", "--ai", "--agent", "fx", "--ai-rounds", "7"}, {"--trust", "--ai", "--agent", "fx", "--llm", "off"},
+		{"--dry-run", "--ai", "--agent", "fx"}, {"--trust", "--ai", "--agent", "fx", "--recorded-only"},
 		{"--trust", "--ai", "--ai-rounds", "4"}, {"--trust", "--ai", "--recorded-only"}, {"--trust", "--ai", "--sequence"},
 		{"--trust", "--ai", "--replay", "token"}, {"--dry-run", "--ai"}, {"--dry-run", "--model", "example"}, {"--trust", "--inputs", "calls"},
 		{"--trust", "--recorded-only"}, {"--trust", "--replay", "??"},
