@@ -64,7 +64,7 @@ jobs:
           cache: false
       - name: PR brief
         id: brief
-        uses: liorheber/ci-kit/actions/pr-brief@358a5a95a0d3ea2667d65b036a54353508ab51bd
+        uses: liorheber/ci-kit/actions/pr-brief@3a7ff43fdaf0644f4c5a7b5c895c2a712b4711b5
         with:
           version: source
           publish-assets: "true"
@@ -75,14 +75,14 @@ jobs:
           ai-gateway-api-key: ${{ secrets.AI_GATEWAY_API_KEY }}
       - name: Review release impact
         id: release
-        uses: liorheber/ci-kit/actions/release@358a5a95a0d3ea2667d65b036a54353508ab51bd
+        uses: liorheber/ci-kit/actions/release@3a7ff43fdaf0644f4c5a7b5c895c2a712b4711b5
         with:
           version: source
           comment: "true"
           publish-assets: "true"
       - name: Lint
         id: lint
-        uses: liorheber/ci-kit/actions/lint@358a5a95a0d3ea2667d65b036a54353508ab51bd
+        uses: liorheber/ci-kit/actions/lint@3a7ff43fdaf0644f4c5a7b5c895c2a712b4711b5
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
