@@ -2,6 +2,7 @@ package prove
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -224,4 +225,108 @@ def negative(value):
 	if len(found) != 4 {
 		t.Fatal(found)
 	}
+}
+
+func TestPythonTextHelperAssignments(t *testing.T) {
+	const source = `import re
+import textwrap
+raise RuntimeError("static discovery must not import the project")
+def compact(item, /):
+    """Normalize an inventory label."""
+    clean: str = textwrap.dedent(item)
+    clean = clean.strip()
+    return clean.replace(":", "-").upper()
+def copy(item):
+    saved = item
+    item = "gone"
+    return saved
+def constant(item):
+    saved = item
+    saved = "gone"
+    return saved.upper()
+def branch(item):
+    saved = item
+    if saved:
+        saved = "other"
+    return saved
+def comprehension(item):
+    return "".join(item for item in ["x"])
+def shadow(item):
+    return (lambda item: item)("x")
+def bind(item):
+    return (item := "other")
+@unknown
+def decorated(item):
+    return item.strip()
+def wide(item):
+    return item.replace(*[WIDE])
+def long_chain(item):
+CHAIN    return item
+`
+	code := strings.Replace(source, "WIDE", strings.Repeat(`"x",`, 140), 1)
+	code = strings.Replace(code, "CHAIN", strings.Repeat("    item = item.strip()\n", 34), 1)
+	names := []string{"compact", "copy", "constant", "branch", "comprehension", "shadow", "bind", "decorated", "wide", "long_chain"}
+	for _, name := range names {
+		code += "def inspect_" + name + "(label, *, mark=':'):\n" +
+			"    return re.sub(r'SKU-[0-9]{4}', lambda m: mark, " + name + "(label))\n"
+	}
+	code += `def inspect_local(label, compact, *, mark=":"):
+    return re.sub(r'SKU-[0-9]{4}', lambda m: mark, compact(label))
+`
+	ctx, root := pythonFixture(t, map[string]string{"inventory.py": code})
+	ts, err := pythonTargets(ctx, root, "inventory.py", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checked int
+	for _, target := range ts {
+		if !strings.HasPrefix(target.Name, "inspect_") {
+			continue
+		}
+		checked++
+		want := target.Name == "inspect_compact" || target.Name == "inspect_copy"
+		var pattern, coupled bool
+		for _, in := range target.Inputs {
+			if len(in.Args) > 0 && in.Args[0] == "SKU-0000" {
+				pattern = true
+			}
+			if in.Kwargs["mark"] == `\g<0>` {
+				coupled = true
+			}
+		}
+		if pattern != want || coupled != want || len(target.Inputs) > 96 {
+			t.Errorf("%s: pattern=%v coupled=%v calls=%d, want both %v", target.Name, pattern, coupled, len(target.Inputs), want)
+		}
+	}
+	if checked != len(names)+1 {
+		t.Fatalf("checked %d wrappers", checked)
+	}
+}
+
+func TestPythonTransformedSubjectAndOption(t *testing.T) {
+	const src = `import re
+def trim(data):
+    token = data.strip()
+    cleaned = token.removeprefix("code=")
+    return cleaned.upper()
+def report(data, *, separator=" "):
+    value = trim(data)
+    return re.sub("[^A-Z0-9]+", lambda match: separator, value)
+`
+	ctx, root := pythonFixture(t, map[string]string{"inventory.py": src})
+	ts, err := pythonTargets(ctx, root, "inventory.py", []int{8})
+	if err != nil || len(ts) != 1 {
+		t.Fatal(err, ts)
+	}
+	for _, in := range ts[0].Inputs {
+		if in.Kwargs["separator"] != "." {
+			continue
+		}
+		got, err := pythonRun(ctx, root, ts[0], []Input{in})
+		if err != nil || len(got) != 1 || got[0].Kind != "return" || got[0].Value != "A.B.1." {
+			t.Fatal(err, got)
+		}
+		return
+	}
+	t.Fatal("missing paired subject and replacement")
 }

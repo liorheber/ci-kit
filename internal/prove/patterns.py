@@ -170,20 +170,44 @@ def _compiled_patterns(tree, fn, constants):
 
 
 def _text_helpers(tree):
-    # Infer a possible source, never an output value. Require a local
-    # unary function with a return expression that uses its argument.
+    # Infer a possible source, never an output value. Follow local aliases
+    # through straight-line transformations. Stop at control flow, nested
+    # bindings or an incomplete expression rather than guessing its scope.
     for helper in tree.body[:256]:
         if not isinstance(helper, ast.FunctionDef) or helper.decorator_list:
             continue
         args = helper.args.posonlyargs + helper.args.args
-        if len(args) != 1:
+        if len(args) != 1 or None in helper.args.kw_defaults:
             continue
+        derived = {args[0].arg}
+        budget = 128
         for stmt in helper.body[:32]:
-            if isinstance(stmt, ast.Return) and stmt.value and any(
-                    isinstance(n, ast.Name) and n.id == args[0].arg
-                    for n in itertools.islice(ast.walk(stmt.value), 48)):
-                yield helper.name
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
+                continue
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                target = stmt.targets[0]
+            elif isinstance(stmt, ast.AnnAssign):
+                target = stmt.target
+            elif isinstance(stmt, ast.Return):
+                target = None
+            else:
                 break
+            if stmt.value is None or (target is not None and not isinstance(target, ast.Name)):
+                break
+            nodes = list(itertools.islice(ast.walk(stmt.value), budget + 1))
+            budget -= len(nodes)
+            if budget < 0 or any(isinstance(n, (ast.Lambda, ast.comprehension, ast.NamedExpr,
+                                               ast.IfExp, ast.Yield, ast.YieldFrom)) for n in nodes):
+                break
+            depends = any(isinstance(n, ast.Name) and n.id in derived for n in nodes)
+            if target is None:
+                if depends:
+                    yield helper.name
+                break
+            if depends:
+                derived.add(target.id)
+            else:
+                derived.discard(target.id)
 
 
 def _text_paths(tree, fn, params, compiled):
@@ -201,7 +225,8 @@ def _text_paths(tree, fn, params, compiled):
         nonlocal helpers
         if not isinstance(node, ast.Call):
             return
-        if isinstance(node.func, ast.Name) and len(node.args) == 1:
+        if (isinstance(node.func, ast.Name) and len(node.args) == 1 and not node.keywords
+                and node.func.id not in sources and node.func.id not in callbacks):
             if helpers is None:
                 helpers = set(_text_helpers(tree))
             if node.func.id in helpers or node.func.id == "str":
