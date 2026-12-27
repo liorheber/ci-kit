@@ -25,7 +25,7 @@ ci-kit release --json --since v1.2.0 | jq '{ready: .quality.ready, blockers: .qu
   review: [.review[] | {kind, impact, check, url, declaration, named_in_note, suggested_copy}]}'
 ```
 
-`review[]` is an advisory list for reviewers and agents. It highlights blockers, migrations, rollout flags, deprecations, dependency changes, selected defaults and exclusions. Follow `source` to the committed evidence. A declaration's `named_in_note` checks for the literal name in that change's note. An author may already have explained the behavior in other words. Validate any `suggested_copy` against the CLI before using it. These suggestions never change `notes`, `quality.ready`, labels or the exit code. Use `--report` for the review and `--markdown` for the release copy.
+`review[]` is an advisory list for reviewers and agents. It highlights blockers, migrations, rollout flags, deprecations, dependency changes, JSON field declarations, selected defaults and exclusions. A changed Go tag suggests a compatibility check. Verify the actual payload, especially with custom marshaling. Follow `source` to the committed evidence. A declaration's `named_in_note` checks for the literal name in that change's note. An author may already have explained the behavior in other words. Validate any `suggested_copy` against the CLI before using it. These suggestions never change `notes`, `quality.ready`, labels or the exit code. Use `--report` for the review and `--markdown` for the release copy.
 
 [Install the action](../actions/release/README.md) for PR previews, label synchronization or a draft that follows the main branch.
 

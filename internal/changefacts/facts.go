@@ -13,21 +13,29 @@ import (
 )
 
 type Fact struct {
-	Kind    string `json:"kind"`
-	Change  string `json:"change"`
-	Name    string `json:"name"`
-	Before  string `json:"before,omitempty"`
-	After   string `json:"after,omitempty"`
-	Path    string `json:"path"`
-	SHA     string `json:"sha"`
-	URL     string `json:"url,omitempty"`
-	Line    int    `json:"line"`
-	Purpose string `json:"purpose,omitempty"`
-	Check   string `json:"check"`
+	Related []string `json:"related,omitempty"`
+	Kind    string   `json:"kind"`
+	Change  string   `json:"change"`
+	Name    string   `json:"name"`
+	Before  string   `json:"before,omitempty"`
+	After   string   `json:"after,omitempty"`
+	Path    string   `json:"path"`
+	SHA     string   `json:"sha"`
+	URL     string   `json:"url,omitempty"`
+	Line    int      `json:"line"`
+	Purpose string   `json:"purpose,omitempty"`
+	Check   string   `json:"check"`
 }
 
 func (f Fact) Summary() string {
 	s := f.Name
+	if len(f.Related) > 0 {
+		label := "Exports"
+		if f.Kind == "json" {
+			label = "JSON fields"
+		}
+		return label + " " + s + ", " + strings.Join(f.Related, ", ")
+	}
 	switch f.Kind {
 	case "input":
 		action := path.Base(path.Dir(f.Path))
@@ -39,6 +47,8 @@ func (f Fact) Summary() string {
 		s = "CLI option " + s
 	case "export":
 		s = "Export " + s
+	case "json":
+		s = "JSON field " + s
 	case "permission":
 		s += " permission"
 	}
@@ -47,6 +57,10 @@ func (f Fact) Summary() string {
 		s += " · " + f.Before + " → " + f.After
 	case f.Kind == "permission":
 		s = f.Name + ": " + f.After
+	case f.Kind == "json":
+		if typ := f.Before + f.After; typ != "" {
+			s += " · " + typ
+		}
 	case f.Kind == "dependency":
 		s += " " + f.Before + f.After
 	case f.Kind == "export" || f.Kind == "setting":
@@ -65,6 +79,7 @@ type declaration struct {
 }
 
 var (
+	jsonField   = regexp.MustCompile(`^[A-Z]\w*\s+(\*?(?:\[\])?\*?[\w.]+)\s+\x60json:"([a-zA-Z_][a-zA-Z0-9_-]{0,79})(?:,omitempty|,omitzero)?"\x60(?:\s*//.*)?$`)
 	helpText    = regexp.MustCompile(`,\s*"([a-zA-Z][a-zA-Z0-9 .,:_()-]{3,105})"\s*\)\s*$`)
 	goFlag      = regexp.MustCompile(`^(?:[\w.]+\s*:?=\s*)?[\w.]+\.(?:Bool|String|Int|Uint|Float64|Duration)(?:Var\([^,]+,|\()\s*"([a-zA-Z0-9_-]{2,64})"\s*,\s*([^,]+),`)
 	export      = regexp.MustCompile(`^export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class|let|type|interface|enum)\s+([a-zA-Z_][\w]{0,80})\b`)
@@ -80,6 +95,11 @@ func match(p, text string) (string, string, string) {
 	line := strings.TrimSpace(text)
 	switch path.Ext(p) {
 	case ".go":
+		if m := jsonField.FindStringSubmatch(line); m != nil {
+			// A tag is declaration evidence only. Custom marshalers may
+			// change the wire format, so ask for a real payload check.
+			return "json", m[2], m[1]
+		}
 		if m := goFlag.FindStringSubmatch(line); m != nil {
 			value := strings.TrimSpace(m[2])
 			if !scalar.MatchString(value) {
@@ -203,6 +223,14 @@ func compare(p, base, head string, old, next []declaration) []Fact {
 			continue
 		}
 		switch d.kind {
+		case "json":
+			f.Check = "Decode a new payload with the previous client and check unknown-field handling."
+			if strings.HasPrefix(f.After, "[]") {
+				f.Check = "Test readers with " + f.Name + " absent, empty and populated."
+			}
+			if f.Change != "added" {
+				f.Check = "Replay saved payloads and check readers that depend on " + f.Name + "."
+			}
 		case "permission":
 			if f.After != "write" {
 				continue
@@ -236,8 +264,14 @@ func Rank(facts []Fact) {
 		if f.Kind == "permission" {
 			return 0
 		}
-		if f.Kind == "export" {
+		if f.Kind == "json" && f.Change == "added" {
+			if strings.HasPrefix(f.After, "[]") {
+				return 6
+			}
 			return 7
+		}
+		if f.Kind == "export" {
+			return 8
 		}
 		if f.Change == "removed" || f.Change == "changed" {
 			return 1
@@ -284,17 +318,23 @@ func Reconcile(facts []Fact) []Fact {
 // controls a user actually needs to adopt a feature.
 func Select(facts []Fact, limit int) []Fact {
 	var selected []Fact
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, f := range facts {
-		if len(selected) >= limit {
-			break
-		}
 		key := f.Change + strings.TrimPrefix(f.Name, "--")
-		if seen[key] {
+		group := (f.Kind == "export" || f.Kind == "json") && f.Change == "added"
+		if group {
+			key = f.Kind + f.Change + f.Path
+		}
+		if i, ok := seen[key]; ok {
+			if group && len(selected[i].Related) < 3 {
+				selected[i].Related = append(selected[i].Related, f.Name)
+			}
 			continue
 		}
-		seen[key] = true
-		selected = append(selected, f)
+		if len(selected) < limit {
+			seen[key] = len(selected)
+			selected = append(selected, f)
+		}
 	}
 	return selected
 }

@@ -41,3 +41,18 @@ func TestActionInputDefaultChangeAndRemoval(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestJSONShapeAndGroupedExports(t *testing.T) {
+	h := []diffparse.Hunk{{Lines: []diffparse.Line{
+		{Kind: diffparse.KindDel, OldLine: 6, Text: " Code string `json:\"code\"`"},
+		{Kind: diffparse.KindAdd, NewLine: 6, Text: " Code int `json:\"code\"`"},
+		{Kind: diffparse.KindAdd, NewLine: 7, Text: " Details []Entry `json:\"details,omitempty\"`"},
+		{Kind: diffparse.KindAdd, NewLine: 8, Text: " private string `json:\"secret\"`"},
+		{Kind: diffparse.KindAdd, NewLine: 9, Text: "func First() {}"},
+		{Kind: diffparse.KindAdd, NewLine: 10, Text: "func Second() {}"},
+	}}}
+	got := Reconcile(Diff("api.go", "base", "head", h))
+	if len(got) != 4 || got[0].Summary() != "JSON field code · string → int" || got[1].Name != "details" || len(Select(got, 5)) != 3 {
+		t.Fatal(got)
+	}
+}

@@ -150,12 +150,20 @@ func (r Report) reviewSteps() []ReviewStep {
 		if c.Excluded != "" || c.Truncated || c.Breaking {
 			continue
 		}
-		if c.Source == "title" && !c.Documented && len(c.facts) == 0 {
+		if c.Source == "title" && len(c.facts) == 0 {
 			var e Evidence
 			if len(c.Evidence) > 0 {
 				e = c.Evidence[0]
 			}
-			add("copy", c.SHA, c.Note, "Draft based on the title. Confirm the user impact or add Release-Note: wording.", e)
+			check := "Draft based on the title. Confirm the user impact or add Release-Note: wording."
+			for _, doc := range c.Evidence {
+				if doc.Detail == "Documentation updated" {
+					check = "Check the title-based draft against the updated guide in " + doc.Path + "."
+					e = doc
+					break
+				}
+			}
+			add("copy", c.SHA, c.Note, check, e)
 		}
 	}
 	return steps
@@ -192,7 +200,12 @@ func (r Report) View() rich.View {
 		entry := r.Entries[0]
 		v.Highlights = append(v.Highlights, rich.Highlight{Label: "Draft", Title: entry.Section + " for " + r.Audience, Detail: entry.Text})
 	}
+	seen := map[string]bool{}
 	for _, s := range steps {
+		if s.Kind == "new" && seen[s.Check] {
+			continue
+		}
+		seen[s.Check] = true
 		tone := rich.Info
 		switch s.Kind {
 		case "blocker":
@@ -243,6 +256,7 @@ func (r Report) writeReview(b *strings.Builder, md bool) {
 	}
 	by := r.index()
 	shown := 0
+	seen := map[string]bool{}
 	for _, s := range r.Review {
 		if c, ok := by[s.SHA]; s.SHA != "" && (!ok || c.Excluded != "" || c.Truncated) {
 			continue
@@ -251,6 +265,10 @@ func (r Report) writeReview(b *strings.Builder, md bool) {
 		case "blocker", "migration", "fallback":
 			continue // already shown with the draft
 		}
+		if s.Kind == "new" && seen[s.Check] {
+			continue
+		}
+		seen[s.Check] = true
 		if shown == 0 {
 			if md {
 				b.WriteString("**Before publishing**\n\n")
