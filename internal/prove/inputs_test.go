@@ -95,6 +95,8 @@ func TestProposalsKeepUnreviewedCallsPlain(t *testing.T) {
 	root := t.TempDir()
 	for _, value := range []string{
 		"",
+		`{"path":"a.py","function":"f","args":["password\u003dprivate-value"]}`,
+		`{"path":"a.py","function":"f","args":[{"password\u003dprivate-value":1}]}`,
 		`{"path":"a.py","function":"f","args":[],"source":"chosen"}`,
 		`{"path":"a.py","function":"f","args":[],"typed":true}`,
 		`{"path":"a.py","function":"f","args":[],"args":[4]}`,

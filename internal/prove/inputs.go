@@ -111,7 +111,7 @@ func readCases(o Options, source string) ([]Case, error) {
 			return nil, err
 		}
 	} else if o.RecordedOnly && o.Record == "" {
-		return nil, errors.New("--recorded-only requires --inputs, --chosen or --record")
+		return nil, errors.New("--recorded-only requires --inputs, --chosen, --proposals or --record")
 	} else {
 		return nil, nil
 	}

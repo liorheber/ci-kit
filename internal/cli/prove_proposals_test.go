@@ -46,3 +46,22 @@ func TestProveOfflineProposals(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestProveFailedProposalPreservesReviewedCalls(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip(err)
+	}
+	const base = `import os
+def total(amount):
+    if amount == -1:
+        os._exit(2)
+    return amount + 1
+`
+	dir := proveRepo(t, "shop.py", base, strings.Replace(base, "+ 1", "+ 2", 1))
+	write(t, dir, "chosen", `{"path":"shop.py","function":"total","args":[7]}`)
+	write(t, dir, "suggestions", `{"path":"shop.py","function":"total","args":[-1]}`)
+	r := proveResult(t, dir, 1, "--base", "HEAD^", "--trust", "--recorded-only", "--chosen", "chosen", "--proposals", "suggestions")
+	if r.Compared != 1 || len(r.Changes) != 1 || r.Sources["chosen"] != 1 || len(r.Skipped) == 0 {
+		t.Fatal(r)
+	}
+}

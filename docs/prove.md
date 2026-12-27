@@ -133,7 +133,7 @@ Use `--proposals` for guesses. Each line accepts `path`, `function`, `args` and 
 
 Check `sources.proposed` for usable comparisons and `skipped[]` for `base_rejected`. If the base raises an exception, the suggestion is skipped by default. If every suggestion is rejected and no other calls compare, the result is inconclusive. A return on base and an exception on head still count as a difference.
 
-Use `--chosen` for reviewed examples, including invalid inputs when an error is part of the contract. Explicit calls and base test examples take precedence over duplicate suggestions. Add `--include-rejected` to check error behavior on all generated and proposed inputs.
+Use `--chosen` for reviewed examples, including invalid inputs when an error is part of the contract. Explicit calls and base test examples take precedence over duplicate suggestions. When you supply suggestions, Prove runs recorded and chosen calls in a separate process so a failed suggestion cannot discard their results. Add `--include-rejected` to check error behavior on all generated and proposed inputs.
 
 ### Model-selected inputs
 
@@ -300,7 +300,7 @@ For `makeDiscount(10)(47)`, supply the factory arguments in `args` and the next 
 {"path":"price.ts","function":"makeDiscount","args":[10],"then":[{"invoke":[47]}]}
 ```
 
-Use up to eight `invoke` steps. Prove awaits each result and compares the final value or exception and argument mutations. A non-callable intermediate result leaves the input unsupported. Prove also generates examples for simple returned functions and arrows.
+Use up to eight `invoke` steps. Prove awaits each result and compares the final value or exception and argument mutations. A non-callable intermediate result leaves the input unsupported. Prove also generates examples for simple returned functions and arrows. In JavaScript, it can follow one call to an exported helper that returns a closure and invokes a callback with `call` or `apply`. It tracks reordered arguments and skips ambiguous helper names.
 
 For a callback argument, set `typed` and use `{"$callback":"args"}`. The callback returns its arguments and a `receiver` of `"owner"` when called on its original object, otherwise `null`. No source code is accepted. Use `$literal` to preserve a subtree as data.
 
@@ -360,7 +360,13 @@ ci-kit prove --trust --base HEAD^ --inputs calls.jsonl --pr-body pr.md \
 ci-kit prove --trust --base HEAD^ --recorded-only --inputs checked.jsonl
 ```
 
-By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes infer row widths from tuple unpacking and common starred calls. Explicit row-length checks also get short and long rows. For a local instance in a base test, Prove can extract a literal constructor, up to four prior public calls and the changed method. It can read a property or call a zero-argument getter in the following assertion. A branch, reassignment or nonliteral argument stops that sequence. They also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen` and `--proposals`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
+By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper.
+
+Python probes infer row widths from tuple unpacking and common starred calls. Explicit row-length checks also get short and long rows. For a local instance in a base test, Prove can extract a literal constructor, up to four prior public calls and the changed method. It can read a property or call a zero-argument getter in the following assertion. A branch, reassignment or nonliteral argument stops that sequence.
+
+Python probes also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes.
+
+TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen` and `--proposals`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
 
 `--save-inputs` writes compared inputs to a new private file only if calls were compared. It never replaces an existing file. Keep recordings, reports and shell history private. They contain literal input data, return values and potentially PR text. Replay uses reversible base64url encoding. The limit is 32 KiB per case, 8 MiB per input file and 2,048 distinct calls per function by default. Set `--max-inputs` between 1 and 10,000. The default `--timeout 110s` is a work budget. Git setup and cleanup can add time.
 

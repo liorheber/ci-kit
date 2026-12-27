@@ -320,13 +320,18 @@ func aiValue(dec *json.Decoder, depth int) bool {
 	if err != nil {
 		return false
 	}
+	// Also check decoded strings. JSON escapes can hide sensitive text
+	// from the check on the original line.
+	if s, ok := token.(string); ok {
+		return !review.Sensitive(s)
+	}
 	switch token {
 	case json.Delim('{'):
 		seen := map[string]bool{}
 		for dec.More() {
 			k, err := dec.Token()
 			key, ok := k.(string)
-			if err != nil || !ok || seen[key] {
+			if err != nil || !ok || seen[key] || review.Sensitive(key) {
 				return false
 			}
 			seen[key] = true

@@ -274,9 +274,23 @@ func Run(o Options) (Report, error) {
 			run.batch(Target{Path: t.Path, Name: t.Name, Inputs: []Input{input}}, coverage)
 		}
 		if len(ordinary) > 0 && ctx.Err() == nil {
-			// Never let a hanging generated JS input discard a successful
-			// recording in the same process. Run supplied inputs first.
-			groups := [][]Input{ordinary}
+			// Run reviewed calls first in their own process when mixing
+			// them with suggestions. A speculative call can exit the runtime
+			// before the adapter writes any earlier observations.
+			var groups [][]Input
+			if o.Proposals != "" {
+				var reviewed, rest []Input
+				for _, in := range ordinary {
+					if in.Source == "recorded" || in.Source == "chosen" {
+						reviewed = append(reviewed, in)
+					} else {
+						rest = append(rest, in)
+					}
+				}
+				groups = append(groups, reviewed)
+				ordinary = rest
+			}
+			// A generated JS input may hang and force a worker restart.
 			if ext != ".py" && ext != ".go" && ext != ".java" {
 				var explicit, generated []Input
 				for _, input := range ordinary {
@@ -286,7 +300,9 @@ func Run(o Options) (Report, error) {
 						explicit = append(explicit, input)
 					}
 				}
-				groups = [][]Input{explicit, generated}
+				groups = append(groups, explicit, generated)
+			} else {
+				groups = append(groups, ordinary)
 			}
 			for _, batch := range groups {
 				if len(batch) == 0 || ctx.Err() != nil {
