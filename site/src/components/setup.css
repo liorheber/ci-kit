@@ -193,10 +193,10 @@ section.setup { position: relative; background: white; padding-block: 72px; }
 
 .base-select { margin-top: 16px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .base-select label { font-size: 15px; line-height: 1.2; font-weight: 620; }
+.branch-input { position: relative; width: 64%; min-width: 0; max-width: 246px; }
+.branch-input .picker-popup { position: absolute; z-index: 2; inset: calc(100% + 6px) 0 auto; }
 .base-select input {
-  min-width: 0;
-  width: 64%;
-  max-width: 246px;
+  width: 100%;
   border-radius: 8px;
   border: 1px solid #a6bdd6;
   padding: 8px 10px;
@@ -284,13 +284,27 @@ section.setup { position: relative; background: white; padding-block: 72px; }
   .doctor-providers span { font-size: 12px; }
 }
 .action-options { display: grid; gap: 12px; margin-top: 20px; font-size: 14px; }
-.action-options label { display: grid; gap: 6px; font-weight: 590; }
-.action-options select {
-  width: 100%; min-width: 0; padding: 9px; background: var(--color-panel);
-  border: 1px solid #a5b7cb; border-radius: 8px; color: var(--color-ink); font-weight: 500;
-}
-.action-options .comment-choice { display: flex; gap: 10px; align-items: center; min-height: 32px; cursor: pointer; }
+.provider-field { display: grid; gap: 6px; font-weight: 590; min-width: 0; }
+.action-options .comment-choice { font-weight: 590; display: flex; gap: 10px; align-items: center; min-height: 32px; cursor: pointer; }
 .comment-choice input { width: 18px; height: 18px; accent-color: var(--color-signal); }
 .action-options .base-help { margin: 0; overflow-wrap: anywhere; }
 .setup-direction { overflow-wrap: anywhere; }
 @media (min-width: 821px) { .setup-grid .setup-output { position: sticky; top: 106px; } }
+
+.release-setup h3 { font-size: 21px; font-weight: 670; letter-spacing: -.03em; line-height: 1.24; }
+.release-setup .setup-direction { margin-top: 8px; }
+.release-setup .snippet + .snippet { margin-top: 16px; }
+.release-setup .snippet pre { max-height: none; }
+.release-commands .snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 840px) {
+  .release-setup h3 { font-size: 18px; }
+}
+@media (max-width: 500px) {
+  .setup-target { gap: 12px; }
+  .setup-target button { font-size: 14px; gap: 4px; }
+  .setup-target svg { width: 21px; height: 21px; }
+}
+@media (max-width: 350px) {
+  .setup-target { gap: 9px; }
+  .setup-target button { font-size: 13px; }
+}

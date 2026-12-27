@@ -11,6 +11,7 @@
     "sprites": "node scripts/kit-sprites.mjs"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@fontsource-variable/geist": "^5.2.8",
     "@fontsource-variable/geist-mono": "^5.2.7",
     "fflate": "^0.8.4",

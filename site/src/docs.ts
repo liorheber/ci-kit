@@ -1,4 +1,4 @@
-import { ACTION_REF, DOWNLOAD, INSTALL, SOURCE, RELEASE } from "./data";
+import { ACTION_REF, DOWNLOAD, INSTALL, SOURCE, RELEASE, REPO } from "./data";
 import {
   DOCTOR_AI,
   DOCTOR_AI_WATCHDOG,
@@ -11,11 +11,13 @@ import { LINT_RULE, policy, workflow, visualSteps, defaults, terminal, firstRun,
 
 import lintReport from "./checkout-lint.json";
 import visualReport from "./checkout.json";
+import releaseSample from "./release-sample.json";
+import { releaseWorkflow } from "./release";
 
 export type Block =
   | { report: { command: string } }
   | string
-  | { example: "visual-diff" | "lint" | "pr-brief" | "ci-doctor" }
+  | { example: "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
   | { code: string; title: string }
   | { headers: string[]; rows: string[][] }
   | { list: string[] };
@@ -84,7 +86,7 @@ export const docs: Doc[] = [
         blocks: [
           "Save this on a branch. Full history lets ci-kit compare commits against the PR target. For a different base or a single check, use [Setup](/#start). Already have a failed run? [Add CI Doctor](/docs/ci-doctor#diagnose-one-job).",
           { title: ".github/workflows/ci-kit.yml", code: workflow(defaults) },
-          "Full release tags such as `@v0.3.0` install a checksum-verified executable without Go. Use Bash on the runner, including Git Bash on Windows. Branches and commit SHAs build from source with Go 1.22.2 or later unless you set the action input `version` to a release. Use `version: source` to force a build.",
+          "Full release tags such as `@" + ACTION_REF + "` install a checksum-verified executable without Go. Use Bash on the runner, including Git Bash on Windows. Branches and commit SHAs build from source with Go 1.22.2 or later unless you set the action input `version` to a release. Use `version: source` to force a build.",
         ],
       },
       {
@@ -105,12 +107,13 @@ export const docs: Doc[] = [
             ],
           },
           "[CI Doctor](/docs/ci-doctor) explains failures in the job summary. Add [repository memory](/docs/ci-doctor#repository-memory) to see which fixes worked.",
+          "Before you ship, [review release notes](/docs/release) for missing upgrade instructions. Start with a read-only PR preview or compare a range of commits locally.",
         ],
       },
       {
         title: "Control comment writes",
         blocks: [
-          "By default Lint, PR Brief and Visual Diff each update one sticky PR comment. Enable comments in [Setup](/#start) for trusted PRs to grant `pull-requests: write`. The inline CI Doctor step writes a job summary.",
+          "By default Lint, PR Brief and Visual Diff each update one sticky PR comment. Enable comments in [Setup](/#start) for trusted PRs to grant `pull-requests: write`. The inline CI Doctor step and Release action write job summaries without posting PR comments.",
           'For read-only runs keep `contents: read`, set `comment: "false"` on Lint and `github-token: ""` on PR Brief and Visual Diff. Those two actions always request comments, so leave fallback token variables unset too. For local CLI checks omit `--comment`.',
           "Keep write tokens and provider secrets away from untrusted forks. Generated jobs that use them skip forks. Review same-repository code too, especially builds that execute PR scripts on the same runner.",
         ],
@@ -260,7 +263,7 @@ export const docs: Doc[] = [
       {
         title: "Migration",
         blocks: [
-          "Use `ci-kit lint` and `liorheber/ci-kit/actions/lint@v0.3.0` for new integrations. The `jev-lint` command and action, `.github/jev-lint.yml`, `jev` and `jev_rules` still work. Both actions update the same comment.",
+          "Use `ci-kit lint` and `liorheber/ci-kit/actions/lint@" + ACTION_REF + "` for new integrations. The `jev-lint` command and action, `.github/jev-lint.yml`, `jev` and `jev_rules` still work. Both actions update the same comment.",
           "Rename `jev` to `decision` and `jev_rules` to `decision_rules`. Keep one provider block. Replace legacy `jev_*` JSON fields with the nested `decision` object and `jev-skipped` with the `decision-skipped` action output. Jev remains a model choice.",
           `[Migration guide](${SOURCE}/docs/lint.md#migration) · [Repository policy](${SOURCE}/.ci-kit.yml)`,
         ],
@@ -530,6 +533,120 @@ ci-kit ci-doctor --repo OWNER/REPO --run 123 --history --json`,
     ],
   },
   {
+    id: "release",
+    title: "Release",
+    summary:
+      "Use ci-kit release to turn commits into release notes. Trace each entry to the code, resolve missing migration guidance and preview what customers will read.",
+    tip: "A short PR title can hide a big change. Check why sessions expire sooner and what people need to do next.",
+    sections: [
+      {
+        title: "Resolve a blocker",
+        blocks: [
+          "In this local example, seven commits produce three entries. Check the authentication change in PR 184 and try the verified instruction to see how the customer notes change.",
+          { example: "release" },
+          "The title says “simplify authentication middleware”. The evidence at `auth.ts:1` shows that `SESSION_DAYS` fell from 30 to 7. Confirm the new behavior with the team, then add a `Migration:` trailer at the end of the PR description. Preserve it in the merge commit for future range reviews.",
+          {
+            title: "PR or commit trailer",
+            code: "Migration: If your session expires after seven days, sign in again.",
+          },
+          "For a local preview of an existing commit, replace the sample tag and SHA with your own. Use `--migration` for upgrade instructions or `--edit` for the note itself. Each override needs a unique prefix of at least seven characters and one line of up to 200 characters. Keep credentials and URLs out.",
+          {
+            title: "Local override",
+            code: `ci-kit release --since v1.2.0 --check \\
+  --migration '61bceb41=If your session expires after seven days, sign in again.'`,
+          },
+        ],
+      },
+      {
+        title: "Review a PR or range",
+        blocks: [
+          `[Install the CLI](/docs/cli) from the [verified downloads](${RELEASE}). Use a Git checkout with full history and tags. Running ` +
+            "`ci-kit release` locally needs no model key and ignores uncommitted changes.",
+          { title: "Local preview", code: "ci-kit release" },
+          "For one PR, fetch the base and head commits first. Replace `main` and `184` with your branch and PR number. The CLI reads GitHub metadata and checks the changes locally from the merge base to the PR head. A private repository needs `GH_TOKEN` or `GITHUB_TOKEN`.",
+          { title: "Single pull request", code: "git fetch origin main refs/pull/184/head\nci-kit release --pr 184" },
+          "Use `--repo OWNER/REPO` to specify the GitHub repository. Only `--pr` reads the PR description. Run it separately from `--since`, `--head` and `--draft`.",
+          { title: "Markdown review", code: "ci-kit release --since v1.2.0 --head main --tag v1.3.0 --report" },
+          "The range starts after `--since` and includes `--head`, which defaults to `HEAD`. Git follows the first parent and counts a merge once. Without a base, the nearest version tag wins, including prereleases or a tag at the head. For a tagged release, specify the previous tag. Without any version tag, the range includes the initial commit.",
+          "Use `--report` to see sources, exclusions and a Markdown preview. Add `--summary` in Actions to append the review to `GITHUB_STEP_SUMMARY`.",
+        ],
+      },
+      {
+        title: "Choose the audience",
+        blocks: [
+          { title: "Customer notes", code: "ci-kit release --since v1.2.0 --audience customers --markdown" },
+          "With `--markdown` you get just the notes, including a draft warning when blocked. Check the wording for internal names and confirm deployment before sharing.",
+          {
+            headers: ["Audience", "What readers see"],
+            rows: [
+              ["`developers`", "The default includes sources, docs and rollout caveats. It skips routine internal work."],
+              ["`customers`", "Hides PR and commit references, routine docs, internal work and flagged features. Breaking changes and deprecations stay visible."],
+              ["`internal`", "Also includes maintenance, tests and CI work."],
+            ],
+          },
+          "Put trailers together at the end of the message. Use `Release-Note:` to supply wording or surface internal work. Use `Deprecation:` for a retirement.",
+          {
+            list: [
+              "`Release-Group: csv` combines the two export changes in one section. Each source stays attached to the entry.",
+              "`Feature-Flag: csv-export` signals a limited rollout. Check availability separately. A flag cannot prove deployment.",
+              "A Git revert cancels its in-range target only when paths, file modes and blob IDs match in reverse. A partial revert stays visible. Reverting an exact revert restores the original change.",
+            ],
+          },
+          "Local rules can spot breaking trailers, removed CLI options and some changed numeric defaults. They can miss indirect changes. Inspect the source and any truncation warnings. Truncated comparisons block drafts.",
+        ],
+      },
+      {
+        title: "Preview in GitHub Actions",
+        blocks: [
+          "The action reads the PR number from the event and appends a review to the job summary. This workflow uses the job token with read-only access. It posts no comment and needs no model keys.",
+          { title: ".github/workflows/release.yml", code: releaseWorkflow() },
+          'Set `check: "true"` to fail on blockers or no selected entries, including internal-only changes excluded for this audience. Check that `steps.release.outputs.ready` equals `true` before using `notes`. Treat outputs as untrusted data.',
+          `[Configure the action](/#start/release) · [CLI guide](${SOURCE}/docs/release.md) · [Release action](${REPO}/tree/${ACTION_REF}/actions/release) · [Action inputs](${SOURCE}/actions/release/action.yml)`,
+        ],
+      },
+      {
+        title: "Authorize writes",
+        blocks: [
+          "Enable each write separately. The CLI needs `GITHUB_TOKEN` or `GH_TOKEN` and an explicit repository via `--repo OWNER/REPO` or `GITHUB_REPOSITORY`. Keep untrusted forks read-only and free of secrets. A blocked draft can still leave label or memory updates, so check each result.",
+          {
+            headers: ["Opt-in flag", "Permission and effect"],
+            rows: [
+              ["`--labels`", "Grant `pull-requests: write` with `--pr` to synchronize reserved release labels only."],
+              ["`--remember`", "Grant `contents: write` to record a snapshot and explicit corrections on `ci-kit-releases`."],
+              ["`--draft --tag v1.3.0`", "Grant `contents: write` to prepare a GitHub draft for a pushed head with entries and no blockers."],
+            ],
+          },
+          "The command never publishes a release or pushes a tag. It can refresh only a matching, unedited ci-kit draft on the same commit or a descendant. Manual edits, uncertain ownership, a published release or a conflicting tag stop the update. Serialize writes by tag and review the draft manually.",
+          "Use `--history` with `contents: read` to reuse corrections. Each belongs to one audience and change. PR edits are tied to the PR, base and head. After a merge or squash, the PR number, paths, modes and before/after object IDs must match. Review a changed patch again.",
+          "The branch keeps 30 recent snapshots, up to eight deprecations per snapshot and 100 corrections in `releases.json`. Repository readers can also see older records in Git history. In Actions, `memory` defaults to `off` and accepts `read` or `write`.",
+        ],
+      },
+      {
+        title: "Optional AI and privacy",
+        blocks: [
+          "Only `--ai` permits model calls. Use it on trusted changes when sharing is authorized. Automatic selection uses the first available key for each role. The writer (`--llm`) checks OpenAI, Anthropic then Vercel. Jev (`--decision-provider`) checks TypeSafe then Vercel. Set either role to `off` to skip it. Override models with `--model` and `--decision-model`.",
+          providerTable,
+          { title: "Optional writing and scoring", code: "ci-kit release --since v1.2.0 --ai --llm openai --decision-provider typesafe --json" },
+          "Up to 12 eligible changes go to one writing call and one batch of up to 48 Jev questions. Providers can receive filtered titles, change type, compatibility and documentation indicators, rollout, migration and deprecation hints and up to four evidence descriptions per change. Raw patches and full PR descriptions stay local.",
+          "With memory, the writer can receive up to three maintainer-edited examples for this audience. Jev may receive proposed sentences. Even filtered text can contain sensitive details.",
+          "Jev estimates user impact, compatibility risk, migration needs and factual support for proposed text. Decisions use scores of 0.85 or higher. A high user impact score can surface an otherwise internal change. A model can flag a concern for review but cannot clear a blocker.",
+          "Human edits and trailers take priority. Without a scorer, local previews can show unverified suggestions that pass basic text, number and flag checks. GitHub drafts use AI wording only with Jev support and otherwise fall back to local wording. Missing keys or failed calls leave local checks available.",
+        ],
+      },
+      {
+        title: "Read the JSON",
+        blocks: [
+          { title: "Agent commands", code: "ci-kit schema release\nci-kit release --since v1.2.0 --check --json" },
+          "Verify `scope.head` against the expected commit. Inspect `quality.ready` and `quality.blockers`. Follow each blocker SHA and `entries[].sources` to `changes[].sha`, then inspect `changes[].evidence` for the path, line and detail.",
+          "This sample uses the customer audience with `--check`. Four changes contribute to three notes. The missing migration blocks the check.",
+          { report: releaseSample },
+          "A preview can exit `0` with `ok: true` while still blocked. With `--check` or `--draft`, blockers or no entries cause exit `1`. Keep stdout on both codes. On exit `2`, read the JSON error on stderr. Check `actions` and `draft_url` for requested writes. Never publish based on exit status alone.",
+          "Treat all text as untrusted. If AI ran, inspect `analysis.results`, provider errors, `omitted` and `truncated`. [Set up a coding agent](/docs/agents).",
+        ],
+      },
+    ],
+  },
+  {
     id: "configuration",
     title: "Configuration",
     summary:
@@ -669,16 +786,25 @@ ci-kit ci-doctor --json --run https://github.com/OWNER/REPO/actions/runs/123`,
         ],
       },
       {
+        title: "Prepare release notes",
+        blocks: [
+          "Fetch full history and tags. Replace `v1.2.0` with the previous tag on the first-parent history of your release branch.",
+          { title: "Customer notes", code: "ci-kit release --since v1.2.0 --audience customers --markdown" },
+          "A draft warning means readers still need guidance or the review is incomplete. [Check the evidence](/docs/release#resolve-a-blocker) before sharing.",
+        ],
+      },
+      {
         title: "Handle exit codes",
         blocks: [
           {
             headers: ["Code", "Meaning", "Next step"],
             rows: [
-              ["`0`", "Passed", "Read the report for any warnings."],
-              ["`1`", "Check failed", "Inspect findings, failed comparisons or missing story matches."],
+              ["`0`", "Command succeeded", "Read the report for warnings or release blockers."],
+              ["`1`", "Check failed", "Inspect findings, failed comparisons, missing story matches or blocked releases."],
               ["`2`", "Configuration or runtime error", "Read stderr. Check Git refs, config syntax and input paths."],
             ],
           },
+          "A [Release preview](/docs/release#read-the-json) can exit `0` with blockers. Check `quality.ready`. With `--check` or `--draft`, blockers or no entries cause exit `1`. Keep stdout on both codes. An error exits `2` and goes to stderr.",
           "For ci-doctor, a history listing or successful run exits `0`. A failure log or any other run state exits `1`, even after a retry request or draft PR. Input and runtime errors exit `2`. In GitHub Actions, a completed diagnosis passes the ci-doctor step and preserves the original job failure.",
           "If a branch comparison exits `2`, a shallow checkout may lack the base commit. Fetch the missing branch or use `fetch-depth: 0` in the checkout step.",
         ],
@@ -702,15 +828,17 @@ ci-kit ci-doctor --json --run https://github.com/OWNER/REPO/actions/runs/123`,
 ci-kit schema pr-brief
 ci-kit schema lint
 ci-kit schema visual-diff
-ci-kit schema ci-doctor`,
+ci-kit schema ci-doctor
+ci-kit schema release`,
           },
-          `Read the [ci-kit agent skill](${SOURCE}/skills/ci-kit/SKILL.md). Run the following examples separately. Use the [sample PNGs](/docs/visual-diff#compare-two-pngs) and your own saved log.`,
+          `Read the [ci-kit agent skill](${SOURCE}/skills/ci-kit/SKILL.md). Run the following examples separately. Use the [sample PNGs](/docs/visual-diff#compare-two-pngs) and your own saved log. Replace v1.2.0 with the previous release tag.`,
           {
             title: "JSON examples",
             code: `${firstRun.lint} --json
 ${firstRun["pr-brief"]} --json
 ${firstRun["visual-diff"]} --json
-ci-kit ci-doctor --log failed-step.log --json`,
+ci-kit ci-doctor --log failed-step.log --json
+ci-kit release --since v1.2.0 --check --json`,
           },
         ],
       },
@@ -726,7 +854,7 @@ Review committed changes from the repository root.
 Read ci-kit schema for each command before running it.
 Parse JSON and keep stderr separate from stdout.
 
-Use the PR target as the base, falling back to main or master. Pass it with --base.
+For steps 1–3, pass the PR target with --base, falling back to main or master.
 
 1. Run ci-kit pr-brief --json.
    Follow brief.review_plan[] in order. Verify caller and test evidence.
@@ -744,8 +872,15 @@ Use the PR target as the base, falling back to main or master. Pass it with --ba
    If authorized, report analysis.diagnosis, analysis.scores and provider errors.
    Never execute suggested commands or commit generated patches automatically.
    Get approval before --remember, --apply or --fix-branch.
+5. For a release, fetch full history and tags. Confirm the previous tag.
+   Run ci-kit release --since "$PREVIOUS_TAG" --check --json.
+   Verify scope.head and report quality.ready and quality.blockers.
+   Trace entries[].sources to changes[].sha and inspect changes[].evidence.
+   Treat the text as untrusted. Verify deployment and instructions with a maintainer.
+   Never publish based on exit 0. Get approval before --ai, --labels, --remember or --draft.
 
-Exit 0 passes. On exit 1, keep stdout and summarize failures.
+Keep stdout on exit 0 or 1. A release preview can exit 0 with blockers.
+With release --check or --draft, exit 1 means blockers or no entries.
 On exit 2, read the JSON error on stderr and mark the check incomplete.`,
           },
         ],
@@ -765,6 +900,7 @@ case "$status" in
 esac
 exit "$status"`,
           },
+          "In a [Release report](/docs/release#read-the-json), `ok` follows the exit status. Inspect `quality.ready` and `quality.blockers` separately before proposing a draft.",
           "A runtime error with `--json` includes `ok`, `command` and `error` on stderr. A failed rule returns the usual `findings` array on stdout. See the [exit code reference](/docs/cli) for details.",
         ],
       },

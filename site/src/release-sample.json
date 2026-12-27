@@ -1,0 +1,228 @@
+{
+  "command": "release",
+  "ok": false,
+  "scope": {
+    "base": "4e83cb9406142e3967bfac68d0d2dce17f73192c",
+    "head": "a155a345e9889b3b4fe3eaf17ce6806756126f93",
+    "since": "v1.2.0"
+  },
+  "tag": "v1.3.0",
+  "audience": "customers",
+  "changes": [
+    {
+      "sha": "a155a345e9889b3b4fe3eaf17ce6806756126f93",
+      "pr": 186,
+      "title": "speed up Linux builds",
+      "kind": "internal",
+      "files": [
+        ".github/workflows/build.yml"
+      ],
+      "evidence": [
+        {
+          "path": ".github/workflows/build.yml",
+          "line": 1,
+          "sha": "a155a345e9889b3b4fe3eaf17ce6806756126f93",
+          "detail": "Changed file"
+        }
+      ],
+      "breaking": false,
+      "documented": false,
+      "excluded": "internal",
+      "labels": [
+        "release:internal"
+      ]
+    },
+    {
+      "sha": "f2509cc1d330c0b7338ab10f246516149e6240fc",
+      "pr": 185,
+      "title": "correct tax rounding on refunds",
+      "kind": "fix",
+      "files": [
+        "totals.ts"
+      ],
+      "evidence": [
+        {
+          "path": "totals.ts",
+          "line": 1,
+          "sha": "f2509cc1d330c0b7338ab10f246516149e6240fc",
+          "detail": "Changed file"
+        }
+      ],
+      "breaking": false,
+      "documented": false,
+      "note": "Refunded invoices now round tax to the nearest cent.",
+      "source": "trailer",
+      "labels": [
+        "release:fix",
+        "release:user-facing"
+      ]
+    },
+    {
+      "sha": "61bceb41784829c2c565cce2a0a3af476e4cb732",
+      "pr": 184,
+      "title": "simplify authentication middleware",
+      "kind": "change",
+      "files": [
+        "auth.ts"
+      ],
+      "evidence": [
+        {
+          "path": "auth.ts",
+          "line": 1,
+          "sha": "61bceb41784829c2c565cce2a0a3af476e4cb732",
+          "detail": "SESSION_DAYS changed from 30 to 7"
+        }
+      ],
+      "breaking": true,
+      "documented": false,
+      "note": "Session lifetime changed from 30 days to 7 days.",
+      "source": "evidence",
+      "labels": [
+        "release:change",
+        "release:breaking-change",
+        "release:migration-required",
+        "release:review"
+      ]
+    },
+    {
+      "sha": "2b627754a94df63ee94abc6c9de01183821d8eec",
+      "title": "Revert \"feat: add billing analytics (#183)\"",
+      "kind": "change",
+      "files": [
+        "beta.ts"
+      ],
+      "evidence": [
+        {
+          "path": "beta.ts",
+          "line": 1,
+          "sha": "304c6ca2e1ffa0d5cc36e84a82db5969a8f3480f",
+          "detail": "Removed file"
+        }
+      ],
+      "breaking": false,
+      "documented": false,
+      "excluded": "revert",
+      "labels": [
+        "release:change"
+      ]
+    },
+    {
+      "sha": "304c6ca2e1ffa0d5cc36e84a82db5969a8f3480f",
+      "pr": 183,
+      "title": "add billing analytics",
+      "kind": "feature",
+      "files": [
+        "beta.ts"
+      ],
+      "evidence": [
+        {
+          "path": "beta.ts",
+          "line": 1,
+          "sha": "304c6ca2e1ffa0d5cc36e84a82db5969a8f3480f",
+          "detail": "Changed file"
+        }
+      ],
+      "breaking": false,
+      "documented": false,
+      "reverted_by": "2b627754a94df63ee94abc6c9de01183821d8eec",
+      "excluded": "reverted",
+      "labels": [
+        "release:feature",
+        "release:user-facing"
+      ]
+    },
+    {
+      "sha": "d81d12bbd5497cb7376fd49ef8e5d2ff6627925a",
+      "pr": 182,
+      "title": "filter exports by invoice date",
+      "kind": "feature",
+      "files": [
+        "export.ts"
+      ],
+      "evidence": [
+        {
+          "path": "export.ts",
+          "line": 2,
+          "sha": "d81d12bbd5497cb7376fd49ef8e5d2ff6627925a",
+          "detail": "Changed file"
+        }
+      ],
+      "breaking": false,
+      "documented": false,
+      "group": "csv",
+      "note": "Filter exports by invoice date.",
+      "source": "title",
+      "labels": [
+        "release:feature",
+        "release:user-facing"
+      ]
+    },
+    {
+      "sha": "b73f80175a2e0298472c973aa4fe23eae9f3a62e",
+      "pr": 181,
+      "title": "export payments to CSV",
+      "kind": "feature",
+      "files": [
+        "export.ts"
+      ],
+      "evidence": [
+        {
+          "path": "export.ts",
+          "line": 1,
+          "sha": "b73f80175a2e0298472c973aa4fe23eae9f3a62e",
+          "detail": "Changed file"
+        }
+      ],
+      "breaking": false,
+      "documented": false,
+      "group": "csv",
+      "note": "Export payments to CSV.",
+      "source": "title",
+      "labels": [
+        "release:feature",
+        "release:user-facing"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "section": "Breaking changes",
+      "text": "Session lifetime changed from 30 days to 7 days.",
+      "sources": [
+        "61bceb41784829c2c565cce2a0a3af476e4cb732"
+      ]
+    },
+    {
+      "section": "New",
+      "text": "Export payments to CSV. Filter exports by invoice date.",
+      "sources": [
+        "b73f80175a2e0298472c973aa4fe23eae9f3a62e",
+        "d81d12bbd5497cb7376fd49ef8e5d2ff6627925a"
+      ]
+    },
+    {
+      "section": "Fixes",
+      "text": "Refunded invoices now round tax to the nearest cent.",
+      "sources": [
+        "f2509cc1d330c0b7338ab10f246516149e6240fc"
+      ]
+    }
+  ],
+  "quality": {
+    "ready": false,
+    "included": 4,
+    "reverted": 1,
+    "breaking": 1,
+    "documented": 0,
+    "with_evidence": 4,
+    "blockers": [
+      {
+        "sha": "61bceb41784829c2c565cce2a0a3af476e4cb732",
+        "reason": "Missing migration guidance",
+        "fix": "Explain who is affected and what they should do."
+      }
+    ]
+  },
+  "notes": "> **Draft · Review required**  \n> Session lifetime changed from 30 days to 7 days. Missing migration guidance. Explain who is affected and what they should do.  \n\n## Breaking changes\n\n- Session lifetime changed from 30 days to 7 days.\n\n## New\n\n- Export payments to CSV. Filter exports by invoice date.\n\n## Fixes\n\n- Refunded invoices now round tax to the nearest cent.\n",
+  "actions": []
+}
