@@ -279,12 +279,16 @@ func TestGoFixCutoff(t *testing.T) {
 
 func TestTypedReplayChecksEveryOperation(t *testing.T) {
 	argv := []string{"ci-kit", "prove", "--trust"}
-	token := base64.RawURLEncoding.EncodeToString([]byte(`{"path":"m.py","function":"build","args":[],"typed":true,"then":[{"function":"total","args":[{"$decimal":"10"}]}]}`))
-	c := change{Path: "m.py", Function: "build", Replay: strings.Join(argv, " ") + " --replay " + token, Before: map[string]any{"kind": "return", "value": 10}, After: map[string]any{"kind": "return", "value": 20}, Input: call{Args: []any{}, Typed: true}}
+	token := base64.RawURLEncoding.EncodeToString([]byte(`{"path":"m.py","function":"Order.build","args":[],"typed":true,"prepare":[{"property":"taxable"}],"then":[{"function":"total","args":[{"$decimal":"10"}]}]}`))
+	c := change{Path: "m.py", Function: "Order.build", Replay: strings.Join(argv, " ") + " --replay " + token, Before: map[string]any{"kind": "return", "value": 10}, After: map[string]any{"kind": "return", "value": 20}, Input: call{Args: []any{}, Typed: true}}
 	if _, ok := checkedReplay(argv, c); ok {
 		t.Fatal("undisclosed operation")
 	}
 	c.Input.Then = []map[string]any{{"function": "total", "args": []any{map[string]any{"$decimal": "10"}}}}
+	if _, ok := checkedReplay(argv, c); ok {
+		t.Fatal("undisclosed receiver configuration")
+	}
+	c.Input.Prepare = []map[string]any{{"property": "taxable"}}
 	if _, ok := checkedReplay(argv, c); !ok {
 		t.Fatal("identical call rejected")
 	}

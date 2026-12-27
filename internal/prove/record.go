@@ -147,7 +147,7 @@ func sequenceCases(calls []Case) ([]Case, error) {
 	var prior []SetupCall
 	out := make([]Case, 0, len(calls))
 	for _, c := range calls {
-		if c.Path != calls[0].Path || c.Typed || len(c.Then)+len(c.Setup)+len(c.PriorArgs) > 0 {
+		if c.Path != calls[0].Path || c.Typed || len(c.Prepare)+len(c.Then)+len(c.Setup)+len(c.PriorArgs) > 0 {
 			return nil, errors.New("--sequence expects plain calls from a single file")
 		}
 		c.Setup = prior

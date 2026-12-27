@@ -210,7 +210,7 @@ func Run(o Options) (Report, error) {
 				if in.Source != "recorded" && in.Source != "chosen" && in.Source != "test" {
 					continue
 				}
-				if in.Typed || len(in.Then)+len(in.PriorArgs)+len(in.Setup) > 0 {
+				if in.Typed || len(in.Prepare)+len(in.Then)+len(in.PriorArgs)+len(in.Setup) > 0 {
 					continue
 				}
 				extra = append(extra, neighbors(in)...)

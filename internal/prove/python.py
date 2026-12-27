@@ -15,6 +15,7 @@ import sys
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 LIMIT = 96
+ITERATOR_LIMIT = 512
 
 
 def encode(value):
@@ -557,7 +558,9 @@ def discover(path, lines):
             for name in names:
                 if isinstance(name, ast.Name):
                     constants[name.id] = scalar(statement.value, constants)
-    results = targets(path, functions, lines, constants)
+    classes = {node.name: method_plans(node) for node in tree.body
+               if isinstance(node, ast.ClassDef) and any(k.startswith(node.name + ".") for k in functions)}
+    results = targets(path, functions, lines, constants, classes)
     # Limit indirect callers so a popular helper cannot monopolize the budget.
     remaining = 8
     for caller, functions, aliases in callers(path, touched):
@@ -570,7 +573,7 @@ def discover(path, lines):
     return results
 
 
-def targets(path, functions, lines, constants):
+def targets(path, functions, lines, constants, classes=None):
     if not functions:
         return []
     methods = {}
@@ -603,7 +606,13 @@ def targets(path, functions, lines, constants):
                     unique.setdefault(key, dict(args=args, kwargs=kwargs, source=source, typed=use_types))
                 if len(unique) >= LIMIT:
                     break
-        results.append(dict(path=path.relative_to(Path.cwd()).as_posix(), name=name, inputs=list(unique.values())))
+        inputs = list(unique.values())
+        owner, _, method = name.partition(".")
+        if classes and method:
+            plans = classes.get(owner.removesuffix("()"), {})
+            extra = list(stateful_inputs(method, plans, inputs))
+            inputs.extend(extra)
+        results.append(dict(path=path.relative_to(Path.cwd()).as_posix(), name=name, inputs=inputs))
     return results
 
 
@@ -655,7 +664,23 @@ def construct(cls, params, session, descriptor=None):
     return instance
 
 
-def resolve(module, name, args, session, raw_args):
+def prepare_instance(instance, operations):
+    if not operations:
+        return instance
+    if isinstance(instance, type):
+        raise TypeError
+    for op in operations:
+        try:
+            configured = follow_result(instance, [op])
+        except (Exception, SystemExit) as exc:
+            # A failed setup is not a missing target method.
+            raise ConstructorFailure(type(exc).__qualname__) from None
+        if configured is not None:
+            instance = configured
+    return instance
+
+
+def resolve(module, name, args, session, raw_args, prepare):
     if "." not in name:
         return getattr(module, name), args
     owner, attr = name.split(".", 1)
@@ -688,8 +713,14 @@ def resolve(module, name, args, session, raw_args):
     else:
         cls = getattr(module, owner)
         if isinstance(inspect.getattr_static(cls, attr), (staticmethod, classmethod)):
+            if prepare:
+                raise TypeError
             return getattr(cls, attr), args
         instance = construct(cls, {"args": []}, session)
+    if prepare:
+        if isinstance(inspect.getattr_static(type(instance), attr, None), (staticmethod, classmethod)):
+            raise TypeError
+        instance = prepare_instance(instance, prepare)
     if isinstance(inspect.getattr_static(type(instance), attr, None), property):
         return lambda: getattr(instance, attr), args
     return getattr(instance, attr), args
@@ -745,7 +776,7 @@ async def collect_async(generator):
     try:
         async for item in generator:
             items.append(item)
-            if len(items) > 128:
+            if len(items) > ITERATOR_LIMIT:
                 break
     finally:
         await generator.aclose()
@@ -756,14 +787,15 @@ def evaluate(module, name, case, session):
     args = case.get("args") or []
     kwargs = case.get("kwargs") or {}
     steps = case.get("then") or []
+    prepare = case.get("prepare") or []
     typed = case.get("typed", False)
     receiver = case.get("receiver")
     if typed:
         try:
-            args, kwargs, steps, receiver = fixture(module, [args, kwargs, steps, receiver])
+            args, kwargs, steps, receiver, prepare = fixture(module, [args, kwargs, steps, receiver, prepare])
         except (Exception, SystemExit):
             return {"kind": "invalid_fixture"}
-    before, opaque = argument_state(args, kwargs, steps, typed)
+    before, opaque = argument_state(args, kwargs, steps, typed, prepare)
     # A real missing API is distinct from a module that cannot be imported.
     # Only report it for an explicit public call and a working opposite side.
     symbol = case.get("step") or name
@@ -774,9 +806,9 @@ def evaluate(module, name, case, session):
             return {"kind": "missing", "value": symbol}
     try:
         if receiver is not None:
-            fn, call_args = getattr(receiver, public_name(symbol)), args
+            fn, call_args = getattr(prepare_instance(receiver, prepare), public_name(symbol)), args
         else:
-            fn, call_args = resolve(module, symbol, args, session, case.get("args") or [])
+            fn, call_args = resolve(module, symbol, args, session, case.get("args") or [], prepare)
         if not callable(fn):
             return {"kind": "unsupported"}
     except AttributeError:
@@ -797,13 +829,13 @@ def evaluate(module, name, case, session):
         if inspect.isgenerator(result):
             tag = "$generator"
             try:
-                items = list(itertools.islice(result, 129))
+                items = list(itertools.islice(result, ITERATOR_LIMIT + 1))
             finally:
                 result.close()
             result = items
         elif isinstance(result, Iterator):
             tag = "$generator"
-            result = list(itertools.islice(result, 129))
+            result = list(itertools.islice(result, ITERATOR_LIMIT + 1))
         elif inspect.isasyncgen(result):
             import asyncio
             tag = "$async_generator"
@@ -812,11 +844,11 @@ def evaluate(module, name, case, session):
         # Messages frequently contain incidental file locations or input data.
         outcome = {"kind": "throw", "value": type(exc).__qualname__}
     else:
-        if tag and len(result) > 128:
+        if tag and len(result) > ITERATOR_LIMIT:
             return {"kind": "unsupported"}
         value = stable(result)
         outcome = {"kind": "return", "value": {tag: value} if tag else value}
-    after, opaque_after = argument_state(args, kwargs, steps, typed)
+    after, opaque_after = argument_state(args, kwargs, steps, typed, prepare)
     if opaque or opaque_after:
         outcome["opaque"] = True
     if encode(before) != encode(after):

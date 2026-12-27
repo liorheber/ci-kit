@@ -30,7 +30,10 @@ var (
 	credentialSource = regexp.MustCompile(`(api|access|private)[-_ ]?key|tokens?(\b|_)|\b(pwd|auth|jwt|dsn)\b["']?\s*[:=]`)
 	identifierStart  = regexp.MustCompile(`^[a-zA-Z_$]`)
 	genericKey       = regexp.MustCompile(`(?i)\bkey\b["']?[ \t]*[:=][ \t]*`)
-	opaqueValue      = regexp.MustCompile(`[A-Za-z0-9+/=_-]{32,}|(?:ASIA|AKIA)[0-9A-Z]{16}|glpat-|AIza[\w-]{20}|eyJ[\w-]+\.`)
+	// A descriptive snake_case definition can exceed the opaque token
+	// threshold. Only exempt its identifier, never a literal or comment.
+	longDefinition = regexp.MustCompile(`^[ \t]*(?:async[ \t]+)?def[ \t]+([a-z]{1,16}(?:_[a-z]{1,16}){2,11})[ \t]*\(`)
+	opaqueValue    = regexp.MustCompile(`[A-Za-z0-9+/=_-]{32,}|(?:ASIA|AKIA)[0-9A-Z]{16}|glpat-|AIza[\w-]{20}|eyJ[\w-]+\.`)
 	// Python uses key for order functions. Mask only unambiguous neutral
 	// defaults or forwarding, leaving literal and multiline assignments blocked.
 	orderingKey    = regexp.MustCompile(`[(,][ \t]*key[ \t]*=[ \t]*(?:None|key)[ \t]*([,)])`)
@@ -279,8 +282,17 @@ func excerptSide(root, path string, edits []Edit, head bool) ([]string, bool) {
 	selected := map[int]string{}
 	for _, n := range indices {
 		line := strings.TrimRight(lines[n-1], "\r\t ")
-		if line == "" || review.Sensitive(line) || opaqueValue.MatchString(line) {
+		if line == "" || review.Sensitive(line) {
 			continue
+		}
+		if opaqueValue.MatchString(line) {
+			if !strings.HasSuffix(path, ".py") {
+				continue
+			}
+			m := longDefinition.FindStringSubmatchIndex(line)
+			if m == nil || m[3]-m[2] < 32 || opaqueValue.MatchString(line[:m[2]]+"f"+line[m[3]:]) {
+				continue
+			}
 		}
 		marker := ""
 		if priority[n] == 0 {

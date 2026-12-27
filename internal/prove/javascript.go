@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -20,7 +21,12 @@ var jsTypes string
 //go:embed pipe.js
 var jsPipe string
 
+//go:embed javascript_runner.mjs
+var jsRunner string
+
 var jsAdapter = jsTypes + "\n" + jsMain + "\n" + jsPipe
+var jsWatchdog = "const adapterURL = new URL('data:text/javascript;base64," +
+	base64.StdEncoding.EncodeToString([]byte(jsAdapter)) + "');\n" + jsRunner + "\n" + jsPipe
 
 type jsDiscovery struct {
 	Targets []Target
@@ -113,7 +119,11 @@ func jsRequest(ctx context.Context, root string, request map[string]any, result 
 	// The adapter exceeds the Windows command-line limit. Consume just
 	// the embedded source bytes, leaving the JSON request on stdin.
 	loader := jsAdapter
+	if _, run := request["name"]; run {
+		loader = jsWatchdog
+	}
 	if runtime.GOOS == "windows" {
+		payload = append([]byte(loader), payload...)
 		loader = fmt.Sprintf(`import fs from 'node:fs';
 const code = Buffer.alloc(%d);
 for (let i=0; i<code.length;) {
@@ -121,8 +131,7 @@ for (let i=0; i<code.length;) {
   if (!n) throw Error('incomplete adapter');
   i += n;
 }
-await import('data:text/javascript;base64,' + code.toString('base64'));`, len(jsAdapter))
-		payload = append([]byte(jsAdapter), payload...)
+await import('data:text/javascript;base64,' + code.toString('base64'));`, len(loader))
 	}
 	out, err := runProcess(ctx, root, payload, "node", "--no-warnings", "--input-type=module", "--eval", loader)
 	if err != nil {

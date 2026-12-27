@@ -40,7 +40,7 @@ type SetupCall struct {
 	Kwargs      map[string]any `json:"kwargs,omitempty"`
 }
 
-// Operation observes the result of a previous Python call. Keep argument
+// Operation configures a Python receiver or observes a call result. Keep argument
 // bytes intact so dict order survives the report and exact replay.
 type Operation struct {
 	Property string          `json:"property,omitempty"`
@@ -52,6 +52,7 @@ type Operation struct {
 type Input struct {
 	Receiver    json.RawMessage `json:"receiver,omitempty"`
 	Typed       bool            `json:"typed,omitempty"`
+	Prepare     []Operation     `json:"prepare,omitempty"`
 	Then        []Operation     `json:"then,omitempty"`
 	rawKeywords json.RawMessage
 	Setup       []SetupCall `json:"setup,omitempty"`
@@ -169,18 +170,25 @@ func (c Case) validate() error {
 			return errors.New("receiver needs typed:true, a $new, $class or $subclass descriptor, and one public method")
 		}
 	}
-	if (c.Typed || len(c.Then) > 0) && filepath.Ext(c.Path) != ".py" {
-		return errors.New("typed and then require Python")
+	if (c.Typed || len(c.Then)+len(c.Prepare) > 0) && filepath.Ext(c.Path) != ".py" {
+		return errors.New("typed, prepare and then require Python")
+	}
+	if len(c.Prepare) > 0 {
+		owner, method, qualified := strings.Cut(c.Function, ".")
+		owner = strings.TrimSuffix(owner, "()")
+		if len(c.Prepare) > 8 || len(c.Setup)+len(c.PriorArgs) > 0 || (!qualified && len(c.Receiver) == 0) || qualified && (owner == "" || method == "" || strings.ContainsAny(method, ".() ") || strings.HasPrefix(method, "_")) {
+			return errors.New("prepare requires a single public Python instance method, up to eight operations and no setup or prior_args")
+		}
 	}
 	if len(c.Then) > 8 {
 		return errors.New("at most 8 follow-up operations per call")
 	}
-	for _, op := range c.Then {
+	for _, op := range append(c.Prepare[:len(c.Prepare):len(c.Prepare)], c.Then...) {
 		property := op.Property != "" && op.Function == "" && len(op.Args)+len(op.Kwargs) == 0
 		method := op.Property == "" && op.Function != "" && len(op.Args) > 0 && op.Args[0] == '[' && (len(op.Kwargs) == 0 || op.Kwargs[0] == '{')
 		name := op.Function + op.Property
 		if (!property && !method) || strings.HasPrefix(name, "_") || strings.ContainsAny(name, ".() \x00\r\n") {
-			return errors.New("then requires a public property or function with args")
+			return errors.New("prepare and then require a public property or function with args")
 		}
 	}
 	if c.Step != "" || (len(c.Setup) > 0 && len(c.PriorArgs) > 0) {

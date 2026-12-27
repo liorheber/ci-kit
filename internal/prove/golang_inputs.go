@@ -148,6 +148,26 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 		// Include useful nonzero inputs for types whose zero JSON value
 		// cannot exercise the function. The probe checks exact Go types.
 		switch t.Sel.Name {
+		case "Value":
+			// reflect.ValueOf distinguishes invalid, zero and empty values.
+			// Include mutable containers and constants used by the caller.
+			values := []any{
+				map[string]any{}, 1, 0, "a", "", false, []any{}, nil,
+				true, -1, 0.5, []any{1, "a"}, map[string]any{"a": 1}, json.Number("9007199254740993"),
+			}
+			for _, v := range s.editedStrings {
+				values = append(values, v)
+			}
+			for _, v := range s.strings {
+				values = append(values, v)
+			}
+			for _, v := range s.numbers {
+				values = append(values, v)
+			}
+			for _, v := range s.floats {
+				values = append(values, v)
+			}
+			return values
 		case "Context":
 			return []any{"background", nil}
 		case "Reader", "ReadSeeker", "ReadWriter", "Buffer":

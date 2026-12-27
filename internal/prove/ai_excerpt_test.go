@@ -209,3 +209,25 @@ func TestAIKeySubscripts(t *testing.T) {
 		t.Fatal(lines)
 	}
 }
+
+func TestAIExcerptLongPythonDefinitions(t *testing.T) {
+	root := t.TempDir()
+	const fn = "calculate_discount_for_every_item_in_cart"
+	const sample = "def " + fn + "(amount):\n    return amount - 2\n"
+	for _, tc := range []struct {
+		body    string
+		allowed bool
+	}{
+		{sample, true},
+		{strings.Replace(sample, "amount):", "amount='\""+strings.Repeat("q", 45)+"\"'):", 1), false},
+		{strings.Replace(sample, fn, strings.Repeat("z", 45), 1), false},
+		{strings.Replace(sample, fn, "calculate_access_token_for_customer", 1), false},
+		{"# " + sample, false},
+	} {
+		writeExcerptFile(t, root, "price.py", tc.body)
+		out := aiExcerpts(context.Background(), [2]string{root, root}, []Edit{{"price.py", 2, 1, 2, 1}})
+		if strings.Contains(encode(out), "def ") != tc.allowed {
+			t.Fatal("unexpected filter decision", tc.allowed)
+		}
+	}
+}

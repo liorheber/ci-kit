@@ -239,7 +239,7 @@ def failed():
 	request := map[string]any{"path": "stream.py", "name": "stream", "inputs": []any{
 		map[string]any{"step": "configure", "args": []int{12}},
 		map[string]any{"args": []int{1}},
-		map[string]any{"args": []int{129}},
+		map[string]any{"args": []int{513}},
 		map[string]any{"step": "asynchronous"},
 		map[string]any{"step": "failed"},
 	}}

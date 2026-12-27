@@ -2,9 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as nodeModule from 'node:module';
-import { setTimeout as schedule, clearTimeout as cancel } from 'node:timers';
+import { workerData } from 'node:worker_threads';
 
-const request = JSON.parse(fs.readFileSync(0, 'utf8'));
+const request = workerData?.request ?? JSON.parse(fs.readFileSync(0, 'utf8'));
+const port = workerData?.port;
+if (workerData) {
+  delete workerData.request;
+  delete workerData.port;
+}
 const file = fs.realpathSync(request.path);
 const typed = /\.[cm]?ts$/i.test(file);
 const here = process.cwd();
@@ -254,8 +259,27 @@ function objectChoices(name, param, code, literals) {
   return [...result, ...generic];
 }
 
-function choices(param, js) {
+// A bare decrement condition reaches zero only from integers, and prefix
+// decrement skips an initial zero. Leave guards and any prior use of the
+// parameter alone. Only constrain guesses, never examples from the project.
+function countdownMinimum(name, body) {
+  if (!name || !body.includes('--')) return;
+  const code = mask(body);
+  for (const m of code.matchAll(/\bwhile\s*\(\s*(?:--\s*([\w$]+)|([\w$]+)\s*--)\s*\)/g)) {
+    if ((m[1] ?? m[2]) !== name) continue;
+    let declared = false;
+    for (const [id] of code.slice(0, m.index).matchAll(/[\w$]+/g)) {
+      if (id !== name) continue;
+      if (declared) return;
+      declared = true;
+    }
+    if (declared) return m[1] ? 1 : 0;
+  }
+}
+
+function choices(param, body, helpers = '') {
   const name = param.match(/^[\w$]+/)?.[0] ?? '';
+  const js = body + '\n' + helpers;
 
   const nums = [1, 0, -1, 2, 10];
   const strings = ['abc', '', ' ', 'a', '0', ' A ', 'é', 'a/b', 'a.b', 'a-b', 'a,b', '😀', 'A1', 'HTTP2Server', 'camelCase2', 'FOO42', '-1', '+1.5', '0.01'];
@@ -277,6 +301,8 @@ function choices(param, js) {
     if (nums.length + strings.length >= 96) break;
   }
   nums.push(0.5, -0.5, 100, 255, 256, 1024);
+  const minimum = countdownMinimum(name, body);
+  const bounded = n => Number.isInteger(n) && n >= minimum && n <= 1024;
   const arrays = [[], [1], [1, 2], [2, 1], [0, 1, 0], [-1, 0, 1], ['a', 'b'], ['']];
   if (/email/i.test(name)) strings.push('name@example.org', 'first.last+tag@example.org');
   if (/url|uri/i.test(name)) strings.push('https://example.org/', 'https://example.org/a?b=1#c');
@@ -285,9 +311,13 @@ function choices(param, js) {
     const annotation = /^(?:[\w$]+|\{[^{}]*\}|\[[^\]]*\])\s*\??\s*:\s*([\s\S]+)$/.exec(param);
     if (annotation) {
       const [type] = splitType(annotation[1], '=', true);
-      if (!['any', 'unknown'].includes(type)) return typedChoices(type, nums, strings);
+      if (!['any', 'unknown'].includes(type)) {
+        const values = typedChoices(type, nums, strings);
+        return minimum === undefined ? values : values.filter(bounded);
+      }
     } else if (param.startsWith('...')) return [];
   }
+  if (minimum !== undefined) return nums.filter(bounded);
   const objects = objectChoices(name, param, js, literals);
   if (param.startsWith('[')) return arrays;
   if (param.startsWith('{')) return objects;
@@ -447,7 +477,7 @@ function inputs(name, js, source, {fn, owner, instance, construct}, helpers, kla
     add(args, 'test');
     if (cases.size === 32) break;
   }
-  const sets = params.map(p => choices(p, js + '\n' + helpers));
+  const sets = params.map(p => choices(p, js, helpers));
   if (sets.some(s => !s.length)) return [...cases.values()];
   if (typed) {
     // Function.length ends at the first default, which can precede a
@@ -684,31 +714,20 @@ function callers() {
   return results;
 }
 
-let result;
 if (request.name === undefined) {
   const targets = discover();
-  result = {targets, callers: request.boundary === undefined && targets.every(t=>t.indirect) ? callers() : []};
+  const result = {targets, callers: request.boundary === undefined && targets.every(t=>t.indirect) ? callers() : []};
+  writeProtocol(JSON.stringify(result));
+  process.exit(0);
 } else {
-  const batch = request.inputs ?? [];
+  const batch = request.inputs;
   const session = batch.some(input => input.step) ? new Map() : null;
-  result = [];
-  for (const input of batch) {
+  // Listening keeps the worker live even for promises with no active handles.
+  port.on('message', async index => {
+    const input = batch[index];
     const target = functions.get(input.step || request.name);
     if (!target) throw Error('export unavailable');
-    // Keep a live handle so an unresolvable promise cannot make Node abandon
-    // top-level await and discard the entire batch. Stop this process on a
-    // stall. The pending operation may still mutate its module or arguments.
-    const deadline = schedule(() => {
-      result.push({ kind: 'timeout' });
-      writeProtocol(JSON.stringify(result));
-      process.exit(0);
-    }, (input.source === 'generated' || input.source === 'ai') ? 750 : 5000);
-    try {
-      result.push(await observe(target, input, session));
-    } finally {
-      cancel(deadline);
-    }
-  }
+    port.postMessage(await observe(target, input, session));
+  });
+  port.postMessage(null);
 }
-writeProtocol(JSON.stringify(result));
-process.exit(0);

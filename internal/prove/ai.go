@@ -64,7 +64,7 @@ func configureChooser(o *Options) error {
 func (in Input) speculative() bool { return in.Source == "generated" || in.Source == "ai" }
 
 func inputKey(in Input) string {
-	return encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup, in.Typed, in.Then, in.Receiver})
+	return encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup, in.Typed, in.Prepare, in.Then, in.Receiver})
 }
 
 type aiRequest struct {

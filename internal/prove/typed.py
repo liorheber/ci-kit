@@ -119,7 +119,7 @@ def follow_result(result, steps):
     return result
 
 
-def argument_state(args, kwargs, steps, typed):
+def argument_state(args, kwargs, steps, typed, prepare):
     # One opaque fixture must not hide mutations of neighboring values.
     opaque = False
 
@@ -141,6 +141,8 @@ def argument_state(args, kwargs, steps, typed):
             return {"$opaque": True}
 
     state = {"args": snapshot(args), "kwargs": snapshot(kwargs)}
+    if prepare:
+        state["prepare"] = snapshot(prepare)
     if steps:
         state["then"] = snapshot(steps)
     return state, opaque

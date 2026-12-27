@@ -48,6 +48,7 @@ type call struct {
 	ordered   json.RawMessage
 	Receiver  map[string]any   `json:"receiver,omitempty"`
 	Typed     bool             `json:"typed,omitempty"`
+	Prepare   []map[string]any `json:"prepare,omitempty"`
 	Then      []map[string]any `json:"then,omitempty"`
 	Setup     []setupCall      `json:"setup,omitempty"`
 	PriorArgs [][]any          `json:"prior_args,omitempty"`
