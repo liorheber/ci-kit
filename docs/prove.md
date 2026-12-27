@@ -281,6 +281,16 @@ For a Go wrapper, name the stream fields and their declared types in `$streams`.
 {"path":"journal.go","function":"relay.Send","typed":true,"args":["paid"],"kwargs":{"$streams":{"ResponseWriter":"net/http.ResponseWriter","audit":"io.Writer"}}}
 ```
 
+### Read a Go channel
+
+When a function returns a single receive-capable channel, compare the emitted items in order. Prove generates up to 12 calls. For a reviewed input, request a drain explicitly.
+
+```jsonl
+{"path":"events.go","function":"Events","typed":true,"args":[],"kwargs":{"$drain":true}}
+```
+
+The channel must close within 100 ms after return and fit 64 items and 16 KiB of serialized values. A struct with hidden fields can expose a public `String` projection alongside its visible fields. This can miss changes in private state. A nil, stalled, oversized or unsupported stream leaves a `go_stream_` skip. Prove never closes a project channel.
+
 ### Compare Go diagnostics
 
 A validator can return the same boolean while reporting a different error. Supply a recorder for an interface with `Errorf(string, ...any)` and an optional `Helper()` method.

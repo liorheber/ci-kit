@@ -29,6 +29,10 @@ def report(argv, data=None, timeout=120):
 
 
 class TestShadow(unittest.TestCase):
+    def test_channel_diagnostics(self):
+        self.assertEqual(shadow.skip_categories({"skipped":[{"reason":"go_stream_timeout_generated"},
+                        {"reason":"go_stream_pending_chosen"}]}), {"budget","unsupported"})
+
     def test_explore_cli_pins_layout_and_replays_only_the_verified_call(self):
         head = "sha256:" + "d" * 64
         prefix = ["prove", "--sandbox", IMAGE, "--base", ROW["base"], "--head", ROW["head"],

@@ -603,10 +603,16 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 		missing := !in.speculative() && ((before.Kind == "missing" && after.Kind == "return") || (after.Kind == "missing" && before.Kind == "return"))
 		if !missing && (!supported(before) || !supported(after)) {
 			reason := "unsupported_" + in.Source
-			if !in.speculative() && before.Kind == "unsupported" && after.Kind == "unsupported" {
+			if before.Kind == "unsupported" && after.Kind == "unsupported" {
 				if stage, ok := before.Value.(string); ok && stage == after.Value {
 					switch stage {
 					case "go_receiver", "go_argument", "go_snapshot", "go_result":
+						if !in.speculative() {
+							reason = stage + "_" + in.Source
+						}
+					case "go_stream_pending", "go_stream_limit", "go_stream_timeout", "go_stream_unsupported":
+						// An incomplete stream cannot establish equality even if
+						// other inputs to this function returned closed channels.
 						reason = stage + "_" + in.Source
 					}
 				}

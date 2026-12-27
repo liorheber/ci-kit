@@ -218,7 +218,9 @@ def skip_categories(report):
             categories.add("dependency")
         elif reason.endswith(("_syntax_or_loader", "_execution_failed", "_discovery_failed")):
             categories.add("runtime")
-        elif (reason.startswith(("unsupported_", "go_receiver_", "go_argument_", "go_snapshot_", "go_result_"))
+        elif reason.startswith("go_stream_timeout_"):
+            categories.add("budget")
+        elif (reason.startswith(("go_stream_", "unsupported_", "go_receiver_", "go_argument_", "go_snapshot_", "go_result_"))
               or reason == "asymmetric_unsupported"):
             categories.add("unsupported")
         elif reason in ("indirect_exports_only", "no_changed_function", "no_inputs"):

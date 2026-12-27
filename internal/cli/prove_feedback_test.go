@@ -192,3 +192,29 @@ export const price = quote.bind(null, 2)
 		t.Fatal(missed)
 	}
 }
+
+func TestProveIncompleteChannel(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip(err)
+	}
+	const src = `package events
+func Stream(n int) <-chan int {
+ if n==0 {return nil}
+ events:=make(chan int,1)
+ events<-n
+ close(events)
+ return events
+}
+`
+	dir := proveRepo(t, "events.go", src, strings.Replace(src, "events<-n", "events<-(n+0)", 1))
+	got := proveResult(t, dir, 2, "--trust", "--base", "HEAD^")
+	if got.Status != "partial" || got.Compared == 0 {
+		t.Fatal(got)
+	}
+	for _, skip := range got.Skipped {
+		if skip.Reason == "go_stream_pending_generated" {
+			return
+		}
+	}
+	t.Fatal(got.Skipped)
+}

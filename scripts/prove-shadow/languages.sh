@@ -71,12 +71,18 @@ repo="$work/go"
 git init -q "$repo"
 cat >"$repo/notify.go" <<'GO'
 package notify
+func Events() <-chan string {
+    events := make(chan string, 1)
+    events <- "ready"
+    close(events)
+    return events
+}
 func Export(write func(int)) int {
     write(7)
     return 1
 }
 GO
 base=$(commit_fixture 'Send event 7')
-sed -i 's/write(7)/write(8)/' "$repo/notify.go"
+sed -i 's/write(7)/write(8)/;s/"ready"/"sent"/' "$repo/notify.go"
 head=$(commit_fixture 'Send event 8')
-compare "$go_image" 1 --go-import example.org/team/notify
+compare "$go_image" 2 --go-import example.org/team/notify
