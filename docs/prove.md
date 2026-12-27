@@ -17,7 +17,7 @@ Use the actual PR base and head SHAs in CI. To compare against a branch's common
 
 Inspect `base_project` and `head_project` for manifests, lockfiles and source roots near the edits. Review `base_project.workloads` before passing one value to `--record`. A suggestion means a matching path exists. Prove does not run it during preview. If `truncated` is true, some paths may be missing.
 
-Use the [offline staging helper](../scripts/prove-runtime/README.md#stage-from-a-preview) with a saved preview and reviewed wheels, installed Node packages or a local Go proxy. Both commits must work with the same image. A missing dependency can leave a comparison inconclusive.
+Use the [offline staging helper](../scripts/prove-runtime/README.md#stage-from-a-preview) with a saved preview and reviewed wheels, installed Node packages, an npm cache or a local Go proxy. A missing dependency can leave a comparison inconclusive.
 
 ### Isolation
 
@@ -29,6 +29,14 @@ image=$(docker image inspect --format '{{.Id}}' ci-kit-runtime:local) &&
 ```
 
 `--sandbox` requires a local `sha256:` image ID. Each revision gets a separate container with networking disabled, a read-only snapshot mounted at `/src`, a non-root user, a private writable `/tmp`, resource limits and no host credential mounts. Containers last for the comparison. The tool never pulls an image or falls back to local execution. Use a dedicated disposable VM as the outer boundary for untrusted changes. Do not put secrets in Git, the image, fixtures or results. Git archives honor export attributes. Symlinks and submodules are omitted. Archives are capped at 512 MiB and 100,000 entries per revision.
+
+If dependencies changed, [stage each revision separately](../scripts/prove-runtime/README.md#different-dependencies-on-each-side). Keep the OS and language versions identical unless the PR changes those too.
+
+```sh
+ci-kit prove --base "$base" --head "$head" --sandbox "$base_image" --head-sandbox "$head_image" --json
+```
+
+`--sandbox` supplies the base and recorder image. The head uses that image unless you set `--head-sandbox`. Check `base_image` and `head_image` in the report. Replay pins both IDs. With different images, either code or dependencies can explain a difference.
 
 `--trust` executes code **with local user permissions**. Use it only for reviewed local examples or inside your own isolated guest. Temporary directories and a restricted environment cannot prevent access to host files or the network. Both revisions share the host toolchain. `--node-modules` explicitly allows both trusted revisions to resolve the checkout's installed Node packages. For sandboxed Node projects put equivalent dependencies in the runtime image at `/node_modules`.
 
@@ -152,7 +160,7 @@ Set `--ai-rounds` from one to three. Each request has at most 25 seconds or half
 
 ### Rank changes with Jev
 
-With permission to share the filtered excerpts and change categories, add `--decision-provider typesafe` or `--decision-provider vercel` to an `--ai` run. TypeSafe uses `TYPESAFE_API_KEY` or `JEV_API_KEY`. Vercel uses `AI_GATEWAY_API_KEY`. Use `--decision-model` to override the ranking model. This is a separate request and may incur charges.
+With permission to share the filtered excerpts and change categories, add `--decision-provider typesafe` or `--decision-provider vercel` to an `--ai` run. TypeSafe uses `TYPESAFE_API_KEY` or `JEV_API_KEY`. Vercel uses `AI_GATEWAY_API_KEY`. Use `--decision-model` to override the ranking model. This is a separate request and may incur charges. To rank offline findings without requesting or executing model-generated inputs, use `--ai --llm off --decision-provider typesafe` or choose `vercel`. In this mode inspect `decisions` alone. No input provider is needed.
 
 Jev reviews the first difference for up to five eligible functions. It receives source, paths, names, outcome categories and whether a call came from a recording or base test. Arguments, outputs and replay commands stay local. Only `--share-pr-body --pr-body pr.md` sends the PR description. Review it first. Sensitive or oversized context can skip ranking.
 
@@ -219,6 +227,19 @@ With `typed: true`, the adapter recognizes these nested descriptors in arguments
 
 Inspect input files as carefully as code. Constructors, class hooks, properties and methods execute project code. No descriptor evaluates a source expression. An invalid descriptor or a constructor outside the project produces a skip. When a supplied Python call resolves to a missing symbol in an imported module on one side and returns successfully on the other, the absent outcome is labeled `missing`. A failed import is a skip. An opaque object can hide a mutation even when its methods work. The report flags `opaque_argument_state`, still checks neighboring arguments and leaves a comparison with no findings partial.
 
+### Observe a method that changes state
+
+If both calls return nothing, read a public field or getter after the call. Inspect `before.after.observed` and `after.after.observed` in each change.
+
+```jsonl
+{"path":"counter.py","function":"Counter.bump","args":[],"observe":{"property":"value"}}
+{"path":"counter.go","function":"Counter.Add","args":[[17],1],"kwargs":{"$new":"NewCounter","$observe":"Value"}}
+```
+
+For Python, use `observe` with a public property or `{"function":"value","args":[]}` for a zero-argument method. This checks the receiver. Use `then` instead to inspect a returned object.
+
+The Go call runs `NewCounter(17)`, calls `Add(1)` and reads `Value()`. Use `New` or `NewT` returning `*T` or `(*T, error)`, with up to four primitive arguments. Omit variadic options. Each call constructs a fresh receiver. Discovery looks for getters of fields the method touches. Go stream inputs also support common reader, writer, seeker and closer interfaces.
+
 ### Supply a Python clock, database or HTTP client
 
 Use `typed: true` when the function accepts a dependency as an argument. These examples pass a fresh object to each call. They leave global APIs alone.
@@ -282,13 +303,15 @@ Use up to eight exported fields with string, number or boolean values. Names mus
 ci-kit prove --sandbox "$image" --base origin/main --record pytest:tests --save-inputs old.jsonl
 ci-kit prove --sandbox "$image" --base origin/main --record examples/cart.py --sequence
 ci-kit prove --sandbox "$image" --base origin/main --record examples/cart.cjs --sequence
+ci-kit prove --sandbox "$image" --base origin/main --record examples/fees.mjs --recorded-only
 ci-kit prove --sandbox "$image" --base origin/main --record go:internal/cart --recorded-only
 ```
 
-- Python accepts a committed script or `pytest:path` with pytest available in the isolated interpreter. It wraps synchronous module functions as imports finish to preserve omitted defaults. Methods, decorators, resumable frames, aliases and non-JSON arguments can be missed.
-- CommonJS accepts a committed script and tracks calls through `require` exports. The wrappers can affect identity. ES module imports, frozen properties, getters and class construction can be missed. Use explicit calls for these.
+- Python accepts a committed script or `pytest:path` with pytest available in the isolated interpreter. Prove wraps synchronous functions and simple instance, static and class methods when imports finish. Instances need ordinary construction and JSON-compatible fields. Standalone recording captures only the first method on a fresh receiver. For repeated calls use `--sequence` and call the first method immediately after construction. Ambiguous receiver identity and external field mutations can prevent replay. Decorators, generators and async functions can be missed.
+- CommonJS accepts a committed script and tracks calls through `require` exports. Frozen properties, getters and class construction can be missed.
+- ES module recording uses Node 24 with `module.registerHooks`. It tracks direct function, `const` and default exports, including erasable TypeScript. Wrappers can affect identity and cycles. Re-exports, mutable bindings, custom loaders and classes may need explicit calls. Limits are 128 changed modules, 256 KiB per module and 256 direct declarations per module.
 - Go accepts `go:.` or `go:relative/directory`. It instruments a temporary copy of the selected package, then runs its base tests offline. Use named JSON-compatible arguments. Interfaces, custom encodings and hidden state can prevent capture.
-- By default each distinct recorded input is tried independently. For a short, sequential Python or CommonJS script, add `--sequence` to preserve repeated calls and their order. This mode expects up to 33 top-level calls into one changed file. Avoid concurrency, nested workloads and test suites in this mode.
+- By default each distinct recorded input is tried independently. For a short, sequential Python or Node script, add `--sequence` to preserve repeated calls and their order. This mode expects up to 33 top-level calls into one changed file. Avoid concurrency, nested workloads and test suites in this mode.
 - A recording is a source of examples. Instrumentation can change behavior. Prove runs both comparison snapshots without recording instrumentation. Capture is bounded to 1,024 calls and 4 KiB per call. A failing workload stops the command. Check skips for incomplete capture. Short Python and Node workloads have a 12-second process budget. Go tests have 60 seconds within the overall deadline.
 
 ### Supply or reuse a corpus
@@ -346,7 +369,7 @@ Discovery follows some changed constants and callers, including nearby files. Fo
 Choose the same loader and dependency layout that the project uses. Both options apply to both revisions and are carried in the replay command. Neither downloads missing dependencies.
 
 - `--go-import example.org/team/project` places each revision under a separate temporary `GOPATH/src/example.org/team/project` and sets `GO111MODULE=off` for Go builds and base tests. Use the canonical import path of the checkout for legacy projects with internal imports or GOPATH-style vendoring. This explicitly disables module mode even if a `go.mod` exists. It never mounts the developer's GOPATH. For Docker, the snapshot is mounted under `/gopath/src/` instead of `/src`.
-- `--resolve-js` enables a local ESM fallback for projects normally built with an extension-resolving loader. After native resolution fails for a relative extensionless import, it tries a unique matching `.js`, `.mjs` or `index.js` inside the checkout. Ambiguous names and bare packages still fail. It requires Node with `module.register`. This setting applies to comparison and discovery. The CommonJS recorder continues to use the project's own loader.
+- `--resolve-js` enables a local ESM fallback for projects normally built with an extension-resolving loader. After native resolution fails for a relative extensionless import, it tries a unique matching `.js`, `.mjs` or `index.js` inside the checkout. Ambiguous names and bare packages still fail. It requires Node with `module.register`. This setting applies to comparison and discovery. The Node recorder continues to use the project's own loader.
 
 ## GitHub Actions
 

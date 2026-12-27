@@ -83,7 +83,7 @@ ci-kit prove --dry-run --base origin/main --head HEAD --json
 
 [Try the checkout example](docs/prove.md#replay-a-checkout-change). The same `price(20)` call returns `20` on the base and `18` on the head. Check whether guests should get the discount. Each confirmed difference includes a replay pinned to both commits.
 
-Execution requires [isolation](docs/prove.md#isolation) or explicit trust. Configure inputs and limits with [CLI flags](docs/prove.md#choose-a-run). The starter workflows leave Prove off. [Stage offline dependencies](scripts/prove-runtime/README.md#stage-from-a-preview) or [measure coverage and replay reliability](scripts/prove-shadow/README.md) before adding a check.
+Execution requires [isolation](docs/prove.md#isolation) or explicit trust. Configure inputs and limits with [CLI flags](docs/prove.md#choose-a-run). The starter workflows leave Prove off. For dependency upgrades, [pin a runtime for each commit](scripts/prove-runtime/README.md#different-dependencies-on-each-side). [Stage offline dependencies](scripts/prove-runtime/README.md#stage-from-a-preview) or [measure coverage and replay reliability](scripts/prove-shadow/README.md) before adding a check.
 
 ## Review reports
 

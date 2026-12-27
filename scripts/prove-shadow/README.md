@@ -36,12 +36,16 @@ python3 -I shadow.py "$index" --repo "$absolute_checkout" \
   --ci-kit "$absolute_binary" --sandbox "$image_id"
 ```
 
+For cohorts sharing a dependency upgrade, add `--head-sandbox "$head_image_id"`.
+Both IDs must match the corresponding replay command. Group PRs by
+runtime pair and attribute changes to the combination of code and dependencies.
+
 The runner constructs its own offline arguments, clears inherited credentials
 from the child environment and always requests Docker isolation. It never
 evaluates a report command. For each change it checks the replay token
 against the reported call and passes that single JSON case through a pipe
 with `--recorded-only --inputs /dev/stdin`. Each replay must use the same
-commits and image, compare one call, and reproduce the input and both
+commits and images, compare one call, and reproduce the input and both
 outcomes. Reports and inputs remain in memory in the runner. It suppresses
 child diagnostics and prints one aggregate. Protect the host, memory,
 temporary checkout files and Docker daemon as sensitive.
@@ -74,4 +78,4 @@ synthetic comparison. To repeat it with a local image on a disposable
 Linux VM, run `bash scripts/prove-shadow/smoke.sh "$binary" "$image"`
 from a trusted ci-kit build. Use an absolute binary path and a local
 image ID. The test checks the guest UID, read-only snapshot, loopback-only
-network, a changed fee, its replay and an equivalent edit.
+network, a changed fee, its replay and an equivalent edit. A second run verifies a difference caused by a separate local head image.

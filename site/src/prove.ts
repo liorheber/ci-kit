@@ -45,6 +45,7 @@ export const proveDoc: Doc = {
   ci-kit prove --sandbox "$image" --base origin/main --head HEAD \\
     --chosen choices.jsonl --recorded-only --json > prove.json` },
         "`--sandbox` needs a full local image ID. Each revision runs in a separate container with networking disabled. Prove never pulls the image or falls back to host execution.",
+        "For dependency upgrades, pass the base image to `--sandbox` and the head image to `--head-sandbox`. [Prepare both versions](" + REPO + "/blob/main/scripts/prove-runtime/README.md#different-dependencies-on-each-side). Replay pins both image IDs.",
         "`--trust` runs with your local permissions, including file and network access. Reserve it for reviewed local code. Never use it to bypass a sandbox failure.",
         "[Set up Prove](/#start/prove/cli) · [Isolated GitHub Actions job](" + proveGuide + "#github-actions) · [Runtime limits](" + proveGuide + "#runtime-coverage)",
       ],
@@ -58,7 +59,7 @@ export const proveDoc: Doc = {
           headers: ["Flag", "Purpose"],
           rows: [
             ["`--chosen` / `--inputs`", "Supply reviewer-selected calls or previously recorded JSONL."],
-            ["`--record`", "Capture base calls from a committed Python or CommonJS script, `pytest:tests` or `go:internal/cart`."],
+            ["`--record`", "Capture base calls from a committed Python, CommonJS or ES module script, `pytest:tests` or `go:internal/cart`."],
             ["`--sequence`", "Preserve call order within a single module. Use explicit `setup` steps for one observation."],
             ["`--explore`", "Try more Python inputs guided by edited lines reached."],
             ["`--minimize`", "Find a shorter replay with the same two outcomes."],
@@ -70,6 +71,7 @@ export const proveDoc: Doc = {
           ],
         },
         "For [Python objects](" + proveGuide + "#python-objects-and-follow-up-calls), use `prepare` to configure a fresh instance and `then` to inspect the result.",
+        "When a method returns nothing, [inspect the receiver](" + proveGuide + "#observe-a-method-that-changes-state) with `observe` in Python or `$new` and `$observe` in Go.",
         "Use `then` with `invoke` to [call a returned JS or TS function](" + proveGuide + "#call-a-returned-javascript-function). In Go, use `$writer` to [compare output bytes](" + proveGuide + "#capture-go-writer-output).",
         "With `typed: true`, use `$callback` for a JavaScript callback or `$struct` for a [reflected Go struct](" + proveGuide + "#pass-a-reflected-go-struct).",
         "Inject a fixed `$clock`, an in-memory `$sqlite` database or a canned `$http` client as a [Python argument](" + proveGuide + "#supply-a-python-clock-database-or-http-client).",
@@ -112,7 +114,7 @@ export const proveDoc: Doc = {
           ],
         },
         "Use `--model` to override the model and `--ai-rounds` for one to three rounds (default two). Omit `--recorded-only`, `--sequence`, `--replay` and `--dry-run`. The model suggests plain JSON arguments. Prove can also try them with locally inferred setup. See `ai.rounds[].configured`.",
-        "With separate permission, add `--decision-provider typesafe` or `--decision-provider vercel` to [rank changes with Jev](" + proveGuide + "#rank-changes-with-jev). This sends filtered source and change categories. PR text stays local unless you add `--share-pr-body`. Scores leave the evidence intact.",
+        "With separate permission, add `--decision-provider typesafe` or `--decision-provider vercel` to [rank changes with Jev](" + proveGuide + "#rank-changes-with-jev). This sends filtered source and change categories. PR text stays local unless you add `--share-pr-body`. For ranking alone, add `--llm off`. Scores leave the evidence intact.",
         "Check `ai.status` and compare `ai.exercised_targets` with `ai.eligible_targets`. Replays need no provider. [Review the data limits and example](" + proveGuide + "#model-selected-inputs).",
       ],
     },
