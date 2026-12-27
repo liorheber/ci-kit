@@ -2,6 +2,54 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R62 development rerun
+
+The default offline CLI on `0d5fa97` reproduced all 14 previously studied fixes. Each input passed an independent outcome check and a fresh replay. No new model requests or sealed examples entered these runs. The Python evaluator used four prior validated witness mappings and two additional assertions. All six Python fixes and all three Go fixes passed their original tests on the fixed revision and failed on the buggy revision.
+
+| Known fixes | Reproduced | Calls compared | Median VM time |
+| --- | ---: | ---: | ---: |
+| Python | 6/6 | 324 | 1.741 s |
+| JavaScript | 5/5 | 431 | 1.332 s |
+| Go | 3/3 | 572 | 8.516 s |
+
+These medians exclude separate oracle and replay runs. The sample includes no real TypeScript or Java bugs.
+
+### Refactor controls
+
+On the same 100 refactors as R57, the staged run on `0d5fa97` completed 61 unchanged, up from 60. There were no reports on the 82 controls that reached comparison. **39 remain unresolved against a limit of five.** The 21 partial runs, 12 inconclusive runs and six earlier exclusions all count against the gate.
+
+| Runtime | Targets exercised | Comparisons |
+| --- | ---: | ---: |
+| Python | 48/58 | 875 |
+| JavaScript and TypeScript | 166/171 | 7,627 |
+| Go | 222/278 | 9,001 |
+| Total | 436/507 | 17,503 |
+
+One previous JavaScript timeout finished unchanged. Following public callers moved one inconclusive refactor to partial. Four new targets ran and no earlier targets were lost. The R59 rerun on `93eae7a` had added 113 comparisons over R57 without changing the number of completed controls.
+
+The 94 attempts used offline Linux arm64 VMs and the existing 17 staged setups. Median elapsed time was 1.247 s, p95 was 4.514 s and the maximum was 31.742 s. Charging unresolved controls 120 s each gives an upper median of 1.969 s and p95 of 120 s. In a separate experiment, 20 dependencies verified against a lockfile let one more module load. The base rejected all calls and that control remained inconclusive.
+
+## R61 timing on merged pull requests
+
+The local pilot used the ten most recent first-parent commits through `3db59d8` that touched a non-test Go file. The selection used Git history alone. Each comparison used the first parent and the entire merged diff. Run `git log --first-parent 3db59d8 -10 --format='%H %P' -- ':(glob)**/*.go' ':(exclude,glob)**/*_test.go'` to recover the pairs.
+
+Two workers ran the default offline CLI from `485610a` in a disposable local checkout under a macOS sandbox with no network or credentials. Wall time includes discovery, compilation with a shared warm Go cache, execution and confirmation. The first change from each reporting PR was independently replayed after timing. Each replay matched both results.
+
+| Merged PR | Seconds | Targets exercised | Calls compared | Confirmed differences |
+| --- | ---: | ---: | ---: | ---: |
+| [#53](https://github.com/liorheber/ci-kit/pull/53) | 9.034 | 45/62 | 2,038 | 155 |
+| [#51](https://github.com/liorheber/ci-kit/pull/51) | 19.004 | 69/95 | 4,538 | 414 |
+| [#48](https://github.com/liorheber/ci-kit/pull/48) | 12.075 | 15/57 | 828 | 91 |
+| [#46](https://github.com/liorheber/ci-kit/pull/46) | 16.006 | 72/147 | 4,268 | 71 |
+| [#45](https://github.com/liorheber/ci-kit/pull/45) | 2.189 | 2/2 | 107 | 0 (partial) |
+| [#43](https://github.com/liorheber/ci-kit/pull/43) | 26.636 | 29/38 | 1,200 | 370 |
+| [#42](https://github.com/liorheber/ci-kit/pull/42) | 9.422 | 15/33 | 520 | 207 |
+| [#40](https://github.com/liorheber/ci-kit/pull/40) | 8.900 | 10/95 | 186 | 136 |
+| [#38](https://github.com/liorheber/ci-kit/pull/38) | 19.877 | 54/163 | 2,885 | 420 |
+| [#36](https://github.com/liorheber/ci-kit/pull/36) | 3.384 | 10/24 | 1,020 | 26 |
+
+The median was 10.75 s and the maximum was 26.64 s. Prove exercised 321 of 716 targets. The total includes 297 targets without a matching declaration on one side. R58 had exercised 315 of 541 targets before discovery covered moves and one-sided Go files. Differences count inputs, so multiple rows may describe the same behavior. The sample covers one repository and has no independent bug or noise labels. It cannot establish general PR latency or accuracy.
+
 ## R58 fx investigation
 
 The [live input trial](../scripts/prove-ai-trial/README.md) used Vercel fx 0.0.21 with Claude CLI, up to three rounds per case, on the code in `311e0d4`. An independent predicate checked each synthetic witness before and after a fresh offline replay. Each bug had a matching harmless edit.
@@ -465,6 +513,16 @@ The target and call counts and timings cover all ten PRs. Chosen inputs can add 
 The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30, R41, R47, R51 and the subsequent CLI builds `41e1ebb` and `dc482c3`. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
 
 ## Verification references
+
+| Development record | SHA-256 |
+| --- | --- |
+| R59 staged | `77f89e57147340180501fa93e15490a53477897f1c2d1ff6b8b6645254519714` |
+| R62 Python aggregate | `756620d101171c6171a6ef61bb20c5fc7c3248010cbe37ec449d7b77c4d2fbe8` |
+| R62 JavaScript aggregate | `6ba2cc9089b9e759090e47be520efeec9d5a7323cdddcde394d20deb38cea6e5` |
+| R62 Go receipt | `4498465709c8ca17af8124a6345d8993b4cf98cec5f1b8ae28d5b225dec2bbf0` |
+| R62 staged | `4b7a332ce7382215f99c72a3e0757fb3015a3f142f0f6c626fdb52940a011692` |
+| R62 aggregate | `f02dc7d0ae2c43946ecfdbd64a54435fa0080cc9aa1ab8906e868c20871d2168` |
+| R62 extra dependency trial | `6afcce20aae3a0d74f42476c8a99adb8f7af0124073413d15fb1ea2cc6778f54` |
 
 R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d06`, R16 to `62859c8`, R17 to `2e4beb9`, R18 to `c543ed4`, R20 to `4b96cfd`, R21 to `6285ece`, R23 to `f20b514`, R24 to `5da038f`, R25 to `4e14d85` and R26 to `1ce7fc3`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
 
