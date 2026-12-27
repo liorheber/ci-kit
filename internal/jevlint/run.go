@@ -9,6 +9,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/diffparse"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
+	"github.com/liorheber/ci-kit/internal/globx"
 )
 
 type Options struct {
@@ -160,6 +161,9 @@ func Run(opt Options) (Report, error) {
 	}
 
 	report.ChangedFiles = len(changed)
+	allRules := cfg.Jev.Rules
+	eligible, matches := selectDecisions(allRules, changed)
+	cfg.Jev.Rules = eligible
 	report.DecisionRules = len(cfg.Jev.Rules)
 	var trace *[]RuleTrace
 	if report.Command == "lint" || opt.Explain {
@@ -203,9 +207,12 @@ func Run(opt Options) (Report, error) {
 	report.JevProvider, report.JevWire, report.JevModel = ep.Provider, ep.Wire, ep.Model
 	var decisions []Finding
 	switch {
-	case report.DecisionRules == 0:
+	case len(allRules) == 0:
 		report.SkipReason = "no_rules"
 		report.JevSkipReason = "no Jev rules configured"
+	case report.DecisionRules == 0:
+		report.SkipReason = "out_of_scope"
+		report.JevSkipReason = "no Jev rules match changed files"
 	case opt.Offline:
 		report.SkipReason = "offline"
 		report.JevSkipReason = "offline mode"
@@ -232,7 +239,7 @@ func Run(opt Options) (Report, error) {
 	}
 	report.JevSkipped = report.SkipReason != ""
 	if trace != nil {
-		report.traceDecisions(cfg.Jev.Rules, decisions)
+		report.traceDecisions(allRules, matches, decisions)
 		report.linkFindings(findings, changed)
 		if !opt.Explain {
 			report.Trace = nil
@@ -284,6 +291,8 @@ func Markdown(report Report) string {
 			switch report.SkipReason {
 			case "no_rules":
 				reason = "no Jev rules configured"
+			case "out_of_scope":
+				reason = "no Jev rules match changed files"
 			case "offline":
 				reason = "offline mode"
 			default:
@@ -338,4 +347,26 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// Select questions before building a request. An eligible question still
+// receives the whole diff so cross-file evidence remains available.
+func selectDecisions(rules []config.JevRule, changed []gitx.ChangedFile) ([]config.JevRule, map[string]int) {
+	var selected []config.JevRule
+	matches := make(map[string]int, len(rules))
+	for _, rule := range rules {
+		if len(rule.WhenChanged) == 0 {
+			matches[rule.ID] = len(changed)
+		} else {
+			for _, file := range changed {
+				if globx.MatchAny(file.Path, rule.WhenChanged) || (file.OldPath != "" && globx.MatchAny(file.OldPath, rule.WhenChanged)) {
+					matches[rule.ID]++
+				}
+			}
+		}
+		if _, ok := matches[rule.ID]; ok {
+			selected = append(selected, rule)
+		}
+	}
+	return selected, matches
 }

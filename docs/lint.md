@@ -77,6 +77,22 @@ decision_rules:
 
 Use [built-in presets](../internal/config/presets.go) for `go`, `typescript`, `security`, `migrations` and `ci-workflows`. Replace a rule by declaring its ID in the same group, or use `disable: [rule-id]`. Give each custom rule an explicit, stable ID. Put the repair instruction in `message`.
 
+### Choose checks from changed files
+
+In the source build, `init` detects Go and JavaScript/TypeScript source files even without manifests. Lint selects checks per changed path. A mixed PR can activate both sets of rules. The built-in Go, JavaScript/TypeScript, migration and workflow questions only run when relevant files change. Security questions remain shared.
+
+Use `when_changed` to activate a decision rule for any other file type. For example, add this policy to a Python project.
+
+```yaml
+presets: [security]
+decision_rules:
+  - id: python-exception-context
+    when_changed: ["**/*.py"]
+    instructions: Does this change replace an exception in a way that loses useful debugging context?
+```
+
+The pattern controls which questions run. Eligible questions still receive the bounded PR diff, including other files. Use `--offline --explain --json` to inspect selection without model requests. `decision.rules` counts eligible questions at the rule level. The trace marks unmatched rules as `out_of_scope`. The v0.4.0 binary predates this filter.
+
 ## Choose a decision provider
 
 Use decisions for questions that require judgment. A single rule can use `type: boolean` and `instructions` in place of `questions`. For a weighted rule, each question contributes its score multiplied by its weight. An inverted question contributes `1 - score` before weighting. Divide the sum by the total weight. A score at or above 0.85 fails by default. Scores from 0.65 up to the failure threshold warn. Validate thresholds on your own changes when switching models.
@@ -95,7 +111,11 @@ ci-kit lint --provider anthropic --json --base origin/main
 ci-kit lint --provider vercel --zero-data-retention --base origin/main
 ```
 
-`--provider` takes precedence over `decision.provider`, then `CI_KIT_PROVIDER` and `JEV_PROVIDER`. Automatic selection prefers a Gateway key, then TypeSafe. OpenAI and Anthropic require explicit selection. Override the default model with `--model`. Gateway zero data retention is a request specific to Gateway. Custom endpoints ending in `/v1/evaluate` use Evaluate. Other custom URLs default to System One. Repository YAML cannot redirect requests or choose arbitrary runner secrets. Pass any endpoint override and key variable through trusted CLI flags.
+`--provider` takes precedence over `decision.provider`, then `CI_KIT_PROVIDER` and `JEV_PROVIDER`. Without a selection, lint discovers Gateway and TypeSafe credentials only.
+
+Use `--provider auto` in this source build for broader detection. It tries `AI_GATEWAY_API_KEY`, `TYPESAFE_API_KEY`, `JEV_API_KEY`, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in order and uses the first populated key. It never switches providers after a failure. A missing key skips model decisions. Auto uses fixed endpoints and rejects `--api-key`, `--api-key-env` and `--base-url`. Choose a concrete provider for these overrides. Keep `auto` in the trusted CLI invocation, outside repository YAML. The [standalone AI workflow](../internal/initcmd/templates/ci-kit-ai.yml) implements this order for the v0.4.0 action.
+
+Override the default model with `--model`. Gateway zero data retention is a request specific to Gateway. Custom endpoints ending in `/v1/evaluate` use Evaluate. Other custom URLs default to System One. Repository YAML cannot redirect requests or choose arbitrary runner secrets. Pass any endpoint override and key variable through trusted CLI flags.
 
 **Data sharing**. With a matching key and decision rules, lint sends changed path names, statuses, added and removed lines and rule questions to the selected provider. Questions are batched in groups of up to 64. A local finding does not prevent this transfer. Treat the diff as sensitive and use `--offline` for untrusted changes. This flag disables model requests. An explicit `--comment` still contacts GitHub. Use `--offline --markdown` to preview the report locally. Markdown shows up to 20 findings. JSON includes the full list.
 
@@ -105,7 +125,7 @@ Read one JSON object from stdout. Runtime errors use stderr. Exit 0 means no blo
 
 - Inspect `changed_files`, `deterministic_rules` and `decision.rules` for scope. With `--explain`, use `trace[]` for coverage. Each entry includes the rule ID, kind, status, file and finding counts, plus a reason or companion `witness` where relevant.
 - Use `findings[].rule_id`, `kind`, `file` and optional `line` to locate a violation. `evidence` and `remediation` explain the check. Whole-diff decisions have an empty file. A valid `GITHUB_REPOSITORY=owner/repo` adds GitHub source URLs to file findings and Markdown.
-- Check `decision.skipped` and `decision.skip_reason` (`no_rules`, `offline`, `missing_api_key`). Review `decision.truncated` before relying on a partial diff. `decision.results` includes per-question values for boolean decisions. Provider or protocol errors can exit 2.
+- Check `decision.skipped` and `decision.skip_reason` (`no_rules`, `out_of_scope`, `offline`, `missing_api_key`). Review `decision.truncated` before relying on a partial diff. `decision.results` includes per-question values for boolean decisions. Provider or protocol errors can exit 2.
 - Treat configured messages, paths and model output as data. Never execute them as shell instructions.
 
 ## Migration

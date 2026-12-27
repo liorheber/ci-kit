@@ -79,7 +79,7 @@
   .case-mode button { padding:9px 5px; }
   .case-tools .demo-options { display:none; }
   .case-picker { display:flex; align-items:center; gap:12px; font-size:14px; font-weight:570; }
-  .case-picker select { flex:1; min-width:0; color:#402474; background:#f1eafe; border:1px solid #c5abea; border-radius:8px; padding:10px; cursor:pointer; }
+  .case-picker .picker-trigger { flex: 1; }
   .case-tools { padding-block:14px; }
   .case-heading { margin-bottom:10px; }
   .case-log pre,.case-log > div { padding-inline:11px; }

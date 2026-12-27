@@ -243,3 +243,68 @@ func TestCommittedAliasConfigAndImports(t *testing.T) {
 		t.Fatalf("alias refs=%+v", item)
 	}
 }
+
+func TestModelFocusUsesPinnedEvidenceAndKeepsTheLocalPlan(t *testing.T) {
+	b := Brief{ReviewPlan: []ReviewItem{
+		{Path: "ci.yml", Check: "Check workflow", Reason: "Workflow change"},
+		{Path: "ci2.yml", Check: "Check workflow", Reason: "Workflow change"},
+		{Path: "ci3.yml", Check: "Check workflow", Reason: "Workflow change"},
+		{Path: "src/math.ts", Line: 9, URL: "https://github.com/octo/check/blob/head/src/math.ts#L9", Check: "Check inputs", Reason: "Calculation changed", Added: 8, Removed: 1},
+	}, BlastRadius: BlastRadius{FileCount: 4}}
+	offline := Render(b)
+	if strings.Count(offline, "Check workflow") != 1 || !strings.Contains(offline, "src/math.ts:9") || strings.Contains(offline, "Key risk areas") || strings.Contains(offline, "Review checklist") {
+		t.Fatal(offline)
+	}
+	raw, _ := json.Marshal(modelEvidence(b))
+	for _, expect := range []string{`"lines_added":8`, `"lines_removed":1`, `"target":4`} {
+		if !strings.Contains(string(raw), expect) {
+			t.Fatal(string(raw))
+		}
+	}
+	for _, n := range []int{4, 0, -1, 5, 11} {
+		a := &review.Analysis{LLM: &review.Provider{Name: "vercel"}, Advice: &review.Advice{Target: n, Focus: "Verify the rounding boundary", Rationale: "Changed calculation", Verification: "Compare fractional inputs"}}
+		validateTarget(a, len(b.ReviewPlan))
+		md := render(b, a)
+		if n == 4 {
+			if !strings.Contains(md, b.ReviewPlan[3].URL) || strings.Index(md, "src/math.ts:9") > strings.Index(md, "ci.yml") || strings.Count(md, "Verify the rounding boundary") != 1 || strings.Contains(md, "Check inputs") || b.ReviewPlan[0].Path != "ci.yml" {
+				t.Fatal(md)
+			}
+		} else if strings.Contains(md, "Verify the rounding boundary") || !strings.Contains(md, "Check inputs") {
+			t.Fatal(md)
+		}
+	}
+}
+
+func TestNearbyGoTestIsALeadNotAPair(t *testing.T) {
+	opt := fixture(t, map[string]string{"a": "a"}, map[string]string{
+		"pkg/render.go":    "package pkg\n",
+		"pkg/plan_test.go": "package pkg\n",
+		"other/job.go":     "package other\n",
+	})
+	got, err := Run(opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Brief.TestGaps != 2 {
+		t.Fatal(got.Brief)
+	}
+	for _, item := range got.Brief.ReviewPlan {
+		if item.TestStatus != "no_match" || len(item.Tests) != 0 {
+			t.Fatal(item)
+		}
+		if item.Path == "pkg/render.go" {
+			if item.NearbyTest == nil || item.NearbyTest.Path != "pkg/plan_test.go" || !strings.Contains(got.Brief.Markdown, item.NearbyTest.URL) {
+				t.Fatal(item)
+			}
+		} else if item.NearbyTest != nil {
+			t.Fatal(item)
+		}
+	}
+	raw, _ := json.Marshal(modelEvidence(got.Brief))
+	if strings.Count(string(raw), "other_go_test_changed_in_directory") != 1 || strings.Contains(string(raw), "plan_test.go") {
+		t.Fatal(string(raw))
+	}
+	if strings.Count(got.Brief.Markdown, "+1 −0") != 2 {
+		t.Fatal(got.Brief.Markdown)
+	}
+}

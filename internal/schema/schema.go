@@ -57,7 +57,7 @@ func For(command string) (any, error) {
 	}
 	schema, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use visual-diff, lint (alias jev-lint), pr-brief, ci-doctor, init, version, or schema", command)
+		return nil, fmt.Errorf("unknown command %q; use visual-diff, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
 	}
 	return schema, nil
 }
@@ -70,6 +70,24 @@ func All() map[string]CommandSchema {
 	}
 	review := Field{Name: "analysis", Type: "object", Doc: "optional advisory review, llm and decision providers, review_score (0–1), advice (focus, rationale, verification), skipped reason or provider errors"}
 	return map[string]CommandSchema{
+		"release": {
+			Command: "release", Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/release.md", Example: "ci-kit release --json --check",
+			ExitCodes: map[string]string{"0": "preview or requested checks passed", "1": "--check or --draft blocked or empty", "2": "invalid configuration, Git or GitHub error"},
+			Fields: []Field{
+				{"command", "string", "release"}, {"ok", "boolean", "exit status success, see quality.ready for release readiness"},
+				{"scope", "object", "base and head commit IDs, since ref, optional repo and PR"},
+				{"audience", "string", "developers, customers or internal"}, {"tag", "string", "optional proposed version"},
+				{"changes", "object[]", "one per first-parent commit or PR, including excluded changes, labels, note, source and migration"},
+				{"changes[].evidence", "object[]", "path, line, sha and detail. Removed options point to the parent"},
+				{"entries", "object[]", "section, text and all contributing commit IDs in sources"},
+				{"quality", "object", "ready, included, breaking, reverted, documented, with_evidence and blockers"},
+				{"quality.blockers", "object[]", "sha, reason and fix. No notes also sets ready=false"},
+				{"notes", "string", "release copy in Markdown. Inspect quality.ready before using"},
+				{"analysis", "object", "optional model status and results by SHA, including proposed notes, scores and rejections"},
+				{"memory", "object", "optional retained history and audience-specific corrections"},
+				{"actions", "string[]", "completed GitHub operations"}, {"draft_url", "string", "optional GitHub draft URL"},
+			},
+		},
 		"visual-diff": {
 			Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/visual-diff.md", Example: "ci-kit visual-diff --json --dry-run --base origin/main",
 			Command:   "visual-diff",
@@ -109,7 +127,7 @@ func All() map[string]CommandSchema {
 				{Name: "findings", Type: "object[]", Doc: "rule_id, severity, kind, file, line, message, evidence, remediation and optional url"},
 				{Name: "errors", Type: "integer", Doc: "number of error findings"},
 				{Name: "warnings", Type: "integer", Doc: "number of warning findings"},
-				{Name: "decision", Type: "object", Doc: "provider, model, wire, rules, requests, skipped, skip_reason, truncated and results with scores and weighted questions"},
+				{Name: "decision", Type: "object", Doc: "provider, model, wire, rules (eligible count), requests, skipped, skip_reason (no_rules, out_of_scope, offline or missing_api_key), truncated and results with scores and weighted questions"},
 				{Name: "trace", Type: "object[]", Doc: "with --explain, rule_id, kind, status, files, findings, optional reason, witness and thresholds"},
 				{Name: "comment", Type: "string", Doc: "GitHub comment status when requested"},
 			},
@@ -150,14 +168,15 @@ func All() map[string]CommandSchema {
 				{Name: "brief.issues", Type: "integer[]", Doc: "linked issue numbers"},
 				{Name: "brief.blast_radius", Type: "object", Doc: "file counts, tags, importer_count, importers"},
 				{Name: "brief.groups", Type: "object[]", Doc: "changed files grouped by module"},
-				{Name: "brief.risks", Type: "string[]", Doc: "high-risk zones"},
-				{Name: "brief.checklist", Type: "string[]", Doc: "focused review checklist"},
-				{Name: "brief.review_plan", Type: "object[]", Doc: "ordered path, status, side, reason, check, callers, tests and optional line, url, command and test_status"},
+				{Name: "brief.risks", Type: "string[]", Doc: "legacy path-based risk prompts"},
+				{Name: "brief.checklist", Type: "string[]", Doc: "legacy checklist, use brief.review_plan for file evidence"},
+				{Name: "brief.review_plan", Type: "object[]", Doc: "ordered path, status, side, reason, check, lines_added, lines_removed, callers, tests and optional line, url, command, test_status and nearby_test"},
 				{Name: "brief.review_plan[].tests", Type: "object[]", Doc: "path, kind, status and optional line, url and assertion for a related test"},
 				{Name: "brief.review_plan[].callers", Type: "object[]", Doc: "path, kind, status and optional line and url for each reference"},
 				{Name: "brief.test_gaps", Type: "integer", Doc: "potential gaps in changed tests, not measured code coverage"},
 				{Name: "brief.scan_limited", Type: "boolean", Doc: "true if the evidence scan was limited"},
 				review,
+				{Name: "analysis.advice.target", Type: "integer", Doc: "one-based index in brief.review_plan selected for optional advice"},
 				{Name: "brief.markdown", Type: "string", Doc: "Why / How markdown"},
 			},
 		},
@@ -189,10 +208,16 @@ func All() map[string]CommandSchema {
 		},
 		"init": {
 			Command:   "init",
+			Docs:      "https://github.com/liorheber/ci-kit/blob/main/AGENTS.md",
+			Example:   "ci-kit init --dry-run --json",
 			ExitCodes: exits,
 			Fields: []Field{
-				{Name: "ok", Type: "boolean", Doc: "true when scaffolding finished"},
-				{Name: "wrote", Type: "string[]", Doc: "files created"},
+				{Name: "ok", Type: "boolean", Doc: "true for a successful preview, write or unchanged setup"},
+				{Name: "dry_run", Type: "boolean", Doc: "true when previewing without writes"},
+				{Name: "files", Type: "object[]", Doc: "path, action (create, replace, keep), and in a dry run the proposed preview when available. Never the existing file contents"},
+				{Name: "wrote", Type: "string[]", Doc: "files created or replaced, empty for previews"},
+				{Name: "suggestions", Type: "object[]", Doc: "repository-specific tool, reason and optional preview command. Check refs before running"},
+				{Name: "local_providers", Type: "object", Doc: "with --ai, local auto selections for advice, scoring and (PR setup only) lint. Empty means no local key. GitHub resolves secrets independently"},
 				{Name: "skipped", Type: "string[]", Doc: "files left in place"},
 				{Name: "presets", Type: "string[]", Doc: "presets selected from the repository layout"},
 				{Name: "detected", Type: "string[]", Doc: "stack signals or workflow names selected for ci-doctor"},

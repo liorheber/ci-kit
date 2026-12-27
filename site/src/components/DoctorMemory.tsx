@@ -1,3 +1,4 @@
+import { Picker } from "./Picker";
 import { useState } from "react";
 import { Guide } from "./Guide";
 import "./doctor-memory.css";
@@ -173,17 +174,15 @@ function Cleanup({ history }: { history: Incident[] }) {
   return (
     <details className="memory-clean">
       <summary>Preview history cleanup</summary>
-      <label>
-        Expire eligible records after
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-          <option value="0">Off</option>
-          {[30, 90, 180].map((n) => (
-            <option key={n} value={n}>
-              {n} days
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="memory-limit">
+        <Picker
+          doctor
+          label="Expire eligible records after"
+          value={days}
+          onChange={setDays}
+          items={[0, 30, 90, 180].map((value) => ({ value, label: value ? `${value} days` : "Off" }))}
+        />
+      </div>
       <p role="status">
         {!days
           ? "Age cleanup is off by default."

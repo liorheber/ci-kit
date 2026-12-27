@@ -3,22 +3,24 @@ import { COFFEE, REPO } from "./data";
 import { CodeBlock } from "./components/CodeBlock";
 import { Landscape } from "./components/Landscape";
 import { Arrow, Coffee, GitHub, Heart, ToolIcon } from "./components/Icons";
-import { JevLintDemo } from "./components/JevLintDemo";
+import { LintDemo } from "./components/LintDemo";
 import { PrBriefDemo } from "./components/PrBriefDemo";
 import { VisualDiffDemo } from "./components/VisualDiffDemo";
 import { Walkthrough } from "./components/Walkthrough";
 import { AskKit } from "./components/Guide";
 import { Docs, Help } from "./components/Docs";
 import { Setup } from "./components/Setup";
+import { ReleaseDemo } from "./components/ReleaseDemo";
 import { DoctorDemo } from "./components/DoctorDemo";
 import { DOCTOR_OFFLINE } from "./doctor";
-import { terminal } from "./workflows";
+import { firstRun } from "./workflows";
 
 const tools = [
-  { name: "ci-doctor", summary: "Investigate failures and remember fixes", Demo: DoctorDemo },
-  { name: "visual-diff", summary: "Compare Storybook screenshots", Demo: VisualDiffDemo },
-  { name: "jev-lint", summary: "Check new lines against your rules", Demo: JevLintDemo },
-  { name: "pr-brief", summary: "Turn a diff into a review checklist", Demo: PrBriefDemo },
+  { name: "ci-doctor", label: "CI Doctor", summary: "Investigate failures and remember fixes", Demo: DoctorDemo },
+  { name: "visual-diff", label: "Visual Diff", summary: "Compare PNGs or Storybook builds", Demo: VisualDiffDemo },
+  { name: "lint", label: "Lint", summary: "Trace policy rules and fix violations", Demo: LintDemo },
+  { name: "pr-brief", label: "PR Brief", summary: "Follow risky lines to callers and tests", Demo: PrBriefDemo },
+  { name: "release", label: "Release", summary: "Check upgrade instructions", Demo: ReleaseDemo },
 ] as const;
 
 function Brand() {
@@ -43,6 +45,8 @@ type Tool = (typeof tools)[number];
 function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool }) {
   const docs = path.startsWith("/docs");
   const [open, setOpen] = useState(false);
+  const [examplesOpen, setExamplesOpen] = useState(false);
+  const examplesButton = useRef<HTMLButtonElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [current, setCurrent] = useState("");
   const menu = useRef<HTMLButtonElement>(null);
@@ -58,27 +62,38 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
   }, []);
 
   useEffect(() => {
-    if (!open) return;
-    function dismiss(event: PointerEvent) {
-      if (!menu.current?.parentElement?.contains(event.target as Node)) setOpen(false);
+    if (!open && !examplesOpen) return;
+    function dismiss(event: Event) {
+      const target = event.target as Node;
+      if (!examplesButton.current?.parentElement?.contains(target)) setExamplesOpen(false);
+      if (!menu.current?.parentElement?.contains(target)) setOpen(false);
     }
     document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [open]);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [open, examplesOpen]);
 
-  const diagnosing = current === "examples" && tool.name === "ci-doctor";
+  function closeNavigation() {
+    setExamplesOpen(false);
+    setOpen(false);
+  }
+
   return (
     <header className={docs || scrolled ? "site-nav solid" : "site-nav"}>
       <div
         className="wrap header"
         onKeyDown={(event) => {
-          if (event.key === "Escape" && open) {
+          if (event.key !== "Escape") return;
+          if (examplesOpen) {
+            setExamplesOpen(false);
+            examplesButton.current?.focus();
+          } else if (open) {
             setOpen(false);
             menu.current?.focus();
           }
-        }}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
         }}
       >
         <Brand />
@@ -106,32 +121,57 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
           aria-label="Navigation menu"
           aria-expanded={open}
           aria-controls="navigation"
-          onClick={() => setOpen(!open)}
+          onClick={() => open ? closeNavigation() : setOpen(true)}
         >
           <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d={open ? "M5 5l14 14M19 5 5 19" : "M2 6h20M2 12h20M2 18h20"} />
           </svg>
         </button>
-        <nav id="navigation" aria-label="Main" className={open ? "open" : ""} onClick={() => setOpen(false)}>
-          <a href="/#how-it-works" aria-current={current === "how-it-works" ? "location" : undefined}>
+        <nav id="navigation" aria-label="Main" className={open ? "open" : ""}>
+          <a onClick={closeNavigation} href="/#how-it-works" aria-current={current === "how-it-works" ? "location" : undefined}>
             How it works
           </a>
-          <a href="/#examples" aria-current={current === "examples" && !diagnosing ? "location" : undefined}>
-            Examples
-          </a>
-          <a href="/#ci-doctor" aria-current={diagnosing ? "location" : undefined}>
-            CI Doctor
-          </a>
+          <div className="examples-nav">
+            <button
+              ref={examplesButton}
+              aria-current={current === "examples" ? "location" : undefined}
+              aria-expanded={examplesOpen}
+              aria-controls="example-links"
+              onClick={() => setExamplesOpen(!examplesOpen)}
+            >
+              Examples
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <div className="example-links" id="example-links" hidden={!examplesOpen}>
+              {tools.map(({ name, label, summary }) => (
+                <a key={name} href={"/#" + name} onClick={closeNavigation}
+                  aria-current={current === "examples" && tool.name === name ? "location" : undefined}>
+                  <ToolIcon name={name} />
+                  <span>{label}<small>{summary}</small></span>
+                </a>
+              ))}
+            </div>
+          </div>
           <a
-            href={diagnosing || path === "/docs/ci-doctor" ? "/#start/ci-doctor" : "/#start"}
+            onClick={closeNavigation}
+            href={
+              "/#start" +
+              (current === "examples"
+                ? "/" + tool.name
+                : tools.some((t) => path === "/docs/" + t.name)
+                  ? "/" + path.split("/")[2]
+                  : "")
+            }
             aria-current={current === "start" ? "location" : undefined}
           >
             Setup
           </a>
-          <a href="/docs" aria-current={docs ? "page" : undefined}>
+          <a onClick={closeNavigation} href="/docs" aria-current={docs ? "page" : undefined}>
             Docs
           </a>
-          <button onClick={ask}>
+          <button onClick={() => { closeNavigation(); ask(); }}>
             Ask Kit
             <svg
               width="17"
@@ -164,8 +204,9 @@ function Hero() {
         </h1>
         <p>
           CI Doctor reads logs and remembers past fixes.
-          <br /> See when to retry, fix code or ask for review.
-          <br /> Start without a key. Add AI for deeper analysis.
+          <br /> Review PRs with <a href="#lint">ci-kit lint</a>, <a href="#pr-brief">PR Brief</a> and{" "}
+          <a href="#visual-diff">Visual Diff</a>.
+          <br /> Draft upgrade notes with <a href="#release">Release</a>.
         </p>
         <div className="actions">
           <a className="button primary" href="#ci-doctor">
@@ -183,7 +224,7 @@ function Hero() {
 function Examples({ tool, setTool }: { tool: Tool; setTool: (item: Tool) => void }) {
   useEffect(() => {
     const update = () => {
-      const hash = location.hash === "#examples" ? "#visual-diff" : location.hash;
+      const hash = location.hash === "#examples" ? "#visual-diff" : location.hash.replace(/^#jev-lint$/, "#lint");
       const current = tools.find(({ name }) => hash === "#" + name);
       if (current) setTool(current);
     };
@@ -195,10 +236,11 @@ function Examples({ tool, setTool }: { tool: Tool; setTool: (item: Tool) => void
     <section className="playground">
       <div className="wrap examples" id="examples">
         <span className="anchor" id="tools" />
+        <span className="anchor" id="jev-lint" />
         {tools.map(({ name }) => (
           <span key={name} className="anchor" id={name} />
         ))}
-        <h2>Try the four tools</h2>
+        <h2>Try the five tools</h2>
         <nav className="toolkit" aria-label="Command examples">
           {tools.map((item) => {
             const { name, summary } = item;
@@ -243,14 +285,28 @@ function Examples({ tool, setTool }: { tool: Tool; setTool: (item: Tool) => void
           <summary>Run locally</summary>
           <p>
             <a href="/docs/cli">Install the CLI</a>, then{" "}
-            {tool.name === "ci-doctor"
-              ? "try this sample log offline. No token or repository required."
-              : "run this from your repo root with committed changes."}
-            {tool.name === "visual-diff" &&
-              " This dry run lists affected stories in an npm project with a build-storybook script."}
-            {tool.name === "jev-lint" && " Save the example rule in .ci-kit.yml first."}
+            {tool.name === "ci-doctor" ? (
+              "try this sample log offline. No token or repository required."
+            ) : tool.name === "release" ? (
+              "use a checkout with full history and tags. This previews changes since the nearest version tag."
+            ) : tool.name === "visual-diff" ? (
+              <>
+                save{" "}
+                <a href="/checkout/before.png" download>
+                  before.png
+                </a>{" "}
+                and{" "}
+                <a href="/checkout/after.png" download>
+                  after.png
+                </a>{" "}
+                in one folder. Run this there without Chrome.
+              </>
+            ) : (
+              "run this from your repo root with committed changes."
+            )}
+            {tool.name === "lint" && " Save the starter rules in .ci-kit.yml first."}
           </p>
-          <CodeBlock title="Terminal" code={tool.name === "ci-doctor" ? DOCTOR_OFFLINE : terminal([tool.name])} />
+          <CodeBlock title="Terminal" code={tool.name === "ci-doctor" ? DOCTOR_OFFLINE : tool.name === "release" ? "ci-kit release --report" : firstRun[tool.name]} />
         </details>
       </div>
     </section>
@@ -302,7 +358,7 @@ export default function App({ path = "/" }: { path?: string }) {
     function shortcut(event: KeyboardEvent) {
       if (
         dialog.current?.open ||
-        (event.target instanceof HTMLElement && event.target.matches("input, select, textarea, [contenteditable]"))
+        (event.target instanceof HTMLElement && event.target.matches("input, [role=combobox], [role=option], textarea, [contenteditable]"))
       )
         return;
       if (event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key === "k")) {

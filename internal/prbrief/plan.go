@@ -1,15 +1,13 @@
 package prbrief
 
 import (
-	"errors"
-	"net/url"
-	"os"
 	"path"
 	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/liorheber/ci-kit/internal/diffparse"
+	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
 	"github.com/liorheber/ci-kit/internal/imports"
 )
@@ -27,6 +25,9 @@ type ReviewItem struct {
 	TestStatus string          `json:"test_status,omitempty"`
 	Command    string          `json:"command,omitempty"`
 	priority   int
+	Added      int        `json:"lines_added"`
+	Removed    int        `json:"lines_removed"`
+	NearbyTest *Reference `json:"nearby_test,omitempty"`
 }
 
 // A complete return statement with one numeric operand keeps URLs, flags,
@@ -38,49 +39,11 @@ const (
 )
 
 var (
-	repoRE     = regexp.MustCompile(`^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$`)
-	originRE   = regexp.MustCompile(`^(?:git@github\.com:|https://github\.com/|ssh://git@github\.com/)(.+)$`)
 	safePath   = regexp.MustCompile(`^[a-zA-Z0-9_./-]+$`)
 	arithmetic = regexp.MustCompile(`^\s*return\s+(?:` + operand + operator + number + `|` + number + operator + operand + `)\s*;?\s*$`)
 	dropSQL    = regexp.MustCompile(`(?i)\b(drop\s+(table|column|database|schema)|truncate\s+table)\b`)
 	writeCI    = regexp.MustCompile(`^\s*[a-zA-Z-]+:\s+write(-all)?\s*(?:#.*)?$`)
 )
-
-func repository(cwd, explicit string) (string, error) {
-	repo := explicit
-	if repo == "" {
-		repo = os.Getenv("GITHUB_REPOSITORY")
-	}
-	if repo == "" {
-		remote, _ := gitx.Run(cwd, "remote", "get-url", "origin")
-		if parts := originRE.FindStringSubmatch(strings.TrimSpace(remote)); parts != nil {
-			repo = strings.TrimSuffix(strings.TrimSuffix(parts[1], "/"), ".git")
-		}
-	}
-	if !repoRE.MatchString(repo) || strings.HasSuffix(repo, "/.") || strings.HasSuffix(repo, "/..") {
-		if explicit != "" {
-			return "", errors.New("use --repo OWNER/REPO for GitHub source links")
-		}
-		return "", nil
-	}
-	return repo, nil
-}
-
-func blobURL(repo, sha, name string, line int) string {
-	if repo == "" || path.Clean(name) != name || strings.HasPrefix(name, "../") {
-		return ""
-	}
-	parts := strings.Split(name, "/")
-	for j, part := range parts {
-		parts[j] = url.QueryEscape(part)
-		parts[j] = strings.ReplaceAll(parts[j], "+", "%20")
-	}
-	link := "https://github.com/" + repo + "/blob/" + sha + "/" + strings.Join(parts, "/")
-	if line > 0 {
-		link += "#L" + itoa(line)
-	}
-	return link
-}
 
 func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *impactIndex, b *Brief) error {
 	b.ScanLimited = index.limited
@@ -95,11 +58,33 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 	for _, d := range diffparse.ParseUnified(raw) {
 		diffs[d.Path] = d.Hunks
 	}
+	// A Go test in the same directory can exercise multiple files. Offer
+	// it as a lead without upgrading a missing match to verified coverage.
+	goTests := map[string]*Reference{}
+	for _, f := range files {
+		if f.Status == gitx.StatusDeleted || !strings.HasSuffix(f.Path, "_test.go") || ignored(f.Path) {
+			continue
+		}
+		dir := path.Dir(f.Path)
+		if goTests[dir] == nil {
+			goTests[dir] = &Reference{Path: f.Path, URL: githubx.BlobURL(repo, head, f.Path, 0), Status: f.Status, Kind: "directory"}
+		}
+	}
 	for _, f := range files {
 		if isTest(f.Path) || imports.IsStoryFile(f.Path) {
 			continue
 		}
 		item := ReviewItem{Path: f.Path, Status: f.Status, Side: "head", Callers: []Reference{}, Tests: []Reference{}}
+		for _, h := range diffs[f.Path] {
+			for _, line := range h.Lines {
+				switch line.Kind {
+				case diffparse.KindAdd:
+					item.Added++
+				case diffparse.KindDel:
+					item.Removed++
+				}
+			}
+		}
 		item.focus(diffs[f.Path])
 		sha, name := head, f.Path
 		if item.Side == "base" {
@@ -108,13 +93,13 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 				name = f.OldPath
 			}
 		}
-		item.URL = blobURL(repo, sha, name, item.Line)
+		item.URL = githubx.BlobURL(repo, sha, name, item.Line)
 		for _, ref := range index.refs[f.Path] {
 			refSHA := head
 			if ref.Status == gitx.StatusDeleted {
 				refSHA = base
 			}
-			ref.URL = blobURL(repo, refSHA, ref.Path, ref.Line)
+			ref.URL = githubx.BlobURL(repo, refSHA, ref.Path, ref.Line)
 			if isTest(ref.Path) {
 				item.Tests = append(item.Tests, ref)
 			} else {
@@ -123,6 +108,9 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 		}
 		if imports.IsCodeFile(f.Path) && f.Status != gitx.StatusDeleted && !ignored(f.Path) {
 			item.assessTests(index.limited)
+			if item.TestStatus == "no_match" && path.Ext(f.Path) == ".go" {
+				item.NearbyTest = goTests[path.Dir(f.Path)]
+			}
 			if item.TestStatus != "changed" && item.TestStatus != "unknown" {
 				b.TestGaps++
 				item.priority++
