@@ -45,7 +45,7 @@ from the child environment and always requests Docker isolation. It never
 evaluates a report command. For each change it checks the replay token
 against the reported call and passes that single JSON case through a pipe
 with `--recorded-only --inputs /dev/stdin`. Each replay must use the same
-commits and images, compare one call, and reproduce the input and both
+commits and images, report both requested image IDs, compare one call, and reproduce the input and both
 outcomes. Reports and inputs remain in memory in the runner. It suppresses
 child diagnostics and prints one aggregate. Protect the host, memory,
 temporary checkout files and Docker daemon as sensitive.
@@ -66,7 +66,16 @@ temporary checkout files and Docker daemon as sensitive.
   even when a replay fails. Other controls without a usable unchanged result
   count toward `unresolved_controls`. `control_noise` divides noisy controls
   by all controls and is null when no controls were enrolled. Inspect both
-  counts before drawing conclusions.
+  counts before drawing conclusions. `control_noise_or_unresolved` combines
+  them over all controls, as in the final gate.
+- `charged_p50_ms` and `charged_p95_ms` count a partial, inconclusive,
+  failed, timed out or zero-target comparison as 120 seconds. These times
+  expose fast failures that lower the observed median.
+- `prs_with_skips` counts PRs per skip category. A PR can appear in several
+  categories and at most once per category, even if both commits fail.
+  Check `dependency` before preparing another runtime. Check `unsupported`
+  and `base_rejected` before choosing new inputs. Only fixed categories
+  appear in the output. Unknown reasons count as `other`.
 
 Exit zero means an aggregate was produced. Review failures, coverage,
 latency and control labels before deciding whether to expand the pilot.

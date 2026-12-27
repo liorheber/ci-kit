@@ -91,9 +91,10 @@ def runner(binary, repo, home):
     return run
 
 
-def validate(result, row):
+def validate(result, row, sandbox, head_sandbox):
     code, report = result
     require(report["command"] == "prove" and report["base"] == row["base"] and report["head"] == row["head"])
+    require(report["base_image"] == sandbox and report["head_image"] == (head_sandbox or sandbox))
     status = report["status"]
     changes = report["changes"]
     require(isinstance(changes, list) and type(report["compared"]) is int and report["compared"] >= len(changes))
@@ -109,13 +110,40 @@ def validate(result, row):
 ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError)
 
 
+def skip_categories(report):
+    # Never include arbitrary case data, including raw skip reasons, in output.
+    categories = set()
+    skipped = report.get("skipped", [])
+    require(isinstance(skipped, list))
+    for skip in skipped:
+        reason = skip["reason"]
+        require(type(reason) is str)
+        if reason.endswith("_module_unavailable"):
+            categories.add("dependency")
+        elif reason.endswith(("_syntax_or_loader", "_execution_failed", "_discovery_failed")):
+            categories.add("runtime")
+        elif (reason.startswith(("unsupported_", "go_receiver_", "go_argument_", "go_snapshot_", "go_result_"))
+              or reason == "asymmetric_unsupported"):
+            categories.add("unsupported")
+        elif reason in ("indirect_exports_only", "no_changed_function", "no_inputs"):
+            categories.add("discovery")
+        elif reason in ("time_budget", "js_timeout", "input_limit"):
+            categories.add("budget")
+        elif reason in ("base_rejected", "unstable_or_unconfirmed"):
+            categories.add(reason)
+        else:
+            categories.add("other")
+    return categories
+
+
 def summarize(rows, sandbox, run, head_sandbox=None):
     require(head_sandbox is None or re.fullmatch("sha256:[0-9a-f]{64}", head_sandbox))
     require(re.fullmatch("sha256:[0-9a-f]{64}", sandbox))
     counts = Counter(dict.fromkeys(("changed", "unchanged", "partial", "inconclusive", "no_targets",
                                     "timeout", "failure", "changes", "verified_replays", "failed_replays",
                                     "replay_timeouts", "controls", "noisy_controls", "unresolved_controls"), 0))
-    durations = []
+    durations, charged = [], []
+    skips = Counter()
     for row in rows:
         argv = ["prove", "--sandbox", sandbox, "--base", row["base"], "--head", row["head"]]
         if head_sandbox:
@@ -123,13 +151,15 @@ def summarize(rows, sandbox, run, head_sandbox=None):
         started = time.monotonic()
         changes = []
         try:
-            report = validate(run(argv), row)
+            report = validate(run(argv), row, sandbox, head_sandbox)
+            skips.update(skip_categories(report))
             status, changes = report["status"], report["changes"]
         except subprocess.TimeoutExpired:
             status = "timeout"
         except ERRORS:
             status = "failure"
         durations.append(round((time.monotonic() - started) * 1000))
+        charged.append(durations[-1] if status in ("changed", "unchanged") else 120000)
         counts[status] += 1
         counts["changes"] += len(changes)
         if row["control"]:
@@ -147,7 +177,7 @@ def summarize(rows, sandbox, run, head_sandbox=None):
                 if left <= 0:
                     counts["replay_timeouts"] += 1
                     continue
-                replay = validate(run(argv, data, left), row)
+                replay = validate(run(argv, data, left), row, sandbox, head_sandbox)
                 if replay["status"] == "timeout":
                     counts["replay_timeouts"] += 1
                     continue
@@ -161,8 +191,14 @@ def summarize(rows, sandbox, run, head_sandbox=None):
             except ERRORS:
                 counts["failed_replays"] += 1
     durations.sort()
+    charged.sort()
+    at_risk = counts["noisy_controls"] + counts["unresolved_controls"]
     return dict(counts, prs=len(rows), p50_ms=durations[len(rows) // 2],
                 p95_ms=durations[(95 * len(rows) - 1) // 100],
+                charged_p50_ms=charged[len(rows) // 2],
+                charged_p95_ms=charged[(95 * len(rows) - 1) // 100],
+                prs_with_skips=dict(sorted(skips.items())),
+                control_noise_or_unresolved=at_risk / counts["controls"] if counts["controls"] else None,
                 control_noise=counts["noisy_controls"] / counts["controls"] if counts["controls"] else None)
 
 

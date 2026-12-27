@@ -43,7 +43,8 @@ CI_KIT_HOST_ONLY=fixture python3 -I "$(dirname "$0")/shadow.py" "$work/index" \
 cat "$work/result"
 jq -e '.prs == 2 and .changed == 1 and .unchanged == 1 and .changes > 0
     and .verified_replays == .changes and .controls == 1
-    and .noisy_controls == 0 and .unresolved_controls == 0' "$work/result"
+    and .noisy_controls == 0 and .unresolved_controls == 0
+    and .control_noise_or_unresolved == 0 and .charged_p50_ms == .p50_ms' "$work/result"
 
 # Two locally pinned images simulate a dependency returning a different
 # version. No build context, installer or fetch is involved.

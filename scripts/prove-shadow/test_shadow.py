@@ -21,7 +21,8 @@ def report(argv, data=None, timeout=120):
                   input=dict(args=call["args"], source="recorded" if data else "generated"),
                   before=dict(kind="return", value=1), after=dict(kind="return", value=2),
                   replay="ci-kit " + " ".join(argv) + " --replay " + token)
-    return 1, dict(command="prove", base=argv[4], head=argv[6], status="changed", compared=1, changes=[change])
+    return 1, dict(command="prove", base_image=argv[2], head_image=argv[-1] if "--head-sandbox" in argv else argv[2],
+                   base=argv[4], head=argv[6], status="changed", compared=1, changes=[change])
 
 
 class TestShadow(unittest.TestCase):
@@ -76,6 +77,38 @@ class TestShadow(unittest.TestCase):
         with self.assertRaises(ValueError):
             shadow.summarize([ROW], IMAGE, report, "latest")
 
+    def test_image_mismatch(self):
+        def tamper(argv, data=None, timeout=120):
+            code, result = report(argv, data)
+            if data:
+                result["head_image"] = IMAGE
+            return code, result
+        result = shadow.summarize([ROW], IMAGE, tamper, "sha256:" + "d" * 64)
+        self.assertEqual(result["failed_replays"], 1)
+        self.assertEqual(result["verified_replays"], 0)
+        self.assertEqual(result["control_noise_or_unresolved"], 1)
+
+        def missing(argv):
+            _, result = report(argv)
+            del result["base_image"]
+            return 0, dict(result, changes=[], status="unchanged")
+        result = shadow.summarize([ROW], IMAGE, missing)
+        self.assertEqual(result["failure"], 1)
+        self.assertEqual(result["unresolved_controls"], 1)
+
+    def test_private_skips(self):
+        def skipped(argv):
+            _, result = report(argv)
+            reasons = ("base_module_unavailable", "head_module_unavailable",
+                       "unsupported_generated", "private-project", "unstable_or_unconfirmed")
+            return 2, dict(result, changes=[], status="partial",
+                           skipped=[dict(reason=r, path="private.py") for r in reasons])
+        result = shadow.summarize([dict(ROW, control=False)], IMAGE, skipped)
+        self.assertEqual(result["prs_with_skips"], dict(dependency=1, unsupported=1, other=1,
+                                                        unstable_or_unconfirmed=1))
+        self.assertNotIn("private", json.dumps(result))
+        self.assertIsNone(result["control_noise_or_unresolved"])
+
     def test_controls_and_latency(self):
         statuses = iter(["partial", "unchanged", "inconclusive", "failure", "timeout"])
 
@@ -85,12 +118,15 @@ class TestShadow(unittest.TestCase):
                 raise subprocess.TimeoutExpired("hidden", 120)
             if status == "failure":
                 raise ValueError("private")
-            return (0 if status == "unchanged" else 2), dict(command="prove", base=argv[4], head=argv[6],
-                                                              compared=1, status=status, changes=[])
+            _, initial = report(argv)
+            return (0 if status == "unchanged" else 2), dict(initial, status=status, changes=[])
         with patch("shadow.time.monotonic", side_effect=[t for i in range(1, 6) for t in (0, i, i)]):
             result = shadow.summarize([ROW] * 5, IMAGE, execute)
         self.assertEqual(result["p50_ms"], 3000)
         self.assertEqual(result["p95_ms"], 5000)
+        self.assertEqual(result["charged_p50_ms"], 120000)
+        self.assertEqual(result["charged_p95_ms"], 120000)
+        self.assertEqual(result["control_noise_or_unresolved"], 0.8)
         self.assertEqual(result["unresolved_controls"], 4)
         self.assertEqual(result["failure"], 1)
         self.assertEqual(result["timeout"], 1)
