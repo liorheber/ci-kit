@@ -34,7 +34,7 @@ Read `brief.review_plan` in order. Each item identifies `path`, `status`, `side`
 | `no_match` | No test matched the supported patterns |
 | `unknown` | A scan limit prevented a complete search |
 
-`brief.test_gaps` counts `unchanged`, `removed` and `no_match` source paths. Review it as a prompt to check coverage. A test update alone does not establish coverage. Tests and stories stay in the inventory but are excluded from the ranked plan. Test status is omitted for deleted sources and unsupported paths.
+`brief.test_gaps` counts `unchanged`, `removed` and `no_match` source paths. Review it as a prompt to check coverage. With no direct Go match, `nearby_test` can point to an updated test in the same directory. It leaves the gap count unchanged. A test update alone does not establish coverage. Tests and stories stay in the inventory but are excluded from the ranked plan. Test status is omitted for deleted sources and unsupported paths.
 
 The reference scan reads regular Go, JS, TS, Vue, Svelte, CSS, SCSS and Less source blobs outside `vendor`, `node_modules` and `dist`. It limits files to 512 KiB, total source to 32 MiB and references to 200 per target. Check `brief.scan_limited` before interpreting a low count.
 
@@ -65,4 +65,4 @@ With `--ai`, auto selection uses the first available key in each row. Use `off` 
 
 Jev scores whether to seek extra review before merging in `analysis.review_score` from 0 to 1. Both are advisory. Missing keys or provider failures leave the deterministic plan intact. The command skips model calls when the plan is empty.
 
-Providers receive counts and up to ten targets with filtered paths, status, categories, line references, added and removed line counts, caller and test counts, caller change flags and test status. Requests exclude code, assertion examples, links, PR prose and commit messages. Paths can still contain sensitive information. Enable this only where sharing metadata is authorized. Calls may incur charges.
+Providers receive counts and up to ten targets with filtered paths, status, categories, line references, added and removed line counts, caller and test counts, caller change flags, test status and the presence of a nearby Go test update. Requests exclude code, assertion examples, links, PR prose and commit messages. Paths can still contain sensitive information. Enable this only where sharing metadata is authorized. Calls may incur charges.

@@ -111,6 +111,9 @@ func summary(b Brief, analysis *review.Analysis, md bool) string {
 		if item.Side == "base" {
 			where += " (base)"
 		}
+		if item.Added+item.Removed > 0 {
+			where += fmt.Sprintf(" · +%d −%d", item.Added, item.Removed)
+		}
 		fmt.Fprintf(&out, "\n%s%s · %s\n", subtitle, item.Reason, where)
 		if md {
 			out.WriteString("\n")
@@ -129,6 +132,9 @@ func summary(b Brief, analysis *review.Analysis, md bool) string {
 			evidence = append(evidence, ref)
 		}
 		test := map[string]string{"changed": "Updated test", "removed": "Removed test", "unchanged": "Unchanged test", "no_match": "No matching test found", "unknown": "Test match unknown"}[item.TestStatus]
+		if ref := item.NearbyTest; ref != nil {
+			test = "No direct match. Go test changed in the same directory · " + location(ref.Path, ref.Line, ref.URL)
+		}
 		if test != "" {
 			for _, ref := range item.Tests {
 				if ref.testStatus() == item.TestStatus {

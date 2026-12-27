@@ -168,7 +168,7 @@ func All() map[string]CommandSchema {
 				{Name: "brief.groups", Type: "object[]", Doc: "changed files grouped by module"},
 				{Name: "brief.risks", Type: "string[]", Doc: "legacy path-based risk prompts"},
 				{Name: "brief.checklist", Type: "string[]", Doc: "legacy checklist, use brief.review_plan for file evidence"},
-				{Name: "brief.review_plan", Type: "object[]", Doc: "ordered path, status, side, reason, check, callers, tests and optional line, url, command and test_status"},
+				{Name: "brief.review_plan", Type: "object[]", Doc: "ordered path, status, side, reason, check, lines_added, lines_removed, callers, tests and optional line, url, command, test_status and nearby_test"},
 				{Name: "brief.review_plan[].tests", Type: "object[]", Doc: "path, kind, status and optional line, url and assertion for a related test"},
 				{Name: "brief.review_plan[].callers", Type: "object[]", Doc: "path, kind, status and optional line and url for each reference"},
 				{Name: "brief.test_gaps", Type: "integer", Doc: "potential gaps in changed tests, not measured code coverage"},

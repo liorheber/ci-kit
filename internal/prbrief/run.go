@@ -153,9 +153,12 @@ func modelEvidence(b Brief) any {
 	var focus []map[string]any
 	for i, item := range b.ReviewPlan[:min(maxModelTargets, len(b.ReviewPlan))] {
 		facts := map[string]any{
-			"target": i + 1, "lines_added": item.added, "lines_removed": item.removed,
+			"target": i + 1, "lines_added": item.Added, "lines_removed": item.Removed,
 			"kind": item.Reason, "line": item.Line, "side": item.Side, "status": item.Status,
 			"test_status": item.TestStatus, "tests": len(item.Tests), "callers": len(item.Callers),
+		}
+		if item.NearbyTest != nil {
+			facts["other_go_test_changed_in_directory"] = true
 		}
 		for _, caller := range item.Callers {
 			if caller.Status != "unchanged" {
