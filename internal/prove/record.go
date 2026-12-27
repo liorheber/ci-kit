@@ -21,7 +21,10 @@ var recorderSource string
 //go:embed record_esm.cjs
 var esmRecorder string
 
-var nodeRecorder = esmRecorder + "\n" + recorderSource + "\n" + jsPipe
+//go:embed record_class.cjs
+var classRecorder string
+
+var nodeRecorder = esmRecorder + "\n" + classRecorder + "\n" + recorderSource + "\n" + jsPipe
 
 func nodeSource(p string) bool {
 	switch filepath.Ext(p) {

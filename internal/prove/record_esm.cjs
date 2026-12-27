@@ -10,7 +10,7 @@ function registerESM() {
   const bySource = new Map(), facades = new Map();
   const bridge = Symbol.for('ci-kit.record.esm');
   globalThis[bridge] = (id, name, value, receiver) => {
-    if (typeof value !== 'function' || /^class\b/.test(Function.prototype.toString.call(value))) return value;
+    if (typeof value !== 'function' || !request.sequence && /^class\b/.test(Function.prototype.toString.call(value))) return value;
     return wrap(value, facades.get(id).file, name, 0, receiver);
   };
   Module.registerHooks({
@@ -39,12 +39,13 @@ function registerESM() {
       let text = fs.readFileSync(facade.file, 'utf8');
       if (facade.resolved.format === 'module-typescript') text = Module.stripTypeScriptTypes(text);
       // Only shadow direct declarations. Let star re-exports preserve live
-      // bindings for mutable exports, classes and unrecognized syntax.
+      // bindings for mutable exports and unrecognized syntax. Only proxy
+      // direct class declarations when recording ordered calls.
       const code = text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60/g, ' ');
       const names = new Set();
-      for (const match of code.matchAll(/\bexport\s+(?:(default)\b|(?:(?:async\s+)?function\b\s*\*?\s*|const\s+)([A-Za-z_$][\w$]*)(?![\w$]))/g)) {
+      for (const match of code.matchAll(/\bexport\s+(?:(default)\b|(?:(?:async\s+)?function\b\s*\*?\s*|const\s+|(class)\s+)([A-Za-z_$][\w$]*)(?![\w$]))/g)) {
         if (names.size >= 256) { limited = true; break; }
-        names.add(match[1] || match[2]);
+        if (!match[2] || request.sequence) names.add(match[1] || match[3]);
       }
       let source = "import * as real from 'ci-kit:original'; import * as self from 'ci-kit:self'; export * from 'ci-kit:original';\n";
       // Star exports exclude default. Forward unsupported default bindings

@@ -15,7 +15,7 @@ function check(x, seen, depth = 0) {
   if (x === null || typeof x === 'boolean' ||
       (typeof x === 'number' && Number.isFinite(x) && !Object.is(x, -0)) ||
       (typeof x === 'string' && x.length <= 4096)) return;
-  if (typeof x !== 'object' || seen.has(x) || seen.size > 1024) throw Error();
+  if (typeof x !== 'object' || recordTypes.isProxy(x) || seen.has(x) || seen.size > 1024) throw Error();
   seen.add(x);
   const array = Array.isArray(x);
   if (Object.getPrototypeOf(x) !== (array ? Array.prototype : Object.prototype)) throw Error();
@@ -33,6 +33,7 @@ function check(x, seen, depth = 0) {
 
 function capture(file, name, args) {
   try {
+    if (pendingReceiver) throw Error();
     check(args, request.sequence ? identities : new Set());
     const key = JSON.stringify([file, name]);
     const data = JSON.stringify({path:file, function:name, args});
@@ -53,7 +54,16 @@ function wrap(target, file, name, depth = 0, owner = null) {
   const aliases = wrappers.get(target);
   const key = JSON.stringify([file, name]);
   if (aliases.has(key)) return aliases.get(key);
+  const members = recordedPrototype(target);
   const proxy = new Proxy(target, {
+    construct(ctor, args, newTarget) {
+      if (!request.sequence || nesting) return Reflect.construct(ctor, args, newTarget);
+      if (newTarget !== proxy || !members) {
+        skipped++;
+        return Reflect.construct(ctor, args, newTarget);
+      }
+      return constructRecorded(ctor, args, file, name || 'default', members);
+    },
     apply(fn, receiver, args) {
       if (!request.sequence || !nesting) {
         const actual = originals.get(receiver) ?? receiver;
@@ -93,6 +103,7 @@ Module._load = function (specifier, parent, main) {
 };
 process.stdout.write = process.stderr.write.bind(process.stderr);
 process.once('exit', () => {
+  if (pendingReceiver) skipped++;
   writeProtocol('{"calls":[' + [...calls].join(',') + '],"skipped":' + skipped + ',"limited":' + limited + '}');
 });
 process.argv = [process.execPath, path.resolve(request.path)];
