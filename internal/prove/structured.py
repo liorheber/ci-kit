@@ -1,6 +1,6 @@
 # Embedded with python.py. Resolve a few ordinary references statically.
-# A path starts at a parameter. Strings are object keys, None is the first
-# array element and an integer points to another path supplying a key.
+# A path starts at a parameter. Strings are object keys, (i,) is an array
+# index and a bare integer points to another path supplying a string key.
 
 
 def _record_tree(values, keys):
@@ -13,18 +13,21 @@ def _record_tree(values, keys):
                 part = values[keys[part]]
                 if type(part) is not str:
                     return None
-            if not isinstance(obj, (dict, list)) or (part is None) != isinstance(obj, list):
+            indexed = isinstance(part, tuple)
+            if not isinstance(obj, (dict, list)) or indexed != isinstance(obj, list):
                 return None
-            key = 0 if part is None else part
+            key = part[0] if indexed else part
+            if indexed and key >= len(obj):
+                obj.extend([None] * (key + 1 - len(obj)))
             if i + 1 == len(path):
-                if isinstance(obj, dict) and key in obj:
+                if (indexed and obj[key] is not None) or (not indexed and key in obj):
                     return None
                 obj[key] = value
                 break
             if isinstance(obj, dict):
                 obj.setdefault(key, None)
             if obj[key] is None:
-                obj[key] = [None] if path[i + 1] is None else {}
+                obj[key] = [] if isinstance(path[i + 1], tuple) else {}
             obj = obj[key]
     return roots
 
@@ -32,13 +35,18 @@ def _record_tree(values, keys):
 def structured_probes(fn, params, lines, constants):
     """Coordinate fields across parameters, aliases and one-row loops."""
     refs = {p.arg: (p.arg,) for p in params}
-    fields, keys, comparisons = {}, [], []
+    fields, keys, comparisons, memberships = {}, [], [], []
+    aliased = False
 
     def resolve(node, depth=0):
+        nonlocal aliased
         if depth > 6:
             return
         if isinstance(node, ast.Name):
-            return refs.get(node.id)
+            path = refs.get(node.id)
+            if path and len(path) > 1:
+                aliased = True
+            return path
         if isinstance(node, ast.Subscript):
             parent, index = node.value, node.slice
         elif (isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "get"
@@ -49,8 +57,9 @@ def structured_probes(fn, params, lines, constants):
         root = resolve(parent, depth + 1)
         if not root or len(root) >= 7:
             return
-        if isinstance(index, ast.Constant) and type(index.value) is int and index.value == 0:
-            return root + (None,)
+        if (isinstance(node, ast.Subscript) and isinstance(index, ast.Constant)
+                and type(index.value) is int and 0 <= index.value < 8):
+            return root + ((index.value,),)
         key = resolve(index, depth + 1)
         if key:
             if key not in keys:
@@ -82,7 +91,7 @@ def structured_probes(fn, params, lines, constants):
             targets = node.targets[:4] if isinstance(node, ast.Assign) else [node.target]
             if isinstance(node, ast.For):
                 root = resolve(node.iter)
-                path = root + (None,) if root and len(root) < 7 else None
+                path = root + ((0,),) if root and len(root) < 7 else None
             else:
                 path = resolve(node.value)
             for target in targets:
@@ -95,6 +104,10 @@ def structured_probes(fn, params, lines, constants):
         elif isinstance(node, ast.Compare) and len(node.ops) == 1:
             left, right = node.left, node.comparators[0]
             a, b = resolve(left), resolve(right)
+            if b and not a and isinstance(node.ops[0], (ast.In, ast.NotIn)):
+                key = scalar(left, constants)
+                if type(key) is str and len(b) < 7 and len(memberships) < 12:
+                    memberships.append((b, key))
             if not a:
                 left, right, a, b = right, left, b, a
             if not a:
@@ -108,9 +121,19 @@ def structured_probes(fn, params, lines, constants):
                 if bound is not None:
                     comparisons.append((node.lineno, a, None, bound))
 
-    # Single-argument constant object lookups already have a dedicated
-    # generator. Keep the extra budget for relationships and nested arrays.
-    if not keys and not any(None in p and len(p) > 2 for p in fields):
+    # Treat membership as a required key only if a sibling lookup implies
+    # an object. The same syntax can also test a substring or a list item.
+    objects = {p[:i] for p in fields for i in range(1, len(p)) if not isinstance(p[i], tuple)}
+    required = False
+    for parent, key in memberships:
+        if parent in objects and len(fields) < 32:
+            fields.setdefault(parent + (key,), 1)
+            required = True
+
+    # records() handles direct single-argument object lookups, but cannot
+    # connect a nested assignment to a later comparison through its alias.
+    indexed = any(len(p) > 2 and any(isinstance(x, tuple) for x in p) for p in fields)
+    if not (keys or (aliased and objects) or required or indexed):
         if len({p[0] for p in fields}) < 2 or not any(len(p) > 1 for p in fields):
             return
     parents = {p[:i] for p in fields for i in range(1, len(p))}
@@ -118,7 +141,7 @@ def structured_probes(fn, params, lines, constants):
         return
     base = {p: v for p, v in fields.items() if p not in parents}
     comparisons = [(n, a, b, v) for n, a, b, v in comparisons if a in base and (not b or b in base)]
-    if not comparisons:
+    if not comparisons and not required:
         return
     comparisons.sort(key=lambda item: item[0] not in lines)
     # Keep other guards satisfied while probing one predicate. A literal

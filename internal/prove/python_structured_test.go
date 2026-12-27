@@ -9,6 +9,37 @@ func TestPythonStructuredProbes(t *testing.T) {
 	for _, tc := range []struct {
 		name, code string
 	}{
+		{"aliased nested lookup", `def check(packet):
+    metadata = packet.get("header", {})
+    version = metadata["version"]
+    if metadata["codec"] != "binary":
+        return False
+    return version >= 121
+`},
+		{"membership guards need sibling keys", `def check(packet):
+    if "signature" not in packet or "mode" not in packet["header"]:
+        return False
+    return packet["header"]["version"] >= 23
+`},
+		{"substring guard is not a mapping", `def check(packet):
+    contact = packet["contact"]
+    if "@" not in contact["email"]:
+        return False
+    return contact["count"] >= 43
+`},
+		{"fixed nonzero array positions", `def check(packet):
+    if packet["rows"][0]["role"] != "leader":
+        return False
+    if packet["rows"][2]["role"] != "member":
+        return False
+    return packet["rows"][2]["points"] >= 113
+`},
+		{"nonzero array position and dynamic key", `def check(packet):
+    zone = packet["zones"][3]["name"]
+    if zone != "central":
+        return False
+    return packet["limits"][zone] >= 177
+`},
 		{"dynamic key and correlated boundary", `def check(batch, *, limits):
     if batch.get("region") != "west":
         return False
@@ -61,6 +92,36 @@ func TestPythonStructuredProbes(t *testing.T) {
 				t.Fatalf("expected confirmed true → false, got %+v", change)
 			}
 		})
+	}
+}
+
+func TestPythonStructuredIndexBounds(t *testing.T) {
+	const code = `raise RuntimeError("discovery must not import the module")
+def check(packet):
+    data = packet["data"]
+    return data[1000000000]["x"] == 23 or data[8]["x"] == 45 or data[7]["x"] == 63
+`
+	ctx, root := pythonFixture(t, map[string]string{"process.py": code})
+	targets, err := pythonTargets(ctx, root, "process.py", []int{4})
+	if err != nil || len(targets) != 1 {
+		t.Fatal(err, targets)
+	}
+	found := false
+	for _, in := range targets[0].Inputs {
+		if len(in.Args) == 0 {
+			continue
+		}
+		packet, _ := in.Args[0].(map[string]any)
+		rows, ok := packet["data"].([]any)
+		if ok {
+			if len(rows) > 8 {
+				t.Fatalf("unbounded list length: %d", len(rows))
+			}
+			found = found || len(rows) == 8 && encode(rows[7]) == `{"x":63}`
+		}
+	}
+	if !found {
+		t.Fatal("missing bounded index")
 	}
 }
 
