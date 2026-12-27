@@ -39,7 +39,7 @@ func TestFrozenLayout(t *testing.T) {
 			}
 			runs++
 			c := change{"src.js", "price", call{Args: []any{json.Number("1")}}, map[string]any{"kind": "return", "value": 1}, map[string]any{"kind": "return", "value": 2}, prefix + " --replay " + token + suffix}
-			r := report{Command: "prove", Base: base, Head: head, Compared: 1, Changes: []change{c}, Status: "changed"}
+			r := exampleReport(base, head, "replay", 1, []change{c})
 			want := prefix + " --replay " + token + layout + " --json"
 			if runs == 1 {
 				want = prefix + layout + " --proposals /opt/proposals.jsonl --json"

@@ -125,6 +125,9 @@ func (r report) validExploration(enabled bool) bool {
 }
 
 type report struct {
+	Targets         int              `json:"targets"`
+	Exercised       int              `json:"exercised"`
+	Coverage        []coverage       `json:"coverage"`
 	Exploration     *exploration     `json:"exploration,omitempty"`
 	ProposalsLoaded int              `json:"proposals_loaded,omitempty"`
 	Sources         map[string]int   `json:"sources,omitempty"`
@@ -135,6 +138,85 @@ type report struct {
 	Status          string           `json:"status"`
 	Compared        int              `json:"compared"`
 	Changes         []change         `json:"changes"`
+}
+
+type target struct{ path, function string }
+
+type coverage struct {
+	Path     string `json:"path"`
+	Function string `json:"function"`
+	Inputs   int    `json:"inputs"`
+	Compared int    `json:"compared"`
+	Changes  int    `json:"changes"`
+}
+
+// A count of comparisons alone cannot establish a clean control. Reconcile
+// both independent totals and require each witness to have a matching row.
+func (r report) validCoverage() bool {
+	if r.Targets != len(r.Coverage) || r.Compared <= 0 || r.Changes == nil || len(r.Changes) > r.Compared {
+		return false
+	}
+	remaining := r.Compared
+	for _, n := range r.Sources {
+		if n < 0 || n > remaining {
+			return false
+		}
+		remaining -= n
+	}
+	if remaining != 0 {
+		return false
+	}
+	remaining = r.Compared
+	counts := make(map[target]int, len(r.Coverage))
+	exercised, changes := 0, 0
+	for _, row := range r.Coverage {
+		k := target{row.Path, row.Function}
+		if _, duplicate := counts[k]; duplicate || k.path == "" || k.function == "" ||
+			row.Compared < 0 || row.Compared > row.Inputs || row.Compared > remaining ||
+			row.Changes < 0 || row.Changes > row.Compared {
+			return false
+		}
+		if row.Compared > 0 {
+			exercised++
+		}
+		remaining -= row.Compared
+		counts[k] = row.Changes
+		changes += row.Changes
+	}
+	if remaining != 0 || exercised != r.Exercised || changes != len(r.Changes) ||
+		(r.Status == "unchanged" && exercised != r.Targets) {
+		return false
+	}
+	for _, c := range r.Changes {
+		k := target{c.Path, c.Function}
+		if counts[k] == 0 {
+			return false
+		}
+		counts[k]--
+	}
+	return true
+}
+
+// The driver supplies no recordings or contracts. Only the initial
+// comparison can use a chooser, and only under its precommitted policy.
+func (row entry) acceptsSources(r report) bool {
+	if (row.AIRounds == 0 && r.AI != nil) || (row.ProposalCount == nil && r.ProposalsLoaded != 0) {
+		return false
+	}
+	for source, n := range r.Sources {
+		if n == 0 {
+			continue
+		}
+		switch {
+		case source == "generated" || source == "test":
+		case source == "ai" && row.AIRounds > 0:
+		case source == "proposed" && row.ProposalCount != nil:
+		case source == "chosen" && row.SelectionMS != nil && row.AIRounds == 0 && row.ProposalCount == nil:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 const budget = 120 * time.Second
@@ -174,12 +256,17 @@ func evaluate(rows []entry, run runner) summary {
 			s.InfraErrors++
 			continue
 		}
+		if p.BaseTest == "" || p.HeadTest == "" {
+			s.InfraErrors++
+			continue
+		}
 		if p.BaseTest != "pass" || (*row.Control && p.HeadTest != "pass") || (!*row.Control && p.HeadTest != "assertion_failed") {
 			s.Excluded++
 			continue
 		}
 		key := p.Base + ":" + p.Head
-		if !revision.MatchString(p.Base) || !revision.MatchString(p.Head) || p.Base == p.Head || seen[key] {
+		if !revision.MatchString(p.Base) || !revision.MatchString(p.Head) || len(p.Base) != len(p.Head) ||
+			p.Base == p.Head || seen[key] || seen[p.Head+":"+p.Base] {
 			s.InfraErrors++
 			continue
 		}
@@ -230,7 +317,7 @@ func evaluate(rows []entry, run runner) summary {
 		}
 		// An error or lack of coverage cannot improve the measured latency.
 		valid := err == nil && got.Exit != nil && r.Command == "prove" && r.Base == p.Base &&
-			r.Head == p.Head && r.Compared > 0 && r.Changes != nil && len(r.Changes) <= r.Compared
+			r.Head == p.Head && r.validCoverage()
 		if err == nil && r.Command == "prove" {
 			if !r.validExploration(row.Explore) {
 				s.InfraErrors++
@@ -253,6 +340,10 @@ func evaluate(rows []entry, run runner) summary {
 				s.ProposalsCompared += compared
 			}
 		}
+		if err == nil && !row.acceptsSources(r) {
+			s.InfraErrors++
+			valid = false
+		}
 		if valid && row.AIRounds > 0 {
 			// An absent or mismatched frozen response must never degrade
 			// silently to default-only evaluation.
@@ -263,9 +354,16 @@ func evaluate(rows []entry, run runner) summary {
 			} else {
 				compared := 0
 				for _, round := range a.Rounds {
+					if round.Compared < 0 || round.Compared > r.Compared-compared {
+						valid = false
+						break
+					}
 					compared += round.Compared
 				}
-				if compared > 0 {
+				if !valid || compared != r.Sources["ai"] {
+					s.InfraErrors++
+					valid = false
+				} else if compared > 0 {
 					s.AIExercised++
 				}
 				if r.Status == "unchanged" && (a.Status != "complete" || compared == 0) {
@@ -324,11 +422,26 @@ func (s *summary) hit(run runner, id string, argv, layout []string, r report) bo
 		args = append(args, layout...)
 		a, err := run(ctx, request{Task: "run", ID: id, Argv: append(args, "--json")})
 		re := a.Report
-		if err != nil || a.Exit == nil || *a.Exit != 1 || re.Command != "prove" || re.Base != r.Base || re.Head != r.Head || re.Status != "changed" || re.Compared != 1 || re.Exploration != nil || re.ProposalsLoaded != 0 || re.AI != nil || len(re.Changes) != 1 || !reflect.DeepEqual(c, re.Changes[0]) {
+		if ctx.Err() != nil {
+			s.Timeouts++
+			break
+		}
+		if err != nil {
+			s.InfraErrors++
+			continue
+		}
+		if a.Exit == nil || *a.Exit != 1 || re.Command != "prove" || re.Base != r.Base || re.Head != r.Head ||
+			re.Status != "changed" || re.Compared != 1 || re.Sources["replay"] != 1 || !re.validCoverage() ||
+			re.Exploration != nil || re.ProposalsLoaded != 0 || re.AI != nil ||
+			len(re.Changes) != 1 || !reflect.DeepEqual(c, re.Changes[0]) {
 			s.InvalidReplays++
 			continue
 		}
 		result, err := run(ctx, request{Task: "judge", ID: id, Witness: &c})
+		if ctx.Err() != nil {
+			s.Timeouts++
+			break
+		}
 		if err != nil {
 			s.InfraErrors++
 			continue

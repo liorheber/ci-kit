@@ -63,15 +63,14 @@ func TestScoreSynthetic(t *testing.T) {
 			}
 			return response{Base: base, Head: head, BaseTest: "pass", HeadTest: status}, nil
 		case "run":
-			r := report{Command: "prove", Base: base, Head: head, Status: "changed", Compared: 1, Changes: []change{c}}
+			r := exampleReport(base, head, "generated", 1, []change{c})
 			if calls[q.ID] == 2 {
 				if !reflect.DeepEqual(q.Argv, append(argv, "--json")) {
 					t.Fatal("incorrect orientation or hidden input leaked")
 				}
 				switch q.ID {
 				case "clean", "no-coverage":
-					r.Status = "unchanged"
-					r.Changes = []change{}
+					r = exampleReport(base, head, "generated", 1, []change{})
 					if q.ID == "no-coverage" {
 						r.Compared = 0
 					}
@@ -88,6 +87,7 @@ func TestScoreSynthetic(t *testing.T) {
 					r.Changes[0].Input.Args[0] = json.Number("2")
 				}
 			} else {
+				r.Sources = map[string]int{"replay": 1}
 				if !reflect.DeepEqual(q.Argv, append(argv, "--replay", token, "--json")) {
 					t.Fatal("replay was not reconstructed safely")
 				}
@@ -181,7 +181,8 @@ case "$*" in
   *"/opt/verify")
     printf '%%s' '{"base":"%s","head":"%s","base_test":"pass","head_test":"assertion_failed"}' ;;
   *"/opt/ci-kit prove --trust --base %s --head %s "*"--json")
-    printf '%%s' '{"command":"prove","base":"%s","head":"%s","status":"changed","compared":1,"changes":[{"path":"inc.py","function":"inc","input":{"args":[0],"source":"generated"},"before":{"kind":"return","value":1},"after":{"kind":"return","value":0},"replay":"%s"}]}'
+    case "$*" in *"--replay "*) source=replay ;; *) source=generated ;; esac
+    printf '%%s' '{"command":"prove","base":"%s","head":"%s","status":"changed","compared":1,"targets":1,"exercised":1,"coverage":[{"path":"inc.py","function":"inc","compared":1,"inputs":1,"changes":1}],"sources":{"'"$source"'":1},"changes":[{"path":"inc.py","function":"inc","input":{"args":[0],"source":"generated"},"before":{"kind":"return","value":1},"after":{"kind":"return","value":0},"replay":"%s"}]}'
     exit 1 ;;
   *"/opt/judge")
     read -r line
@@ -242,7 +243,7 @@ func TestAssistedSelectionBudget(t *testing.T) {
 				t.Fatal(r)
 			}
 			zero := 0
-			return response{Exit: &zero, Report: report{AI: nil, Command: "prove", Base: base, Head: head, Status: "unchanged", Compared: 1, Changes: []change{}}}, nil
+			return response{Exit: &zero, Report: exampleReport(base, head, "chosen", 1, []change{})}, nil
 		})
 		if result.InputPolicy != "default+chosen" || result.P50 < ms {
 			t.Fatal(result)
@@ -366,7 +367,12 @@ func TestFrozenModelPolicy(t *testing.T) {
 				}
 			}
 			zero := 0
-			return response{Exit: &zero, Report: report{AI: a, Command: "prove", Base: base, Head: head, Status: "unchanged", Compared: 1, Changes: []change{}}}, nil
+			r := exampleReport(base, head, "generated", 1, []change{})
+			if status == "complete" {
+				r.Sources = map[string]int{"ai": 1}
+			}
+			r.AI = a
+			return response{Exit: &zero, Report: r}, nil
 		})
 		if s.InputPolicy != "default+frozen-model" || s.AIRounds != 1 || (s.AIExercised == 1) != (status == "complete") || (s.Unresolved == 0) != (status == "complete") || (s.InfraErrors > 0) != (status == "provider_failed") {
 			t.Fatal(s)

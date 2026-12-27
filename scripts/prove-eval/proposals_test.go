@@ -39,7 +39,7 @@ func TestFrozenProposals(t *testing.T) {
 				return response{Base: base, Head: head, BaseTest: "pass", HeadTest: status}, nil
 			}
 			zero := 0
-			report := report{Command: "prove", Base: base, Head: head, Status: "unchanged", Compared: 1, Changes: []change{}}
+			report := exampleReport(base, head, "generated", 1, []change{})
 			flags := ""
 			if r.ID == "a" {
 				flags = " --proposals /opt/proposals.jsonl"

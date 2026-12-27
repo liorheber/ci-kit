@@ -22,7 +22,7 @@ Use a dedicated disposable evaluator VM and an isolated Docker daemon. Prepare t
 
 - The public image contains only the clean comparison repository and pinned candidate at `/opt/ci-kit`, with its runtimes. The scorer constructs the command arguments. It never evaluates the report's command as shell text.
 - The private oracle image contains `/opt/verify` and `/opt/judge`. Each exits zero with a single JSON response. Verify runs the hidden check, emitting the public commits as `base` and `head` plus `base_test` and `head_test` statuses. Use `pass` on the fixed side and `assertion_failed` on the buggy side, or `pass` on both for a valid control. Use `unconfirmed` for ineligible observations. Judge receives the replayed change via JSON on stdin and emits a boolean field `relevant`. Treat every witness as untrusted data. Run each tool in a fresh container.
-- Prepare a private JSON object keyed by the exact index IDs. Each value has `public` and `oracle` fields containing full lowercase `sha256:` image IDs. Freeze this mapping separately. No public image can also serve as an oracle.
+- Prepare a private JSON object keyed by the exact index IDs. Each value has `public` and `oracle` fields containing full lowercase `sha256:` image IDs. Freeze this mapping separately. Give each case its own pair. The scorer rejects image reuse across cases or roles.
 
 ```sh
 go build -o /tmp/prove-eval ./scripts/prove-eval
@@ -33,6 +33,10 @@ go build -o /tmp/prove-eval ./scripts/prove-eval
 An existing isolation service can replace the image flags with `--isolated-runner /absolute/path/to/trusted-driver`. The executable receives one JSON object on stdin containing `id` and `task`. For `verify` return the verification response above. For `run` execute the supplied `argv` array in a fresh clean sandbox and return `exit_code` and the decoded JSON `report`. For `judge` check the `witness` field and return `relevant`. Never forward the private ID, environment or protocol envelope to the candidate. The scorer trusts this driver and cannot enforce its isolation or judge quality. Enforce child cleanup independently when a driver is interrupted.
 
 ## Reading the aggregate
+
+Forward the complete command report, including `targets`, `exercised`, `coverage` and `sources`. The scorer reconciles per-target counts with every reported change and checks source totals against the frozen input policy. An unchanged result requires a usable comparison on every discovered target. A replay needs one comparison from `sources.replay` on the reported target. These checks cannot detect a target omitted by discovery.
+
+Use the exact lowercase oracle fields above. Use `unconfirmed` for a test that could not establish eligibility and `{"relevant":false}` for an unrelated witness. A malformed oracle response or failed replay driver counts as a runner error. The scorer rejects repeated revision pairs in either direction.
 
 Standard output contains one aggregate JSON object. The scorer counts each confirmed fix once, including misses caused by unsupported code, invalid replays, unrelated differences and comparison failures. A hit requires an input matching the replay token, matching revision IDs, a fresh one-call replay with the same results, and a positive oracle judgment. Controls count at most once even if the tool reports many differences. Unresolved controls count against the gate. `oracle_excluded` reports cases that lacked the required test outcomes. Investigate exclusions under custody before drawing conclusions.
 

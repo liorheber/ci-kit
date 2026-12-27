@@ -31,7 +31,10 @@ func TestExplorationPolicy(t *testing.T) {
 				t.Fatal(r)
 			}
 			zero := 0
-			return response{Exit: &zero, Report: report{Command: "prove", Base: base, Head: head, Status: "unchanged", Compared: 4, Changes: []change{}, Sources: map[string]int{"generated": 2}, Exploration: stats}}, nil
+			result := exampleReport(base, head, "generated", 4, []change{})
+			result.Sources = map[string]int{"generated": 2, "test": 2}
+			result.Exploration = stats
+			return response{Exit: &zero, Report: result}, nil
 		})
 		if s.InputPolicy != "default+explore" || s.Exploration == nil {
 			t.Fatal(s)

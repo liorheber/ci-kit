@@ -58,16 +58,16 @@ func loadIndex(data []byte, pin string) ([]entry, error) {
 		return nil, errors.New("index checksum mismatch")
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
 	var rows []entry
 	ids := map[string]bool{}
 	for {
-		var row entry
-		err := d.Decode(&row)
+		var raw json.RawMessage
+		err := d.Decode(&raw)
 		if err == io.EOF {
 			break
 		}
-		if err != nil || row.ID == "" || ids[row.ID] || row.Control == nil || (*row.Control && row.Source != "Control") || (!*row.Control && row.Source != "BugsInPy" && row.Source != "BugsJS" && row.Source != "Go") {
+		var row entry
+		if err != nil || !uniqueFields(raw) || !strictDecode(raw, &row) || row.ID == "" || ids[row.ID] || row.Control == nil || (*row.Control && row.Source != "Control") || (!*row.Control && row.Source != "BugsInPy" && row.Source != "BugsJS" && row.Source != "Go") {
 			return nil, errors.New("invalid index or duplicate case")
 		}
 		if path := row.GoImport; path != "" && (len(path) > 240 || !goModulePath.MatchString(path) || strings.HasSuffix(path, ".") || strings.Contains(path, "./")) {
@@ -95,6 +95,59 @@ func loadIndex(data []byte, pin string) ([]entry, error) {
 		return nil, errors.New("empty index")
 	}
 	return rows, nil
+}
+
+// encoding/json accepts duplicate fields and case-insensitive aliases.
+// Private protocol objects must have one unambiguous interpretation.
+// Do not fold the keys of user-provided dictionaries inside calls.
+func uniqueFields(data []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		tok, err := d.Token()
+		name, ok := tok.(string)
+		var raw json.RawMessage
+		if err != nil || !ok || name != strings.ToLower(name) || seen[name] || d.Decode(&raw) != nil {
+			return false
+		}
+		seen[name] = true
+	}
+	_, err := d.Token()
+	return err == nil && d.Decode(new(any)) == io.EOF
+}
+
+func strictDecode(data []byte, dest any) bool {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	return d.Decode(dest) == nil && d.Decode(new(any)) == io.EOF
+}
+
+func oracleResponse(task string, data []byte) (response, error) {
+	if uniqueFields(data) {
+		switch task {
+		case "verify":
+			var v struct {
+				Base     string `json:"base"`
+				Head     string `json:"head"`
+				BaseTest string `json:"base_test"`
+				HeadTest string `json:"head_test"`
+			}
+			if strictDecode(data, &v) && v.BaseTest != "" && v.HeadTest != "" {
+				return response{Base: v.Base, Head: v.Head, BaseTest: v.BaseTest, HeadTest: v.HeadTest}, nil
+			}
+		case "judge":
+			var j struct {
+				Relevant *bool `json:"relevant"`
+			}
+			if strictDecode(data, &j) && j.Relevant != nil {
+				return response{Relevant: *j.Relevant}, nil
+			}
+		}
+	}
+	return response{}, errors.New("invalid oracle response")
 }
 
 type request struct {
@@ -141,6 +194,9 @@ func external(path string) runner {
 		// Do not publish logs, exceptions, filenames or runner output.
 		if err = cmd.Run(); err != nil {
 			return response{}, err
+		}
+		if req.Task != "run" {
+			return oracleResponse(req.Task, out.b.Bytes())
 		}
 		var r response
 		err = decode(out.b.Bytes(), &r)

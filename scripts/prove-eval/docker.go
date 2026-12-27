@@ -27,17 +27,14 @@ func dockerRunner(rows []entry, data []byte, pin string) (runner, error) {
 		return nil, invalid
 	}
 	id := regexp.MustCompile("^sha256:[a-f0-9]{64}$")
-	public := map[string]bool{}
+	used := map[string]bool{}
 	for _, row := range rows {
 		p := images[row.ID]
-		if !id.MatchString(p.Public) || !id.MatchString(p.Oracle) {
-			return nil, invalid
-		}
-		public[p.Public] = true
-	}
-	for _, p := range images {
-		if public[p.Oracle] {
-			return nil, invalid
+		for _, image := range []string{p.Public, p.Oracle} {
+			if !id.MatchString(image) || used[image] {
+				return nil, invalid
+			}
+			used[image] = true
 		}
 	}
 	return func(ctx context.Context, q request) (response, error) {
@@ -66,10 +63,9 @@ func dockerRunner(rows []entry, data []byte, pin string) (runner, error) {
 				return r, nil
 			}
 			err = decode(out.b.Bytes(), &r.Report)
-		} else {
-			err = decode(out.b.Bytes(), &r)
+			return r, err
 		}
-		return r, err
+		return oracleResponse(q.Task, out.b.Bytes())
 	}, nil
 }
 
