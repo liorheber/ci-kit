@@ -2,6 +2,25 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R66 and R67 development checks
+
+The R66 offline binary reproduced all 14 previously studied bugs. Independent checks and fresh replays passed for six Python, five JavaScript and three Go bugs. It made 324, 431 and 572 comparisons respectively.
+
+The staged controls yielded **61 unchanged, 21 partial, 12 inconclusive and six excluded**. There were no reports among the 82 controls that reached comparison. Counting incomplete runs leaves **39 unresolved against a limit of five**. The tool exercised 436 of 507 targets in 17,502 calls. On the 94 attempted controls the median guest time was 1.754 seconds, p95 was 7.906 seconds and the maximum was 36.345 seconds. Charging each unresolved control 120 seconds gives an upper median of 2.337 seconds and p95 of 120 seconds.
+
+Of 71 targets without comparisons, 59 had a rejection from the base. On 44 Go targets at least one input caused a nil pointer panic. Of those, 39 were methods. These counts measure failed attempts. A successful call through another function can show that a method ran, but cannot establish equality of the method itself.
+
+With Claude CLI and fx, R66 reproduced all seven synthetic bugs. Six controls finished clean and one ended with an invalid action after nine matching probes. R67 used structured output. The same seven bugs replayed and all seven controls finished clean. The slowest comparison took 10.383 seconds before independent replay. One repeat cannot establish a reliable failure rate for model output.
+
+| R66 artifact | SHA-256 |
+| --- | --- |
+| Linux arm64 binary | `95c11882a38850773fb1d4a61f23e5a1c3832c700541019618e1fdd9c4488646` |
+| Python receipt | `20ee15e63501112c1de81426697071cdbcb04470bdebec9d1b35b12e3da13ebb` |
+| JavaScript receipt | `a772476972ca0e9778c405d0f4ea294c17cf883d7745eadaf9db09098a9ace00` |
+| Go receipt | `43bd6e9ca65372e82971b2462f43e3b85944ca6db4a96ac0992991b182945f94` |
+| Control aggregate | `5f326271022a02ea23e2cd82ef7d5b01f28d275e054f48ef8f46de329e3e6adb` |
+| Rejection aggregate | `f95ae2d6a158dbfc6cc676b3e0b60f5e3a87e387501a5dde0e95ed4afe214494` |
+
 ## R65 replay on merged pull requests
 
 On the [same ten PRs](#r61-timing-on-merged-pull-requests), a wider check of `ca1b186` reproduced only 84 of 87 sampled changes. Files written during one probe affected later calls. A new process alone did not clear them.

@@ -484,6 +484,16 @@ Compare worker calls and completions in order. Supply up to eight safe
 integers and at most two limits from 1 to 8. Missing completions after
 150 ms, duplicate callbacks and opaque results leave the call unsupported.
 
+### Initialize a Go receiver
+
+For `New(&Options{Limit: Limit{Max: 712}}).Full(712)`, put the constructor arguments in the first array. The remaining arguments go to the method.
+
+```jsonl
+{"path":"box.go","function":"Box.Full","args":[[{"Limit":{"Max":712}}],712],"kwargs":{"$new":"New"}}
+```
+
+Both revisions must accept the options. Prove supports a local struct or a pointer to one, with exported scalar fields and nested structs up to three levels and 24 fields in total. Unknown keys, private fields and custom codecs leave the call unverified. Prove can also extract an immediate constructor and method call from a sibling test without running that test.
+
 ### Capture Go writer output
 
 For a method that needs a buffered writer, name a same-package constructor with signature `New…(io.Writer) *T`. Omit the receiver from `args`.
