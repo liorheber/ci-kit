@@ -551,6 +551,10 @@ By default the CLI prioritizes explicit calls, including callers in unchanged fi
 
 For Python arguments, Prove can use a local dataclass annotation or type guard to construct an instance. It also follows literal syntax dispatch tables through constructor arguments and loops. Discovery never evaluates annotations.
 
+Python can build nested inputs from aliases, comprehensions and lookups keyed by another argument. If a constructor stores a required argument on the instance, Prove can use lookups in a method or one direct helper to choose that argument. Each replay calls the constructor.
+
+JavaScript can combine a text field, a numeric boundary and a boolean guard in one object. Prove recognizes simple member paths, array indices 0–7 and common case and whitespace conversions. These guesses leave TypeScript’s annotation-based inputs unchanged.
+
 Python probes infer row widths from tuple unpacking and common starred calls. Explicit row-length checks also get short and long rows. For constructors that dispatch on syntax node types, Prove can pass `$ast` fixtures and choose method arguments from field reads. For a local instance in a base test, Prove can extract a literal constructor, up to four prior public calls and the changed method. It can read a property or call a zero-argument getter in the following assertion. A branch, reassignment or nonliteral argument stops that sequence.
 
 Python probes also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes.
