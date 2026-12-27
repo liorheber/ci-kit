@@ -38,7 +38,10 @@ var sequenceSource string
 //go:embed constructor_examples.py
 var constructorSource string
 
-var pythonAdapter = constructorSource + "\n" + sequenceSource + "\n" + patternSource + "\n" + fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + structuredSource + "\n" + pythonSource
+//go:embed python_objects.py
+var pythonObjectSource string
+
+var pythonAdapter = pythonObjectSource + "\n" + constructorSource + "\n" + sequenceSource + "\n" + patternSource + "\n" + fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + structuredSource + "\n" + pythonSource
 
 type skipPythonTestsKey struct{}
 

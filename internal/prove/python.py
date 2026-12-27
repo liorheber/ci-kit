@@ -701,7 +701,8 @@ def targets(path, functions, lines, constants, classes=None, tree=None):
         generated = itertools.chain(early, branch_probes(fn, "." in name, lines, constants), ordinary)
         if "()." in name:
             generated = with_constructor(initializer, generated, lines, constants)
-        typed = typed_examples(fn, "." in name, lines, constants)
+        typed = itertools.chain(typed_examples(fn, "." in name, lines, constants),
+                                object_examples(fn, "." in name, lines, constants, owners))
         if "()." in name:
             typed = with_constructor(initializer, typed, lines, constants)
         for source, calls, use_types in (("test", examples[name], False), ("generated", typed, True),
