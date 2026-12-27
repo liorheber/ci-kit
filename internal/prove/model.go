@@ -167,7 +167,7 @@ func (c Case) validate() error {
 	}
 	if len(c.Receiver) > 0 {
 		var fields map[string]json.RawMessage
-		if !c.Typed || json.Unmarshal(c.Receiver, &fields) != nil || (fields["$new"] == nil && fields["$subclass"] == nil && fields["$class"] == nil) || strings.HasPrefix(c.Function, "_") || strings.ContainsAny(c.Function, ".() ") {
+		if filepath.Ext(c.Path) != ".py" || !c.Typed || json.Unmarshal(c.Receiver, &fields) != nil || (fields["$new"] == nil && fields["$subclass"] == nil && fields["$class"] == nil) || strings.HasPrefix(c.Function, "_") || strings.ContainsAny(c.Function, ".() ") {
 			return errors.New("receiver needs typed:true, a $new, $class or $subclass descriptor, and one public method")
 		}
 		if len(c.Prepare) > 0 && (fields["$class"] != nil || fields["$subclass"] != nil) {
@@ -176,8 +176,8 @@ func (c Case) validate() error {
 	}
 	ext := filepath.Ext(c.Path)
 	js := ext != ".py" && ext != ".go"
-	if (c.Typed || len(c.Prepare) > 0) && ext != ".py" {
-		return errors.New("typed and prepare require Python")
+	if len(c.Prepare) > 0 && ext != ".py" {
+		return errors.New("prepare requires Python")
 	}
 	if len(c.Prepare) > 0 {
 		owner, method, qualified := strings.Cut(c.Function, ".")
@@ -191,8 +191,8 @@ func (c Case) validate() error {
 	}
 	for _, op := range append(c.Prepare[:len(c.Prepare):len(c.Prepare)], c.Then...) {
 		if js {
-			if len(op.Invoke) == 0 || op.Invoke[0] != '[' || op.Property != "" || op.Function != "" || len(op.Args)+len(op.Kwargs) > 0 {
-				return errors.New("JavaScript and TypeScript follow-ups require only an invoke array")
+			if len(op.Invoke) == 0 || op.Invoke[0] != '[' || op.Function != "" || len(op.Args)+len(op.Kwargs) > 0 || strings.HasPrefix(op.Property, "_") || strings.ContainsAny(op.Property, ".() \x00\r\n") {
+				return errors.New("JavaScript and TypeScript follow-ups require an invoke array and optional public property")
 			}
 			continue
 		}

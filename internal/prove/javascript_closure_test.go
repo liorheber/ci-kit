@@ -12,7 +12,7 @@ func TestInvokeValidation(t *testing.T) {
 		`{"path":"a.go","function":"F","args":[],"then":[{"invoke":[]}]}`,
 		`{"path":"a.py","function":"f","args":[],"then":[{"invoke":[]}]}`,
 		`{"path":"a.ts","function":"f","args":[],"then":[{"invoke":null}]}`,
-		`{"path":"a.js","function":"f","args":[],"then":[{"invoke":[0],"property":"fn"}]}`,
+		`{"path":"a.js","function":"f","args":[],"then":[{"invoke":[0],"property":"_fn"}]}`,
 		`{"path":"a.js","function":"f","args":[],"then":[{"function":"eval","args":[]}]}`,
 		`{"path":"a.py","function":"f","typed":true,"receiver":{"$class":"A"},"args":[],"prepare":[{"property":"b"}]}`,
 	} {

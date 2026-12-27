@@ -15,6 +15,7 @@ import (
 	ciMath "math"
 	ciOS "os"
 	ciReflect "reflect"
+	ciSort "sort"
 	ciStrconv "strconv"
 	ciStrings "strings"
 	ciTesting "testing"
@@ -29,6 +30,7 @@ func TestCIKitProbe(t *ciTesting.T) {
 		Name   string
 		Inputs []struct {
 			Step   string
+			Typed  bool
 			Args   []ciJSON.RawMessage
 			Kwargs map[string]ciJSON.RawMessage
 		}
@@ -52,7 +54,7 @@ func TestCIKitProbe(t *ciTesting.T) {
 				continue
 			}
 		}
-		results[i] = ciKitInvoke(call, name, input.Args, input.Kwargs)
+		results[i] = ciKitInvoke(call, name, input.Args, input.Kwargs, input.Typed)
 	}
 	ciFmt.Println()
 	ciFmt.Print("CIKIT-RESULT:")
@@ -125,6 +127,42 @@ func ciKitReflectInput(x interface{}) (interface{}, error) {
 		}
 	}
 	return x, nil
+}
+
+// StructOf caches its types. Limit descriptors to small, flat structs and
+// give fields a stable order for Field(i) and type-sensitive snapshots.
+func ciKitReflectStruct(raw interface{}) (interface{}, bool) {
+	fields, ok := raw.(map[string]interface{})
+	if !ok || len(fields) > 8 {
+		return nil, false
+	}
+	var names []string
+	for name, value := range fields {
+		if len(name) == 0 || len(name) > 32 || name[0] < 'A' || name[0] > 'Z' {
+			return nil, false
+		}
+		for _, c := range name[1:] {
+			if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+				return nil, false
+			}
+		}
+		switch value.(type) {
+		case bool, string, int, int64, uint64, float64:
+		default:
+			return nil, false
+		}
+		names = append(names, name)
+	}
+	ciSort.Strings(names)
+	decl := make([]ciReflect.StructField, len(names))
+	for i, name := range names {
+		decl[i] = ciReflect.StructField{Name: name, Type: ciReflect.TypeOf(fields[name])}
+	}
+	v := ciReflect.New(ciReflect.StructOf(decl)).Elem()
+	for i, name := range names {
+		v.Field(i).Set(ciReflect.ValueOf(fields[name]))
+	}
+	return v.Interface(), true
 }
 
 // A keyed Go literal uses exported Go names even when a struct has
@@ -401,7 +439,7 @@ func ciKitUnsupported(stage string) []byte {
 	return b
 }
 
-func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwargs map[string]ciJSON.RawMessage) (result []byte) {
+func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwargs map[string]ciJSON.RawMessage, typed bool) (result []byte) {
 	stage := "go_argument"
 	running := false
 	var writer *ciBytes.Buffer
@@ -480,6 +518,17 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 			x, err := ciKitReflectInput(x)
 			if err != nil {
 				return nil
+			}
+			if obj, ok := x.(map[string]interface{}); typed && ok {
+				if fields, present := obj["$struct"]; present {
+					if len(obj) != 1 {
+						return nil
+					}
+					x, ok = ciKitReflectStruct(fields)
+					if !ok {
+						return nil
+					}
+				}
 			}
 			values[i] = ciReflect.ValueOf(x)
 			args[i] = ciReflect.ValueOf(values[i])

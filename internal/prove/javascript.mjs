@@ -115,15 +115,40 @@ for (const name of Object.keys(namespace)) if (name !== 'default') collect(names
 // the receiver when possible, including non-exported properties on "this".
 collect(namespace, 'default');
 
+// Only typed inputs opt into these two descriptors. No source or method
+// names come from the descriptor. A literal escapes its entire subtree.
+const callbacks = new WeakSet();
+function hydrate(value, methods, owner, key) {
+  if (!value || typeof value !== 'object') return value;
+  const keys = Object.keys(value);
+  if (Object.hasOwn(value, '$literal') || Object.hasOwn(value, '$callback')) {
+    if (keys.length !== 1) throw Error();
+    if (keys[0] === '$literal') return value.$literal;
+    if (value.$callback !== 'args') throw Error();
+    const fn = { callback(...args) {
+      return { args, receiver: owner && this === owner ? 'owner' : null };
+    } }.callback;
+    callbacks.add(fn);
+    if (owner) {
+      if (!methods.has(owner)) methods.set(owner, new Map());
+      methods.get(owner).set(key, fn);
+    }
+    return fn;
+  }
+  for (const k of keys) value[k] = hydrate(value[k], methods, Array.isArray(value) ? null : value, k);
+  return value;
+}
+
 // Preserve JS values that JSON would silently turn into null or elide.
 // Escape the reserved tag even when an application returns it verbatim.
 const tag = (type, value) => ({ $js: type, value });
-function normalize(value, seen = new Set()) {
+function normalize(value, seen = new Set(), observed) {
   if (value === undefined) return tag('undefined');
   if (typeof value === 'bigint') return tag('bigint', String(value));
   if (typeof value === 'number' && !Number.isFinite(value)) return tag(String(value));
   if (Object.is(value, -0)) return tag('-0');
   if (value === null || ['number', 'string', 'boolean'].includes(typeof value)) return value;
+  if (callbacks.has(value) && Reflect.ownKeys(value).length === 2) return tag('callback', 'args');
   if (typeof value !== 'object' || seen.has(value) || seen.size >= 32) throw Error();
   if (value instanceof Date) return tag('date', value.toISOString());
   if (value instanceof RegExp) return tag('regexp', String(value));
@@ -139,11 +164,17 @@ function normalize(value, seen = new Set()) {
     result = tag(value instanceof Map ? 'map' : 'set', normalize([...value], seen));
   } else if (Array.isArray(value)) {
     if (value.length > 16_384) throw Error();
-    result = Array.from(value, (v, i) => i in value ? normalize(v, seen) : tag('hole'));
+    result = Array.from(value, (v, i) => i in value ? normalize(v, seen, observed) : tag('hole'));
   } else {
     if (![Object.prototype, null].includes(Object.getPrototypeOf(value))) throw Error();
     result = Object.create(null);
-    for (const key of Object.keys(value).sort()) result[key] = normalize(value[key], seen);
+    for (const key of Object.keys(value).sort()) {
+      const item = value[key];
+      // Only describe a replacement at its original fixture slot, and only
+      // if this exact function was exercised by the detached invocation.
+      result[key] = typeof item === 'function' && observed?.get(value)?.get(key) === item
+        ? tag('observed-callable', key) : normalize(item, seen, observed);
+    }
     if (Object.hasOwn(result, '$js')) result = tag('object', result);
   }
   seen.delete(value);
@@ -154,7 +185,14 @@ async function observe({ fn, owner, instance, construct }, input, session) {
   if (Object.keys(input.kwargs ?? {}).length) return { kind: 'unsupported' };
   const args = input.args ?? [];
   const steps = input.then ?? [];
-  const state = () => normalize(steps.length ? {args, then: steps} : {args});
+  const methods = new Map(), observed = new Map();
+  if (input.typed) {
+    try {
+      hydrate(args, methods);
+      for (const step of steps) hydrate(step.invoke, methods);
+    } catch { return {kind: 'invalid_fixture'}; }
+  }
+  const state = () => normalize(steps.length ? {args, then: steps} : {args}, new Set(), observed);
   let before;
   try {
     before = JSON.stringify(state());
@@ -175,8 +213,14 @@ async function observe({ fn, owner, instance, construct }, input, session) {
     }
     value = await Reflect.apply(fn, owner, construct ? args.slice(1) : args);
     for (const step of steps) {
-      if (typeof value !== 'function') return {kind: 'unsupported'};
-      fn = value;
+      fn = step.property && value != null
+        ? Object.getOwnPropertyDescriptor(value, step.property)?.value : value;
+      if (typeof fn !== 'function') return {kind: 'unsupported'};
+      const original = methods.get(value)?.get(step.property);
+      if (original && original !== fn) {
+        if (!observed.has(value)) observed.set(value, new Map());
+        observed.get(value).set(step.property, fn);
+      }
       value = await Reflect.apply(fn, undefined, step.invoke);
     }
     if (['GeneratorFunction', 'AsyncGeneratorFunction'].includes(Object.getPrototypeOf(fn)?.constructor?.name)) {
@@ -195,9 +239,14 @@ async function observe({ fn, owner, instance, construct }, input, session) {
     value = err instanceof Error ? err.name : err;
   }
   try {
-    const after = state();
     const result = { kind, value: iterable ? tag('iterable', normalize(value)) : normalize(value) };
-    if (JSON.stringify(after) !== before) result.after = after;
+    try {
+      const after = state();
+      if (JSON.stringify(after) !== before) result.after = after;
+    } catch {
+      if (!input.typed) throw Error();
+      result.opaque = true;
+    }
     if (JSON.stringify(result).length <= 16_384) return result;
   } catch {
     // A cycle or an unsupported result is not evidence of a behavior change.
@@ -500,6 +549,37 @@ function* testCalls(name, instance, construct) {
   }
 }
 
+// Exercise a single formal parameter only when the body actually uses it
+// as a callable, or binds computed properties named by variadic arguments.
+function callbackExamples(param, code, nested) {
+  if (!/^[\w$]+$/.test(param)) return [];
+  const uses = pattern => {
+    for (const m of code.matchAll(pattern)) if (m[1] === param) return true;
+    return false;
+  };
+  const callback = {$callback: 'args'};
+  const cases = [];
+  function add(args, step) {
+    cases.push({args, typed:true, source:'generated', ...(step && {then:[step]})});
+  }
+  if (uses(/(?<![\w$.])([\w$]+)\s*\.\s*(?:apply|call)\s*\(/g)) {
+    const variadic = /\barguments\b/.test(code);
+    const fixed = variadic ? [[], [1], ['left', 2]] : [[]];
+    for (const prefix of fixed) {
+      const args = [callback, ...prefix];
+      if (!nested) add(args);
+      else for (const invoke of [[], [3], ['right', 4]]) add(args, {invoke});
+    }
+  }
+  if (/\barguments\b/.test(code) && /\bbind\s*\(/.test(code) &&
+      uses(/(?<![\w$.])([\w$]+)\s*\[\s*[\w$]+(?:\s*\[[^\]]{1,64}\])?\s*\]\s*=(?!=|>)/g)) {
+    for (const invoke of [[], [3, 'right']]) {
+      add([{run: callback}, 'run'], {property:'run', invoke});
+    }
+  }
+  return cases;
+}
+
 function inputs(name, js, source, {fn, owner, instance, construct}, helpers, klassSource) {
   let arity = fn.length;
   const params = parameters(js, source);
@@ -551,14 +631,17 @@ function inputs(name, js, source, {fn, owner, instance, construct}, helpers, kla
   const direct = [...cases.values()];
   // A function object is opaque. Observe a direct returned closure through
   // its public call instead. Do not execute project code during generation.
-  const nested = /(?:\breturn[ \t]+|=>\s*)((?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*\(|(?:[\w$]+|\([^()]{0,256}\))\s*=>))/.exec(mask(js));
-  if (!nested) return direct;
+  const code = mask(js);
+  const nested = /(?:\breturn[ \t]+|=>\s*)((?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*\(|(?:[\w$]+|\([^()]{0,256}\))\s*=>))/.exec(code);
+  const examples = !typed && !construct && params.length === 1 ? callbackExamples(params[0], code, nested) : [];
+  const probes = [...examples, ...direct];
+  if (!nested) return probes;
   const offset = nested.index + nested[0].length - nested[1].length;
   const body = js.slice(offset);
   const inner = parameters(body, source.slice(offset));
-  if (inner.length > 4) return direct;
+  if (inner.length > 4) return probes;
   const domains = inner.map(p => choices(p, body, helpers));
-  if (domains.some(s => !s.length)) return direct;
+  if (domains.some(s => !s.length)) return probes;
   const calls = new Map();
   // Cover each inner boundary against a fixed factory, then vary both.
   for (let i = 0; i < 24; i++) {
@@ -568,7 +651,7 @@ function inputs(name, js, source, {fn, owner, instance, construct}, helpers, kla
       calls.set(JSON.stringify(call), call);
     }
   }
-  return [...direct, ...calls.values()];
+  return [...probes, ...calls.values()];
 }
 
 // Walk local declarations without exporting or evaluating private code. The

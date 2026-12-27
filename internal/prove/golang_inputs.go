@@ -9,6 +9,10 @@ import (
 	"strings"
 )
 
+// Only generated direct reflect.Value arguments opt in to typed decoding.
+// An ordinary map with the same keys must remain an ordinary map.
+type goStructArg map[string]any
+
 // Keep the original method target and literal test calls. Interleave
 // constructed and plain receivers so either can run under a small budget.
 func goWriterInputs(seeds goSeeds, fn *ast.FuncDecl, constructors []string, plain []Input) []Input {
@@ -62,11 +66,22 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 	}
 	add := func(args []any) {
 		data, err := json.Marshal(args)
-		if err != nil || len(data) > 8192 || seen[string(data)] || len(inputs) >= 96 {
+		typed := false
+		for _, arg := range args {
+			if _, ok := arg.(goStructArg); ok {
+				typed = true
+				break
+			}
+		}
+		key := string(data)
+		if typed {
+			key = "typed:" + key
+		}
+		if err != nil || len(data) > 8192 || seen[key] || len(inputs) >= 96 {
 			return
 		}
-		seen[string(data)] = true
-		inputs = append(inputs, Input{Args: args, Source: "generated"})
+		seen[key] = true
+		inputs = append(inputs, Input{Args: args, Source: "generated", Typed: typed})
 	}
 	base := make([]any, len(choices))
 	width := 0
@@ -111,6 +126,7 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 }
 
 type goSeeds struct {
+	structFields  bool
 	editedStrings []string
 	types         map[string]ast.Expr
 	constants     map[string]ast.Expr
@@ -120,6 +136,12 @@ type goSeeds struct {
 }
 
 func (s *goSeeds) collect(node ast.Node) bool {
+	if sel, ok := node.(*ast.SelectorExpr); ok {
+		switch sel.Sel.Name {
+		case "NumField", "Field", "FieldByName", "FieldByIndex", "FieldByIndexErr", "FieldByNameFunc", "VisibleFields", "Fields":
+			s.structFields = true
+		}
+	}
 	if id, ok := node.(*ast.Ident); ok && (id.Obj == nil || id.Obj.Kind == ast.Con) {
 		if v := s.constants[id.Name]; v != nil && v.End()-v.Pos() <= 1024 {
 			// Follow at most one constant reference per expression.
@@ -178,6 +200,14 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 			values := []any{
 				map[string]any{}, 1, 0, "a", "", false, []any{}, nil,
 				true, -1, 0.5, []any{1, "a"}, map[string]any{"a": 1}, json.Number("9007199254740993"),
+			}
+			if depth == 0 && s.structFields {
+				values = append([]any{
+					goStructArg{"$struct": map[string]any{"Name": "abc", "Count": 2}},
+					goStructArg{"$struct": map[string]any{}},
+					goStructArg{"$struct": map[string]any{"Name": "abc"}},
+					goStructArg{"$struct": map[string]any{"Name": ""}},
+				}, values...)
 			}
 			for _, v := range s.editedStrings {
 				values = append(values, v)

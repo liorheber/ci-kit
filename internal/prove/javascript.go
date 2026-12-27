@@ -84,7 +84,10 @@ func jsRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 	outcomes := make([]Outcome, 0, len(inputs))
 	for attempt := 0; len(outcomes) < len(inputs); attempt++ {
 		rest := inputs[len(outcomes):]
-		var batch []Outcome
+		var batch []struct {
+			Outcome
+			Opaque bool `json:"opaque"`
+		}
 		err := jsRequest(ctx, root, map[string]any{"path": t.Path, "name": t.Name, "inputs": rest}, &batch)
 		if err != nil {
 			if attempt == 0 || ctx.Err() == nil {
@@ -95,7 +98,10 @@ func jsRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 		if len(batch) > len(rest) || len(batch) < len(rest) && (len(batch) == 0 || batch[len(batch)-1].Kind != "timeout") {
 			return nil, fmt.Errorf("node: received %d results for %d inputs", len(batch), len(rest))
 		}
-		outcomes = append(outcomes, batch...)
+		for _, result := range batch {
+			result.Outcome.opaque = result.Opaque
+			outcomes = append(outcomes, result.Outcome)
+		}
 		if sequence || attempt == 3 {
 			break
 		}

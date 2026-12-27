@@ -87,3 +87,25 @@ func TestProveClosureReplay(t *testing.T) {
 		}
 	}
 }
+
+func TestProveCallbackReplay(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node unavailable")
+	}
+	const base = `export function prefix(fn) {
+      const args = Array.prototype.slice.call(arguments,1);
+      return function() { return fn.apply(this, args.concat(Array.from(arguments))); };
+    }`
+	dir := proveRepo(t, "curry.mjs", base, strings.Replace(base, "args.concat(Array.from(arguments))", "Array.from(arguments).concat(args)", 1))
+	write(t, dir, "cases.jsonl", `{"path":"curry.mjs","function":"prefix","typed":true,"args":[{"$callback":"args"},"a"],"then":[{"invoke":["b"]}]}
+`)
+	r := proveResult(t, dir, exitcode.Findings, "--base", "HEAD^", "--trust", "--chosen", "cases.jsonl", "--recorded-only")
+	c := r.Changes[0]
+	if !c.Input.Typed || !strings.Contains(c.Replay, "--replay") {
+		t.Fatal(c)
+	}
+	replay := proveResult(t, dir, exitcode.Findings, strings.Fields(c.Replay)[2:]...)
+	if len(replay.Changes) != 1 || replay.Changes[0].Replay != c.Replay {
+		t.Fatal(replay)
+	}
+}

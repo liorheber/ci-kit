@@ -110,11 +110,26 @@ ci-kit prove --base "$BASE" --head "$HEAD_SHA" --sandbox "$image" \
 
 Use `--model` to override the selected provider's model. No fallback provider is used. Requests can incur charges. The executable for `claude-cli` runs on the host in a fresh directory. The project runs separately. With `--trust`, even a valid argument could cause the project to access files or make network requests. Use that mode only for code and environments safe for arbitrary inputs.
 
-The first batch follows ordinary comparisons. The model receives bounded source snippets from both revisions with edited lines marked, paths, discovered function names and counts, and observed edited Python line numbers. Later rounds may also include earlier model proposals. Recordings, test inputs, PR text and runtime values are excluded from the request. Edited code can itself contain sensitive data or examples. The filters are heuristic. Review both revisions first. At most eight files and four hunks per file contribute up to 32 KiB of source excerpts. Total request data is limited to 64 KiB. Large, generated, test-like or potentially sensitive files can be omitted.
+The first request follows the offline comparisons. Review both revisions before enabling selection. Filters can miss sensitive data and worked examples.
 
-Each round can propose up to 12 calls for eligible discovered targets. The CLI can also try these arguments with locally inferred Python receiver steps or Go writer constructors. It counts up to 24 such variants per round in `ai.rounds[].configured`. The per-function input cap still applies. The model cannot choose constructors or operations. Calls accept plain JSON arguments and Python keyword arguments. For typed objects, setup, sequences, `prepare` or follow-up methods use reviewed `--chosen` files. Proposals go through the same per-function input limit, base rejection filter and twice-repeated confirmation as generated calls. The model cannot declare a finding, hide one, or alter replay commands. Use `--ai-rounds` for one to three rounds. Each request has at most 25 seconds and half the remaining work budget. The loop can stop early. Replay, dry runs, sequences and recorded-only runs cannot use `--ai`.
+| Request data | Limits |
+| --- | --- |
+| Source from both commits, marked edits and paths | Up to eight files, four hunks per file and 32 KiB of source. Prove filters large, generated, test-like and potentially sensitive files. |
+| Functions, counts and edited Python lines reached | 64 KiB for the whole request. Later requests may include earlier model proposals. |
+| Recordings, test inputs, PR text and runtime results | Excluded from the request. |
 
-Read `ai.status`, `ai.rounds[]` and `sources.ai` alongside the usual coverage. Compare `ai.eligible_targets` with `ai.exercised_targets` and inspect each function’s `coverage[].ai_compared` count. A missing count means zero. Each round records proposed, rejected, duplicate, limited, accepted, compared and changed counts and elapsed selection and total milliseconds. An unavailable provider, zero eligible targets or no new model comparisons prevents a clean pass. Confirmed differences remain available. A missing API key is a configuration error. `complete` means the selection ran and at least one new input was compared. Some targets can still lack coverage. [Run the synthetic comparison](../scripts/prove-ai-trial/README.md) before trying your own project.
+Each round accepts up to 12 proposals with plain JSON arguments and Python keyword arguments. Prove can try up to 24 more calls with locally inferred Python setup or Go writer constructors. Use a reviewed `--chosen` file for explicit setup, typed objects and follow-up operations. All proposals follow the usual input cap, base rejection filter and replay checks. Only observed results determine findings.
+
+Set `--ai-rounds` from one to three. Each request has at most 25 seconds or half the remaining budget, whichever is shorter. Omit `--ai` for dry runs, replay, sequences and recorded-only runs.
+
+| Field | What to check |
+| --- | --- |
+| `ai.status` | `complete` means at least one new call was compared. No eligible targets, no new comparisons or a provider failure prevents a clean pass. Missing credentials cause a configuration error. |
+| `ai.eligible_targets`, `ai.exercised_targets` | How many eligible functions received a comparison. See `coverage[].ai_compared` per function. Missing counts mean zero. |
+| `ai.rounds[]` | Proposal counts, exclusions, accepted calls, local variants (`configured`), comparisons, changes and timings. |
+| `sources.ai` | Total model-assisted comparisons, including local variants. |
+
+[Run the synthetic comparison](../scripts/prove-ai-trial/README.md) to check the setup.
 
 ### Check selected calls before execution
 
@@ -187,6 +202,15 @@ For `makeDiscount(10)(47)`, supply the factory arguments in `args` and the next 
 
 Use up to eight `invoke` steps. Prove awaits each result and compares the final value or exception and argument mutations. A non-callable intermediate result leaves the input unsupported. Prove also generates examples for simple returned functions and arrows.
 
+For a callback argument, set `typed` and use `{"$callback":"args"}`. The callback returns its arguments and a `receiver` of `"owner"` when called on its original object, otherwise `null`. No source code is accepted. Use `$literal` to preserve a subtree as data.
+
+```jsonl
+{"path":"hooks.js","function":"prefix","typed":true,"args":[{"$callback":"args"},"a"],"then":[{"invoke":["b"]}]}
+{"path":"hooks.js","function":"bind","typed":true,"args":[{"run":{"$callback":"args"}},"run"],"then":[{"property":"run","invoke":[3]}]}
+```
+
+The second example calls the returned object’s own `run` function without a receiver to test binding. TypeScript requires explicit callback fixtures.
+
 ### Capture Go writer output
 
 For a method that needs a buffered writer, name a same-package constructor with signature `New…(io.Writer) *T`. Omit the receiver from `args`.
@@ -196,6 +220,16 @@ For a method that needs a buffered writer, name a same-package constructor with 
 ```
 
 Prove supplies a fresh buffer and calls `Flush()` or `Flush() error` when available, unless the target is `Flush` itself. Compare the base64 bytes in each outcome’s `after.writer` and any `after.flush_error`. For a plain receiver, omit `$writer` and keep the receiver as argument zero.
+
+### Pass a reflected Go struct
+
+For a direct `reflect.Value` parameter, use `typed` with `$struct`. Without `typed`, the object stays a map.
+
+```jsonl
+{"path":"fields.go","function":"Inspect","typed":true,"args":[{"$struct":{"Name":"abc","Count":2}}]}
+```
+
+Use up to eight exported fields with string, number or boolean values. Names must match `[A-Z][A-Za-z0-9_]{0,31}`. Prove sorts fields by name.
 
 ### Record a committed workload
 
@@ -224,7 +258,7 @@ ci-kit prove --trust --base HEAD^ --inputs calls.jsonl --pr-body pr.md \
 ci-kit prove --trust --base HEAD^ --recorded-only --inputs checked.jsonl
 ```
 
-By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
+By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes infer row widths from tuple unpacking and common starred calls. They also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
 
 `--save-inputs` writes compared inputs to a new private file only if calls were compared. It never replaces an existing file. Keep recordings, reports and shell history private. They contain literal input data, return values and potentially PR text. Replay uses reversible base64url encoding. The limit is 32 KiB per case, 8 MiB per input file and 2,048 distinct calls per function by default. Set `--max-inputs` between 1 and 10,000. The default `--timeout 110s` is a work budget. Git setup and cleanup can add time.
 

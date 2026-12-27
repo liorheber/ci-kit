@@ -265,6 +265,42 @@ def records(name, body, constants):
             yield build(path, value)
 
 
+def record_samples(name, body):
+    """Prefer structurally valid rows for unpacking and finite star calls."""
+    def member(node):
+        return getattr(node, "id", None) or getattr(node, "attr", None)
+
+    widths = set()
+    starred = set()
+    for expr in body:
+        if isinstance(expr, (ast.For, ast.comprehension)) and getattr(expr.iter, "id", None) == name:
+            target = expr.target
+            if isinstance(target, (ast.List, ast.Tuple)) and all(isinstance(t, ast.Name) for t in target.elts):
+                widths.add(len(target.elts))
+            elif isinstance(target, ast.Name):
+                starred.add(target.id)
+    for call in body:
+        if not isinstance(call, ast.Call):
+            continue
+        fn = member(call.func)
+        if fn == "starmap" and len(call.args) == 2 and getattr(call.args[1], "id", None) == name:
+            if member(call.args[0]) in ("repeat", "pow", "divmod"):
+                widths.add(2)
+        if fn in ("repeat", "pow", "divmod") and len(call.args) == 1 and isinstance(call.args[0], ast.Starred):
+            if getattr(call.args[0].value, "id", None) in starred:
+                widths.add(2)
+    if len(widths) != 1:
+        return
+    width = widths.pop()
+    if not 1 <= width <= 6:
+        return
+    rows = [[1] * width, list(range(1, width + 1)), ["a"] * width, [0] * width]
+    if width == 2:
+        rows.extend([["a", 0], ["b", 2], ["a", 1], [1, "x"]])
+    return [[], *[[row] for row in rows], rows[:2], rows[1::-1], [rows[0], rows[0]],
+            *([rows[4:7], rows[5:7]] if width == 2 else [])]
+
+
 def domain(arg, body, default, constants):
     kind = hints(arg, body, default)
     annotation = ast.unparse(arg.annotation) if arg.annotation else ""
@@ -274,10 +310,13 @@ def domain(arg, body, default, constants):
             return [literal(n) for n in (choices.elts if isinstance(choices, ast.Tuple) else [choices])]
         except (ValueError, TypeError, RecursionError):
             pass
-    samples = DOMAINS[kind]
-    if kind == "list" and "[str]" in annotation:
+    rows = record_samples(arg.arg, body)
+    if rows:
+        kind = "list"
+    samples = rows or DOMAINS[kind]
+    if not rows and kind == "list" and "[str]" in annotation:
         samples = [[], ["a"], ["a", "b"], ["b", "a"], ["a", "a"], [""], ["", "a"]]
-    if kind == "list" and "[int]" in annotation:
+    if not rows and kind == "list" and "[int]" in annotation:
         samples = [items for items in samples if all(type(v) is int for v in items)]
     values = [samples[0]]
     if kind == "dict":
@@ -309,7 +348,7 @@ def domain(arg, body, default, constants):
                     s = first.value
                     values.extend([s, s + "a", "a" + s, "a" + s + "b"])
     values.extend(samples)
-    if arg.annotation is None and not iterable_input(arg, body) and (default is None or getattr(default, "value", None) is None):
+    if not rows and arg.annotation is None and not iterable_input(arg, body) and (default is None or getattr(default, "value", None) is None):
         values.extend([0, 1, "", "a", " A ", [], [1], [1, 2], {}, {"a": 1}, None, False, True, 0.5])
     return list({encode(v): v for v in values}.values())
 
