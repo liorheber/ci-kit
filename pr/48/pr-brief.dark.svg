@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="342" viewBox="0 0 880 342" role="img" aria-labelledby="title">
+<title id="title">PR brief · Review map · 46 files changed · 62 potential importers · 21 without test edits</title>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+@media(prefers-reduced-motion:no-preference){
+.flow{animation:travel 1.8s linear 3}
+@keyframes travel{to{stroke-dashoffset:-24}}
+.frames{animation:show 4s ease-in-out 2}
+@keyframes show{0%,80%{opacity:1}90%,100%{opacity:0}}
+.wipe{animation:compare 4s ease-in-out 2}
+@keyframes compare{0%,100%{transform:translateX(-270px)}35%,85%{transform:translateX(0)}}
+}
+</style>
+<rect x=".5" y=".5" width="879" height="341" rx="16" fill="#101824" stroke="#344459"/>
+<g transform="translate(22 15) scale(1.3)" fill="#101d37" shape-rendering="crispEdges"><path d="M5 2h15v1h1v1h1v5h-5v11h-1v1h-1v1H2v-1H1v-5h3V4h1z"/>
+      <path fill="#ff994c" d="M17 4h1V3h2v1h1v4h-4zM2 17h10v3h1v1H3v-1H2z"/>
+      <path fill="#ffd283" d="M5 4h1V3h11v1h-1v16h-1v1h-1v-1h-1v-4H5z"/>
+      <path fill="#fff2b7" d="M6 4h9v12H6z"/>
+      <path fill="#a34b33" d="M7 6h7v1H7zm0 3h7v1H7zm0 3h5v1H7z"/>
+      <path fill="#ffe196" d="M2 17h10v1H2z"/></g>
+<text x="62" y="38" fill="#f1f5ff" font-weight="700" font-size="21">PR brief</text>
+<text x="856" y="37" text-anchor="end" font-weight="650" fill="#8cbaff" font-size="17">Review map</text>
+<path d="M24 56H856" stroke="#344459"/>
+<text x="24" y="86" fill="#f1f5ff" font-weight="600" font-size="16">46 files changed</text><text x="24" y="119" fill="#a9bed5" font-size="12" font-weight="700" letter-spacing="1.5">IMPORTER</text><text x="310" y="86" fill="#f1f5ff" font-weight="600" font-size="16">62 potential importers</text><path d="M296 70v18" stroke="#344459"/><text x="310" y="119" fill="#a9bed5" font-size="12" font-weight="700" letter-spacing="1.5">CHANGED FILE</text><text x="596" y="86" fill="#f1f5ff" font-weight="600" font-size="16">21 without test edits</text><path d="M582 70v18" stroke="#344459"/><text x="596" y="119" fill="#a9bed5" font-size="12" font-weight="700" letter-spacing="1.5">RELATED TEST</text><svg x="24" y="130" width="261" height="59"><title>None found · In scanned files</title><rect width="260" height="58" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#8cbaff"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#f1f5ff">None found</text>
+<text x="25" y="44" font-size="13" fill="#a9bed5">In scanned files</text></svg>
+<path class="flow" d="M284 159h26" stroke="#8cbaff" stroke-width="2" stroke-dasharray="4 4"/><svg x="310" y="130" width="261" height="59"><title>workflows/pr-checks.yml · modified +74 / -23</title><rect width="260" height="58" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#ff8fa3"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#f1f5ff">workflows/pr-checks.yml</text>
+<text x="25" y="44" font-size="13" fill="#a9bed5">modified +74 / -23</text></svg>
+<path class="flow" d="M570 159h26" stroke="#8cbaff" stroke-width="2" stroke-dasharray="4 4"/><svg x="596" y="130" width="261" height="59"><title>Not assessed · Write permission added</title><rect width="260" height="58" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#8cbaff"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#f1f5ff">Not assessed</text>
+<text x="25" y="44" font-size="13" fill="#a9bed5">Write permission added</text></svg>
+<svg x="24" y="198" width="261" height="59"><title>cidoctor/report.go · Package import +23 more</title><rect width="260" height="58" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#8cbaff"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#f1f5ff">cidoctor/report.go</text>
+<text x="25" y="44" font-size="13" fill="#a9bed5">Package import +23 more</text></svg>
+<path class="flow" d="M284 227h26" stroke="#8cbaff" stroke-width="2" stroke-dasharray="4 4"/><svg x="310" y="198" width="261" height="59"><title>githubx/artifact.go · modified +1 / -1</title><rect width="260" height="58" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#8cbaff"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#f1f5ff">githubx/artifact.go</text>
+<text x="25" y="44" font-size="13" fill="#a9bed5">modified +1 / -1</text></svg>
+<path class="flow" d="M570 227h26" stroke="#8cbaff" stroke-width="2" stroke-dasharray="4 4"/><svg x="596" y="198" width="261" height="59"><title>artifact_test.go · unchanged</title><rect width="260" height="58" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#ffc472"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#f1f5ff">artifact_test.go</text>
+<text x="25" y="44" font-size="13" fill="#a9bed5">unchanged</text></svg>
+<svg x="24" y="266" width="261" height="59"><title>None found · In scanned files</title><rect width="260" height="58" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#8cbaff"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#f1f5ff">None found</text>
+<text x="25" y="44" font-size="13" fill="#a9bed5">In scanned files</text></svg>
+<path class="flow" d="M284 295h26" stroke="#8cbaff" stroke-width="2" stroke-dasharray="4 4"/><svg x="310" y="266" width="261" height="59"><title>README.md · modified +15 / -2</title><rect width="260" height="58" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#8cbaff"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#f1f5ff">README.md</text>
+<text x="25" y="44" font-size="13" fill="#a9bed5">modified +15 / -2</text></svg>
+<path class="flow" d="M570 295h26" stroke="#8cbaff" stroke-width="2" stroke-dasharray="4 4"/><svg x="596" y="266" width="261" height="59"><title>Not assessed · Documentation</title><rect width="260" height="58" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#8cbaff"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#f1f5ff">Not assessed</text>
+<text x="25" y="44" font-size="13" fill="#a9bed5">Documentation</text></svg>
+</svg>
