@@ -88,17 +88,23 @@ if (typed && nodeModule.registerHooks) {
       }
       if (!result.source) return result;
       const source = Buffer.from(result.source).toString('utf8');
-      try { nodeModule.stripTypeScriptTypes(source); }
+      let stripped;
+      try { stripped = nodeModule.stripTypeScriptTypes(source); }
       catch (err) {
         if (err.code !== 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX') throw err;
         const map = local === file && !request.name;
-        const js = nodeModule.stripTypeScriptTypes(source, {mode:'transform', sourceMap:map, sourceUrl:url});
+        const transformed = nodeModule.stripTypeScriptTypes(source, {mode:'transform', sourceMap:map, sourceUrl:url});
+        const js = eraseTypeBindings(transformed, source, local);
         let format = result.format?.replace('-typescript', '');
         if (!format && /^\s*(?:import|export)\s/m.test(mask(js))) format = 'module';
         if (format !== 'module' && format !== 'commonjs') throw err;
         if (map) transformedTarget = {source, js};
         return {format, source:js, shortCircuit:true};
       }
+      if (stripped === source) return result;
+      const js = eraseTypeBindings(stripped, source, local);
+      if (js !== stripped && result.format?.startsWith('module'))
+        return {format:'module', source:js, shortCircuit:true};
       return result;
     }
   });
@@ -223,6 +229,25 @@ function normalize(value, seen = new Set(), observed) {
   return result;
 }
 
+// A fluent method or factory may expose state through a public JSON
+// representation. Use the actual serialization hook once on a returned
+// instance. Never read class fields or invoke a getter to find the hook.
+function normalizeReturn(value) {
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto && proto !== Object.prototype && !Array.isArray(value) &&
+        !(value instanceof Date) && !Buffer.isBuffer(value)) {
+      const hook = Object.getOwnPropertyDescriptor(value, 'toJSON') ??
+        Object.getOwnPropertyDescriptor(proto, 'toJSON');
+      if (typeof hook?.value === 'function') {
+        const result = Reflect.apply(hook.value, value, ['']);
+        return tag('toJSON', normalize(result, new Set([value])));
+      }
+    }
+  }
+  return normalize(value);
+}
+
 async function observe({ fn, owner, instance, construct }, input, session) {
   if (Object.keys(input.kwargs ?? {}).length) return { kind: 'unsupported' };
   const args = input.args ?? [];
@@ -281,7 +306,7 @@ async function observe({ fn, owner, instance, construct }, input, session) {
     value = err instanceof Error ? err.name : err;
   }
   try {
-    const result = { kind, value: iterable ? tag('iterable', normalize(value)) : normalize(value) };
+    const result = { kind, value: iterable ? tag('iterable', normalize(value)) : normalizeReturn(value) };
     try {
       const after = state();
       if (JSON.stringify(after) !== before) result.after = after;

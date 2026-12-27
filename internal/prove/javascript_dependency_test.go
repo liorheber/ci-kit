@@ -74,3 +74,160 @@ export class Order {
 		t.Fatal(err, out)
 	}
 }
+
+func TestTransformedTSImportedProperties(t *testing.T) {
+	if exec.Command("node", "-e", "if(!process.features.typescript||!require('node:module').registerHooks)process.exit(1)").Run() != nil {
+		t.Skip("requires Node TypeScript hooks")
+	}
+	ctx := context.Background()
+	root := nodeFixture(t, map[string]string{
+		"models.ts": `type Amount = number;
+export interface Record { count: Amount }
+export type Unit = 'box' | 'piece'
+throw Error('type-only import was evaluated')`,
+		"price.ts": `import type { Record as Item, Unit } from './models.js';
+type Amount = string;
+export class Order {
+    constructor(private readonly item: Item, private unit: Unit, private owner?: Unknown) {}
+    price(info?: Unknown) {
+        return this.item.count * (this.unit === 'box' ? 12 : 1);
+    }
+}`,
+	})
+	ts, err := jsTargets(ctx, root, "price.ts", []int{6})
+	if err != nil || len(ts) != 1 || len(ts[0].Inputs) == 0 || encode(ts[0].Inputs[0].Args) != `[[{"count":1},"box"]]` {
+		t.Fatal(err, encode(ts))
+	}
+	out, err := jsRun(ctx, root, ts[0], ts[0].Inputs[:1])
+	if err != nil || len(out) != 1 || encode(out[0].Value) != "12" {
+		t.Fatal(err, out)
+	}
+}
+
+func TestJSPrototypeGetterAndChain(t *testing.T) {
+	ctx := context.Background()
+	root := nodeFixture(t, map[string]string{
+		"meter.cjs": `function Meter() { this.count = 4 }
+const methods = Meter.prototype
+methods.read = function(n) {
+  if (n == null) return this.count
+  this.count = n
+  return this
+}
+methods.measure = function() { return this.read() }
+methods.total = function() { return this.measure() * 2 }
+methods.cycle = function() { return this.cycle() }
+Object.defineProperty(methods,'trap',{get(){throw Error('getter')}})
+module.exports = Meter`,
+	})
+	ts, err := jsTargets(ctx, root, "meter.cjs", []int{4})
+	if err != nil || len(ts) != 3 {
+		t.Fatal(err, encode(ts))
+	}
+	want := map[string]string{"default.prototype.read": "4", "default.prototype.measure": "4", "default.prototype.total": "8"}
+	for _, tg := range ts {
+		for _, in := range tg.Inputs {
+			if encode(in.Args) != "[[]]" {
+				continue
+			}
+			out, err := jsRun(ctx, root, tg, []Input{in})
+			if err != nil || len(out) != 1 || encode(out[0].Value) != want[tg.Name] {
+				t.Fatal(err, tg.Name, out)
+			}
+			delete(want, tg.Name)
+			break
+		}
+	}
+	if len(want) > 0 {
+		t.Fatal(want)
+	}
+}
+
+func TestTransformedTSConstructorDefault(t *testing.T) {
+	if exec.Command("node", "-e", "if(!process.features.typescript||!require('node:module').registerHooks)process.exit(1)").Run() != nil {
+		t.Skip("requires Node TypeScript hooks")
+	}
+	ctx := context.Background()
+	root := nodeFixture(t, map[string]string{
+		"parent.ts": "export class Parent { readonly count = 2 }",
+		"child.ts": `import { Parent } from './parent';
+interface Options {
+  /** public size */
+  count: number // required
+}
+export class Child extends Parent {
+    constructor(private item: Options | Parent, private source: Parent | null, flag = true) {
+      super()
+      if (!flag) throw Error()
+    }
+    total() {
+        return this.item.count + (this.source ?? this).count;
+    }
+}`,
+	})
+	ts, err := jsTargets(ctx, root, "child.ts", []int{12})
+	if err != nil || len(ts) != 1 {
+		t.Fatal(err, encode(ts))
+	}
+	for _, in := range ts[0].Inputs {
+		if encode(in.Args) != `[[{"count":1},null]]` {
+			continue
+		}
+		out, err := jsRun(ctx, root, ts[0], []Input{in})
+		if err != nil || len(out) != 1 || encode(out[0].Value) != "3" {
+			t.Fatal(err, out)
+		}
+		return
+	}
+	t.Fatal("missing omitted constructor argument", encode(ts))
+}
+
+func TestTypeScriptErasedSiblingImport(t *testing.T) {
+	if exec.Command("node", "-e", "if(!process.features.typescript||!require('node:module').registerHooks)process.exit(1)").Run() != nil {
+		t.Skip("requires Node TypeScript hooks")
+	}
+	ctx := context.Background()
+	root := nodeFixture(t, map[string]string{
+		"package.json": `{"type":"module"}`,
+		"models.ts": `export interface Record { count: number }
+export type Unit = 'box' | 'piece'
+export const price = 7
+globalThis.loaded = true`,
+		"price.ts": `import { Record as Item, price, Unit } from './models.js';
+export function total(item: Item, unit: Unit) { return globalThis.loaded && item.count * (unit === 'box' ? price : 1); }`,
+		"invalid.ts": `import { Record } from './models.js';
+export function total(item: Record) { return Record; }`,
+	})
+	ts, err := jsTargets(ctx, root, "price.ts", []int{2})
+	if err != nil || len(ts) != 1 || len(ts[0].Inputs) == 0 {
+		t.Fatal(err, encode(ts))
+	}
+	out, err := jsRun(ctx, root, ts[0], ts[0].Inputs[:1])
+	if err != nil || len(out) != 1 || encode(out[0].Value) != "7" {
+		t.Fatal(err, out)
+	}
+	if _, err := jsTargets(ctx, root, "invalid.ts", []int{2}); err == nil {
+		t.Fatal("erased a runtime dependency")
+	}
+}
+
+func TestJSReturnedInstanceSerialization(t *testing.T) {
+	ctx := context.Background()
+	root := nodeFixture(t, map[string]string{
+		"meter.mjs": `class Meter {
+  #count = 4
+  add(n) { this.#count += n; return this }
+  get internal() { throw Error('private') }
+  toJSON(key) { return {count:this.#count, key} }
+}
+class Trap { get toJSON() { return () => 5 } }
+class Cycle { toJSON() { return {self:this} } }
+export function add(n) {
+  return n === 0 ? new Trap() : n === 1 ? new Cycle() : new Meter().add(n)
+}`,
+	})
+	out, err := jsRun(ctx, root, Target{Path: "meter.mjs", Name: "add"}, []Input{{Args: []any{2}}, {Args: []any{0}}, {Args: []any{1}}})
+	if err != nil || len(out) != 3 || encode(out[0].Value) != `{"$js":"toJSON","value":{"count":6,"key":""}}` || out[1].Kind != "unsupported" || out[2].Kind != "unsupported" {
+		t.Fatal(err, out)
+	}
+}

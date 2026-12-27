@@ -111,6 +111,31 @@ function classHelpers(scope, parent, edited, relatedTo) {
   };
 }
 
+// Follow this.method() calls on pre-class prototypes. Restrict edges
+// to data methods already collected on this constructor's own prototype.
+function prototypeHelpers(owner, js, edited, relatedTo) {
+  const members = new Map();
+  for (const [name, entry] of functions) {
+    if (!entry.prototypeMethod || entry.owner !== owner) continue;
+    const body = Function.prototype.toString.call(entry.fn);
+    const pos = js.indexOf(body);
+    if (pos >= 0 && js.lastIndexOf(body) === pos)
+      members.set(name.split('.').at(-1), {body, changed:edited(pos, pos + body.length)});
+  }
+  return code => {
+    const related = new Set(), queue = new Set([{body:code}]);
+    for (const member of queue) {
+      if (member.changed) related.add(member.body);
+      const helpers = relatedTo(member.body);
+      if (helpers) related.add(helpers);
+      for (const [, key] of mask(member.body).matchAll(/(?<![\w$.])this\s*\??\.\s*([\w$]+)\s*\(/g)) {
+        if (members.has(key) && queue.size < 64) queue.add(members.get(key));
+      }
+    }
+    return [...related].join('\n');
+  };
+}
+
 // Bound functions have no readable Function#toString body. Recover a
 // unique declaration when possible. Only the real exported function runs.
 function boundExamples(name, entry, js, source, boundary, declaration) {
@@ -187,7 +212,7 @@ function reExportSource(specifier) {
     const stat = fs.lstatSync(sibling);
     if (!stat.isFile() || stat.size > 256_000 || !fs.realpathSync(sibling).startsWith(here + path.sep)) return;
     const source = fs.readFileSync(sibling, 'utf8');
-    const result = {source, js:nodeModule.stripTypeScriptTypes(source)};
+    const result = {source, sibling, js:nodeModule.stripTypeScriptTypes(source)};
     exportSources.set(specifier, result);
     return result;
   } catch { /* Without the local signature only literal test calls are usable. */ }
@@ -204,7 +229,7 @@ function reExportExamples(name, entry, specifier, code) {
   try {
     aliases.clear();
     if (!target.aliases) {
-      findAliases(target.source);
+      findAliases(target.source, target.sibling);
       target.aliases = new Map(aliases);
     } else {
       for (const [name, type] of target.aliases) aliases.set(name, type);
@@ -243,7 +268,8 @@ function discover() {
       const ctor = Function.prototype.toString.call(owner);
       const decl = js.indexOf(ctor), offset = js.indexOf(code);
       if (decl < 0 || offset < 0 || offset !== js.lastIndexOf(code)) continue;
-      const related = relatedTo(code);
+      if (!classes.has(owner)) classes.set(owner, prototypeHelpers(owner, js, edited, relatedTo));
+      const related = classes.get(owner)(code);
       if (!related && !edited(offset, offset + code.length) && !edited(decl, decl + ctor.length)) continue;
       targets.push({name, inputs: inputs(name, code, source.slice(offset, offset + code.length),
         entry, related, source.slice(decl, decl + ctor.length))});
@@ -416,7 +442,7 @@ function transformedMethods({source, js}) {
       .map(p => p.replace(/^(?:(?:public|protected|private|readonly|override)\s+)+/, '')) : [];
     const actual = parameters(code, code);
     if (actual.length !== args.length || args.some((p,i) =>
-      !/^[\w$]+\s*\??\s*:/.test(p) || /^[\w$]+/.exec(p)[0] !== /^[\w$]+/.exec(actual[i])?.[0])) return;
+      !/^[\w$]+\s*(?:\??\s*:|=)/.test(p) || /^[\w$]+/.exec(p)[0] !== /^[\w$]+/.exec(actual[i])?.[0])) return;
     return args;
   }
   const targets = [];

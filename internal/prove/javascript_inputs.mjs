@@ -190,9 +190,9 @@ function choices(param, body, helpers = '') {
 
 // Mask comments and strings while preserving source offsets. Use this only
 // for locating candidates, never to turn expressions into literal arguments.
-function mask(source) {
+function mask(source, commentsOnly = false) {
   return source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60/g,
-    text => text.replace(/[^\n]/g, ' ').replace(/^ /, text[0] === '/' ? ' ' : '?'));
+    text => commentsOnly && text[0] !== '/' ? text : text.replace(/[^\n]/g, ' ').replace(/^ /, text[0] === '/' ? ' ' : '?'));
 }
 
 function literalArgs(source) {
@@ -381,8 +381,22 @@ function delegatedCallbacks(params, code) {
   return [...callbacks];
 }
 
+// An unsupported optional type can still be omitted. A default before
+// a required argument cannot. Apply the same rule to constructor calls.
+function argumentSets(params, js, helpers, arity) {
+  const sets = params.map(p => choices(p, js, helpers));
+  if (typed) {
+    const stripped = parameters(js, js);
+    arity = params.length;
+    while (arity > 0 && (/^[\w$]+\s*\?/.test(params[arity - 1]) ||
+        splitType(stripped[arity - 1] ?? '', '=').length > 1)) arity--;
+    const unsupported = sets.findIndex(s => !s.length);
+    if (unsupported >= arity) sets.length = unsupported;
+  }
+  return {sets, arity};
+}
+
 function inputs(name, js, source, {fn, owner, instance, construct, prototypeMethod, hints}, helpers, klassSource) {
-  let arity = fn.length;
   const params = hints?.params ?? parameters(js, source);
   if (params.length > 12) return [];
   const cases = new Map();
@@ -394,23 +408,26 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
     add(args, 'test');
     if (cases.size === 32) break;
   }
-  const sets = params.map(p => choices(p, js, helpers));
+  let {sets, arity} = argumentSets(params, js, helpers, fn.length);
   if (sets.some(s => !s.length)) return [...cases.values()];
-  if (typed) {
-    // Function.length ends at the first default, which can precede a
-    // required parameter. Only omit a trailing run of optional arguments.
-    const stripped = parameters(js, js);
-    arity = params.length;
-    while (arity > 0 && (/^[\w$]+\s*\?/.test(params[arity - 1]) ||
-        splitType(stripped[arity - 1] ?? '', '=').length > 1)) arity--;
+  // Getter/setter pairs often share one method. Probe the getter only
+  // where the implementation explicitly branches on an omitted value.
+  if (!typed && instance && params.length === 1 && /^[\w$]+$/.test(params[0])) {
+    const id = params[0].replaceAll('$', '\\$');
+    if (new RegExp(String.raw`\barguments\s*\.\s*length\b|(?<![\w$.])${id}\s*[!=]==?\s*(?:null|undefined)\b`).test(mask(js)))
+      arity = 0;
   }
   if (construct) {
     const klass = Function.prototype.toString.call(owner);
     const start = prototypeMethod ? 0 : mask(klass).search(/\bconstructor\s*\(/);
     const ctor = klass.slice(start);
-    const candidates = (hints?.constructorParams ?? parameters(ctor, klassSource.slice(start))).map(p => choices(p, ctor));
-    if (candidates.length > 12 || candidates.some(s => !s.length)) return [...cases.values()];
-    sets.unshift(Array.from({length: 24}, (_, i) => candidates.map(s => s[i % s.length])));
+    const init = hints?.constructorParams ?? parameters(ctor, klassSource.slice(start));
+    if (init.length > 12) return [...cases.values()];
+    const {sets:candidates, arity:required} = argumentSets(init, ctor, '', owner.length);
+    if (candidates.some(s => !s.length)) return [...cases.values()];
+    const rows = Array.from({length: 24}, (_, i) => candidates.map(s => s[i % s.length]));
+    if (typed && required < candidates.length) rows.splice(1, 0, rows[0].slice(0, required));
+    sets.unshift(rows);
     arity++;
   }
   const seed = sets.map(s => s[0]);
