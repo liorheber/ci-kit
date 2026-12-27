@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "./CopyButton";
 
-function Workflow({ code }: { code: string }) {
+export function Workflow({ code }: { code: string }) {
   return code.split(/([\w-]+:|@v\d+\.\d+\.\d+)/g).map((token, index) => {
     if (token.endsWith(":"))
       return (

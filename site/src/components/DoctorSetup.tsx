@@ -154,9 +154,11 @@ export function DoctorSetup({ method }: { method: Method }) {
           <div>
             <h3>Watch the whole repository</h3>
             <p className="setup-direction">
-              Run the <a href="/docs/cli">CLI</a> at the repo root. Review the workflow names,{" "}
-              <code>actions: read</code> and <code>contents: write</code> in <code>ci-doctor.yml</code> before
-              committing it to the default branch.
+              Run the <a href="/docs/cli#initialize-a-repository">source-built CLI</a> at your repo root.
+              If it reports “no named workflows to watch”, add a top-level <code>name</code> to an existing workflow
+              or save the <a href="/#start">starter workflow</a> first. Review the names and{" "}
+              <code>contents: write</code> before committing. For read-only diagnosis,{" "}
+              <a href="/docs/ci-doctor#set-up-the-watchdog">omit history recording</a>.
             </p>
             <label className="doctor-watch">
               <input type="checkbox" checked={watchAI} onChange={(e) => setWatchAI(e.target.checked)} />
