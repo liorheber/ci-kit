@@ -199,8 +199,17 @@ func (p *goPackage) constructorParams(fn *ast.FuncDecl, receiver string, formats
 	if fixed.NumFields() > 4 {
 		return nil
 	}
-	for _, field := range fixed.List {
+	fixed.List = append([]*ast.Field(nil), fixed.List...)
+	for i, field := range fixed.List {
 		typ := field.Type
+		if formats {
+			if expanded := p.goOptions(typ); expanded != nil {
+				clone := *field
+				clone.Type = expanded
+				fixed.List[i] = &clone
+				continue
+			}
+		}
 		if ptr, ok := typ.(*ast.StarExpr); ok {
 			typ = ptr.X
 		}

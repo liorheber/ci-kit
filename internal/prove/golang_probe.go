@@ -166,7 +166,7 @@ func ciKitStandard(typ ciReflect.Type, s string) (interface{}, func() interface{
 	return nil, nil
 }
 
-` + goProbeReflect + goProbeDynamic + goProbeVisibility + goProbeRead + `// A nil callback in an otherwise plain options struct makes json.Marshal
+` + goProbeReflect + goProbeOptions + goProbeDynamic + goProbeVisibility + goProbeRead + `// A nil callback in an otherwise plain options struct makes json.Marshal
 // reject the entire value. Preserve its nil state for comparison, but never
 // report the same state for a live callback or inspect hidden fields.
 func ciKitPlain(x interface{}) interface{} {
@@ -338,24 +338,8 @@ func ciKitConstruct(typ ciReflect.Type, method string, kwargs map[string]ciJSON.
 	args := make([]ciReflect.Value, len(data))
 	for i, arg := range data {
 		argType := t.In(i)
-		elem := argType
-		if elem.Kind() == ciReflect.Ptr {
-			elem = elem.Elem()
-		}
-		if elem.Kind() == ciReflect.Slice {
-			elem = elem.Elem()
-		}
-		k := elem.Kind()
-		scalar := k == ciReflect.String || (k >= ciReflect.Bool && k <= ciReflect.Float64)
-		ip := elem.PkgPath() == "net" && elem.Name() == "IP"
-		if (!scalar && !ip) || (argType == elem && ciBytes.Equal(arg, []byte("null"))) {
-			return zero, zero
-		}
-		p := ciReflect.New(t.In(i))
-		if ciJSON.Unmarshal(arg, p.Interface()) != nil {
-			return zero, zero
-		}
-		args[i] = p.Elem()
+		args[i] = ciKitConstructorArg(argType, arg, base.PkgPath())
+		if !args[i].IsValid() { return zero, zero }
 		if (argType.Kind() == ciReflect.Ptr || argType.Kind() == ciReflect.Slice) && !args[i].IsNil() {
 			storage[i] = ciKitReflected{args[i]}
 		}
@@ -734,6 +718,10 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		if err != nil || len(final) > 16384 { return nil }
 		if !ciBytes.Equal(initial, final) {
 			changes["constructor_args"] = ciJSON.RawMessage(final)
+		} else if !getter.IsValid() && ft.NumOut() == 0 && !recorded &&
+			ciBytes.Equal(before, after) && ciKitOnlyOptions(storage) {
+			// An options pointer alone does not prove the method affected it.
+			return nil
 		}
 	}
 	stage = "go_result"

@@ -118,10 +118,17 @@ func (p *goPackage) goTestInputs(dir, importPath string) map[string][]Input {
 						factories[factory] = binding
 					}
 					name = binding.method(p, sel.Sel.Name, len(setup.Args), len(args))
+					if name == "" {
+						return true
+					}
+					setupArgs, valid := p.goOptionArguments(factory, qualifier, setup.Args)
+					if !valid {
+						return true
+					}
 					ctor = setup
 					// Resolve one combined row. Constructor and method arguments
 					// from a table must come from the same iteration.
-					args = append(setup.Args[:len(setup.Args):len(setup.Args)], args...)
+					args = append(setupArgs, args...)
 				}
 			}
 			if name == "" || len(samples[name]) >= 24 {
