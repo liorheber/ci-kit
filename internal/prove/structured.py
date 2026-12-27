@@ -37,6 +37,7 @@ def structured_probes(fn, params, lines, constants):
     refs = {p.arg: (p.arg,) for p in params}
     fields, keys, comparisons, memberships = {}, [], [], []
     aliased = False
+    uses_text = False
 
     def resolve(node, depth=0):
         nonlocal aliased
@@ -74,6 +75,24 @@ def structured_probes(fn, params, lines, constants):
 
     # Traverse in source order. Nested definitions bind their own names.
     # An alias is only a hint, never evidence that a branch was executed.
+    def comprehension(expr):
+        # Comprehensions evaluate the iterables and guards before the
+        # element expression. A target may shadow an outer binding.
+        outer = refs.copy()
+        for clause in expr.generators:
+            yield clause.iter
+            if isinstance(clause.target, ast.Name):
+                root = resolve(clause.iter)
+                refs[clause.target.id] = root + ((0,),) if root and len(root) < 7 else None
+            yield from clause.ifs
+        if isinstance(expr, ast.DictComp):
+            yield expr.key
+            yield expr.value
+        else:
+            yield expr.elt
+        refs.clear()
+        refs.update(outer)
+
     stack = [iter(fn.body)]
     remaining = 512
     while stack and remaining:
@@ -86,6 +105,9 @@ def structured_probes(fn, params, lines, constants):
             return
         if isinstance(node, (*FUNCTIONS, ast.ClassDef, ast.Lambda)):
             continue
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            stack.append(comprehension(node))
+            continue
         stack.append(ast.iter_child_nodes(node))
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.For)):
             targets = node.targets[:4] if isinstance(node, ast.Assign) else [node.target]
@@ -97,6 +119,12 @@ def structured_probes(fn, params, lines, constants):
             for target in targets:
                 if isinstance(target, ast.Name):
                     refs[target.id] = path
+        elif (isinstance(node, ast.Attribute) and not node.attr.startswith("_")
+              and hasattr(str, node.attr) and not hasattr(list, node.attr)):
+            path = resolve(node.value)
+            if path and len(path) > 1:
+                uses_text = True
+                fields[path] = "a"
         elif isinstance(node, (ast.Call, ast.Subscript)):
             path = resolve(node)
             if path:
@@ -133,7 +161,7 @@ def structured_probes(fn, params, lines, constants):
     # records() handles direct single-argument object lookups, but cannot
     # connect a nested assignment to a later comparison through its alias.
     indexed = any(len(p) > 2 and any(isinstance(x, tuple) for x in p) for p in fields)
-    if not (keys or (aliased and objects) or required or indexed):
+    if not (keys or uses_text or (aliased and objects) or required or indexed):
         if len({p[0] for p in fields}) < 2 or not any(len(p) > 1 for p in fields):
             return
     parents = {p[:i] for p in fields for i in range(1, len(p))}
@@ -141,7 +169,7 @@ def structured_probes(fn, params, lines, constants):
         return
     base = {p: v for p, v in fields.items() if p not in parents}
     comparisons = [(n, a, b, v) for n, a, b, v in comparisons if a in base and (not b or b in base)]
-    if not comparisons and not required:
+    if not base:
         return
     comparisons.sort(key=lambda item: item[0] not in lines)
     # Keep other guards satisfied while probing one predicate. A literal

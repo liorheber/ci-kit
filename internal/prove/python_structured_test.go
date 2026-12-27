@@ -149,3 +149,50 @@ def many(records, lookups):
 		}
 	}
 }
+
+func TestPythonTransformInputs(t *testing.T) {
+	for _, tc := range []struct {
+		name, code, expr, replacement string
+	}{
+		{"arithmetic on an alias", `def transform(order):
+    row = order["payload"]
+    return row["amount"] * row["units"]
+`, " * ", " + "},
+		{"lookup by another argument", `def transform(table, selector):
+    entry = table[selector["key"]]
+    return entry["score"] + 1
+`, "+ 1", "+ 2"},
+		{"nested comprehension", `def transform(data):
+    return sum(line["units"] + 1 for group in data["groups"] for line in group["entries"])
+`, "+ 1", "+ 2"},
+		{"dictionary comprehension", `def transform(data):
+    return {r["key"].strip(): r["amount"] + 1 for r in data["rows"]}
+`, "+ 1", "+ 2"},
+		{"outer variable restored", `def transform(row):
+    result = [row["count"] for row in row["items"]]
+    return result[0] + row["extra"]
+`, "+ row", "- row"},
+		{"mixed text and number", `def transform(data):
+    return data["name"].upper() * data["count"]
+`, ".upper()", ".lower()"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, base := pythonFixture(t, map[string]string{"process.py": tc.code})
+			_, head := pythonFixture(t, map[string]string{"process.py": strings.Replace(tc.code, tc.expr, tc.replacement, 1)})
+			targets, err := pythonTargets(ctx, base, "process.py", []int{strings.Count(tc.code, "\n")})
+			if err != nil || len(targets) != 1 || len(targets[0].Inputs) > 96 {
+				t.Fatal(err, targets)
+			}
+			target := targets[0]
+			run := comparison{Report: &Report{Sources: map[string]int{}}, ctx: ctx, roots: [2]string{base, head}}
+			run.batch(target, &Coverage{Path: target.Path, Function: target.Name})
+			if len(run.Changes) == 0 {
+				t.Fatalf("no change in %d inputs", len(target.Inputs))
+			}
+			change := run.Changes[0]
+			if change.Input.Source != "generated" || change.Before.Kind != "return" || change.After.Kind != "return" || change.Replay == "" {
+				t.Fatalf("expected confirmed returns, got %+v", change)
+			}
+		})
+	}
+}
