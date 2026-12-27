@@ -1,0 +1,411 @@
+// Split at top-level commas only. Node's TS stripper preserves source offsets,
+// letting us read annotations without needing the project's TypeScript compiler.
+function parameters(js, source) {
+  const arrow = /^(?:async\s+)?([\w$]+)\s*=>/.exec(js);
+  if (arrow) return [arrow[1]];
+  const params = [];
+  let start = js.indexOf('(') + 1, depth = 0, quote;
+  if (!start) return [];
+  for (let i = start; i < js.length; i++) {
+    const c = js[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+    } else if ('"\'\x60'.includes(c)) quote = c;
+    else if (c === '(' || c === '[' || c === '{') depth++;
+    else if (depth === 0 && (c === ',' || c === ')')) {
+      const param = source.slice(start, i).trim();
+      if (param) params.push(param);
+      if (c === ')') break;
+      start = i + 1;
+    } else if (c === ')' || c === ']' || c === '}') depth--;
+  }
+  return params;
+}
+
+// Derive nested JSON shapes from property access and object patterns. Build
+// each object from its leaves to avoid assigning through a prototype chain.
+function objectChoices(name, param, code, literals) {
+  const fields = new Set();
+  if (param.startsWith('{')) {
+    for (const m of param.matchAll(/(?:^\{|,)\s*([\w$]+)/g)) {
+      fields.add(m[1]);
+      if (fields.size >= 8) break;
+    }
+  } else if (name) {
+    for (const m of mask(code).matchAll(/\b([\w$]+)((?:\??\.[\w$]+){1,5})\b(?!\s*\()/g)) {
+      if (m[1] !== name || m[2].endsWith('.length')) continue;
+      fields.add(m[2].replaceAll('?', '').slice(1));
+      if (fields.size >= 8) break;
+    }
+  }
+  const generic = [{}, { a: 1 }, { value: 0 }, { id: 1, name: 'a' }];
+  if (!fields.size) return generic;
+  const result = [];
+  for (const value of new Set([1, '', true, false, ...literals, 0, null, [], ['a']])) {
+    const sample = Object.create(null);
+    for (const field of fields) {
+      const keys = field.split('.');
+      let target = sample;
+      for (const key of keys.slice(0, -1)) {
+        if (!target[key] || Object.getPrototypeOf(target[key]) !== null) target[key] = Object.create(null);
+        target = target[key];
+      }
+      target[keys.at(-1)] = value;
+    }
+    result.push(sample);
+    if (result.length >= 24) break;
+  }
+  return [...result, ...generic];
+}
+
+// Follow direct copies and simple defaults only. In a conditional the
+// non-default arm must return the very identifier being tested. A range
+// check or transformation may make negatives and fractions safe to probe.
+function countdownSource(expression) {
+  const value = expression.trim().replace(/^\(([\s\S]+)\)$/, '$1').trim();
+  const copy = /^([\w$]+)(?:\s*(?:\?\?|\|\|)\s*[\w$]+(?:\.length)?)?$/.exec(value);
+  if (copy) return copy[1];
+  const choice = /^([\s\S]+)\?\s*([\w$]+(?:\.length)?)\s*:\s*([\w$]+(?:\.length)?)$/.exec(value);
+  if (!choice) return;
+  const [, condition, yes, no] = choice;
+  const test = condition.replace(/\s+/g, '').replace(/^\((.+)\)$/, '$1');
+  if (test === yes || test === '!' + no) return test === yes ? yes : no;
+  const compare = /^([\w$]+)([!=]==?)([\w$]+)$/.exec(test);
+  if (!compare) return;
+  const source = compare[2][0] === '!' ? yes : no;
+  const other = compare[1] === source ? compare[3] : compare[3] === source ? compare[1] : undefined;
+  if (['null', 'undefined', 'void0'].includes(other)) return source;
+}
+
+// A bare decrement condition reaches zero only from integers, and prefix
+// decrement skips an initial zero. Trace up to three local declarations
+// backwards, stopping on any intervening use, guard, or reassignment.
+function countdownMinimum(name, body) {
+  if (!name || !body.includes('--')) return;
+  const code = mask(body);
+  for (const m of code.matchAll(/\bwhile\s*\(\s*(?:--\s*([\w$]+)|([\w$]+)\s*--)\s*\)/g)) {
+    let counter = m[1] ?? m[2];
+    let prefix = code.slice(0, m.index);
+    for (let depth = 0; counter && depth <= 3; depth++) {
+      let index;
+      for (const ref of prefix.matchAll(/[\w$]+/g)) {
+        if (ref[0] !== counter || prefix[ref.index - 1] === '.') continue;
+        if (index !== undefined) { index = undefined; break; }
+        index = ref.index;
+      }
+      if (index === undefined) break;
+      if (counter === name) return m[1] ? 1 : 0;
+      const before = prefix.slice(0, index);
+      if (!/\b(?:let|const|var)\s+(?:[^;,{}]{1,256},\s*)?$/.test(before)) break;
+      const init = /^\s*=\s*([^;,{}]{1,512}?)(?=[;,]|$|\n\s*(?:let|const|var)\b)/.exec(prefix.slice(index + counter.length));
+      if (!init) break;
+      counter = countdownSource(init[1]);
+      prefix = before;
+    }
+  }
+}
+
+function choices(param, body, helpers = '') {
+  const name = param.match(/^[\w$]+/)?.[0] ?? '';
+  const js = body + '\n' + helpers;
+
+  const nums = [1, 0, -1, 2, 10];
+  const strings = ['abc', '', ' ', 'a', '0', ' A ', 'é', 'a/b', 'a.b', 'a-b', 'a,b', '😀', 'A1', 'HTTP2Server', 'camelCase2', 'FOO42', '-1', '+1.5', '0.01'];
+  const literals = [];
+  for (const m of js.matchAll(/(?<![\w$])(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w$])|(["'])([^"'\n\\]{1,64})\2/g)) {
+    if (m[1]) {
+      const n = Number(m[1]);
+      if (Number.isSafeInteger(n)) {
+        nums.push(n, n - 1, n + 1);
+        literals.push(n, n - 1, n + 1);
+      } else if (Number.isFinite(n)) {
+        nums.push(n);
+        literals.push(n);
+      }
+    } else {
+      strings.push(m[3]);
+      literals.push(m[3]);
+    }
+    if (nums.length + strings.length >= 96) break;
+  }
+  nums.push(0.5, -0.5, 100, 255, 256, 1024);
+  const minimum = countdownMinimum(name, body);
+  const bounded = n => Number.isInteger(n) && n >= minimum && n <= 1024;
+  const arrays = [[], [1], [1, 2], [2, 1], [0, 1, 0], [-1, 0, 1], ['a', 'b'], ['']];
+  if (/email/i.test(name)) strings.push('name@example.org', 'first.last+tag@example.org');
+  if (/url|uri/i.test(name)) strings.push('https://example.org/', 'https://example.org/a?b=1#c');
+  if (/date|time/i.test(name)) strings.push('2000-02-29', '1970-01-01T00:00:00Z');
+  if (typed) {
+    const annotation = /^(?:[\w$]+|\{[^{}]*\}|\[[^\]]*\])\s*\??\s*:\s*([\s\S]+)$/.exec(param);
+    if (annotation) {
+      const [type] = splitType(annotation[1], '=', true);
+      if (!['any', 'unknown'].includes(type)) {
+        const values = typedChoices(type, nums, strings);
+        return minimum === undefined ? values : values.filter(bounded);
+      }
+    } else if (param.startsWith('...')) return [];
+  }
+  if (minimum !== undefined) return nums.filter(bounded);
+  const objects = objectChoices(name, param, js, literals);
+  if (param.startsWith('[')) return arrays;
+  if (param.startsWith('{')) return objects;
+  if (objects.length > 4) return objects;
+  // Relational comparisons with numeric literals are stronger evidence
+  // than a parameter name. Avoid JS coercions such as [1] >= 1.
+  if (/^\w+$/.test(name) && new RegExp(String.raw`\b${name}\s*(?:>=?|<=?)\s*-?\d`).test(js)) return nums;
+  if (/^(?:price|amount|cost|age|count|length|size|num|number|n|idx|index|limit|offset|width|height|rate|total)$/i.test(name)) return nums;
+  if (/^(?:arr|list|items|values|nums|xs|array)$/i.test(name)) return arrays;
+  if (/^(?:obj|opts|options|config|data|user)$/i.test(name)) return objects;
+  if (/^(?:str|s|text|path|url|email|name|key|input|word|title|prefix|suffix)$/i.test(name) ||
+      ['.trim(', '.split(', '.replace(', '.toLowerCase(', '.charAt('].some(s => js.includes(name + s))) {
+    return strings;
+  }
+  if (/^(?:is|has|allow|use)[A-Z]/.test(name)) return [true, false];
+  // Interleave domains. A long list of constants in one helper must not
+  // exhaust the entire call budget before the first non-numeric input.
+  const domains = [nums, strings, [true, false, null], arrays, objects];
+  const mixed = [];
+  for (let i = 0; i < Math.max(...domains.map(d => d.length)); i++) {
+    for (const domain of domains) if (i < domain.length) mixed.push(domain[i]);
+  }
+  return mixed;
+}
+
+// Mask comments and strings while preserving source offsets. Use this only
+// for locating candidates, never to turn expressions into literal arguments.
+function mask(source) {
+  return source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60/g,
+    text => text.replace(/[^\n]/g, ' ').replace(/^ /, text[0] === '/' ? ' ' : '?'));
+}
+
+function literalArgs(source) {
+  // Quote bare object keys and accept trailing commas. Keep strings opaque
+  // during both transformations. Dynamic values are rejected by JSON.parse.
+  const json = source.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[,{]\s*[\w$]+(?=\s*:)|,\s*(?=[}\]]|$)/g, s => {
+    if (s[0] === '"') return s;
+    if (s[0] !== "'") {
+      const key = s.slice(1).trim();
+      if (key === '__proto__') throw Error();
+      return key ? s[0] + JSON.stringify(key) : '';
+    }
+    return '"' + s.slice(1, -1).replace(/\\.|"/g, c => {
+      if (c === "\\'") return "'";
+      return c === '"' ? '\\"' : c;
+    }) + '"';
+  });
+  return JSON.parse('[' + json + ']');
+}
+
+const imports = /\b(?:import\s+(\w+|\*\s+as\s+\w+|\{[^}]{1,1024}\})\s+from\s+|(?<![\w$.])(?:(?:const|let|var)\s+)?(\w+|\{[^}]{1,1024}\})\s*=\s*require\s*\(\s*)(["'])([^'"\n]+)\3/g;
+
+// Only consider test files that explicitly import this exact module. Never
+// execute tests. Bound the walk to colocated files and nearby test folders.
+function nearbyTests() {
+  const files = [];
+  const dir = path.dirname(file);
+  function scan(folder, depth) {
+    if (depth > 5 || files.length >= 2048) return;
+    const entries = fs.readdirSync(folder, { withFileTypes: true });
+    for (const entry of entries) {
+      const p = path.join(folder, entry.name);
+      if (entry.isDirectory() && entry.name !== 'node_modules' &&
+          (depth || /^(?:__tests__|tests?|specs?)$/.test(entry.name))) {
+        scan(p, depth + 1);
+      } else if (p !== file && entry.isFile() && /\.[cm]?[jt]s$/.test(entry.name) &&
+                 (depth || (folder === dir && /(?:^|\.)(?:tests?|specs?)\./.test(entry.name)))) {
+        files.push(p);
+      }
+    }
+  }
+  const packageDirs = new Map();
+  const withoutExt = file.slice(0, -path.extname(file).length);
+  for (let folder = dir; ; folder = path.dirname(folder)) {
+    scan(folder, 0);
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+      const entry = path.resolve(folder, manifest.main || 'index');
+      if (!manifest.exports && (entry === file || entry === withoutExt || path.join(entry, 'index') === withoutExt)) {
+        packageDirs.set(folder, manifest.name);
+      }
+    } catch { /* A package manifest is optional. */ }
+    if (folder === here || path.dirname(folder) === folder) break;
+  }
+  let budget = 4 << 20;
+  const found = [];
+  for (const p of files.sort()) {
+    const size = fs.statSync(p).size;
+    if (size > 256_000) continue;
+    if ((budget -= size) < 0) break;
+    const source = fs.readFileSync(p, 'utf8');
+    const code = mask(source);
+    for (const m of source.matchAll(imports)) {
+      if (code[m.index] !== source[m.index]) continue;
+      const target = path.resolve(path.dirname(p), m[4]);
+      if (m[4].startsWith('.')) {
+        if (target !== file && target !== withoutExt && path.join(target, 'index') !== withoutExt &&
+            !packageDirs.has(target) && target.replace(/\.([cm]?)js$/, '.$1ts') !== file) continue;
+      } else if (![...packageDirs.values()].includes(m[4])) continue;
+      found.push({ source, code, binding: m[1] || m[2] });
+    }
+  }
+  return found;
+}
+
+let tests;
+function* testCalls(name, instance, construct) {
+  if (!/^[\w$]+(?:\.[\w$]+)*$/.test(name)) return;
+  const [base, ...rest] = name.split('.');
+  if (construct) rest.splice(-2, 1);
+  for (const { source, code, binding } of tests ??= nearbyTests()) {
+    let local;
+    if (binding.startsWith('{')) {
+      for (const part of binding.slice(1, -1).split(',')) {
+        const [exported, alias] = part.trim().split(/\s+as\s+|\s*:\s*/);
+        if (exported === base) local = alias || exported;
+      }
+    } else {
+      local = binding.split(/\s+as\s+/).at(-1);
+      if (base !== 'default' || binding.startsWith('*')) local += '.' + base;
+    }
+    if (!local || !/^[\w$.]+$/.test(local)) continue;
+    const escape = s => s.replaceAll('$', '\\$').replaceAll('.', '\\.');
+    let callee = escape(local);
+    if (instance) {
+      const method = rest.at(-1);
+      if (rest.length > 1) callee += '\\.' + escape(rest.slice(0, -1).join('.'));
+      const init = construct ? '\\(([^()]{0,512})\\)' : '\\(\\s*\\)';
+      callee = 'new\\s+' + callee + '\\s*' + init + '\\s*\\.\\s*' + escape(method);
+    } else if (rest.length) callee += '\\.' + escape(rest.join('.'));
+    const call = new RegExp('(?<![\\w$.])' + callee + '\\s*\\(([^()]{0,512})\\)', 'g');
+    for (const m of code.matchAll(call)) {
+      const end = m.index + m[0].length - 1;
+      try {
+        const args = literalArgs(source.slice(end - m.at(-1).length, end));
+        if (construct) {
+          const start = m.index + m[0].indexOf('(') + 1;
+          args.unshift(literalArgs(source.slice(start, start + m[1].length)));
+        }
+        yield args;
+      }
+      catch { /* Dynamic expressions are not recorded calls. */ }
+    }
+  }
+}
+
+// Exercise a single formal parameter only when the body actually uses it
+// as a callable, or binds computed properties named by variadic arguments.
+function callbackExamples(param, code, nested) {
+  if (!/^[\w$]+$/.test(param)) return [];
+  const uses = pattern => {
+    for (const m of code.matchAll(pattern)) if (m[1] === param) return true;
+    return false;
+  };
+  const callback = {$callback: 'args'};
+  const cases = [];
+  function add(args, step) {
+    cases.push({args, typed:true, source:'generated', ...(step && {then:[step]})});
+  }
+  if (uses(/(?<![\w$.])([\w$]+)\s*\.\s*(?:apply|call)\s*\(/g)) {
+    const variadic = /\barguments\b/.test(code);
+    const fixed = variadic ? [[], [1], ['left', 2]] : [[]];
+    for (const prefix of fixed) {
+      const args = [callback, ...prefix];
+      if (!nested) add(args);
+      else for (const invoke of [[], [3], ['right', 4]]) add(args, {invoke});
+    }
+  }
+  // A helper may perform the binding. Require both the same computed
+  // member and its owner as the first two arguments, followed by any
+  // helper options. Require a return of the mutated argument.
+  const wrapsOwnMethod = () => {
+    if (!uses(/\breturn\s+([\w$]+)/g)) return false;
+    const assigns = /(?<![\w$.])([\w$]+)\s*\[\s*([\w$]+)\s*\]\s*=\s*[\w$]+\s*\(\s*([\w$]+)\s*\[\s*([\w$]+)\s*\]\s*,\s*([\w$]+)\s*(?=[,)])/g;
+    for (const [, owner, slot, source, key, receiver] of code.matchAll(assigns)) {
+      if (owner === param && source === owner && receiver === owner && slot === key) return true;
+    }
+    return false;
+  };
+  const binds = /\bbind\s*\(/.test(code) &&
+    uses(/(?<![\w$.])([\w$]+)\s*\[\s*[\w$]+(?:\s*\[[^\]]{1,64}\])?\s*\]\s*=(?!=|>)/g);
+  if (/\barguments\b/.test(code) && (binds || wrapsOwnMethod())) {
+    for (const invoke of [[], [3, 'right']]) {
+      add([{run: callback}, 'run'], {property:'run', invoke});
+    }
+  }
+  return cases;
+}
+
+function inputs(name, js, source, {fn, owner, instance, construct}, helpers, klassSource) {
+  let arity = fn.length;
+  const params = parameters(js, source);
+  if (params.length > 12) return [];
+  const cases = new Map();
+  function add(args, source = 'generated') {
+    const key = JSON.stringify(args);
+    if (!cases.has(key) && cases.size < 96) cases.set(key, { args, source });
+  }
+  for (const args of testCalls(name, instance, construct)) {
+    add(args, 'test');
+    if (cases.size === 32) break;
+  }
+  const sets = params.map(p => choices(p, js, helpers));
+  if (sets.some(s => !s.length)) return [...cases.values()];
+  if (typed) {
+    // Function.length ends at the first default, which can precede a
+    // required parameter. Only omit a trailing run of optional arguments.
+    const stripped = parameters(js, js);
+    arity = params.length;
+    while (arity > 0 && (/^[\w$]+\s*\?/.test(params[arity - 1]) ||
+        splitType(stripped[arity - 1] ?? '', '=').length > 1)) arity--;
+  }
+  if (construct) {
+    const klass = Function.prototype.toString.call(owner);
+    const start = mask(klass).search(/\bconstructor\s*\(/);
+    const ctor = klass.slice(start);
+    const candidates = parameters(ctor, klassSource.slice(start)).map(p => choices(p, ctor));
+    if (candidates.length > 12 || candidates.some(s => !s.length)) return [...cases.values()];
+    sets.unshift(Array.from({length: 24}, (_, i) => candidates.map(s => s[i % s.length])));
+    arity++;
+  }
+  const seed = sets.map(s => s[0]);
+  add(seed);
+  if (arity < sets.length) add(seed.slice(0, arity));
+  // Exercise boundaries in each argument, equal arguments, then pairs.
+  for (let i = 0; i < Math.max(0, ...sets.map(s => s.length)); i++) {
+    if (cases.size >= 96) break;
+    const row = sets.map(s => s[i % s.length]);
+    add(row);
+    if (arity < sets.length) add(row.slice(0, arity));
+    sets.forEach((s, j) => {
+      if (i < s.length) add(seed.map((v, k) => j === k ? s[i] : v));
+    });
+    if (sets.length === 2 && i < 5) {
+      for (const b of sets[1].slice(0, 5)) add([sets[0][i % sets[0].length], b]);
+    }
+  }
+  const direct = [...cases.values()];
+  // A function object is opaque. Observe a direct returned closure through
+  // its public call instead. Do not execute project code during generation.
+  const code = mask(js);
+  const nested = /(?:\breturn[ \t]+|=>\s*)((?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*\(|(?:[\w$]+|\([^()]{0,256}\))\s*=>))/.exec(code);
+  const examples = !typed && !construct && params.length === 1 ? callbackExamples(params[0], code, nested) : [];
+  const probes = [...examples, ...direct];
+  if (!nested) return probes;
+  const offset = nested.index + nested[0].length - nested[1].length;
+  const body = js.slice(offset);
+  const inner = parameters(body, source.slice(offset));
+  if (inner.length > 4) return probes;
+  const domains = inner.map(p => choices(p, body, helpers));
+  if (domains.some(s => !s.length)) return probes;
+  const calls = new Map();
+  // Cover each inner boundary against a fixed factory, then vary both.
+  for (let i = 0; i < 24; i++) {
+    const invoke = domains.map(s => s[i % s.length]);
+    for (const outer of [direct[0], direct[i % direct.length]]) {
+      const call = {args: outer.args, source:'generated', then:[{invoke}]};
+      calls.set(JSON.stringify(call), call);
+    }
+  }
+  return [...probes, ...calls.values()];
+}
