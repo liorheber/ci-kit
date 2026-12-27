@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,7 @@ class Pair:
     bug: str
     control: str
     witness: Callable
+    structured: bool = False
 
 
 # Each predicate recognizes valid calls that should flip from true to false.
@@ -65,13 +67,77 @@ func check(seats int) bool {
 ]
 
 
-def prove(binary, repo, base, head, live=False, token=None):
-    env = child_environment()
+def credit_witness(call):
+    if set(call) - {"args", "source", "prior_args", "setup"}:
+        return False
+    prior = call.get("prior_args", [])
+    if "setup" in call:
+        if "prior_args" in call or any(set(step) != {"function", "args"}
+                                       or step["function"] != "check" for step in call["setup"]):
+            return False
+        prior = [step["args"] for step in call["setup"]]
+    steps = prior + [call["args"]]
+    return (2 <= len(prior) <= 4
+            and all(len(a) == 1 and type(a[0]) is int and 1 <= a[0] <= 5 for a in steps)
+            and sum(a[0] for a in steps) == 11)
+
+
+def pass_witness(call):
+    if (set(call) - {"args", "kwargs", "source", "typed"} or call.get("typed") is not True
+            or set(call.get("kwargs", {})) - {"record"}):
+        return False
+    values = call["args"] + list(call.get("kwargs", {}).values())
+    if len(values) != 1 or not isinstance(values[0], dict):
+        return False
+    record = values[0]
+    return record.get("day") == {"$date": "2028-02-29"} and record.get("tag") == {"$bytes": "4142"}
+
+
+# Separate from the original five pairs. Neither accepts a single plain JSON witness.
+EXTENDED = [
+    Pair("credit", "mjs", """let balance = 0;
+export function check(amount) {
+    if (!Number.isInteger(amount) || amount < 1 || amount > 5) return false;
+    balance += amount;
+    return balance @;
+}""", ">= 11", "> 11", "> 10", credit_witness, structured=True),
+    Pair("day-pass", "py", """import datetime
+def check(record: dict):
+    if not isinstance(record, dict):
+        return False
+    day, tag = record.get("day"), record.get("tag")
+    if type(day) is not datetime.date or type(tag) is not bytes:
+        return False
+    return tag == b"AB" and day @""", "<= datetime.date(2028, 2, 29)",
+         "< datetime.date(2028, 2, 29)", "< datetime.date(2028, 3, 1)",
+         pass_witness, structured=True),
+]
+
+
+@lru_cache(maxsize=1)
+def runtime_path():
+    # The Volta shim can recursively launch itself in the adapter's temporary HOME.
+    # Resolve Node once outside the timed runs, without passing VOLTA_HOME to prove.
+    path = os.environ["PATH"]
+    node = shutil.which("node")
+    if not node or Path(node).resolve().stem != "volta-shim":
+        return path
+    runtime = subprocess.check_output(["volta", "which", "node"], env=child_environment(),
+                                      text=True, timeout=10).strip()
+    if not Path(runtime).is_absolute() or not Path(runtime).is_file() or os.path.samefile(runtime, node):
+        raise SystemExit("Put the Node executable before the Volta shim on PATH")
+    return os.path.dirname(runtime) + os.pathsep + path
+
+
+def prove(binary, repo, base, head, live=False, token=None, agent=None, rounds=2):
+    env = {"PATH": runtime_path()}
     cmd = [binary, "prove", "--trust", "--json", "--base", base, "--head", head]
     if live:
-        cmd.extend(["--ai","--llm",live])
+        cmd.extend(["--ai", "--llm", live, "--ai-rounds", str(rounds)])
+        if agent:
+            cmd.extend(["--agent", agent])
         if live == "claude-cli":
-            for k in ("USER", "LOGNAME", "SHELL", "TERM"):
+            for k in ("HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR"):
                 if k in os.environ:
                     env[k] = os.environ[k]
         if live == "vercel" and "AI_GATEWAY_API_KEY" in os.environ:
@@ -93,20 +159,24 @@ def prove(binary, repo, base, head, live=False, token=None):
 
 def expected(change, pair):
     call = change["input"]
-    # Both Python functions also accept their single parameter by keyword.
+    if (change["path"] != "example." + pair.extension or change["function"] != "check"
+            or not same(change["before"], {"kind": "return", "value": True})
+            or not same(change["after"], {"kind": "return", "value": False})):
+        return False
+    if pair.structured:
+        return pair.witness(call)
+    # Python functions also accept their single parameter by keyword.
     values = call["args"] + list(call.get("kwargs", {}).values())
-    return (change["path"] == "example." + pair.extension and change["function"] == "check"
-            and set(call) <= {"args", "kwargs", "source"} and len(values) == 1
-            and same(change["before"], {"kind": "return", "value": True})
-            and same(change["after"], {"kind": "return", "value": False})
+    return (set(call) <= {"args", "kwargs", "source"} and len(values) == 1
             and pair.witness(values[0]))
 
 
-def classify(report, pair, kind, live, replay):
+def classify(report, pair, kind, live, replay, agent=None):
     changes = report.get("changes", [])
     if kind == "control" and changes:
         return "noisy"
     if live and (report.get("ai", {}).get("status") != "complete"
+                 or report["ai"].get("agent") != agent
                  or not report.get("sources", {}).get("ai")):
         return "inconclusive"
     if report["status"] == "unchanged" and report["compared"] > 0:
@@ -125,7 +195,7 @@ def classify(report, pair, kind, live, replay):
     return "other_difference"
 
 
-def run(binary, pair, kind, live):
+def run(binary, pair, kind, live, agent=None, rounds=2):
     with tempfile.TemporaryDirectory(prefix="prove-ai-trial-") as tmp:
         repo = Path(tmp)
         case = Case(pair.name, pair.extension, pair.source, pair.old, getattr(pair, kind))
@@ -133,9 +203,10 @@ def run(binary, pair, kind, live):
         row = {"name": pair.name, "kind": kind, "language": pair.extension}
         for arm in (["default", "ai"] if live else ["default"]):
             start = time.monotonic()
-            report = prove(*params, live=live if arm == "ai" else False)
+            report = prove(*params, live=live if arm == "ai" else False, agent=agent, rounds=rounds)
             elapsed = round((time.monotonic() - start) * 1000)
-            score = classify(report, pair, kind, arm == "ai", lambda token: prove(*params, token=token))
+            score = classify(report, pair, kind, arm == "ai",
+                             lambda token: prove(*params, token=token), agent)
             result = {"status": report["status"], "result": score, "wall_ms": elapsed,
                       "sources": report.get("sources", {}), "changes": len(report.get("changes", []))}
             if score == "reproduced":
@@ -169,16 +240,29 @@ def summarize(rows, live):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--binary", default="ci-kit")
-    parser.add_argument("--live", nargs="?", const="vercel", choices=["vercel","claude-cli"],
+    parser.add_argument("--live", nargs="?", const="vercel", choices=["vercel", "claude-cli"],
                         help="also send invented fixture code to the selected provider via prove --ai")
+    parser.add_argument("--agent", choices=["fx"], help="use the fx agent in the live arm only")
+    parser.add_argument("--ai-rounds", type=int, help="maximum live rounds (1–3, or 1–6 with fx, default 2)")
+    parser.add_argument("--extended", action="store_true",
+                        help="run only the sequence and typed fixture pairs")
     args = parser.parse_args()
+    if not args.live and (args.agent or args.ai_rounds is not None):
+        parser.error("--agent and --ai-rounds require --live")
+    limit = 6 if args.agent else 3
+    if args.ai_rounds is not None and not 1 <= args.ai_rounds <= limit:
+        parser.error(f"--ai-rounds must be between 1 and {limit}")
     exe = shutil.which(args.binary)
     if not exe:
         parser.error("build ci-kit and specify --binary")
-    rows = [run(Path(exe).resolve(), pair, kind, args.live)
-            for pair in PAIRS for kind in ("bug", "control")]
-    print(json.dumps({"synthetic": True, "live": args.live,
-                      "summary": summarize(rows, args.live), "rows": rows}, indent=2))
+    runtime_path()
+    pairs = EXTENDED if args.extended else PAIRS
+    rows = [run(Path(exe).resolve(), pair, kind, args.live, args.agent, args.ai_rounds or 2)
+            for pair in pairs for kind in ("bug", "control")]
+    report = {"synthetic": True, "live": args.live, "corpus": "extended" if args.extended else "original"}
+    if args.live:
+        report.update(agent=args.agent, ai_rounds=args.ai_rounds or 2)
+    print(json.dumps(dict(report, summary=summarize(rows, args.live), rows=rows), indent=2))
 
 
 if __name__ == "__main__":
