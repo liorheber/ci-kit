@@ -152,3 +152,40 @@ func commentReason(item ReviewItem) string {
 	}
 	return item.Reason
 }
+
+// The artifact can show the ranked inventory without putting dozens of
+// targets in the conversation or repeating the PR description.
+func reviewTargets(b Brief, analysis *review.Analysis) string {
+	var out strings.Builder
+	lead, _, _ := strings.Cut(CommentMarkdown(b, analysis), "<details>")
+	out.WriteString(lead)
+	if len(b.ReviewPlan) == 0 {
+		return out.String()
+	}
+	fmt.Fprintf(&out, "## Review targets · %d\n\n", len(b.ReviewPlan))
+	code := func(s string) string { return githubx.EscapeInlineCode(clean(s)) }
+	location := locationLabel(true, code)
+	for i, item := range b.ReviewPlan {
+		if out.Len() > 52000 {
+			fmt.Fprintf(&out, "%d more targets in `ci-kit pr-brief --json`.\n", len(b.ReviewPlan)-i)
+			break
+		}
+		where := location(item.Path, item.Line, item.URL)
+		if item.Side == "base" {
+			where += " (base)"
+		}
+		fmt.Fprintf(&out, "### %d. %s · %s\n\n%s\n\n", i+1, githubx.EscapeMarkdownInline(clean(commentReason(item))), where, githubx.EscapeMarkdownInline(clean(item.Check)))
+		for _, evidence := range targetEvidence(item, location, code) {
+			fmt.Fprintf(&out, "- %s\n", evidence)
+		}
+		if item.Command != "" {
+			cmd := item.Command
+			if item.example != nil {
+				cmd += " -run '^" + item.example.Name + "$'"
+			}
+			fmt.Fprintf(&out, "- In a trusted checkout run %s\n", code(cmd))
+		}
+		out.WriteByte('\n')
+	}
+	return out.String()
+}

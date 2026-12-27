@@ -67,7 +67,10 @@ func postLint(r Report, diffs []diffparse.FileDiff, token string) string {
 	if body == "" {
 		return "skipped"
 	}
-	return githubx.MaybeComment("jev-lint", githubx.WrapSticky("jev-lint", body), token)
+	return githubx.CommentWithReport("jev-lint", body, token, githubx.ReportArtifact{
+		Head: r.Head, Name: "ci-kit-lint", Label: "View rule coverage",
+		Render: func() string { return Markdown(r) },
+	})
 }
 
 func reviewBody(r Report, diffs []diffparse.FileDiff, pr *githubx.PullRequest, token string, post func(*githubx.PullRequest, string, []githubx.ReviewLine) error) string {

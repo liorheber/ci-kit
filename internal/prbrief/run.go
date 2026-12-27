@@ -122,8 +122,11 @@ func Run(opt Options) (Report, error) {
 	brief.Markdown = render(brief, report.Analysis)
 	report.Brief = brief
 	if opt.Comment {
-		md := githubx.WrapSticky("pr-brief", CommentMarkdown(brief, report.Analysis))
-		report.Comment = githubx.MaybeComment("pr-brief", md, opt.Token)
+		md := CommentMarkdown(brief, report.Analysis)
+		report.Comment = githubx.CommentWithReport("pr-brief", md, opt.Token, githubx.ReportArtifact{
+			Head: report.Head, Name: "ci-kit-pr-brief", Label: "Browse review targets",
+			Render: func() string { return reviewTargets(brief, report.Analysis) },
+		})
 	}
 	return report, nil
 }

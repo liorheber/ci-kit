@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { detailCrop, markChanges } from "./visual-markup.mjs";
-import { comment } from "./visual-comment.mjs";
+import { comment, withGallery } from "./visual-comment.mjs";
 
 const context = { head: "a".repeat(40), digest: "1234", run: "https://example.org/run", root: "https://example.org/png" };
 const pass = { label: "Site-390", name: "home", status: "pass", pixels: 0, files: [] };
@@ -85,4 +85,32 @@ test("small changes fill the close-up and keep the complete outline", () => {
   assert.equal(redAt(10), 225);
   assert.equal(redAt(crop.width - 11), 225);
   assert.equal(redAt(crop.width - 1), 0);
+});
+
+test("only a confirmed gallery adds a link, leaving the comparison and decisions intact", () => {
+  const rows = [changed, fresh, pass];
+  const images = new Map([...changed.files, ...changed.details, ...fresh.files].map(file => [file, Buffer.from("png")]));
+  const data = { ...context, repo: "org/project", pr: 4, rows, images, mode: "auto" };
+  const body = comment(data).replace("- [ ] Approve", "- [x] Approve");
+  const result = { number: 6, commit_oid: data.head };
+  let request;
+  const linked = withGallery(body, data, (url, payload) => {
+    request = { url, ...payload };
+    return result;
+  });
+  assert.equal(request.url, "repos/org/project/pulls/4/artifacts/ci-kit-visuals");
+  assert.equal(request.type, "embedded_html");
+  assert.equal(request.commit_oid, data.head);
+  assert.equal(request.body.match(/data:image\/png;base64/g).length, 5);
+  assert.match(request.body, /Unchanged views \(1\)/);
+  assert.doesNotMatch(request.body, /<script|https?:/);
+  assert.equal(linked.replace("\n\n[Open comparison gallery](https://github.com/org/project/pull/4/artifacts/6)", ""), body);
+  for (const put of [() => { throw Error("timeout"); }, () => ({}), () => ({ ...result, commit_oid: "old" })]) {
+    assert.equal(withGallery(body, data, put), body);
+  }
+  let calls = 0;
+  for (const change of [{ mode: "off" }, { images: new Map() }, { images: new Map([["large", Buffer.alloc(4 << 20)]]) }]) {
+    assert.equal(withGallery(body, { ...data, ...change }, () => calls++), body);
+  }
+  assert.equal(calls, 0);
 });

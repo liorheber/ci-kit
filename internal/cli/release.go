@@ -84,7 +84,10 @@ func newRelease(global globalFlags) commandSpec {
 			}
 		}
 		if *comment {
-			r.Comment = githubx.MaybeComment("release", githubx.WrapSticky("release", r.CommentMarkdown()), opt.Token)
+			r.Comment = githubx.CommentWithReport("release", r.CommentMarkdown(), opt.Token, githubx.ReportArtifact{
+				Head: r.Scope.Head, Name: "ci-kit-release", Label: "View release notes and sources",
+				Render: r.Summary,
+			})
 			if r.Comment == "posted" || r.Comment == "updated" {
 				r.Actions = append(r.Actions, "comment")
 			} else if !*jsonOut {

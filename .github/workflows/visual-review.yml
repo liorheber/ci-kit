@@ -70,6 +70,7 @@ jobs:
       contents: write
       pull-requests: write
     env:
+      CI_KIT_PR_ARTIFACTS: ${{ vars.CI_KIT_PR_ARTIFACTS || 'auto' }}
       GH_TOKEN: ${{ github.token }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -81,7 +82,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/contents/scripts/visual-comment.mjs?ref=$HEAD_SHA" \
             -H 'Accept: application/vnd.github.raw+json' > publisher.mjs
-          echo 'a05ade0bb42145a0d3e0aae5afbfb790fb317588534174b9641f9a86e6dde797  publisher.mjs' | sha256sum --check
+          echo '99db8cb077c5111bbd094de0bf2bd4b7ada042dbbd78fdd6e09add227cb3bbe7  publisher.mjs' | sha256sum --check
       - name: Fetch screenshot reports
         id: reports
         if: needs.screenshots.result == 'success'

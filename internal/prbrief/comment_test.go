@@ -56,3 +56,14 @@ func TestCommentFallbackAndBounds(t *testing.T) {
 		t.Fatal("empty diff")
 	}
 }
+
+func TestReviewTargetsIncludeBeyondComment(t *testing.T) {
+	b := Brief{Intent: "private description", ReviewPlan: []ReviewItem{
+		{Path: "first.go"}, {Path: "second.go"}, {Path: "third.go"},
+		{Path: "fourth.go", Line: 8, Check: "Check output.", Command: "go test ./fourth", Tests: []Reference{{Path: "fourth_test.go", Status: "modified"}}, TestStatus: "changed"},
+	}}
+	got := reviewTargets(b, nil)
+	if strings.Contains(got, b.Intent) || !strings.Contains(got, "fourth.go:8") || !strings.Contains(got, "fourth_test.go") || !strings.Contains(got, "go test ./fourth") {
+		t.Fatal(got)
+	}
+}
