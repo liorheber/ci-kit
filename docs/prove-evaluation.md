@@ -2,6 +2,37 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R51 development checks
+
+**Keep Prove advisory.** These projects informed development. The [sealed evaluation](#final-check) is pending. Linux arm64 build `35de0f5` ran in disposable offline VMs. Each of the 28 hits across both runs passed an independent check of the relevant behavior and a fresh replay pinned to both commits.
+
+| Known fixes | Default | With archived proposals | Default comparisons | Combined comparisons |
+| --- | ---: | ---: | ---: | ---: |
+| Python | 6/6 | 6/6 | 328 | 352 |
+| JavaScript | 5/5 | 5/5 | 431 | 468 |
+| Go | 3/3 | 3/3 | 575 | 595 |
+| Total | 14/14 | 14/14 | 1,334 | 1,415 |
+
+Prove compared 86 of 92 archived suggestions. No new model requests were made. Fresh selection quality, typical PR latency and results on unseen projects remain unknown. Real TypeScript and Java fixes have no score.
+
+| Same 100 refactors | Unchanged | Partial | Inconclusive | Excluded | Targets exercised | Compared | Adjusted median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | 56 | 12 | 26 | 6 | 395/488 | 15,700 | 17.215 s |
+| With 17 staged setups | 64 | 18 | 12 | 6 | 434/502 | 16,566 | 7.868 s |
+
+There were zero reports among 82 comparable refactors with staged dependencies or runtimes. **36 unresolved exceed the limit of five.** Each partial, inconclusive or excluded case counts against the noise budget and receives 120 seconds. The adjusted p95 was 120 seconds for both setups. Observed p95 across the 94 attempts was 36.069 seconds ordinary and 37.417 seconds staged. Wall times include shared VM contention.
+
+- Staging added 39 exercised targets and 866 comparisons. Compared with R47, the staged run exercised six more targets and retained every previously exercised target. Of the 30 incomplete attempts, nine primarily failed on unsupported calls, six on rejected inputs and four on missing modules. Execution failures and timeouts accounted for three each, discovery misses and indirect exports two each, and instability one.
+- The 20 paired controls are a subset. All finished unchanged and exercised 142/142 targets in both arms. Comparisons rose from 5,917 to 6,020 with the archive. Nineteen had proposals, 18 compared at least one, and one ran with default inputs only. Prove compared 106 of 128 proposals. With historical selection time, the assisted median was 7.869 seconds and p95 was 16.575 seconds.
+- Two targeted Go retests with `--explore` distinguished direct comparisons from entry through a caller. One exercised 5/25 targets directly and traced three more through channel producers. The other exercised 2/11 directly and traced six more through a public decoder. Both stayed partial.
+- [Linux CI](https://github.com/liorheber/ci-kit/actions/runs/52139639344) verified synthetic Docker comparisons, replays and caller evidence. The [subsequent CI run](https://github.com/liorheber/ci-kit/actions/runs/52140488078) includes changes to PR matching, numeric ranking and pilot validation. Those changes are outside the frozen run.
+
+## R47 development checks
+
+R47 (`83abfe3`) matched R46 on the same 14 fixes and 100 refactors. Adjusted upper medians were 9.059 seconds ordinary and 4.090 seconds staged. Observed p95 across 94 attempts was 16.354 and 19.794 seconds. R48 (`d103f32`) retained all Go hits and matched every Go control.
+
+R49 (`fe6c00f`) reached channel producers through state transitions. In one targeted retest, five new callers displaced five unexercised methods at the 24-caller limit. Four of the new callers ran, adding 34 comparisons. R50 (`1cfd15c`) followed text through assignments in Python helpers. The sixth Python fix passed its independent check and fresh replay with default inputs. All 42 Python control runs matched R47.
+
 ## R46 development checks
 
 **Keep Prove advisory.** One frozen Linux arm64 build (`15b670d`) ran on previously studied projects in offline VMs. Each hit required a matching independent assertion and a fresh replay pinned to both commits. These projects informed the implementation. The [sealed check](#final-check) is pending.
@@ -386,7 +417,7 @@ The target and call counts and timings cover all ten PRs. Chosen inputs can add 
 
 ## Synthetic checks
 
-The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30, R41 and R47. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
+The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30, R41, R47, R51 and the subsequent CLI build `41e1ebb`. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
 
 ## Verification references
 
@@ -394,6 +425,38 @@ R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d0
 
 | Record | SHA-256 |
 | --- | --- |
+| Linux arm64 R51 | `366ac21fbe1e771a0ac5eb73a468135a679b5752aeee3de7ad68ae5282774b2f` |
+| Go controls R51 | `53b4fd56491b680bb6fed825bd7f4d6c51993c4308315be79f6e985dffc7436a` |
+| Targeted Go checks R51 | `014f04a1717293594c22b57ada08e0cba9193d68eb1cd433cddb31433eccbf75` |
+| Go fixes R51 | `f4b6ee286184e60b80a89cee7ae8761391b29733f10626e3b937f1b40846baab` |
+| Python fixes R51 | `7f74da882ce51e333b32ee884fb327dea4defb6288b9a6cb2c3bc4c270d020e6` |
+| Wider controls R51 | `4892148ef47d0b683ca1aba80a1fc46afdd78a02462466cf00ee70a771fd46ca` |
+| Ordinary R51 | `b1ee9e2e6a72d341025d9c6902bfd076f47f9f3c97e00b19d0d273e957aca243` |
+| Staged R51 | `f53897d3aea29183eb33bca4ee9e432c321c0a9c1a56839b9c0d5a60dd4199b7` |
+| Additional runtime checks R51 | `8b47570318e4671a93589b4318e74dafc1944249b5ac7e7d1b5039f86aa0f062` |
+| Paired default R51 | `d0f8608556fbef74e49edb9dcd5a7fdc33a3d15a6ef4b2e2772da8a8bc827155` |
+| Paired proposals R51 | `cb431da3b44765ea20693b4046a46b02caba8ec09d96c525d843a247d47d5580` |
+| Submitted subset R51 | `0ca4dc871236ded1b9db73d594e37ba79ff7bbe701538e46644d641fe6fb7baa` |
+| JavaScript fixes R51 | `7e601f9064c5b16b9f31e8cfbe33faa5da866056910acb4cdf70222045ba95de` |
+| Linux arm64 R48 | `21125b668d25c7defd31a5dbd86bf7a20b8519b18e67677050dedb7eb45a61b7` |
+| Go fixes R48 | `05a16dbd6608d71d8457b235a760368a0976a1d5b128add57acb5cd0275e0659` |
+| Go controls R48 | `f16a32637c018311699340a75456a42c654a8b3baa788b1f7e1d53e31e80fc33` |
+| Linux arm64 R49 | `2891b8a879810f1354f6d43c6a3239d4efb4ff0e48fb98f6aaec61a0789337df` |
+| Targeted Go controls R49 | `d252ce5f50fdabd88c4691b8f519e051be21ad7eb2b7598c4bc331d9891a79cd` |
+| Linux arm64 R50 | `c39632ed5946ee24bdf57265ab826378c62a71e6c048f6e5f62cf9610d1f1c47` |
+| Python controls R50 | `53903d1412da6fe9742e6bf735550686798865641bbb321a649cd6cad8804643` |
+| Python fixes R50 | `df68193e3f4f2f24452a4c415aca78b7a5413ed660e2b8d64d2f4abf621ff266` |
+| Linux arm64 R47 | `16e81d5314ea30ec1f6522d49b138d2e7bf8c06ad88e494cce0e526bcd99b682` |
+| Python fixes R47 | `02507f7727a21d352af7403bbf0596052fa88807a758fc78a8dd0e5d135aa991` |
+| JavaScript fixes R47 | `3df1711cf164f49fd66ef178c6a4c5b4700919a65a42090fdf8fce13b30b845e` |
+| Go fixes R47 | `c978de0bb599c445c452e821e6bdf64387ab2eada2d728789350cb9634ea6890` |
+| Wider controls R47 | `c00b7cb65887c3f3b03f11a5802768864412bed0e435d365bccca9924ca3bc7d` |
+| Ordinary R47 | `f0e8a295df87455d88a956d152c71001daccd33bdb6bf3e080902b9ecc22f4e7` |
+| Staged R47 | `1f34d7a4698872b5ecc77838ffae672fb438caa13e48b73c3fc5e3676d19a179` |
+| Additional runtime checks R47 | `63ce5a15863eccf32a20298b2e3657e32fafc2dd2671d4ae7574bf4b6c58d427` |
+| Paired default R47 | `639882182226930847d813dea00673a08d0b3f1cbc1c461f57a434ed6161d23d` |
+| Paired proposals R47 | `e94722386bcd7a8c408147e2327b7389eeb7ae7655285677dc4c1eaaff6e67c3` |
+| Targeted checks R47 | `4f3fb01667492f3d7a47c9d299a252f48ea9ac86f380d31c0e302e2392175456` |
 | Linux arm64 R46 | `7787bd12380201b6826d2e9e4296e21a0282fb82a4c4fa27e4d2dda21d53ba58` |
 | JavaScript fixes R46 | `dfd6e9abe89175f282e248e3aeadf96437dc268d4c530de467a787ed3acc7435` |
 | Python fixes R46 | `3d89d86ca623dc0f48c561526671f904bbcc11a14df42b5c672d4fde9fd44379` |
