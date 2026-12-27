@@ -13,6 +13,9 @@ import (
 )
 
 type Options struct {
+	Agent                                                     string
+	fxPath                                                    string
+	planner                                                   inputModel
 	SaveContract                                              string
 	Gate                                                      string
 	Explore, Minimize                                         bool

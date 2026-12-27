@@ -2,6 +2,7 @@ package prove
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -50,13 +51,33 @@ func chooserDefaults(provider, model string) (string, string) {
 }
 
 func newChooser(provider, model string, transport http.RoundTripper) (Chooser, error) {
+	complete, err := newInputModel(provider, model, transport, chooserInstructions, chooserSchema)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, request []byte) ([]string, error) {
+		raw, err := complete(ctx, request)
+		if err != nil {
+			return nil, err
+		}
+		var response map[string][]string
+		if json.Unmarshal(raw, &response) != nil || len(response) != 1 || response["calls"] == nil || slices.Contains(response["calls"], "") {
+			return nil, errors.New("invalid input chooser response")
+		}
+		return response["calls"], nil
+	}, nil
+}
+
+type inputModel func(context.Context, []byte) ([]byte, error)
+
+func newInputModel(provider, model string, transport http.RoundTripper, instructions string, schema map[string]any) (inputModel, error) {
 	provider, model = chooserDefaults(provider, model)
 
 	if !chooserModelID.MatchString(model) || strings.Contains(model, "::") {
 		return nil, errors.New("invalid input model name")
 	}
 	if provider == "claude-cli" {
-		return claudeChooser(model)
+		return claudeModel(model, instructions)
 	}
 	if llm.Endpoint(provider) == "" {
 		return nil, errors.New("--llm must be vercel, openai, anthropic or claude-cli")
@@ -66,25 +87,21 @@ func newChooser(provider, model string, transport http.RoundTripper) (Chooser, e
 		return nil, errors.New("missing API key for " + provider)
 	}
 	client := review.Client(transport)
-	return func(ctx context.Context, request []byte) ([]string, error) {
+	return func(ctx context.Context, request []byte) ([]byte, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		// Keep each call intact for the same per-call validation and target
 		// checks used with any other Chooser.
-		var response map[string][]string
-		issue := llm.Complete(chooserClient{ctx, client}, provider, model, key, chooserInstructions, "prove_inputs", chooserSchema, request, &response)
+		var response json.RawMessage
+		issue := llm.Complete(chooserClient{ctx, client}, provider, model, key, instructions, "prove_inputs", schema, request, &response)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if issue != "" {
 			return nil, errors.New(issue)
 		}
-		// encoding/json decodes a null string element as the empty string.
-		if len(response) != 1 || response["calls"] == nil || slices.Contains(response["calls"], "") {
-			return nil, errors.New("invalid input chooser response")
-		}
-		return response["calls"], nil
+		return response, nil
 	}, nil
 }
 

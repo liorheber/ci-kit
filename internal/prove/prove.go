@@ -173,7 +173,11 @@ func Run(o Options) (Report, error) {
 	// Capture source before any workload could modify the snapshots.
 	var plan *aiPlan
 	if o.AI {
-		plan = prepareAI(aiExcerpts(ctx, roots, r.Edits))
+		excerpts := aiExcerpts(ctx, roots, r.Edits)
+		plan = prepareAI(excerpts)
+		if o.Agent == "fx" {
+			plan.callers = fxContext(ctx, roots, excerpts)
+		}
 	}
 	if o.Record != "" {
 		recorded, err := r.record(ctx, o, dirs[2])
@@ -355,7 +359,11 @@ func Run(o Options) (Report, error) {
 		queues = next
 	}
 	if plan != nil && o.LLM != "off" {
-		run.assist(plan)
+		if o.Agent == "fx" {
+			run.investigate(plan)
+		} else {
+			run.assist(plan)
+		}
 	}
 	if o.Explore {
 		run.explore()

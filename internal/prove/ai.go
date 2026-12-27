@@ -16,28 +16,36 @@ import (
 type Chooser func(context.Context, []byte) ([]string, error)
 
 type AIReport struct {
-	Eligible  int       `json:"eligible_targets"`
-	Exercised int       `json:"exercised_targets"`
-	Provider  string    `json:"provider"`
-	Model     string    `json:"model"`
-	Status    string    `json:"status"`
-	Rounds    []AIRound `json:"rounds"`
+	Agent      string    `json:"agent,omitempty"`
+	StopReason string    `json:"stop_reason,omitempty"`
+	Eligible   int       `json:"eligible_targets"`
+	Exercised  int       `json:"exercised_targets"`
+	Provider   string    `json:"provider"`
+	Model      string    `json:"model"`
+	Status     string    `json:"status"`
+	Rounds     []AIRound `json:"rounds"`
 }
 
 type AIRound struct {
-	Configured  int   `json:"configured,omitempty"`
-	Proposed    int   `json:"proposed"`
-	Rejected    int   `json:"rejected"`
-	Duplicates  int   `json:"duplicates"`
-	Limited     int   `json:"limited"`
-	Accepted    int   `json:"accepted"`
-	Compared    int   `json:"compared"`
-	Changes     int   `json:"changes"`
-	SelectionMS int64 `json:"selection_ms"`
-	DurationMS  int64 `json:"duration_ms"`
+	Strategy    string         `json:"strategy,omitempty"`
+	Inspected   int            `json:"inspected_files,omitempty"`
+	Feedback    []callFeedback `json:"feedback,omitempty"`
+	Configured  int            `json:"configured,omitempty"`
+	Proposed    int            `json:"proposed"`
+	Rejected    int            `json:"rejected"`
+	Duplicates  int            `json:"duplicates"`
+	Limited     int            `json:"limited"`
+	Accepted    int            `json:"accepted"`
+	Compared    int            `json:"compared"`
+	Changes     int            `json:"changes"`
+	SelectionMS int64          `json:"selection_ms"`
+	DurationMS  int64          `json:"duration_ms"`
 }
 
 func configureChooser(o *Options) error {
+	if o.Agent != "" && (!o.AI || o.Agent != "fx" || o.LLM == "off") {
+		return errors.New("--agent requires fx, --ai and an enabled input model")
+	}
 	if !o.AI {
 		if o.LLM != "" || o.Model != "" {
 			return errors.New("--llm and --model require --ai")
@@ -46,6 +54,9 @@ func configureChooser(o *Options) error {
 	}
 	if o.DryRun || o.RecordedOnly || o.Sequence || o.Replay != "" {
 		return errors.New("--ai cannot be used with --dry-run, --recorded-only, --sequence or --replay")
+	}
+	if o.Agent == "fx" {
+		return configureFX(o)
 	}
 	if o.AIRounds < 1 || o.AIRounds > 3 {
 		return errors.New("--ai-rounds must be between 1 and 3")
@@ -95,6 +106,7 @@ type aiRequest struct {
 }
 
 type aiPlan struct {
+	callers  map[string]aiExcerpt
 	feedback []callFeedback
 	setups   map[int][]Input
 	source   map[string]aiExcerpt
@@ -261,7 +273,13 @@ func (run *comparison) tryCalls(p *aiPlan, allowed map[string]int, calls []strin
 		calls = calls[:12]
 	}
 	for _, s := range calls {
-		c, valid := aiCall(s)
+		var c Case
+		var valid bool
+		if run.options.Agent == "fx" {
+			c, valid = fxCall(s, allowed)
+		} else {
+			c, valid = aiCall(s)
+		}
 		i, ok := allowed[c.Path+"\x00"+c.Function]
 		if !valid || !ok {
 			stats.Rejected++
@@ -284,7 +302,7 @@ func (run *comparison) tryCalls(p *aiPlan, allowed map[string]int, calls []strin
 		run.Coverage[i].Inputs++
 		stats.Accepted++
 		// Only repeat proposals originating from this same provider.
-		if len(encode(c)) <= 512 {
+		if len(encode(c)) <= 512 || run.options.Agent == "fx" {
 			p.previous = append(p.previous, c)
 			p.feedback = append(p.feedback, callFeedback{Status: "unconfirmed"})
 		}
@@ -296,8 +314,28 @@ func (run *comparison) tryCalls(p *aiPlan, allowed map[string]int, calls []strin
 			break
 		}
 		c := &run.Coverage[i]
-		t := Target{Path: c.Path, Name: c.Function, Inputs: run.configuredCalls(p, i, batches[i], stats)}
-		pending = append(pending, run.batch(t, c)...)
+		t := Target{Path: c.Path, Name: c.Function}
+		direct := batches[i]
+		if run.options.Agent == "fx" {
+			direct = nil
+			for _, in := range batches[i] {
+				if !in.Typed && len(in.Setup)+len(in.PriorArgs) == 0 {
+					direct = append(direct, in)
+					continue
+				}
+				// Sequence expansion requires its own fresh pair. Never
+				// attach inferred configuration to a structured proposal.
+				if run.ctx.Err() != nil {
+					break
+				}
+				t.Inputs = []Input{in}
+				pending = append(pending, run.batch(t, c)...)
+			}
+		}
+		if len(direct) > 0 && run.ctx.Err() == nil {
+			t.Inputs = run.configuredCalls(p, i, direct, stats)
+			pending = append(pending, run.batch(t, c)...)
+		}
 	}
 	for _, x := range pending {
 		if run.ctx.Err() != nil {

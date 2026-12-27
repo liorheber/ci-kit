@@ -26,6 +26,7 @@ jobs:
       - run: ./ci-kit schema >/dev/null
       - name: Test offline project staging and shadow reports
         run: |
+          python3 -B -m unittest discover -s scripts/prove-ai-trial
           python3 -B -m unittest discover -s scripts/prove-record
           python3 -B -m unittest discover -s scripts/prove-runtime
           python3 -B -m unittest discover -s scripts/prove-shadow
@@ -36,6 +37,22 @@ jobs:
           docker pull "$runtime"
           image=$(docker image inspect --format '{{.Id}}' "$runtime")
           bash scripts/prove-shadow/smoke.sh "$PWD/ci-kit" "$image"
+      - name: Check native fx feedback without a model or external network
+        timeout-minutes: 3
+        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --location --silent --show-error --retry 2 --max-time 30 \
+            https://github.com/vercel-labs/fx/releases/download/v0.0.21/fx-linux-x86_64.tar.gz -o "$tmp/fx.tar.gz"
+          echo "60aed37d851e524c262187e4b7a3403ed6a85581f0dbf735a1f71b01467a22b1  $tmp/fx.tar.gz" | sha256sum --check
+          tar -xzf "$tmp/fx.tar.gz" -C "$tmp" fx
+          CGO_ENABLED=0 go test -c -o "$tmp/prove.test" ./internal/prove
+          chmod 755 "$tmp/fx" "$tmp/prove.test"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,size=128m --memory 512m --pids-limit 128 \
+            -v "$tmp/fx:/bin/fx:ro" -v "$tmp/prove.test:/prove.test:ro" -e CI_KIT_TEST_FX=/bin/fx \
+            python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 \
+            /prove.test -test.run '^TestFXNative$' -test.timeout 45s -test.v
       - name: Replay JS, TS and Go changes in isolated runtimes
         timeout-minutes: 5
         run: |
