@@ -50,6 +50,7 @@ Use model credentials only in trusted jobs. For inline use, earlier steps share 
 
 | Input | Default | Purpose |
 | --- | --- | --- |
+| `attempt` | Latest | With a source build, use `${{ github.event.workflow_run.run_attempt }}` in a read-only watchdog to diagnose the exact failed attempt even during a retry. |
 | `run-id` | Triggering workflow run, otherwise inline | Inspect the latest attempt of a specific run in the current repository |
 | `github-token` | `github.token` | Token used for GitHub requests |
 | `memory` | `off` | `read` shows similar incidents, `write` also records completed results |

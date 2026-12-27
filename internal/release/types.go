@@ -23,6 +23,8 @@ type Scope struct {
 	PR    int    `json:"pr,omitempty"`
 }
 type Change struct {
+	preview         []previewPoint
+	proposal        *docProposal
 	delta           string
 	originalEdit    string
 	migrationEdited bool
@@ -73,6 +75,7 @@ type Quality struct {
 	Blockers     []Finding `json:"blockers"`
 }
 type Report struct {
+	Comment  string    `json:"comment,omitempty"`
 	Command  string    `json:"command"`
 	OK       bool      `json:"ok"`
 	Scope    Scope     `json:"scope"`

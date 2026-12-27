@@ -112,6 +112,7 @@ type Reference struct {
 // Separate broad, legacy importer guesses (including symbol matches) from
 // the narrower direct references used to recommend a review order.
 type impactIndex struct {
+	goFacts   goEvidence
 	resolver  *imports.Resolver
 	changed   map[string]gitx.FileStatus
 	modules   map[string][]string
@@ -159,6 +160,9 @@ func impact(cwd, head string, files []gitx.ChangedFile) (*impactIndex, error) {
 		}
 		refs := imports.Extract(name, src)
 		if path.Ext(name) == ".go" {
+			if _, ok := changed[name]; ok {
+				i.goFacts.index(name, src)
+			}
 			goRefs[name] = refs
 			return
 		}

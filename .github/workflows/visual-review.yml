@@ -26,7 +26,7 @@ jobs:
           node-version: "24"
           package-manager-cache: false
       - name: Test visual review comments
-        run: node --test scripts/visual-comment.test.mjs
+        run: node --test scripts/visual-*.test.mjs
       - name: Build ci-kit, the site and Storybook at both revisions
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -70,6 +70,7 @@ jobs:
       contents: write
       pull-requests: write
     env:
+      CI_KIT_PR_ARTIFACTS: ${{ vars.CI_KIT_PR_ARTIFACTS || 'auto' }}
       GH_TOKEN: ${{ github.token }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -81,7 +82,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/contents/scripts/visual-comment.mjs?ref=$HEAD_SHA" \
             -H 'Accept: application/vnd.github.raw+json' > publisher.mjs
-          echo '71060552261d983d908e7f48df802eaadd8e6b271e9f0b8dfa68a465218ecbd6  publisher.mjs' | sha256sum --check
+          echo 'fd04b8db3a5658631f41e52af6f6861c7c19af46249eba0bc8fdaf500b068f11  publisher.mjs' | sha256sum --check
       - name: Fetch screenshot reports
         id: reports
         if: needs.screenshots.result == 'success'
