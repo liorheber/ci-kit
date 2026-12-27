@@ -132,3 +132,58 @@ def check(db, n):
 		t.Fatal(r)
 	}
 }
+
+func TestProveFixtureSequenceAndSnapshot(t *testing.T) {
+	if err := exec.Command("python3", "-I", "-c", "import sqlite3").Run(); err != nil {
+		t.Skip("python3 with sqlite3 unavailable")
+	}
+	const src = `saved = None
+def lookup(db):
+    global saved
+    if db is not None:
+        saved = db
+        return None
+    return saved.execute("select sum(id) from items").fetchone()[0] + 1
+def unchanged(db):
+    db.execute("PRAGMA reverse_unordered_selects=OFF")
+    return 0
+`
+	dir := proveRepo(t, "m.py", src, strings.NewReplacer("+ 1", "+ 2", "=OFF", "=ON").Replace(src))
+	const db = `{"$sqlite":{"tables":{"items":{"columns":["id"],"rows":[[1],[2]]}}}}`
+	write(t, dir, "calls", `{"path":"m.py","function":"lookup","typed":true,"args":[null],"prior_args":[[`+db+`]]}
+{"path":"m.py","function":"unchanged","typed":true,"args":[`+db+`]}
+`)
+	r := proveResult(t, dir, 1, "--base", "HEAD^", "--trust", "--inputs", "calls", "--recorded-only")
+	if r.Compared != 2 || len(r.Changes) != 1 || r.Changes[0].Before.Value != float64(4) || r.Changes[0].After.Value != float64(5) {
+		t.Fatal(r)
+	}
+	proveResult(t, dir, 1, strings.Fields(r.Changes[0].Replay)[2:]...)
+}
+
+func TestProveFixtureConstructorAndResponseOrder(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	const src = `class Client:
+    def __init__(self, http, catch):
+        try:
+            http.get("https://example.invalid")
+        except Exception:
+            if catch: raise ValueError()
+            raise
+    def load(self): return 1
+def keys(http):
+    return list(http.get("https://example.invalid").json())
+`
+	dir := proveRepo(t, "m.py", src, strings.Replace(strings.Replace(src, "example.invalid", "other.invalid", 1), "return list", "return sorted", 1))
+	const client = `{"$http":[{"method":"GET","url":"https://example.invalid","status":200,"json":{"z":1,"a":2}}]}`
+	write(t, dir, "calls", `{"path":"m.py","function":"Client().load","typed":true,"args":[{"args":[`+client+`,true]}]}
+{"path":"m.py","function":"Client().load","typed":true,"args":[{"args":[`+client+`,false]}]}
+{"path":"m.py","function":"keys","typed":true,"args":[`+client+`]}
+`)
+	r := proveResult(t, dir, 1, "--base", "HEAD^", "--trust", "--inputs", "calls", "--recorded-only")
+	if r.Compared != 1 || len(r.Changes) != 1 || r.Changes[0].Function != "keys" || len(r.Skipped) != 1 || r.Skipped[0].Reason != "invalid_fixture" || r.Skipped[0].Count != 2 {
+		t.Fatal(r)
+	}
+	proveResult(t, dir, 1, strings.Fields(r.Changes[0].Replay)[2:]...)
+}

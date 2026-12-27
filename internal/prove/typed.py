@@ -87,7 +87,7 @@ class CannedHTTP(CallLog):
             key = method, url, encode(route["request_json"]) if "request_json" in route else None
             if key in self._routes:
                 raise ValueError
-            self._routes[key] = index, status, encode(route["json"])
+            self._routes[key] = index, status, json.dumps(route["json"], allow_nan=False, separators=(",", ":"))
 
     def request(self, method, url, **kwargs):
         # Never fall through to a transport or include actual request data
@@ -156,7 +156,7 @@ def sqlite_fixture(data, scope):
             db.text_factory = str
             for name in tables:
                 rows = []
-                for row in cursor.execute(f"SELECT * FROM main.{sql_name(name)} LIMIT 129"):
+                for row in cursor.execute(f"SELECT * FROM main.{sql_name(name)} ORDER BY _rowid_ LIMIT 129"):
                     remaining -= 1
                     if remaining < 0 or len(row) > 16:
                         raise ValueError
@@ -176,12 +176,15 @@ class FixtureScope(contextlib.ExitStack):
         super().__init__()
         self.indices = {}
         self.snapshots = []
+        self.logs = []
 
     def observe(self, value, snapshot):
         if len(self.snapshots) >= 16:
             raise ValueError
         self.indices[id(value)] = len(self.snapshots)
         self.snapshots.append(snapshot)
+        if isinstance(value, CallLog):
+            self.logs.append(value)
         return value
 
 

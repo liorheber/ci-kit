@@ -33,6 +33,24 @@ def cohort(index):
     return rows
 
 
+class Number(str):
+    """Keep exact numeric spelling, including -0 and large exponents."""
+
+
+def decode(data):
+    return json.loads(data, parse_int=Number, parse_float=Number)
+
+
+def evidence(value):
+    # Preserve both JSON types and insertion order. A numeric string must
+    # never equal a number and a boolean must never equal an integer.
+    if isinstance(value, dict):
+        return dict, [(k, evidence(v)) for k, v in value.items()]
+    if isinstance(value, list):
+        return list, [evidence(v) for v in value]
+    return type(value), value
+
+
 def checked_case(change, argv):
     # Validate the exact command shape, but never run report text. Preserve
     # property order in the replayed argument bytes, including nested objects.
@@ -47,10 +65,10 @@ def checked_case(change, argv):
     args.pop("source", None)
     require(change["path"] and change["function"] and isinstance(args["args"], list))
     expected = dict(path=change["path"], function=change["function"], **args)
-    require(json.dumps(json.loads(data)) == json.dumps(expected))
+    require(evidence(decode(data)) == evidence(expected))
     for value in (change["before"], change["after"]):
         require(value["kind"] in ("throw", "return", "missing") and "value" in value)
-    require(json.dumps(change["before"]) != json.dumps(change["after"]))
+    require(evidence(change["before"]) != evidence(change["after"]))
     return data
 
 
@@ -65,7 +83,11 @@ def runner(binary, repo, home):
                                 env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": home,
                                      "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1",
                                      "GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1"})
-        return result.returncode, json.loads(result.stdout)
+        report = decode(result.stdout)
+        compared = report["compared"]
+        require(type(compared) is Number and compared.isdigit())
+        report["compared"] = int(compared)
+        return result.returncode, report
     return run
 
 
@@ -129,7 +151,7 @@ def summarize(rows, sandbox, run):
                 require(replay["status"] == "changed" and replay["compared"] == 1)
                 other, = replay["changes"]
                 require(checked_case(other, argv) == data)
-                require(all(json.dumps(change[key]) == json.dumps(other[key]) for key in ("before", "after")))
+                require(all(evidence(change[key]) == evidence(other[key]) for key in ("before", "after")))
                 counts["verified_replays"] += 1
             except subprocess.TimeoutExpired:
                 counts["replay_timeouts"] += 1

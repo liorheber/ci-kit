@@ -32,7 +32,7 @@ class TestShadow(unittest.TestCase):
         self.assertNotIn("private", json.dumps(result))
         self.assertNotIn(ROW["base"], json.dumps(result))
         with patch("shadow.subprocess.run") as execute:
-            execute.return_value = subprocess.CompletedProcess([], 0, stdout=b"{}")
+            execute.return_value = subprocess.CompletedProcess([], 0, stdout=b'{"compared":1}')
             shadow.runner("/trusted/ci-kit", "/repo", "/tmp")(["prove", "--sandbox", IMAGE], b"private")
             args, opts = execute.call_args
             self.assertNotIn("private", args[0])
@@ -55,6 +55,17 @@ class TestShadow(unittest.TestCase):
         self.assertEqual(result["failed_replays"], 2)
         self.assertEqual(result["noisy_controls"], 1)
         self.assertEqual(result["verified_replays"], 0)
+
+    def test_exact_numbers(self):
+        argv = ["prove", "--sandbox", IMAGE, "--base", ROW["base"], "--head", ROW["head"]]
+        _, r = report(argv)
+        change = r["changes"][0]
+        change["before"]["value"] = shadow.decode("0")
+        change["after"]["value"] = shadow.decode("-0")
+        shadow.checked_case(change, argv)
+        self.assertNotEqual(shadow.evidence(change["before"]), shadow.evidence(change["after"]))
+        for value in ('"0"', "false", "0.0", "1e-1000"):
+            self.assertNotEqual(shadow.evidence(shadow.decode(value)), shadow.evidence(shadow.decode("0")))
 
     def test_controls_and_latency(self):
         statuses = iter(["partial", "unchanged", "inconclusive", "failure", "timeout"])

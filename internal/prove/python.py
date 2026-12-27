@@ -704,6 +704,8 @@ def construct(cls, params, session, descriptor=None):
         return session[key]
     try:
         instance = cls(*params["args"], **params.get("kwargs", {}))
+    except InvalidFixture:
+        raise
     except (Exception, SystemExit) as exc:
         raise ConstructorFailure(type(exc).__qualname__) from None
     if session is not None:
@@ -719,6 +721,8 @@ def prepare_instance(instance, operations):
     for op in operations:
         try:
             configured = follow_result(instance, [op])
+        except InvalidFixture:
+            raise
         except (Exception, SystemExit) as exc:
             # A failed setup is not a missing target method.
             raise ConstructorFailure(type(exc).__qualname__) from None
@@ -862,6 +866,8 @@ def evaluate(module, name, case, session, scope):
         if receiver is not None or method.isidentifier() and not method.startswith("_"):
             return {"kind": "missing", "value": symbol}
         return {"kind": "unsupported"}
+    except InvalidFixture:
+        raise
     except ConstructorFailure as exc:
         return {"kind": "throw", "value": exc.args[0]}
     except Exception:
@@ -910,12 +916,16 @@ def execute(path, name, inputs):
     module = load_module(path)
     outcomes = []
     session = {} if any(c.get("step") for c in inputs) else None
+    shared = session is not None or any(c.get("source") == "setup" for c in inputs)
     with FixtureScope() as sequence:
         for case in inputs:
             try:
                 with FixtureScope() as local:
-                    scope = sequence if session is not None else local
+                    scope = sequence if shared else local
                     outcome = trace.run(evaluate, module, name, case, session, scope)
+                    # Early constructor or lookup failures can skip argument_state.
+                    for log in scope.logs:
+                        log.snapshot()
                     if len(encode({k: v for k, v in outcome.items() if k != "lines"})) > 16384:
                         raise ValueError
             except InvalidFixture:
