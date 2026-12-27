@@ -217,8 +217,8 @@ export const methods = ["GitHub Actions", "Local CLI", "Coding agents"] as const
 export type Method = (typeof methods)[number];
 
 export const tools = [
-  { name: "pr-brief", summary: "Prioritize the review" },
-  { name: "lint", summary: "Check logs and companion tests" },
+  { name: "pr-brief", summary: "Trace callers and tests" },
+  { name: "lint", summary: "Flag debug logs and missing tests" },
   { name: "visual-diff", summary: "Compare Storybook screenshots" },
 ] as const;
 export type Check = (typeof tools)[number]["name"];
