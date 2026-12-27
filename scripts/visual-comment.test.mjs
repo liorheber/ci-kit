@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { capture } from "./visual-capture.mjs";
 import { detailCrop, markChanges, measureChange } from "./visual-markup.mjs";
-import { comment, withGallery, describeChange } from "./visual-comment.mjs";
+import { comment, withGallery, describeChange, publish } from "./visual-comment.mjs";
 
 const context = { head: "a".repeat(40), digest: "1234", run: "https://example.org/run", root: "https://example.org/png" };
 const pass = { label: "Site-390", name: "home", status: "pass", pixels: 0, files: [] };
@@ -190,5 +190,37 @@ test("retry timeouts once with one worker, preserving any visual changes", () =>
       return mixed;
     }));
     assert.equal(attempts, 1);
+  }
+});
+
+test("visual snapshots opt out of Vercel and reuse identical trees", () => {
+  for (const same of [true, false]) {
+    const writes = [];
+    const url = publish(new Map([["badge.png", Buffer.from("image")]]), 42, context.head, (route, body, method) => {
+      switch (route) {
+        case "git/blobs": return { sha: "image" };
+        case "git/trees": {
+          const config = body.tree.find(entry => entry.path === "site/vercel.json");
+          assert.deepEqual(JSON.parse(config.content), { git: { deploymentEnabled: { "ci-kit-visuals": false } } });
+          assert.deepEqual(body.tree.map(entry => entry.path), ["site/vercel.json", "badge.png"]);
+          return { sha: "snapshot" };
+        }
+        case "git/matching-refs/heads/ci-kit-visuals":
+          return [{ ref: "refs/heads/ci-kit-visuals", object: { sha: "parent" } }];
+        case "git/commits/parent": return { tree: { sha: same ? "snapshot" : "old" } };
+        case "git/commits":
+          assert.deepEqual(body.parents, ["parent"]);
+          writes.push("commit");
+          return { sha: "next" };
+        case "git/refs/heads/ci-kit-visuals":
+          assert.equal(method, "PATCH");
+          assert.deepEqual(body, { sha: "next", force: false });
+          writes.push("update");
+          return {};
+        default: assert.fail(route);
+      }
+    });
+    assert.ok(url.endsWith(same ? "/parent" : "/next"));
+    assert.deepEqual(writes, same ? [] : ["commit", "update"]);
   }
 });

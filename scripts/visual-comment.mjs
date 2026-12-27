@@ -244,26 +244,35 @@ function api(route, body, method = "POST") {
   return JSON.parse(execFileSync("gh", args, { input: JSON.stringify(body), maxBuffer: 8 << 20 }));
 }
 
-// Each commit contains only this review's PNGs. Immutable URLs keep older
-// PRs readable. A concurrent push cannot overwrite the branch history.
-function publish(images, pr, head) {
-  const tree = [];
+// The site project watches every branch and resolves config relative to
+// site/. Supply that directory and disable deployment in the snapshot itself.
+// Never copy website code or project settings from a PR into this branch.
+export function publish(images, pr, head, request = api) {
+  const tree = [{
+    path: "site/vercel.json", mode: "100644", type: "blob",
+    content: JSON.stringify({ git: { deploymentEnabled: { [branch]: false } } }) + "\n",
+  }];
+  const root = sha => `https://raw.githubusercontent.com/${process.env.GITHUB_REPOSITORY}/${sha}`;
   for (const [path, data] of images) {
-    const { sha } = api("git/blobs", { content: data.toString("base64"), encoding: "base64" });
+    const { sha } = request("git/blobs", { content: data.toString("base64"), encoding: "base64" });
     tree.push({ path, mode: "100644", type: "blob", sha });
   }
-  const snapshot = api("git/trees", { tree });
+  const snapshot = request("git/trees", { tree });
   const ref = `heads/${branch}`;
   for (let attempt = 0; ; attempt++) {
-    const parent = api(`git/matching-refs/${ref}`).find(r => r.ref === "refs/" + ref);
-    const { sha } = api("git/commits", {
+    const parent = request(`git/matching-refs/${ref}`).find(r => r.ref === "refs/" + ref);
+    // Reuse the immutable snapshot when a nonvisual push changes nothing.
+    if (parent && request("git/commits/" + parent.object.sha).tree.sha === snapshot.sha) {
+      return root(parent.object.sha);
+    }
+    const { sha } = request("git/commits", {
       message: `Visual review for PR #${pr} at ${head.slice(0, 7)}`,
       tree: snapshot.sha, parents: parent ? [parent.object.sha] : [],
     });
     try {
-      if (parent) api("git/refs/" + ref, { sha, force: false }, "PATCH");
-      else api("git/refs", { ref: "refs/" + ref, sha });
-      return `https://raw.githubusercontent.com/${process.env.GITHUB_REPOSITORY}/${sha}`;
+      if (parent) request("git/refs/" + ref, { sha, force: false }, "PATCH");
+      else request("git/refs", { ref: "refs/" + ref, sha });
+      return root(sha);
     } catch (error) {
       if (attempt >= 2) throw error;
     }

@@ -82,7 +82,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/contents/scripts/visual-comment.mjs?ref=$HEAD_SHA" \
             -H 'Accept: application/vnd.github.raw+json' > publisher.mjs
-          echo 'f19389419c94944b439c390764f873e0e9dc6894cf020d016504f21a95d26707  publisher.mjs' | sha256sum --check
+          echo 'fd04b8db3a5658631f41e52af6f6861c7c19af46249eba0bc8fdaf500b068f11  publisher.mjs' | sha256sum --check
       - name: Fetch screenshot reports
         id: reports
         if: needs.screenshots.result == 'success'
