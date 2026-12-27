@@ -809,7 +809,11 @@ def resolve(module, name, args, session, raw_args, prepare):
     return getattr(instance, attr), args
 
 
-def stable(value, depth=0):
+class IterationFailure(Exception):
+    pass
+
+
+def stable(value, depth=0, remaining=None):
     # Avoid repr(), object IDs and arbitrary conversion methods.
     if depth > 16:
         raise ValueError
@@ -817,6 +821,26 @@ def stable(value, depth=0):
         return value
     if type(value) is float:
         return value if math.isfinite(value) else {"$float": str(value)}
+    if remaining is not None and isinstance(value, Iterator):
+        # Read each group before advancing its parent. groupby and many
+        # streaming parsers share a cursor between the parent and its children.
+        items = []
+        try:
+            while True:
+                try:
+                    item = next(value)
+                except StopIteration:
+                    break
+                except (Exception, SystemExit) as exc:
+                    raise IterationFailure(type(exc).__qualname__) from None
+                if remaining[0] == 0:
+                    raise ValueError
+                remaining[0] -= 1
+                items.append(stable(item, depth + 1, remaining))
+        finally:
+            if inspect.isgenerator(value):
+                value.close()
+        return {"$generator": items}
     if isinstance(value, type):
         return {"$type": value.__module__ + "." + value.__qualname__}
     if type(value) is bytes:
@@ -828,18 +852,18 @@ def stable(value, depth=0):
     if type(value) is decimal.Decimal:
         return {"$decimal": str(value)}
     if isinstance(value, enum.Enum):
-        return {"$enum": type(value).__qualname__, "name": value.name, "value": stable(value.value, depth + 1)}
+        return {"$enum": type(value).__qualname__, "name": value.name, "value": stable(value.value, depth + 1, remaining)}
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         # Do not expose repr-hidden fields or silently call two such values equal.
         if any(not f.repr or f.name.startswith("_") for f in dataclasses.fields(value)):
             raise TypeError
         return {"$dataclass": type(value).__qualname__, "fields": {
-            field.name: stable(getattr(value, field.name), depth + 1) for field in dataclasses.fields(value)}}
+            field.name: stable(getattr(value, field.name), depth + 1, remaining) for field in dataclasses.fields(value)}}
     if isinstance(value, tuple) and hasattr(type(value), "_fields"):
         return {"$namedtuple": type(value).__qualname__,
-                "fields": {k: stable(v, depth + 1) for k, v in zip(value._fields, value)}}
+                "fields": {k: stable(v, depth + 1, remaining) for k, v in zip(value._fields, value)}}
     if type(value) in (list, tuple, set, frozenset):
-        items = [stable(v, depth + 1) for v in value]
+        items = [stable(v, depth + 1, remaining) for v in value]
         if type(value) is list:
             return items
         if type(value) is not tuple:
@@ -847,9 +871,9 @@ def stable(value, depth=0):
         return {"$" + type(value).__name__: items}
     if type(value) is dict:
         if any(type(k) is not str for k in value):
-            pairs = [(stable(k, depth + 1), stable(v, depth + 1)) for k, v in value.items()]
+            pairs = [(stable(k, depth + 1, remaining), stable(v, depth + 1, remaining)) for k, v in value.items()]
             return {"$dict": sorted(pairs, key=encode)}
-        items = {k: stable(v, depth + 1) for k, v in value.items()}
+        items = {k: stable(v, depth + 1, remaining) for k, v in value.items()}
         return {"$dict": sorted(items.items())} if any(k.startswith("$") for k in items) else items
     raise TypeError
 
@@ -911,17 +935,7 @@ def evaluate(module, name, case, session, scope):
             import asyncio
             result = asyncio.run(result)
         result = follow_result(result, steps)
-        if inspect.isgenerator(result):
-            tag = "$generator"
-            try:
-                items = list(itertools.islice(result, ITERATOR_LIMIT + 1))
-            finally:
-                result.close()
-            result = items
-        elif isinstance(result, Iterator):
-            tag = "$generator"
-            result = list(itertools.islice(result, ITERATOR_LIMIT + 1))
-        elif inspect.isasyncgen(result):
+        if inspect.isasyncgen(result):
             import asyncio
             tag = "$async_generator"
             result = asyncio.run(collect_async(result))
@@ -933,8 +947,14 @@ def evaluate(module, name, case, session, scope):
     else:
         if tag and len(result) > ITERATOR_LIMIT:
             return {"kind": "unsupported"}
-        value = stable(result)
-        outcome = {"kind": "return", "value": {tag: value} if tag else value}
+        # Only drain returned iterators. Never advance an argument merely
+        # to snapshot it. Share one item budget across all nested iterators.
+        try:
+            value = stable(result, remaining=[ITERATOR_LIMIT - (len(result) if tag else 0)])
+        except IterationFailure as exc:
+            outcome = {"kind": "throw", "value": exc.args[0]}
+        else:
+            outcome = {"kind": "return", "value": {tag: value} if tag else value}
     after, opaque_after = argument_state(args, kwargs, steps, typed, prepare, scope)
     if opaque or opaque_after:
         outcome["opaque"] = True

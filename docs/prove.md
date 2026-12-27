@@ -274,6 +274,8 @@ Read the messages in `before.after.args[0].diagnostics` and `after.after.args[0]
 {"path":"queue.py","function":"first","typed":true,"args":[{"$iterator":[11,13,17]}]}
 ```
 
+Prove reads nested iterators in the order a caller would consume groups, before advancing the outer stream. Returned iterators share a limit of 512 items per result. Exceeding it leaves the result unsupported.
+
 A function can return `11` on both commits but consume an extra item. Inspect `after.fixtures[0].$iterator` in each outcome for the number of items read. Use `{"$callback":"identity"}` as an argument to check which values a function passes to a callback.
 
 ### Supply a Python clock, database or HTTP client

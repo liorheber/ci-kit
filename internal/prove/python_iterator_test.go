@@ -31,3 +31,31 @@ def first(*, values: Iterator[int], check: Callable[[int], int]):
 		t.Fatal(err, encode(result))
 	}
 }
+
+func TestPythonNestedStreams(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{"groups.py": `import itertools
+def groups(mode):
+    if mode == 1:
+        return itertools.groupby([1, 1, 2])
+    if mode == 2:
+        return (iter([1]), itertools.repeat(1))
+    if mode == 3:
+        return (iter(range(256)), iter(range(257)))
+    if mode == 4:
+        return [iter([1]), iter([2])]
+    if mode == 5:
+        return [(1 // n for n in [2, 0])]
+    return iter([object()])
+`})
+	var inputs []Input
+	for i := 0; i < 6; i++ {
+		inputs = append(inputs, Input{Args: []any{i}})
+	}
+	got, err := pythonRun(ctx, root, Target{Path: "groups.py", Name: "groups"}, inputs)
+	if err != nil || len(got) != 6 {
+		t.Fatal(err, got)
+	}
+	if got[0].Kind != "unsupported" || got[2].Kind != "unsupported" || got[3].Kind != "unsupported" || encode(got[1].Value) != `{"$generator":[{"$tuple":[1,{"$generator":[1,1]}]},{"$tuple":[2,{"$generator":[2]}]}]}` || encode(got[4].Value) != `[{"$generator":[1]},{"$generator":[2]}]` || got[5].Kind != "throw" || got[5].Value != "ZeroDivisionError" {
+		t.Fatal(encode(got))
+	}
+}
