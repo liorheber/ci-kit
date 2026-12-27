@@ -53,6 +53,9 @@ func Human(r Report) string {
 	}
 	if a := r.AI; a != nil {
 		fmt.Fprintf(&b, "  AI inputs · %s / %s · %s · %d rounds · %d calls compared\n", a.Provider, a.Model, a.Status, len(a.Rounds), r.Sources["ai"])
+		if a.Agent != "" {
+			writeInvestigation(&b, a)
+		}
 	}
 	if e := r.Exploration; e != nil {
 		fmt.Fprintf(&b, "  exploration · %d of %d calls compared · %d changes\n", e.Compared, e.Attempts, e.Changes)
@@ -100,4 +103,45 @@ func Human(r Report) string {
 		fmt.Fprintf(&b, "  skipped %d · %q %q · %s\n", s.Count, s.Path, s.Function, s.Reason)
 	}
 	return b.String()
+}
+
+func writeInvestigation(b *strings.Builder, a *AIReport) {
+	fmt.Fprintf(b, "  agent %s · %d/%d targets exercised", a.Agent, a.Exercised, a.Eligible)
+	if a.StopReason != "" {
+		fmt.Fprintf(b, " · %s", a.StopReason)
+	}
+	b.WriteByte('\n')
+	for i, round := range a.Rounds {
+		fmt.Fprintf(b, "    round %d", i+1)
+		if round.Strategy != "" {
+			fmt.Fprintf(b, " · %s", round.Strategy)
+		}
+		if round.Inspected > 0 {
+			fmt.Fprintf(b, " · files inspected %d", round.Inspected)
+		}
+		if round.Proposed > 0 {
+			fmt.Fprintf(b, " · %d/%d accepted", round.Accepted, round.Proposed)
+			if round.Rejected > 0 {
+				fmt.Fprintf(b, " · %d rejected", round.Rejected)
+			}
+			if round.Duplicates > 0 {
+				fmt.Fprintf(b, " · %d repeated", round.Duplicates)
+			}
+			if round.Limited > 0 {
+				fmt.Fprintf(b, " · %d over limit", round.Limited)
+			}
+			if round.Configured > 0 {
+				fmt.Fprintf(b, " · %d configured", round.Configured)
+			}
+			fmt.Fprintf(b, " · %d compared · %d changed", round.Compared, round.Changes)
+		}
+		if len(round.Feedback) > 0 {
+			statuses := make([]string, len(round.Feedback))
+			for j, f := range round.Feedback {
+				statuses[j] = f.Status
+			}
+			fmt.Fprintf(b, " · feedback %s", strings.Join(statuses, ", "))
+		}
+		fmt.Fprintf(b, " · %d ms\n", round.DurationMS)
+	}
 }
