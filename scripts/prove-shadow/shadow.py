@@ -259,7 +259,8 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *,
                                     "prs_with_proposals", "proposals_loaded", "proposed_compared", "verified_proposed_replays",
                                     "prs_with_exploration", "exploration_attempts", "exploration_compared",
                                     "exploration_changes", "compared"), 0))
-    durations, charged, inclusive = [], [], []
+    durations, charged, inclusive, through_replay = [], [], [], []
+    incomplete_replays = 0
     timed = "selection_ms" in rows[0]
     require(not timed or read_proposals is not None)
     skips = Counter()
@@ -310,6 +311,7 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *,
             elif status != "unchanged":
                 counts["unresolved_controls"] += 1
 
+        verified_before = counts["verified_replays"]
         until = time.monotonic() + 120
         for change in changes:
             try:
@@ -335,6 +337,15 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *,
                 counts["replay_timeouts"] += 1
             except ERRORS:
                 counts["failed_replays"] += 1
+        # Measure the whole pilot job per PR before computing quantiles.
+        # One failed replay makes that PR incomplete even if others passed.
+        elapsed = round((time.monotonic() - started) * 1000)
+        elapsed = max(elapsed, charged[-1])
+        if counts["verified_replays"] - verified_before != len(changes):
+            incomplete_replays += 1
+            elapsed = max(120000, elapsed)
+        through_replay.append(elapsed + row.get("selection_ms", 0))
+    through_replay.sort()
     durations.sort()
     charged.sort()
     inclusive.sort()
@@ -346,6 +357,10 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *,
                 with_selection_p50_ms=inclusive[len(rows) // 2] if timed else None,
                 with_selection_p95_ms=inclusive[(95 * len(rows) - 1) // 100] if timed else None,
                 with_selection_at_least_120s=sum(ms >= 120000 for ms in inclusive) if timed else None,
+                prs_with_unverified_changes=incomplete_replays,
+                through_replay_p50_ms=through_replay[len(rows) // 2],
+                through_replay_p95_ms=through_replay[(95 * len(rows) - 1) // 100],
+                through_replay_at_least_120s=sum(ms >= 120000 for ms in through_replay),
                 prs_with_skips=dict(sorted(skips.items())),
                 control_noise_or_unresolved=at_risk / counts["controls"] if counts["controls"] else None,
                 control_noise=counts["noisy_controls"] / counts["controls"] if counts["controls"] else None)

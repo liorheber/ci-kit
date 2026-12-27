@@ -178,8 +178,11 @@ class TestShadow(unittest.TestCase):
             shadow.summarize([row], IMAGE, report)
         with self.assertRaises(ValueError):
             shadow.summarize([row], IMAGE, report, read_proposals=lambda _: b"unexpected")
-        with patch("shadow.time.monotonic", side_effect=[1, 4, 5, 6]):
+        with patch("shadow.time.monotonic", side_effect=[1, 4, 5, 6, 9]):
             result = shadow.summarize([row], IMAGE, report, read_proposals=lambda _: b"")
+        self.assertEqual(result["through_replay_p50_ms"], 125000)
+        self.assertEqual(result["through_replay_at_least_120s"], 1)
+        self.assertEqual(result["prs_with_unverified_changes"], 0)
         self.assertEqual(result["charged_p50_ms"], 3000)
         self.assertEqual(result["with_selection_p50_ms"], 120000)
         self.assertEqual(result["with_selection_p95_ms"], 120000)
@@ -407,6 +410,20 @@ class TestShadow(unittest.TestCase):
         self.assertNotIn("private", json.dumps(result))
         self.assertIsNone(result["control_noise_or_unresolved"])
 
+    def test_failed_replay_cannot_lower_pilot_time(self):
+        def fail(argv, data=None, timeout=120):
+            if data is not None:
+                raise ValueError("missing result")
+            return report(argv)
+        for end, expected in [(6, 120000), (135, 135000)]:
+            with patch("shadow.time.monotonic", side_effect=[0, 1, 2, 3, end]):
+                result = shadow.summarize([ROW], IMAGE, fail)
+            self.assertEqual(result["charged_p50_ms"], 1000)
+            self.assertEqual(result["through_replay_p50_ms"], expected)
+            self.assertEqual(result["through_replay_p95_ms"], expected)
+            self.assertEqual(result["prs_with_unverified_changes"], 1)
+            self.assertEqual(result["through_replay_at_least_120s"], 1)
+
     def test_controls_and_latency(self):
         statuses = iter(["partial", "unchanged", "inconclusive", "failure", "timeout"])
 
@@ -418,7 +435,7 @@ class TestShadow(unittest.TestCase):
                 raise ValueError("private")
             _, initial = report(argv)
             return (0 if status == "unchanged" else 2), dict(initial, status=status, changes=[])
-        with patch("shadow.time.monotonic", side_effect=[t for i in range(1, 6) for t in (0, i, i)]):
+        with patch("shadow.time.monotonic", side_effect=[t for i in range(1, 6) for t in (0, i, i, i)]):
             result = shadow.summarize([ROW] * 5, IMAGE, execute)
         self.assertEqual(result["p50_ms"], 3000)
         self.assertEqual(result["p95_ms"], 5000)

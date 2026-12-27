@@ -129,6 +129,12 @@ call can overlap a proposal, and a reproducible difference can be intentional.
   selection time to each charged duration before sorting. The count
   `with_selection_at_least_120s` includes runs that took exactly two minutes.
   All three are null for an untimed index.
+- `through_replay_p50_ms` and `through_replay_p95_ms` include the initial
+  comparison, all replay checks and selection time when supplied. A PR with
+  any unverified change counts once in `prs_with_unverified_changes` and
+  costs at least 120 seconds before adding selection. Longer times count in
+  full. `through_replay_at_least_120s` counts PRs that reached two minutes.
+  Use these figures to budget a pilot that repeats every reported change.
 - `prs_with_skips` counts PRs per skip category. A PR can appear in several
   categories and at most once per category, even if both commits fail.
   Check `dependency` before preparing another runtime. Check `unsupported`

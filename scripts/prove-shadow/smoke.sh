@@ -45,6 +45,7 @@ jq -e '.prs == 2 and .changed == 1 and .unchanged == 1 and .changes > 0
     and .verified_replays == .changes and .controls == 1
     and .noisy_controls == 0 and .unresolved_controls == 0
     and .prs_with_proposals == 0 and .proposed_compared == 0
+    and .prs_with_unverified_changes == 0 and .through_replay_p50_ms >= .charged_p50_ms
     and .control_noise_or_unresolved == 0 and .charged_p50_ms == .p50_ms' "$work/result"
 
 # Repeat the exact cohort with one proposed call and one explicit abstention.
@@ -57,6 +58,7 @@ python3 -I "$(dirname "$0")/shadow.py" "$work/timed" --repo "$repo" \
     --ci-kit "$binary" --sandbox "$image" --proposals-dir "$archive" --resolve-js >"$work/result"
 jq -e '.prs == 2 and .changed == 1 and .unchanged == 1 and .controls == 1
     and .prs_with_proposals == 1 and .proposals_loaded == 1 and .proposed_compared == 1
+    and .through_replay_p50_ms >= .with_selection_p50_ms
     and .with_selection_p50_ms == (.charged_p50_ms + 1000)
     and .verified_proposed_replays == 1 and .verified_replays == .changes
     and .noisy_controls == 0 and .unresolved_controls == 0' "$work/result"
