@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -168,14 +169,12 @@ export const price = quote.bind(null, 2)
 `
 	dir := proveRepo(t, "fees.mjs", src, strings.Replace(src, "Number(n) * factor", "factor * Number(n)", 1))
 	args := []string{"--base", "HEAD^", "--trust"}
-	plain := proveResult(t, dir, 2, args...)
-	if plain.Status != "partial" || len(plain.LineCoverage) != 0 {
-		t.Fatal(plain)
-	}
-	got := proveResult(t, dir, 0, append(args, "--explore")...)
-	if got.Status != "unchanged" || len(got.LineCoverage) != 1 || got.LineCoverage[0].VerifiedCaller == nil ||
-		got.LineCoverage[0].VerifiedCaller.Function != "price" {
-		t.Fatal(got)
+	for _, mode := range [][]string{args, append(args, "--explore")} {
+		got := proveResult(t, dir, 0, mode...)
+		if got.Status != "unchanged" || len(got.LineCoverage) != 1 || got.LineCoverage[0].VerifiedCaller == nil ||
+			got.LineCoverage[0].VerifiedCaller.Function != "price" || !reflect.DeepEqual(got.LineCoverage[0].Base, []int{2}) || !reflect.DeepEqual(got.LineCoverage[0].Head, []int{2}) {
+			t.Fatal(got)
+		}
 	}
 
 	const hidden = `function quote(factor, n) {
@@ -187,9 +186,11 @@ export const price = quote.bind(null, 2)
 export const price = quote.bind(null, 2)
 `
 	dir = proveRepo(t, "fees.mjs", hidden, strings.Replace(hidden, "n + 1", "n + 2", 1))
-	missed := proveResult(t, dir, 2, append(args, "--explore")...)
-	if missed.Status != "partial" || len(missed.LineCoverage) != 1 || missed.LineCoverage[0].VerifiedCaller != nil {
-		t.Fatal(missed)
+	for _, mode := range [][]string{args, append(args, "--explore")} {
+		missed := proveResult(t, dir, 2, mode...)
+		if missed.Status != "partial" || len(missed.LineCoverage) != 1 || missed.LineCoverage[0].VerifiedCaller != nil {
+			t.Fatal(missed)
+		}
 	}
 }
 
