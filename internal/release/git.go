@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/liorheber/ci-kit/internal/changefacts"
 	"github.com/liorheber/ci-kit/internal/gitx"
 )
 
@@ -115,8 +116,9 @@ func collect(opt Options, prTitle, prBody string) (Scope, []Change, error) {
 	}
 	changes := make([]Change, 0, len(revs))
 	edits := make([][]fileEdit, 0, len(revs))
+	var manifests changefacts.Manifests
 	for _, rev := range revs {
-		ch, files, err := inspectRevision(opt.Cwd, rev, opt.PR)
+		ch, files, err := inspectRevision(opt.Cwd, rev, opt.PR, &manifests)
 		if err != nil {
 			return scope, nil, err
 		}
@@ -199,7 +201,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func inspectRevision(cwd string, r revision, pr int) (Change, []fileEdit, error) {
+func inspectRevision(cwd string, r revision, pr int, manifests *changefacts.Manifests) (Change, []fileEdit, error) {
 	ch := parseMessage(r, pr)
 	args := []string{
 		"-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id",
@@ -252,6 +254,6 @@ func inspectRevision(cwd string, r revision, pr int) (Change, []fileEdit, error)
 	if !ch.Truncated {
 		ch.delta = fmt.Sprintf("%x", sha256.Sum256([]byte(inventory)))
 	}
-	detect(&ch, r, files, patch, cwd, pr > 0)
+	detect(&ch, r, files, patch, cwd, pr > 0, manifests)
 	return ch, files, nil
 }

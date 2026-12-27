@@ -31,12 +31,19 @@ type Cell struct {
 
 type Row [3]Cell
 
+// Highlight gives a decision and its supporting evidence the full card width.
+type Highlight struct {
+	Label, Title, Detail string
+	Tone                 Tone
+}
+
 type View struct {
 	Name, Title, Status string
 	Tone                Tone
 	Metrics             [3]string
 	Columns             [3]string
 	Rows                []Row
+	Highlights          []Highlight
 	Flow                bool
 	// Focus contains the three equal panels created by pngdiff.
 	Focus [3]image.Image

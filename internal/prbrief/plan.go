@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/liorheber/ci-kit/internal/changefacts"
 	"github.com/liorheber/ci-kit/internal/diffparse"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
@@ -13,27 +14,29 @@ import (
 )
 
 type ReviewItem struct {
-	Path       string          `json:"path"`
-	Status     gitx.FileStatus `json:"status"`
-	Line       int             `json:"line,omitempty"`
-	Side       string          `json:"side"`
-	URL        string          `json:"url,omitempty"`
-	Reason     string          `json:"reason"`
-	Check      string          `json:"check"`
-	Callers    []Reference     `json:"callers"`
-	Tests      []Reference     `json:"tests"`
-	TestStatus string          `json:"test_status,omitempty"`
-	Command    string          `json:"command,omitempty"`
-	priority   int
-	example    *goExample
-	method     string
-	surface    string
-	prOutput   bool
-	indirect   bool
-	question   string
-	Added      int        `json:"lines_added"`
-	Removed    int        `json:"lines_removed"`
-	NearbyTest *Reference `json:"nearby_test,omitempty"`
+	Path        string          `json:"path"`
+	Status      gitx.FileStatus `json:"status"`
+	Line        int             `json:"line,omitempty"`
+	Side        string          `json:"side"`
+	URL         string          `json:"url,omitempty"`
+	Reason      string          `json:"reason"`
+	Check       string          `json:"check"`
+	Callers     []Reference     `json:"callers"`
+	Tests       []Reference     `json:"tests"`
+	TestStatus  string          `json:"test_status,omitempty"`
+	Command     string          `json:"command,omitempty"`
+	Functions   []string        `json:"functions,omitempty"`
+	TestCommand string          `json:"test_command,omitempty"`
+	priority    int
+	example     *goExample
+	method      string
+	surface     string
+	prOutput    bool
+	indirect    bool
+	question    string
+	Added       int        `json:"lines_added"`
+	Removed     int        `json:"lines_removed"`
+	NearbyTest  *Reference `json:"nearby_test,omitempty"`
 }
 
 // A complete return statement with one numeric operand keeps URLs, flags,
@@ -53,6 +56,7 @@ var (
 )
 
 func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *impactIndex, b *Brief) error {
+	var manifests changefacts.Manifests
 	b.ScanLimited = index.limited
 	if len(files) == 0 {
 		return nil
@@ -92,6 +96,28 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 				}
 			}
 		}
+		if !ignored(f.Path) {
+			before, after := base, head
+			if f.Status == gitx.StatusAdded {
+				before = ""
+			}
+			if f.Status == gitx.StatusDeleted {
+				after = ""
+			}
+			facts := changefacts.Diff(f.Path, base, head, diffs[f.Path])
+			facts = append(facts, manifests.Read(cwd, f.Path, before, after)...)
+			for _, fact := range facts {
+				if fact.SHA == base && f.OldPath != "" {
+					fact.Path = f.OldPath
+				}
+				fact.URL = githubx.BlobURL(repo, fact.SHA, fact.Path, fact.Line)
+				if fact.Kind == "dependency" {
+					b.Dependencies = append(b.Dependencies, fact)
+				} else {
+					b.Changes = append(b.Changes, fact)
+				}
+			}
+		}
 		item.focus(diffs[f.Path])
 		index.goFacts.enrich(&item, diffs[f.Path], repo, head)
 		sha, name := head, f.Path
@@ -106,6 +132,9 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 			refSHA := head
 			if ref.Status == gitx.StatusDeleted {
 				refSHA = base
+			}
+			if ref.Kind == "package" {
+				index.goFacts.linkUse(&ref, item, index.packages)
 			}
 			ref.URL = githubx.BlobURL(repo, refSHA, ref.Path, ref.Line)
 			if isTest(ref.Path) {
@@ -124,8 +153,20 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 				item.priority++
 			}
 		}
+		if item.Command != "" && item.example != nil {
+			item.TestCommand = item.Command + " -run '^" + item.example.Name + "$'"
+		}
 		b.ReviewPlan = append(b.ReviewPlan, item)
 	}
+	b.Changes = changefacts.Reconcile(b.Changes)
+	changefacts.Rank(b.Dependencies)
+	for _, facts := range []*[]changefacts.Fact{&b.Changes, &b.Dependencies} {
+		if len(*facts) > 100 {
+			*facts = (*facts)[:100]
+			b.ChangesLimited = true
+		}
+	}
+	b.ChangesLimited = b.ChangesLimited || manifests.Limited
 	sort.Slice(b.ReviewPlan, func(a, c int) bool {
 		x, y := b.ReviewPlan[a], b.ReviewPlan[c]
 		if x.priority != y.priority {

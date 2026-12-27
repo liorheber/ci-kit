@@ -30,6 +30,11 @@ func (v View) svg(night bool) string {
 		p = dark
 	}
 	height := 106
+	lines := make([][]string, len(v.Highlights))
+	for i, h := range v.Highlights {
+		lines[i] = wrapDetail(h.Detail)
+		height += 64 + 19*(len(lines[i])-1)
+	}
 	if len(v.Rows) > 0 {
 		height += 32 + len(v.Rows)*68
 	}
@@ -69,6 +74,22 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 		if len(v.Rows) > 0 {
 			write(`<text x="%d" y="119" fill="%s" font-size="12" font-weight="700" letter-spacing="1.5">%s</text>`, x, p.muted, escape(strings.ToUpper(v.Columns[i])))
 		}
+	}
+	y := 100
+	for j, h := range v.Highlights {
+		size := 59 + 19*(len(lines[j])-1)
+		accent := p.accents[h.Tone]
+		write(`<svg x="22" y="%d" width="836" height="%d"><title>%s</title>
+<rect x="1" y="1" width="834" height="%d" rx="9" fill="%s" stroke="%s"/>
+<rect x="13" y="14" width="4" height="30" rx="2" fill="%s"/>
+<text x="28" y="35" fill="%s" font-size="15" font-weight="650">%s</text>
+<text x="151" y="24" fill="%s" font-size="17" font-weight="650">%s</text>
+`, y, size, escape(h.Title+" · "+h.Detail), size-2, p.surface, p.line, accent, accent, escape(fit(h.Label, 14)), p.ink, escape(fit(h.Title, 70)))
+		for i, line := range lines[j] {
+			write(`<text x="151" y="%d" fill="%s" font-size="15">%s</text>`, 45+19*i, p.muted, escape(line))
+		}
+		b.WriteString("</svg>")
+		y += size + 5
 	}
 	for j, row := range v.Rows {
 		y := 130 + j*68
@@ -121,4 +142,28 @@ func drawFocus(b *strings.Builder, panels [3]image.Image, p palette, y int) {
 <use href="#frame0" x="572"/>
 <clipPath id="reveal"><rect class="wipe" x="596" y="%d" width="260" height="146"/></clipPath>
 <g clip-path="url(#reveal)"><rect x="596" y="%d" width="260" height="146" fill="%s"/><use href="#frame1" x="286"/></g></g>`, y, y, p.bg, y+16, p.muted, y+26, y+26, p.bg)
+}
+
+// Wrap prose at word boundaries so a long instruction keeps its meaning.
+// Full text is also available in the SVG title and the text report.
+func wrapDetail(text string) []string {
+	lines := []string{""}
+	for _, word := range strings.Fields(clean(text)) {
+		i := len(lines) - 1
+		joined := strings.TrimSpace(lines[i] + " " + word)
+		if fit(joined, 78) == joined {
+			lines[i] = joined
+			continue
+		}
+		if i == 2 {
+			lines[i] += "…"
+			break
+		}
+		if lines[i] == "" {
+			lines[i] = fit(word, 78)
+		} else {
+			lines = append(lines, fit(word, 78))
+		}
+	}
+	return lines
 }
