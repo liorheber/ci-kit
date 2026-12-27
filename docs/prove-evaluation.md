@@ -2,7 +2,48 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
-## Blind development comparison
+## Follow-up experiments
+
+The [Testora paper](https://arxiv.org/abs/2503.18597) separates reaching a change from deciding if the change was intended. [DiffTestGen](https://arxiv.org/abs/2607.16024) uses feedback about code executed on both revisions to guide further testing. These experiments use those ideas. They measure a match to an independent functional assertion. They cannot determine whether a PR author wanted a particular result.
+
+### Testora with configured objects
+
+The same ten runnable PRs were reused throughout development. Every input selector worked from public production code without the hidden assertions. Later selectors also received edited-line observations and target summaries from earlier builds. Each supplied set covered the entire batch. The evaluator replayed a representative finding on each reporting PR in a fresh guest.
+
+| Build and inputs | Strict matches | Targets exercised | Edited lines observed | Representative replays | Median CLI time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R12 default | 0/8 | 77/123 | 22 | — | 1.35 s |
+| R12 with first set | 5/8 | 102/147 | 71 | 7/7 | 4.72 s |
+| R12 with first two sets | 7/8 | 121/161 | 116 | 8/8 | 8.24 s |
+| R13 default | 0/8 | 77/123 | 22 | — | — |
+| R13 with third set alone | 6/8 | 98/148 | 51 | 6/6 | 5.35 s |
+| R13 with all three sets | 8/8 | 136/184 | 116 | 8/8 | 8.12 s |
+
+The three sets contained 209, 234 and 236 proposals. The agents spent 77, 90 and 81 seconds choosing calls for whole batches. Individual PR selection times were not measured. A fresh comparison on R11 with the first set matched four assertions in the original environment and five with compatible packages. R12 and R13 used those packages. These measurements compare prepared inputs. They exclude the cost of previous feedback runs, input preparation, VM startup and independent verification.
+
+With all three sets, R13 compared 464 chosen calls and 3,022 generated calls. All 292 reported differences came from chosen calls. Of those, 53 used configured receivers. The longest CLI comparison took 17.62 seconds. The two PRs outside the eight confirmed functional cases were partial. There were 337 edited production lines, including non-executable text. Observing a line does not show whether the result that matters reached the caller. The combined R12 and R13 runs exercised the same lines and differed by one independently verified behavior. Both input selection and the adapter changed.
+
+### Frozen R14 on the original 14 fixes
+
+The evaluators reused the original selections and inputs on the same executable for all three languages. Default detection remained 5/14 and assisted detection remained 13/14. All 13 assisted hits reproduced and matched the original independent checks. The Python arms both observed 15 of 19 executable edited lines. They exposed different numbers of bugs. Two JavaScript edits with bound exports became reachable but were still missed by the default inputs. One Python project remained inconclusive. No TypeScript fixes were included.
+
+| Language | Default hits | Assisted hits | Sorted assisted CLI times (ms) |
+| --- | ---: | ---: | --- |
+| Python | 3/6 | 5/6 | 626, 637, 6,814, 7,499, 10,641, 11,685 |
+| JavaScript | 1/5 | 5/5 | 5,649, 5,784, 6,554, 8,144, 18,649 |
+| Go | 1/3 | 3/3 | 9,592, 11,067, 15,528 |
+
+The observed assisted CLI median was 7.82 seconds, with a maximum of 18.65 seconds. These times exclude input choice, guest startup and verification. The independent final scorer uses the upper median and charges unsuccessful runs the full budget. This table gives raw development timings.
+
+### Refactor retest
+
+On the original 100 controls R14 default produced zero reports, exercised 48 cases and covered 174 of 462 targets. The tool made 6,337 comparisons. Only 32 PRs had an unchanged verdict. Sixteen were partial and 52 inconclusive. The median was 366 ms across all 100 cases or 404 ms among exercised cases. The 95th percentile on exercised cases was 12.16 seconds. Rapid failures do not provide evidence of useful latency.
+
+R14 repeated the 20-case subset with the same 221 supplied calls as R10. It exercised 100 of 113 targets and compared 5,057 inputs, including 213 chosen calls. All 20 PRs had usable comparisons. Sixteen were unchanged, three partial and one reported. Two calls in that single reported PR raised different exception types and both replayed exactly. Count that PR as noise. Count the partial outcomes against the conservative gate too, giving 4/20. The CLI median was 538 ms, p95 was 887 ms and maximum was 29,543 ms.
+
+A JavaScript discovery failure on R13 made 64 targets disappear from one control. A large response filled the Node stdout pipe and a synchronous write failed partway through. R14 handles partial writes. The affected run recovered the dropped targets on both guest executions. A local regression test covers discovery of 128 exports and a separate test checks a large UTF-8 recording.
+
+## Original blind development comparison (R10)
 
 Independent evaluators selected 14 public fixes before running the tool. Each fix passed a separate regression assertion. Its parent failed that assertion. The evaluators kept the assertions out of the comparison repositories, ran the fixed version first and checked that a replay demonstrated the particular regression. A difference in related data alone did not qualify.
 
@@ -44,10 +85,17 @@ The [synthetic harness](../scripts/prove-trial/README.md) reproduced 12 expected
 
 ## Verification references
 
-The development executable corresponds to the changes in `a106e95`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
+R10 corresponds to `a106e95`, R13 to `b3fd824` and R14 to `21d6f06`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
 
 | Record | SHA-256 |
 | --- | --- |
+| Executable R14 | `d796c762122e030a58f32621b8b9718748698ec6e3edecebc8cc1cfc5a77a44d` |
+| Default refactors R14 | `5501416d63054d1be201b03ebc8bf25b03fa64cfccd522400f1cb684dd00d714` |
+| Refactor subset R14 | `420cbfef78b761c59358adbefbad3cc6ef637466339d2390daabb6b0f51a0828` |
+| Executable R13 | `98b3458be0ebf1bf51f994ba77ae9a4dadfc9bc5620c73a6a0fc731d507fbe98` |
+| Testora aggregate R13 | `8da405aa64827c039731e56df661e482666d7fde198104e85d04935d787fd653` |
+| Testora aggregate R12 | `ec460d7c0a16d3cf145f4836a1e4635179bf5e5e75b53d9f0ee5f8ef7fd42cdd` |
+| Testora aggregate R11 | `c87aad13f049a1b1c60e7b9429e8a8dce382f222715f8eb31677e52be170a818` |
 | Paired executable R10 | `fac64bd13c32e7bb22361b36a3f57617593d99e9cbdbe3825b017fa9fd390269` |
 | Python selection | `9a28ad153fda3639ed1a09167fce41b74aa3337cd1cf39f8e5e9bd0173f2d16d` |
 | JavaScript selection | `72931fc0004b5c0baab7c3d570100339a73c4083c019ffed7559adca7301563c` |
