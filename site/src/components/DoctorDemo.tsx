@@ -1,3 +1,4 @@
+import { Picker } from "./Picker";
 import { useRef, useState } from "react";
 import { Arrow, GitHub } from "./Icons";
 import { Guide } from "./Guide";
@@ -269,16 +270,15 @@ export function DoctorDemo() {
             </button>
           ))}
         </div>
-        <label className="case-picker">
-          Failure
-          <select value={sample.id} onChange={(event) => selectSample(cases[event.target.selectedIndex])}>
-            {cases.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="case-picker">
+          <Picker
+            doctor
+            label="Failure"
+            items={cases.map(({ id, label }) => ({ value: id, label }))}
+            value={sample.id}
+            onChange={(id) => selectSample(cases.find((item) => item.id === id)!)}
+          />
+        </div>
       </div>
       <div className="case-body" ref={panel}>
         <div className="case-stages" role="group" aria-label="Investigation steps">

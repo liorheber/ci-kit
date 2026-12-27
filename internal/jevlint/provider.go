@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	ProviderAuto      = "auto"
 	ProviderOpenAI    = "openai"
 	ProviderAnthropic = "anthropic"
 	WireStructured    = "structured"
@@ -49,15 +50,30 @@ type Endpoint struct {
 }
 
 func ResolveEndpoint(in ResolveInput) (Endpoint, error) {
-	provider := firstNonEmpty(in.Provider, in.Config.Provider, os.Getenv("CI_KIT_PROVIDER"), os.Getenv("JEV_PROVIDER"))
-	if provider == "" {
-		provider = detectProvider()
-	}
-	provider = strings.ToLower(strings.TrimSpace(provider))
+	provider := strings.ToLower(firstNonEmpty(in.Provider, in.Config.Provider, os.Getenv("CI_KIT_PROVIDER"), os.Getenv("JEV_PROVIDER")))
 	switch provider {
+	case "":
+		// Plain lint keeps its Jev-only behavior even on a developer machine
+		// with credentials for unrelated tools.
+		provider = ProviderTypeSafe
+		if keyForProvider(ProviderVercel) != "" {
+			provider = ProviderVercel
+		}
+	case ProviderAuto:
+		if firstNonEmpty(in.APIKey, in.APIKeyEnv, in.BaseURL) != "" {
+			return Endpoint{}, fmt.Errorf("--api-key, --api-key-env and --base-url require a specific provider; omit them for automatic detection")
+		}
+		provider = AutoProvider()
+		if provider == "" {
+			return Endpoint{}, nil
+		}
+		// Never send a detected key to a pre-existing endpoint override.
+		if provider == ProviderTypeSafe || provider == ProviderVercel {
+			in.BaseURL = defaultURL(provider)
+		}
 	case ProviderTypeSafe, ProviderVercel, ProviderCustom, ProviderOpenAI, ProviderAnthropic:
 	default:
-		return Endpoint{}, fmt.Errorf("unknown provider %q; use typesafe, vercel, openai, anthropic, or custom", provider)
+		return Endpoint{}, fmt.Errorf("unknown provider %q; use auto, typesafe, vercel, openai, anthropic, or custom", provider)
 	}
 
 	// Repository config must not select arbitrary secrets from the runner.
@@ -130,11 +146,15 @@ func ResolveEndpoint(in ResolveInput) (Endpoint, error) {
 	}, nil
 }
 
-func detectProvider() string {
-	if strings.TrimSpace(os.Getenv("AI_GATEWAY_API_KEY")) != "" {
-		return ProviderVercel
+// AutoProvider reports the first usable lint provider for explicit auto mode.
+// Prefer Jev providers, which support all rule types, before boolean-only LLMs.
+func AutoProvider() string {
+	for _, provider := range []string{ProviderVercel, ProviderTypeSafe, ProviderOpenAI, ProviderAnthropic} {
+		if keyForProvider(provider) != "" {
+			return provider
+		}
 	}
-	return ProviderTypeSafe
+	return ""
 }
 
 func keyForProvider(provider string) string {

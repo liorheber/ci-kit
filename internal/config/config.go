@@ -372,38 +372,14 @@ func ScaffoldYAML(presets []string) string {
 	}
 	var b strings.Builder
 	b.WriteString("version: 1\n\n")
-	b.WriteString("# Built-in presets combine local checks with optional decision rules.\n")
-	b.WriteString("# Override a preset rule by repeating its id, or drop it with disable: [id] / disabled: true.\n")
+	b.WriteString("# Run ci-kit lint --offline --explain to see which rules apply.\n")
+	b.WriteString("# Override a rule by id or disable it with disable: [rule-id].\n")
 	b.WriteString("presets:\n")
 	for _, name := range presets {
 		b.WriteString("  - ")
 		b.WriteString(name)
 		b.WriteString("\n")
 	}
-	b.WriteString(`
-# Run ci-kit lint --offline --explain to inspect coverage without sending a diff.
-# With a matching key, decision rules send changed lines to the selected provider.
-# provider: typesafe | vercel | openai | anthropic | custom
-decision:
-  # provider: vercel
-  # zero_data_retention: true
-  rules:
-    - id: swallowed-errors
-      type: boolean
-      instructions: Does this change swallow errors silently?
-      message: This change appears to swallow errors silently.
-      fail_threshold: 0.85
-      warn_threshold: 0.65
-
-visual_diff:
-  ui_globs:
-    - "**/*.tsx"
-    - "**/*.jsx"
-    - "**/*.vue"
-    - "**/*.svelte"
-    - "**/*.css"
-    - "**/*.scss"
-`)
 	return b.String()
 }
 

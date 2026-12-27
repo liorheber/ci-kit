@@ -14,7 +14,7 @@ inputs:
     required: false
     default: ""
   provider:
-    description: typesafe, vercel, openai, anthropic or custom. Defaults to repository configuration or Jev key detection.
+    description: Use auto for named environment keys, or typesafe, vercel, openai, anthropic or custom. Defaults to repository configuration or Jev key detection.
     required: false
     default: ""
   base-url:

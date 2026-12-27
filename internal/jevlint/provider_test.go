@@ -125,3 +125,52 @@ func TestResolveEndpointRejectsInvalidURLs(t *testing.T) {
 		}
 	}
 }
+
+func clearProviderKeys(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"AI_GATEWAY_API_KEY", "TYPESAFE_API_KEY", "JEV_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CI_KIT_ZERO_DATA_RETENTION"} {
+		t.Setenv(name, "")
+	}
+}
+
+func TestAutoProviderBindsKeysToKnownEndpoints(t *testing.T) {
+	clearProviderKeys(t)
+	t.Setenv("JEV_BASE_URL", "https://custom.invalid")
+	t.Setenv("CI_KIT_BASE_URL", "https://custom.invalid")
+	t.Setenv("OTHER_KEY", "unrelated")
+	t.Setenv("CI_KIT_PROVIDER", "custom")
+	in := ResolveInput{Provider: "auto", Config: config.JevConfig{
+		Provider: "custom", APIKeyEnv: "OTHER_KEY", BaseURL: "https://custom.invalid", Model: "custom-model",
+	}}
+	// Add a higher-priority key each time, keeping all earlier ones set.
+	for _, tc := range []struct{ name, want, url string }{
+		{"ANTHROPIC_API_KEY", "anthropic", "https://api.anthropic.com/v1/messages"},
+		{"OPENAI_API_KEY", "openai", "https://api.openai.com/v1/chat/completions"},
+		{"JEV_API_KEY", "typesafe", "https://api.typesafe.ai/v1/systemone"},
+		{"TYPESAFE_API_KEY", "typesafe", "https://api.typesafe.ai/v1/systemone"},
+		{"AI_GATEWAY_API_KEY", "vercel", "https://ai-gateway.vercel.sh/v1/evaluate"},
+	} {
+		t.Setenv(tc.name, "  "+tc.name+"-fixture  ")
+		ep, err := ResolveEndpoint(in)
+		if err != nil || ep.Provider != tc.want || ep.APIKey != tc.name+"-fixture" || ep.URL != tc.url || ep.Model == "custom-model" {
+			t.Fatalf("incorrect binding for %s: provider %q, error %v", tc.name, ep.Provider, err)
+		}
+	}
+	t.Setenv("CI_KIT_PROVIDER", "auto")
+	ep, err := ResolveEndpoint(ResolveInput{Provider: "anthropic"})
+	if err != nil || ep.Provider != "anthropic" || ep.APIKey != "ANTHROPIC_API_KEY-fixture" {
+		t.Fatal("auto overrode explicit provider", err)
+	}
+}
+
+func TestAutoProviderRejectsAmbiguousOverrides(t *testing.T) {
+	for _, in := range []ResolveInput{
+		{Provider: "auto", APIKey: "generic-key"},
+		{Provider: "auto", APIKeyEnv: "OTHER_KEY"},
+		{Provider: "auto", BaseURL: "https://custom.invalid"},
+	} {
+		if _, err := ResolveEndpoint(in); err == nil {
+			t.Fatal("auto accepted an unbound credential or URL")
+		}
+	}
+}

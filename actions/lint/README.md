@@ -1,6 +1,8 @@
 # Lint GitHub Action
 
-Run [repository policy checks](../../docs/lint.md) on a pull request, annotate affected lines and update one review comment. Checkout needs enough history to resolve both commits.
+For a complete setup including a PR review plan, copy the [offline workflow](../../internal/initcmd/templates/ci-kit.yml) or the [AI workflow](../../internal/initcmd/templates/ci-kit-ai.yml) to `.github/workflows/ci-kit.yml`. Both include a fallback policy. The AI version selects a provider from named Actions secrets for trusted PRs.
+
+Run [repository policy checks](../../docs/lint.md) on a pull request, annotate affected lines and update one review comment. For the lint-only example below, add a `.ci-kit.yml` such as `presets: [security, ci-workflows]` first. Checkout needs enough history to resolve both commits.
 
 ```yaml
 name: Lint
@@ -15,7 +17,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/lint@v0.3.0
+          persist-credentials: false
+      - uses: liorheber/ci-kit/actions/lint@v0.4.0
         id: policy
         with:
           offline: "true"

@@ -95,7 +95,11 @@ ci-kit lint --provider anthropic --json --base origin/main
 ci-kit lint --provider vercel --zero-data-retention --base origin/main
 ```
 
-`--provider` takes precedence over `decision.provider`, then `CI_KIT_PROVIDER` and `JEV_PROVIDER`. Automatic selection prefers a Gateway key, then TypeSafe. OpenAI and Anthropic require explicit selection. Override the default model with `--model`. Gateway zero data retention is a request specific to Gateway. Custom endpoints ending in `/v1/evaluate` use Evaluate. Other custom URLs default to System One. Repository YAML cannot redirect requests or choose arbitrary runner secrets. Pass any endpoint override and key variable through trusted CLI flags.
+`--provider` takes precedence over `decision.provider`, then `CI_KIT_PROVIDER` and `JEV_PROVIDER`. Without a selection, lint discovers Gateway and TypeSafe credentials only.
+
+Use `--provider auto` in this source build for broader detection. It tries `AI_GATEWAY_API_KEY`, `TYPESAFE_API_KEY`, `JEV_API_KEY`, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in order and uses the first populated key. It never switches providers after a failure. A missing key skips model decisions. Auto uses fixed endpoints and rejects `--api-key`, `--api-key-env` and `--base-url`. Choose a concrete provider for these overrides. Keep `auto` in the trusted CLI invocation, outside repository YAML. The [standalone AI workflow](../internal/initcmd/templates/ci-kit-ai.yml) implements this order for the v0.4.0 action.
+
+Override the default model with `--model`. Gateway zero data retention is a request specific to Gateway. Custom endpoints ending in `/v1/evaluate` use Evaluate. Other custom URLs default to System One. Repository YAML cannot redirect requests or choose arbitrary runner secrets. Pass any endpoint override and key variable through trusted CLI flags.
 
 **Data sharing**. With a matching key and decision rules, lint sends changed path names, statuses, added and removed lines and rule questions to the selected provider. Questions are batched in groups of up to 64. A local finding does not prevent this transfer. Treat the diff as sensitive and use `--offline` for untrusted changes. This flag disables model requests. An explicit `--comment` still contacts GitHub. Use `--offline --markdown` to preview the report locally. Markdown shows up to 20 findings. JSON includes the full list.
 

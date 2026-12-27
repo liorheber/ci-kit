@@ -16,13 +16,14 @@ import (
 	"github.com/liorheber/ci-kit/internal/jsonout"
 	"github.com/liorheber/ci-kit/internal/pngdiff"
 	"github.com/liorheber/ci-kit/internal/prbrief"
+	"github.com/liorheber/ci-kit/internal/release"
 	"github.com/liorheber/ci-kit/internal/review"
 	"github.com/liorheber/ci-kit/internal/version"
 	"github.com/liorheber/ci-kit/internal/visualdiff"
 )
 
 func TestForKnownAndUnknown(t *testing.T) {
-	wantCommands := []string{"visual-diff", "lint", "jev-lint", "pr-brief", "ci-doctor", "init", "version", "schema", "error"}
+	wantCommands := []string{"visual-diff", "lint", "jev-lint", "pr-brief", "release", "ci-doctor", "init", "version", "schema", "error"}
 	for _, cmd := range wantCommands {
 		got, err := For(cmd)
 		if err != nil {
@@ -394,14 +395,119 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 			Next:   "Fix the test and push a new commit.",
 			PRURL:  "https://github.com/owner/repo/pull/29",
 		},
+		"release": release.Report{
+			Command: "release",
+			OK:      true,
+			Scope: release.Scope{
+				Base:  "abc123",
+				Head:  "def456",
+				Since: "v0.3.0",
+				Repo:  "owner/repo",
+				PR:    40,
+			},
+			Tag:      "v0.4.0",
+			Audience: "developers",
+			Changes: []release.Change{{
+				SHA:   "def456",
+				PR:    40,
+				Title: "feat: add release command",
+				Kind:  "feature",
+				Files: []string{"internal/release/run.go"},
+				Evidence: []release.Evidence{{
+					Path:   "internal/release/run.go",
+					Line:   49,
+					SHA:    "def456",
+					Detail: "Added release command entrypoint",
+				}},
+				Breaking:   true,
+				Migration:  "Pass --check in CI workflows.",
+				Flag:       "--check",
+				Deprecated: "legacy release script",
+				Documented: true,
+				RevertedBy: "999999",
+				Excluded:   "reverted",
+				Group:      "cli",
+				Note:       "Added `ci-kit release` to prepare evidence-linked release notes.",
+				Source:     "editor",
+				Labels:     []string{"feature", "breaking"},
+				Truncated:  true,
+			}},
+			Entries: []release.Entry{{
+				Section: "Features",
+				Text:    "Added `ci-kit release`.",
+				Sources: []string{"def456"},
+			}},
+			Quality: release.Quality{
+				Ready:        true,
+				Included:     1,
+				Reverted:     0,
+				Breaking:     1,
+				Documented:   1,
+				WithEvidence: 1,
+				Blockers: []release.Finding{{
+					SHA:    "def456",
+					Reason: "Missing migration note",
+					Fix:    "Add --migration guidance",
+				}},
+			},
+			Notes: "## Features\n- Added `ci-kit release`.\n",
+			Analysis: &release.Analysis{
+				LLM:      &review.Provider{Name: "openai", Model: "gpt-4o", Error: "rate limited"},
+				Decision: &review.Provider{Name: "typesafe", Model: "jev-latest", Error: "timeout"},
+				Results: map[string]release.Assessment{
+					"def456": {
+						Note:     "Added release notes command.",
+						Rejected: "none",
+					},
+				},
+				Skipped:   "none",
+				Truncated: true,
+				Omitted:   1,
+			},
+			Memory: &release.Memory{
+				Version: 1,
+				History: []release.Snapshot{{
+					Head:         "def456",
+					Base:         "abc123",
+					Tag:          "v0.4.0",
+					PR:           40,
+					Audience:     "developers",
+					Entries:      1,
+					Blockers:     0,
+					Deprecations: []string{"legacy release script"},
+				}},
+				Corrections: []release.Correction{{
+					PR:        40,
+					Base:      "abc123",
+					Delta:     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+					SHA:       "def456",
+					Audience:  "developers",
+					Note:      "Added `ci-kit release`.",
+					Migration: "Pass --check in CI workflows.",
+				}},
+			},
+			Actions:  []string{"draft"},
+			DraftURL: "https://github.com/owner/repo/releases/tag/v0.4.0",
+		},
 		"init": initcmd.Result{
-			OK:       false,
-			Command:  "init",
+			OK:      true,
+			Command: "init",
+			DryRun:  true,
+			Files: []initcmd.File{{
+				Path:    ".ci-kit.yml",
+				Action:  "create",
+				Preview: "version: 1\n",
+			}},
 			Wrote:    []string{".ci-kit.yml"},
 			Skipped:  []string{".github/workflows/ci-kit.yml"},
 			Presets:  []string{"go", "security"},
 			Detected: []string{"go.mod"},
-			Error:    "files already exist",
+			Suggestions: []initcmd.Suggestion{{
+				Tool:    "release",
+				Reason:  "Found CHANGELOG.md.",
+				Command: "ci-kit release --check --json",
+			}},
+			LocalProviders: map[string]string{"advice": "openai", "scoring": "typesafe", "lint": "typesafe"},
 		},
 		"version": version.Info{
 			Name:    "ci-kit",
@@ -674,6 +780,17 @@ func TestEmptySlicesMarshalAsEmptyArraysNotNull(t *testing.T) {
 		t.Fatalf("cidoctor.Run: %v", err)
 	}
 	assertNoNullsAndValidArrays(t, "ci-doctor", doctorReport)
+
+	// 7. release with a local range
+	releaseReport, err := release.Run(release.Options{
+		Cwd:   repo,
+		Since: "main",
+		Head:  "HEAD",
+	})
+	if err != nil {
+		t.Fatalf("release.Run: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "release", releaseReport)
 }
 
 func assertNoNullsAndValidArrays(t *testing.T, cmd string, payload any) {
