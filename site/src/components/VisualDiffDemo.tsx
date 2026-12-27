@@ -1,3 +1,4 @@
+import { Coast } from "./ToolScene";
 import { useRef, useState } from "react";
 import report from "../checkout.json";
 import { Guide } from "./Guide";
@@ -217,6 +218,7 @@ export function VisualDiffDemo() {
           <FocusCrop />
         </div>
         <Viewer region={selected} compare={compare} setCompare={setCompare} />
+        <Coast compare={compare} />
       </div>
       <Guide
         topic="visual-diff"

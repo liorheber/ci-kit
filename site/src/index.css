@@ -223,7 +223,7 @@ h1 {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; }
 }
-.demo { border: 1px solid #bdccdf; border-radius: 16px; overflow: clip; }
+.demo { container-type: inline-size; overflow: clip; }
 
 .skip { position: fixed; inset: -64px auto auto 20px; background: white; padding: 12px; z-index: 20; }
 .skip:focus { top: 10px; }
@@ -243,15 +243,14 @@ h1 {
 .playground { padding-block: clamp(40px, 3.5vw, 58px); background: #f4f9ff; border-bottom: 1px solid #dae6f5; }
 .anchor { position: absolute; top: 0; }
 .examples { position: relative; }
-.demo { background: white; box-shadow: 0 3px #d5e3f4; }
-.walk, .examples[data-tool="ci-doctor"] .demo, .demo:has(> .doctor-demo) {
+.walk, .demo {
   color: var(--color-ink);
   border: 2px solid;
   border-radius: 20px;
   background: #fff;
   box-shadow: 0 4px 0 var(--color-ink);
 }
-.demo .kit-guide { padding: 18px clamp(20px, 2.2vw, 30px); border-top: 1px solid var(--color-line); background: #e0efff; }
+.demo .kit-guide { padding: 18px clamp(20px, 2.2vw, 30px); border-top: 1px solid var(--color-line); background: white; }
 .support { isolation: isolate; position: relative; overflow: hidden; background: #050f2d; color: white; min-height: min(31.25vw,650px); padding-block: clamp(52px,5vw,100px) 100px; }
 .support h2 { display: flex; align-items: center; gap: 16px; }
 .support p { line-height: 1.55; margin-block: 18px 26px; font-size: clamp(16px,1.27vw,21px); color: #f1f5ff; text-wrap: pretty; }

@@ -1,3 +1,4 @@
+import { Spaceport } from "./ToolScene";
 import { useState } from "react";
 import sample from "../release-sample.json";
 import { Guide } from "./Guide";
@@ -45,6 +46,7 @@ export function ReleaseDemo() {
             </div>
           ))}
         </div>
+        <Spaceport ready={resolved} />
       </div>
       <details className="release-sources">
         <summary>
