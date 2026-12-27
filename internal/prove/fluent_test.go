@@ -123,3 +123,51 @@ class Canvas:
 		t.Fatal("missing public clone observations", found)
 	}
 }
+
+func TestPythonSequencePreparation(t *testing.T) {
+	const source = `class Basket:
+    def __init__(self, multiplier):
+        self.lines = []
+        self.other = []
+        self.multiplier = multiplier
+    def add(self, row):
+        self.lines.append(row)
+        return self
+    def ignored(self, row):
+        self.other.append(row)
+    def _private(self, row):
+        self.lines.append(row)
+    def _total(self):
+        return sum(row["price"] for row in self.lines)
+    def total(self):
+        return self._total() * self.multiplier
+
+class Counters:
+    def __init__(self):
+        self.items = []
+    def add(self, entries):
+        self.items.extend(entries)
+    def first(self):
+        return self.items[0] * 7
+`
+	ctx, root := pythonFixture(t, map[string]string{"store.py": source})
+	_, head := pythonFixture(t, map[string]string{"store.py": strings.ReplaceAll(source, " * ", " * 2 * ")})
+	targets, err := pythonTargets(ctx, root, "store.py", []int{15, 23})
+	if err != nil || len(targets) != 2 {
+		t.Fatal(err, targets)
+	}
+	for _, target := range targets {
+		run := comparison{Report: &Report{Sources: map[string]int{}}, ctx: ctx, roots: [2]string{root, head}}
+		run.batch(target, &Coverage{Path: target.Path, Function: target.Name})
+		if len(run.Changes) == 0 {
+			t.Errorf("%s missed populated state", target.Name)
+			continue
+		}
+		for _, change := range run.Changes {
+			ops := change.Input.Prepare
+			if len(ops) != 1 || ops[0].Function != "add" || change.Replay == "" || change.Before.Kind != "return" || change.After.Kind != "return" {
+				t.Fatalf("%s unexpected setup: %+v", target.Name, change)
+			}
+		}
+	}
+}

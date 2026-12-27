@@ -551,7 +551,7 @@ By default the CLI prioritizes explicit calls, including callers in unchanged fi
 
 For Python arguments, Prove can use a local dataclass annotation or type guard to construct an instance. It also follows literal syntax dispatch tables through constructor arguments and loops. Discovery never evaluates annotations.
 
-Python can build nested inputs from aliases, comprehensions and lookups keyed by another argument. If a constructor stores a required argument on the instance, Prove can use lookups in a method or one direct helper to choose that argument. Each replay calls the constructor.
+Python can build nested inputs from aliases, comprehensions and lookups keyed by another argument. If a constructor stores a required argument on the instance, Prove can use lookups in a method or one direct helper to choose that argument. Each replay calls the constructor. If a method reads a collection, Prove can prepare it through a public method that appends or extends the collection with its argument. The replay includes this setup in `prepare`.
 
 JavaScript can combine a text field, a numeric boundary and a boolean guard in one object. Prove recognizes simple member paths, array indices 0–7 and common case and whitespace conversions. These guesses leave TypeScript’s annotation-based inputs unchanged.
 
