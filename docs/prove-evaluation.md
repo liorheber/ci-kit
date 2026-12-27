@@ -2,9 +2,39 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R57 development checks
+
+The [required job](../actions/prove/README.md) enforces reviewed calls. Discovery outside those calls still needs evaluation. These projects informed development. The [sealed test](#final-check) is pending.
+
+| Known fixes | Default | With archived proposals | Calls compared | With proposals | Gate blocked bug | Gate passed fix |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Python | 6/6 | 6/6 | 328 | 352 | 6/6 | 6/6 |
+| JavaScript | 5/5 | 5/5 | 431 | 468 | 5/5 | 5/5 |
+| Go | 3/3 | 3/3 | 572 | 592 | 3/3 | 3/3 |
+| Total | 14/14 | 14/14 | 1,331 | 1,412 | 14/14 | 14/14 |
+
+Linux arm64 builds ran inside disposable offline VMs. Each of the 28 hits passed an independent check and a fresh replay. The assisted run compared 86 of 92 archived suggestions. These checks made no new model requests. JavaScript used R54 (`13e14a6`), Python R55 (`d0c190e`) and Go R57 (`4110232`). These runs give no estimate for unseen projects, real TypeScript or Java bugs, or fresh model selection.
+
+For each known fix the evaluator exported one confirmed default replay, checked the input and full base expectation and committed only that JSONL in the temporary fixed base. The contract was absent on both heads. The gate verified its base blob, blocked the bug with exit 1 and passed the fix with exit 0. Gate runs used R54 for JavaScript and R55 for Python and Go. The three Go replays and exported outcomes still matched on R57. This measures enforcement after a witness is known.
+
+| R57 on 100 refactors | Unchanged | Partial | Inconclusive | Excluded | Targets exercised | Compared | Adjusted median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | 53 | 14 | 27 | 6 | 395/488 | 16,289 | 14.404 s |
+| With 17 staged setups | 60 | 21 | 13 | 6 | 432/502 | 17,094 | 9.600 s |
+
+No reports among the 81 staged controls that reached comparison. **40 unresolved exceed the limit of five.** Each partial, inconclusive or excluded control costs 120 seconds in the adjusted distribution. The adjusted p95 was 120 seconds in both runs. Observed p95 across the 94 attempts was 14.404 seconds, including shared VM contention. Typical PR latency remains unknown.
+
+- The staged run left 12 cases with unsupported calls, six with rejected inputs, four missing modules, three timeouts, three execution failures, two indirect exports, two discovery misses and two unstable results. Six more were excluded before execution.
+- R54 stopped treating opaque Go results serialized as `{}` as equal. Staged exercised targets fell from 434 to 416. Public getters and HTTP requests recovered 16 targets by R57. Four formerly unchanged controls remain unresolved.
+- The same 20 paired controls finished unchanged with and without archived suggestions. Both exercised 142/142 targets. Comparisons rose from 5,917 to 6,020, including 106 of 128 proposals on 18 of 19 projects with inputs. Median time including historical selection was 7.501 seconds and p95 was 13.059 seconds.
+- Separately, R54 with `--explore` reported one repeatable helper difference on 12 previously incomplete JavaScript controls. No verified public caller reproduced it. Four were partial and seven inconclusive. Count the report even though the observed caller checked an input condition the generated call violated.
+- On R51, ten of 30 incomplete controls ran existing base workloads successfully. Recording added 1,030 comparisons and 21 targets outside the original set. It recovered none of the 40 original missed targets on those ten controls.
+
+[Linux CI](https://github.com/liorheber/ci-kit/actions/runs/52144784935) exercised all three exit codes in Docker with synthetic commits. A separate [synthetic model trial](../scripts/prove-ai-trial/README.md) reproduced one of five bugs offline and all five with Claude CLI. All five controls finished unchanged in both arms. The live run took 5.614 seconds median and 9.462 seconds maximum. These examples do not contribute to the real-project score.
+
 ## R51 development checks
 
-**Keep Prove advisory.** These projects informed development. The [sealed evaluation](#final-check) is pending. Linux arm64 build `35de0f5` ran in disposable offline VMs. Each of the 28 hits across both runs passed an independent check of the relevant behavior and a fresh replay pinned to both commits.
+These projects informed development. The [sealed evaluation](#final-check) is pending. Linux arm64 build `35de0f5` ran in disposable offline VMs. Each of the 28 hits across both runs passed an independent check of the relevant behavior and a fresh replay pinned to both commits.
 
 | Known fixes | Default | With archived proposals | Default comparisons | Combined comparisons |
 | --- | ---: | ---: | ---: | ---: |
@@ -417,7 +447,7 @@ The target and call counts and timings cover all ten PRs. Chosen inputs can add 
 
 ## Synthetic checks
 
-The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30, R41, R47, R51 and the subsequent CLI build `41e1ebb`. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
+The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30, R41, R47, R51 and the subsequent CLI builds `41e1ebb` and `dc482c3`. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
 
 ## Verification references
 
@@ -425,6 +455,26 @@ R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d0
 
 | Record | SHA-256 |
 | --- | --- |
+| Linux arm64 R57 | `381430514ecbdddc4be20eaff05ec347e18177f141451d2826d56801528832c7` |
+| Linux arm64 R55 | `a68caffe620569b967c79b8bc2bad45da2fff196cb9c1635956aee44c5558813` |
+| Linux arm64 R54 | `fcd7aa50029611731a000a76b938feaa6f67750b92dcb0f5c4483992ff5d1225` |
+| JavaScript fixes and gates R54 | `67166981d95317e3c7902233b7940ff96d604a06f7637ef35e5cdaebe3b28886` |
+| Python fixes R55 | `5e3250a5418659af5eb2d760480b877d3ce816cd1e8625c8c453e93a7fd5276a` |
+| Python gates R55 | `e7fd8434ee8e69b0794b13271496ac49d5c40b706116333264089fbe795632bd` |
+| Go fixes and gates R55 | `ad84dc6529bb8fe277d768d83022a90b3bb1704d5199ce024eec3dc20c06ea9f` |
+| Wider controls R54 | `cb230cb5005b884e873bedd3c7f515a1a415289356e6c5cf01029a1170267425` |
+| JavaScript exploration R54 | `058c062061e8f42e3706b474c16d7df76047b5cba554909e27c429361498290b` |
+| JavaScript exploration replay R54 | `c90b77308f899f2eadb1008a9682cb6f966fa9fce0a550099201722ece45695c` |
+| Workload checks R51 | `de0d7bf34744a9bfe0836cfb34623bf32249bc05097ef330d71b00e55585972b` |
+| Synthetic Claude CLI run R57 | `edd1a4d58ec054fbabe9fe0feb2cb836aa461f771bfd5a261b31993e79ab4476` |
+| Go fixes R57 | `064ebac7f70b7bdd40d5da464d5ae593023196bdb3a1d1bf9a8c08176acd424a` |
+| Wider controls R57 | `3c83ecdeb950eb47ea7e94f061ae5a04b54cbb977022073abccb4d6cb58d87ce` |
+| Ordinary R57 | `1657483cc6f54dc1da1aec51f20ea92f8bf00ab9f01b8fca58bd70e929fc7f0f` |
+| Staged R57 | `fdbc9b7038bf0c81e51a751725ea227bf939d7fbba0ddeffc6c90b9d3eed6490` |
+| Additional runtime checks R57 | `dec254d67be0c962de17d653a0f68b32b6e59d8ed286503a1885d012660decbf` |
+| Paired default R57 | `52e0614a12cbc43e788029b28b28c63ab07dbb9eb3695e2e86deeaf5351b61d5` |
+| Paired proposals R57 | `44079e174cd54610dbc6dc8813c11ea4656207112a68d25dccbb822f64489333` |
+| Submitted subset R57 | `94c31f33946d015152a93f5d11dc3c7e7bef1f2c0a7d849b9bfc7dff62f6df41` |
 | Linux arm64 R51 | `366ac21fbe1e771a0ac5eb73a468135a679b5752aeee3de7ad68ae5282774b2f` |
 | Go controls R51 | `53b4fd56491b680bb6fed825bd7f4d6c51993c4308315be79f6e985dffc7436a` |
 | Targeted Go checks R51 | `014f04a1717293594c22b57ada08e0cba9193d68eb1cd433cddb31433eccbf75` |
