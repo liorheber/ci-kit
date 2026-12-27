@@ -268,8 +268,8 @@ func TestProveAIEndToEnd(t *testing.T) {
 		t.Skip("requires node")
 	}
 	dir := proveRepo(t, "rates.mjs",
-		"export function apply(x) {return x?.customer?.account === 'student' && x?.plan?.months === 7}\n",
-		"export function apply(x) {return x?.customer?.account === 'student' && x?.plan?.months === 8}\n")
+		"export function apply(x) {return ['teacher', 'student'].includes(x?.customer?.account) && x?.plan?.months === 7}\n",
+		"export function apply(x) {return ['teacher', 'student'].includes(x?.customer?.account) && x?.plan?.months === 8}\n")
 	prompt := t.TempDir()
 	stub := filepath.Join(prompt, "claude")
 	body, _ := json.Marshal(map[string][]string{"calls": {`{"path":"rates.mjs","function":"apply","args":[{"customer":{"account":"student"},"plan":{"months":7}}]}`}})

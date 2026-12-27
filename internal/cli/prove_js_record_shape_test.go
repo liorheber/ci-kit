@@ -40,3 +40,19 @@ func TestProveJSRecordMethodReplay(t *testing.T) {
 		t.Fatalf("replay mismatch: %+v", again)
 	}
 }
+
+func TestProveJSNestedFieldsOffline(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node unavailable")
+	}
+	dir := proveRepo(t, "rates.mjs",
+		"export function apply(x) {return x?.customer?.account === 'student' && x?.plan?.months === 7}\n",
+		"export function apply(x) {return x?.customer?.account === 'student' && x?.plan?.months === 8}\n")
+	result := proveResult(t, dir, exitcode.Findings, "--base", "HEAD^", "--trust")
+	for _, c := range result.Changes {
+		if c.Input.Source == "generated" && c.Before.Value == true && c.After.Value == false && c.Replay != "" {
+			return
+		}
+	}
+	t.Fatal("missing generated boundary change")
+}
