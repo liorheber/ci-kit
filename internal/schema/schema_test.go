@@ -34,6 +34,7 @@ func TestProveInvestigationSchema(t *testing.T) {
 		"ai.rounds[].inspected_files":      "integer",
 		"coverage[].rejections":            "object",
 		"ai.rounds[].feedback[].rejection": "string",
+		"ai.rounds[].issue":                "string",
 		"ai.rounds[].feedback":             "object[]",
 		"ai.rounds[].feedback[].status":    "string",
 		"ai.rounds[].feedback[].base":      "integer[]",

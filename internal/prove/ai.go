@@ -27,6 +27,7 @@ type AIReport struct {
 }
 
 type AIRound struct {
+	Issue       string         `json:"issue,omitempty"`
 	Strategy    string         `json:"strategy,omitempty"`
 	Inspected   int            `json:"inspected_files,omitempty"`
 	Feedback    []callFeedback `json:"feedback,omitempty"`

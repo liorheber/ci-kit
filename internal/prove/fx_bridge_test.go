@@ -302,3 +302,46 @@ func TestFXBridgeCancelDuringSelection(t *testing.T) {
 		t.Fatal("late action reached the tool")
 	}
 }
+
+func TestFXCorrectsUnusableActionsWithinRoundLimit(t *testing.T) {
+	const valid = `{"strategy":"boundary","inspect":false,"calls":["{\"path\":\"calc.py\",\"function\":\"count\",\"args\":[1]}"]}`
+	for _, tc := range []struct{ body, reason string }{
+		{`{"strategy":"private-data"}`, "invalid_action"},
+		{`{"strategy":"boundary","inspect":false,"calls":["private-data"]}`, "invalid_input"},
+		{`{"strategy":"stop","inspect":false,"calls":[]}`, "no_comparison"},
+	} {
+		n := 0
+		b := newTestFXBridge(t, func(ctx context.Context, data []byte) ([]byte, error) {
+			n++
+			var q fxRequest
+			if json.Unmarshal(data, &q) != nil || q.Round != n || q.Remaining != 3-n || len(q.History) != 0 || strings.Contains(string(data), "private-data") {
+				t.Fatalf("invalid request %s", data)
+			}
+			if n == 1 {
+				return []byte(tc.body), nil
+			}
+			if n != 2 || q.Repair != tc.reason {
+				t.Fatalf("unexpected repair %q", q.Repair)
+			}
+			return []byte(valid), nil
+		})
+		delta := testFXDelta(t, testFXChat(b, testFXInitial), "tool_calls")
+		a := b.agent.AI
+		if n != 2 || len(a.Rounds) != 2 || a.Rounds[0].Issue != tc.reason || a.Rounds[0].Compared != 0 || b.agent.pending == nil || !strings.Contains(delta, "probe1") || strings.Contains(delta+encode(a), "private-data") {
+			t.Fatalf("unverified correction %+v %s", a, delta)
+		}
+		b.agent.pending = nil
+		if b.agent.decide(b.agent.ctx) != nil || a.StopReason != "round_limit" || n != 2 {
+			t.Fatal("correction exceeded round limit")
+		}
+	}
+}
+
+func TestFXDoesNotRetryProviderFailure(t *testing.T) {
+	n := 0
+	b := newTestFXBridge(t, func(context.Context, []byte) ([]byte, error) { n++; return nil, errors.New("private") })
+	testFXDelta(t, testFXChat(b, testFXInitial), "stop")
+	if n != 1 || len(b.agent.AI.Rounds) != 1 || b.agent.AI.Status != "provider_failed" {
+		t.Fatal("provider error should be terminal")
+	}
+}

@@ -99,6 +99,7 @@ func All() map[string]CommandSchema {
 				{"ai.stop_reason", "string", "optional end of investigation reason (round_limit, input_limit, agent_stopped or changes_confirmed)"},
 				{"ai.rounds", "object[]", "per-round proposed, rejected, duplicates, limited, accepted, compared and changes counts, selection_ms and duration_ms"},
 				{"ai.rounds[].configured", "integer", "additional calls using locally inferred setup, when any"},
+				{"ai.rounds[].issue", "string", "fx planner issue (invalid_action, invalid_input or no_comparison), eligible for correction within remaining rounds"},
 				{"ai.rounds[].strategy", "string", "fx action when selected (boundary, guard, caller, sequence, fixture, combination, inspect or stop)"},
 				{"ai.rounds[].inspected_files", "integer", "edited files with additional static context collected for fx, when any"},
 				{"ai.rounds[].feedback", "object[]", "fx outcomes in accepted proposal order, excluding additional configured calls"},

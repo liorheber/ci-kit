@@ -231,6 +231,7 @@ ci-kit prove --base "$BASE" --head "$HEAD_SHA" --sandbox "$image" \
 Prove starts fx with a temporary home and a local HTTP connection on `127.0.0.1`. It passes neither the user profile nor provider keys to fx. The agent requests comparisons through a single MCP tool, `probe`. Prove validates the calls, executes them on both commits and rechecks differences. It delegates no shell commands, repository access or package installation to fx.
 
 - Each round can try up to 12 calls or request context for the next round. A lookup can add up to 4 KiB per edited file within the 64 KiB request limit. Same-file callers and setup signatures are static hints. A caller match alone gives no coverage.
+- If a response is malformed, all calls fail validation or the planner stops before comparing anything, Prove can ask for a correction. Each attempt counts toward `--ai-rounds`. Check `ai.rounds[].issue` for the reason. Invalid calls never reach the runtime.
 - The selected provider can use skip categories, earlier proposals and observed edit lines to revise the next call. For example, it can change the input shape after `base_rejected`. Return values, error messages and recordings stay local.
 - A proposal can include up to four earlier calls to the same function (`prior_args`) or four setup calls to listed targets in the same file (`setup`). Python also accepts `$date`, `$clock`, `$bytes`, `$decimal` and `$iterator` fixtures.
 

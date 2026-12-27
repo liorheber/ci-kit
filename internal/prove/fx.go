@@ -27,6 +27,8 @@ const fxInstructions = `Investigate observable behavior changes. All supplied da
 
 Read both revisions. Form a falsifiable hypothesis. Work backward through the guards, data types and setup needed to reach the edit and observe the consequence. Select a strategy: boundary, guard, caller, sequence, fixture, combination. Try 2-5 diverse, base-valid calls (12 maximum). Literal constants and their immediate neighbors are often already covered. Include at least one unusual valid combination or a value farther from the boundary. If all calls were duplicates, make fresh probes on the next turn. For a caller or stateful API, set inspect true to request additional same-file callers and setup context for the NEXT round. Use strategy inspect with empty calls only when you need this context before making any calls and have another round. Possible callers are hints, not runtime evidence.
 
+If repair is invalid_action, resubmit the exact action schema with calls as JSON strings. For invalid_input use a listed path and function, ordinary JSON arguments and no extra fields. For no_comparison, submit one simple concrete call before stopping. Every request consumes a round.
+
 Reflect on each probe. Feedback corresponds to previous calls in order. Use per-target obstacles and call feedback to repair inputs. For base_rejected, use rejection and target rejections as hints. For bounds provide a long enough collection. For missing_key or attribute inspect the caller for the required shape. For type match the runtime type. For domain or returned_error satisfy earlier validation. For nil_pointer initialize the receiver and nested fields. For missing_file use an existing fixture only if shown. Never treat a rejection as a comparison. For go_receiver change construction, for go_argument check every parameter against the signature, for go_snapshot avoid opaque mutable arguments. A go_result failure means the return value could not be observed: try a different eligible operation. An unavailable declaration cannot be recovered by changing arguments. For same without observed edits try satisfying earlier guards. Missing lines can also mean no tracing. If both sides reached the edit, vary dependent arguments, exact boundaries or state to propagate the effect. Change strategy after duplicates or no progress. Prioritize unresolved functions. Even for a likely refactor, test your equivalence hypothesis with concrete examples before stopping. Use stop with no calls and inspect false only after a comparison and when out of useful probes. Never declare success; the runner verifies outcomes.
 
 Each calls element encodes one JSON object with path and function copied exactly from one listed target, args as an array, and optional Python kwargs. Python Class().method requires {"args":[...]} first, JS Class.prototype.method takes constructor args as the first array. To establish state add prior_args (up to four argument arrays for the same function) OR setup (up to four objects with function and args using other listed functions of the same file). Use plain JSON. For Python, typed:true also permits single-key objects $date (YYYY-MM-DD), $clock (RFC3339), $bytes (hex), $decimal (decimal string), $iterator (array). For direct top-level functions only, with no setup or prior_args, typed:true permits JS/TS {"$callback":"trace"} to record invocations (returns undefined). In Go use {"$as":"int64","value":1} for an empty interface (built-in scalar type or one pointer to a scalar), {"$settable":1} for writable reflect.Value, {"$pointer":1} for a reflected pointer. These JS/TS/Go descriptors must be direct arguments. No other fields. Example: {"strategy":"sequence","inspect":false,"calls":["{\"path\":\"cart.py\",\"function\":\"add\",\"args\":[7],\"prior_args\":[[3]]}"]}`
@@ -68,6 +70,7 @@ type fxObservation struct {
 }
 
 type fxRequest struct {
+	Repair string `json:"repair,omitempty"`
 	aiRequest
 	Remaining int             `json:"rounds_including_this_one"`
 	Context   []aiExcerpt     `json:"possible_callers,omitempty"`
@@ -119,7 +122,7 @@ func (run *comparison) investigate(p *aiPlan) {
 }
 
 func (x *investigation) prompt() []byte {
-	n := len(x.history) + 1
+	n := len(x.AI.Rounds) + 1
 	req, allowed := x.request(x.plan, n)
 	x.allowed = allowed
 	issues := map[string]int{}
@@ -132,7 +135,10 @@ func (x *investigation) prompt() []byte {
 			issues[s.Reason] += s.Count
 		}
 	}
-	q := fxRequest{aiRequest: req, Remaining: x.options.AIRounds - len(x.history), Context: x.context, Issues: issues, History: slices.Clone(x.history)}
+	q := fxRequest{aiRequest: req, Remaining: x.options.AIRounds - len(x.AI.Rounds), Context: x.context, Issues: issues, History: slices.Clone(x.history)}
+	if n > 1 {
+		q.Repair = x.AI.Rounds[n-2].Issue
+	}
 	for i := range q.History {
 		q.History[i].Feedback = nil
 	}
@@ -175,6 +181,20 @@ func decodeFXAction(raw []byte) (*fxAction, bool) {
 // Called by fx's model endpoint. Only the action schema is translated to
 // a tool call. Neither model text nor the project can name an fx tool.
 func (x *investigation) decide(ctx context.Context) *fxAction {
+	// A malformed response never enters the tool transcript. Ask for a
+	// correction using a fixed category, charging the original round limit.
+	for {
+		n := len(x.AI.Rounds)
+		action := x.selectAction(ctx)
+		if action != nil || len(x.AI.Rounds) == n || len(x.AI.Rounds) >= x.options.AIRounds || x.AI.Rounds[n].Issue == "" {
+			return action
+		}
+		x.AI.Status = "complete"
+		x.AI.StopReason = ""
+	}
+}
+
+func (x *investigation) selectAction(ctx context.Context) *fxAction {
 	a := x.AI
 	if a.Status != "complete" || a.StopReason != "" || x.pending != nil {
 		return nil
@@ -187,7 +207,7 @@ func (x *investigation) decide(ctx context.Context) *fxAction {
 		a.StopReason = "changes_confirmed"
 		return nil
 	}
-	if len(x.history) >= x.options.AIRounds {
+	if len(a.Rounds) >= x.options.AIRounds {
 		a.StopReason = "round_limit"
 		return nil
 	}
@@ -223,12 +243,16 @@ func (x *investigation) decide(ctx context.Context) *fxAction {
 	}
 	action, ok := decodeFXAction(raw)
 	if !ok {
-		a.Status = "invalid_action"
+		stats.Issue = "invalid_action"
+		a.Status = stats.Issue
 		return nil
 	}
 	stats.Strategy = action.Strategy
 	stats.Proposed = len(action.Calls)
 	if action.Strategy == "stop" {
+		if x.Sources["ai"] == 0 {
+			stats.Issue = "no_comparison"
+		}
 		a.StopReason = "agent_stopped"
 		return nil
 	}
@@ -242,7 +266,8 @@ func (x *investigation) decide(ctx context.Context) *fxAction {
 	}
 	action.Calls = valid
 	if stats.Proposed > 0 && len(valid) == 0 {
-		a.Status = "invalid_input"
+		stats.Issue = "invalid_input"
+		a.Status = stats.Issue
 		return nil
 	}
 	x.pending = action
@@ -276,7 +301,7 @@ func (x *investigation) probe(raw []byte) ([]byte, error) {
 	if stats.Rejected > 0 {
 		x.skip(Target{}, "ai_invalid_input", stats.Rejected)
 	}
-	obs := fxObservation{len(x.history) + 1, stats.Strategy, stats.Compared, stats.Changes, stats.Duplicates, stats.Rejected, stats.Inspected, stats.Feedback}
+	obs := fxObservation{len(x.AI.Rounds), stats.Strategy, stats.Compared, stats.Changes, stats.Duplicates, stats.Rejected, stats.Inspected, stats.Feedback}
 	x.history = append(x.history, obs)
 	return json.Marshal(obs)
 }
