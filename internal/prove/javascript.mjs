@@ -21,8 +21,8 @@ process.stdout.write = process.stderr.write.bind(process.stderr);
 
 // Use the async ESM loader API for Node 20.6+ as well as newer releases.
 // The loader receives only this embedded code, never a project-chosen script.
-// Resolve relative names only after native resolution has failed. Never
-// guess between ambiguous files or synthesize missing packages.
+// Retry extensionless imports only after native resolution fails. Keep
+// package subpaths under Node’s own exports and resolution rules.
 if (request.resolveJS) {
   if (typeof nodeModule.register !== 'function')
     throw new SyntaxError('--resolve-js requires Node with module.register');
@@ -30,12 +30,18 @@ if (request.resolveJS) {
     try { return await next(specifier, context); }
     catch (err) {
       if (!['ERR_MODULE_NOT_FOUND', 'ERR_UNSUPPORTED_DIR_IMPORT'].includes(err.code) ||
-          !context.parentURL?.startsWith('file:') || !/^\.{1,2}\//.test(specifier) ||
-          /[?#\\]/.test(specifier)) throw err;
-      const base = fileURLToPath(new URL(specifier, context.parentURL));
+          !context.parentURL?.startsWith('file:') || /[?#\\]/.test(specifier)) throw err;
       const root = process.cwd() + path.sep;
-      if (path.extname(base) || !base.startsWith(root) ||
-          !fileURLToPath(context.parentURL).startsWith(root)) throw err;
+      if (!fileURLToPath(context.parentURL).startsWith(root)) throw err;
+      if (!/^\.{1,2}\//.test(specifier)) {
+        // Never resolve a package by inspecting files in node_modules.
+        // Preserve all exports restrictions and leave bare roots alone.
+        if (err.code !== 'ERR_MODULE_NOT_FOUND' || path.extname(specifier) ||
+            !/^(?:@[\w-][\w.-]*\/)?[\w-][\w.-]*(?:\/[\w-][\w.-]*)+$/.test(specifier)) throw err;
+        return next(specifier + '.js', context);
+      }
+      const base = fileURLToPath(new URL(specifier, context.parentURL));
+      if (path.extname(base) || !base.startsWith(root)) throw err;
       const candidates = [base + '.js', base + '.mjs', path.join(base, 'index.js')];
       const matches = candidates.filter(p => fs.statSync(p, { throwIfNoEntry: false })?.isFile());
       if (matches.length !== 1) throw err;

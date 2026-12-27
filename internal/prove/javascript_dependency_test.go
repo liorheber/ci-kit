@@ -231,3 +231,35 @@ export function add(n) {
 		t.Fatal(err, out)
 	}
 }
+
+func TestJSPackageSubpathExtensions(t *testing.T) {
+	if err := exec.Command("node", "-e", "if (!require('node:module').register) process.exit(1)").Run(); err != nil {
+		t.Skip("module.register required")
+	}
+	ctx := context.Background()
+	enabled := context.WithValue(ctx, jsResolveKey{}, true)
+	root := nodeFixture(t, map[string]string{
+		"main.mjs":                             "import a from 'plain/part'; import b from '@group/lib/sub/name';\nexport function price(n){return a+b+n}",
+		"denied.mjs":                           "import c from 'private/part'; export function price(n){return n+c}",
+		"node_modules/plain/package.json":      `{"type":"module"}`,
+		"node_modules/plain/part.js":           "export default 1",
+		"node_modules/@group/lib/package.json": `{"type":"module"}`,
+		"node_modules/@group/lib/sub/name.js":  "export default 2",
+		"node_modules/private/package.json":    `{"type":"module","exports":{"./part.js":"./part.js"}}`,
+		"node_modules/private/part.js":         "export default 4",
+	})
+	if _, err := jsTargets(ctx, root, "main.mjs", []int{2}); err == nil {
+		t.Fatal("unexpected implicit fallback")
+	}
+	if _, err := jsTargets(enabled, root, "denied.mjs", []int{1}); err == nil {
+		t.Fatal("exports restrictions ignored")
+	}
+	ts, err := jsTargets(enabled, root, "main.mjs", []int{2})
+	if err != nil || len(ts) != 1 {
+		t.Fatal(ts, err)
+	}
+	out, err := jsRun(enabled, root, ts[0], []Input{{Args: []any{6}}})
+	if err != nil || len(out) != 1 || encode(out[0].Value) != "9" {
+		t.Fatal(out, err)
+	}
+}
