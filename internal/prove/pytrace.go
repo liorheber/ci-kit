@@ -205,7 +205,8 @@ func (trace *lineTrace) coveredByPair(path string, before, after Outcome) bool {
 }
 
 func (run *comparison) verifyCaller(t Target, in Input, before, after Outcome) {
-	if !run.options.Explore || !plainJS(t.Path) || len(before.lines) == 0 || len(after.lines) == 0 ||
+	auto, _ := run.ctx.Value(jsFallbackKey{}).(*jsFallback)
+	if (!run.options.Explore && auto == nil) || !plainJS(t.Path) || len(before.lines) == 0 || len(after.lines) == 0 ||
 		before.opaque || after.opaque || len(in.Setup)+len(in.PriorArgs) > 0 {
 		return
 	}
@@ -221,6 +222,9 @@ func (run *comparison) verifyCaller(t Target, in Input, before, after Outcome) {
 	}
 	for i, skip := range run.Skipped {
 		if skip.Reason != "indirect_exports_only" || !plainJS(skip.Path) {
+			continue
+		}
+		if auto != nil && !auto.callers[t.Path+"\x00"+t.Name][skip.Path] {
 			continue
 		}
 		if _, done := trace.checked[skip.Path]; done || !trace.coveredByPair(skip.Path, before, after) {

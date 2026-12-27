@@ -216,11 +216,14 @@ func Run(o Options) (Report, error) {
 		add(Target{Path: c.Path, Name: c.Function, Inputs: []Input{c.Input}})
 	}
 	if o.Replay == "" && !o.RecordedOnly {
+		var fallback jsFallback
 		for _, path := range r.Files {
 			if ctx.Err() != nil {
 				break
 			}
-			if err = r.discover(ctx, byPath[path], roots, path, func(t Target) {
+			lookup := fallback.discovery(ctx, path, o.Explore)
+			if err = r.discover(lookup, byPath[path], roots, path, func(t Target) {
+				fallback.remember(lookup, path, t)
 				add(t)
 				if plan != nil {
 					plan.register(t, keys[t.Path+"\x00"+t.Name])
@@ -229,6 +232,7 @@ func Run(o Options) (Report, error) {
 				return r, err
 			}
 		}
+		ctx = fallback.trace(ctx, roots, &r)
 	}
 	run := comparison{frontiers: map[*Coverage]*frontier{}, Report: &r, ctx: ctx, roots: roots, options: o, description: description}
 	r.Targets = len(targets)

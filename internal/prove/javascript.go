@@ -53,7 +53,8 @@ type jsDiscovery struct {
 // Discovery imports the module in its own process. Use with trusted or isolated code.
 func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
 	var found jsDiscovery
-	explore := false
+	_, automatic := ctx.Value(jsFallbackKey{}).(*jsFallback)
+	explore := automatic
 	if plainJS(path) {
 		for _, file := range jsLineTraceRequest(ctx, root) {
 			if file.Path == path {
@@ -90,7 +91,7 @@ func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 	}
 	// Public import paths are candidate hints, never proof. A successful
 	// comparison must still verify the edited file with tracing enabled.
-	if explore {
+	if explore && (!automatic || len(found.Targets) == 0) {
 	routes:
 		for _, route := range found.Routes[:min(len(found.Routes), 3)] {
 			if len(route) < 2 || len(route) > 7 || route[len(route)-1] != path {
@@ -128,7 +129,7 @@ func jsRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 	}
 	request := map[string]any{"path": t.Path, "name": t.Name}
 	if !sequence && plainJS(t.Path) {
-		if trace := jsLineTraceRequest(ctx, root); len(trace) > 0 {
+		if trace := jsCallerTrace(ctx, root, t); len(trace) > 0 {
 			request["trace"] = trace
 		}
 	}
