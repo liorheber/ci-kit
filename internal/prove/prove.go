@@ -660,6 +660,7 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 		}
 		before, after := results[0][i], results[1][i]
 		if before.Kind == "timeout" || after.Kind == "timeout" {
+			run.blocked(c, t, in, "js_timeout")
 			run.skip(t, "js_timeout", 1)
 			continue
 		}
@@ -667,6 +668,7 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			run.skip(t, "opaque_argument_state", 1)
 		}
 		if before.Kind == "invalid_fixture" || after.Kind == "invalid_fixture" {
+			run.blocked(c, t, in, "invalid_fixture")
 			run.skip(t, "invalid_fixture", 1)
 			continue
 		}
@@ -677,6 +679,7 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			missing = true
 		}
 		if !missing && (!supported(before) || !supported(after)) {
+			run.blocked(c, t, in, probeObstacle(before, after))
 			reason := "unsupported_" + in.Source
 			if before.Kind == "unsupported" && after.Kind == "unsupported" {
 				if stage, ok := before.Value.(string); ok && stage == after.Value {
@@ -699,7 +702,7 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			continue
 		}
 		if !run.options.IncludeRejected && in.speculative() && before.Kind == "throw" {
-			run.feedback(t, in, "base_rejected", before, after)
+			run.blocked(c, t, in, "base_rejected")
 			run.skip(t, "base_rejected", 1)
 			continue
 		}
