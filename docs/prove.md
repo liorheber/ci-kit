@@ -86,6 +86,7 @@ Configure Prove with flags and local files. It reads no `.ci-kit.yml` policy. Th
 | --- | --- |
 | Inspect commits | `--base origin/main --head HEAD --dry-run --json`. Use `--cwd` for another checkout. |
 | Compare generated calls | Replace `--dry-run` with [`--sandbox IMAGE_ID`](#isolation). Reserve `--trust` for reviewed local code. |
+| Try agent suggestions offline | [`--proposals suggestions.jsonl`](#try-agent-suggestions-offline) skips inputs that throw on the base. |
 | Select calls | [`--chosen` or `--inputs`](#record-and-choose-inputs) for JSONL, [`--record`](#record-a-committed-workload) for a base workload. Add `--recorded-only` to omit generated calls. |
 | Preserve state | [`--sequence`](#stateful-calls) for ordered calls or `setup` inside one JSONL entry. |
 | Bound the run | `--max-inputs 2048` per function and `--timeout 110s` by default. `--include-rejected` includes generated calls that throw on the base. |
@@ -118,6 +119,21 @@ Use sanitized calls captured by a test harness, literal examples or inputs chose
 {"path":"limits.ts","function":"canRetry","args":[3]}
 {"path":"discount.go","function":"Discount","args":[10]}
 ```
+
+### Try agent suggestions offline
+
+A coding agent can propose boundary cases without sharing code with another provider. Save plain calls like the examples above in a private JSONL file. Preview the targets first.
+
+```sh
+ci-kit prove --base "$BASE" --head "$HEAD_SHA" --proposals suggestions.jsonl --dry-run --json
+ci-kit prove --base "$BASE" --head "$HEAD_SHA" --proposals suggestions.jsonl --sandbox "$image" --json
+```
+
+Use `--proposals` for guesses. Each line accepts `path`, `function`, `args` and optional Python `kwargs`, up to 4 KiB. Sensitive-looking values, setup, typed fixtures and source labels are rejected. This flag makes no provider request. It cannot be combined with `--sequence` or `--replay`.
+
+Check `sources.proposed` for usable comparisons and `skipped[]` for `base_rejected`. If the base raises an exception, the suggestion is skipped by default. If every suggestion is rejected and no other calls compare, the result is inconclusive. A return on base and an exception on head still count as a difference.
+
+Use `--chosen` for reviewed examples, including invalid inputs when an error is part of the contract. Explicit calls and base test examples take precedence over duplicate suggestions. Add `--include-rejected` to check error behavior on all generated and proposed inputs.
 
 ### Model-selected inputs
 
@@ -344,7 +360,7 @@ ci-kit prove --trust --base HEAD^ --inputs calls.jsonl --pr-body pr.md \
 ci-kit prove --trust --base HEAD^ --recorded-only --inputs checked.jsonl
 ```
 
-By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes infer row widths from tuple unpacking and common starred calls. Explicit row-length checks also get short and long rows. For a local instance in a base test, Prove can extract a literal constructor, up to four prior public calls and the changed method. It can read a property or call a zero-argument getter in the following assertion. A branch, reassignment or nonliteral argument stops that sequence. They also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
+By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes infer row widths from tuple unpacking and common starred calls. Explicit row-length checks also get short and long rows. For a local instance in a base test, Prove can extract a literal constructor, up to four prior public calls and the changed method. It can read a property or call a zero-argument getter in the following assertion. A branch, reassignment or nonliteral argument stops that sequence. They also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen` and `--proposals`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
 
 `--save-inputs` writes compared inputs to a new private file only if calls were compared. It never replaces an existing file. Keep recordings, reports and shell history private. They contain literal input data, return values and potentially PR text. Replay uses reversible base64url encoding. The limit is 32 KiB per case, 8 MiB per input file and 2,048 distinct calls per function by default. Set `--max-inputs` between 1 and 10,000. The default `--timeout 110s` is a work budget. Git setup and cleanup can add time.
 
@@ -354,7 +370,7 @@ For a change from `subtotal >= 50` to `subtotal > 50`, the report shows `shippin
 
 - Each difference must reproduce twice in fresh processes with only the call and any explicit setup. Pending confirmations rotate across functions so the first target cannot consume the entire confirmation budget. The result compares returned data, exception type or Go error, and observable argument mutations. JSON object keys are compared independent of order. JS Maps retain iteration order. Exact temporary snapshot prefixes are normalized. State left on disk may persist within one comparison.
 - Python starts the standard library’s global `random` generator with seed 0 on both sides before loading project code. Confirmations use seeds 1 and 2. For JavaScript and TypeScript, V8 uses paired seeds 1, 2 and 3 for `Math.random()`. A difference must keep the same results across all three runs. This can miss differences specific to one random draw. Independent generators, system entropy, clocks and explicit reseeding remain uncontrolled.
-- The input source is `recorded`, `chosen`, `test`, `generated`, `ai` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
+- The input source is `recorded`, `chosen`, `proposed`, `test`, `generated`, `ai` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
 - `--pr-body pr.md` sets `mentioned` to a literal match heuristic. A line must name the function and at least one argument or result. Inspect `evidence` for the matching line. False means no such match was found. Null means unknown. A match does not prove intent. Unmentioned concrete examples and new exceptions usually come first. Very small numeric differences appear later, preserving exact values.
 - Check `status`, `compared`, `sources` and `skipped` together. The `coverage` array gives the unique inputs selected, usable pairs and confirmed changes for each target. `exercised` counts targets with at least one comparison. A discovered target with no usable pairs prevents an unchanged result. A comparison does not prove that the edited line executed. `indirect_exports_only` means the tool tried a small JS module’s public surface without locating the changed function.
 - For Python, `line_coverage[]` lists the edited lines observed on each side during usable calls, including indirect calls and setup. Compare them with preview `edits[]`. This excludes initial module loading, background threads and rejected or unconfirmed probes. The trace records up to 65,536 hits per process. It can miss code where a debugger is active. Confirmations run without tracing. A line hit alone cannot show which branches were taken. An empty list can also mean the edits were comments or declarations.

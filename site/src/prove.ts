@@ -58,6 +58,7 @@ export const proveDoc: Doc = {
         {
           headers: ["Flag", "Purpose"],
           rows: [
+            ["[`--proposals`](" + proveGuide + "#try-agent-suggestions-offline)", "Try an agent’s JSONL calls offline. Skip suggestions that throw on the base."],
             ["`--chosen` / `--inputs`", "Supply reviewer-selected calls or previously recorded JSONL."],
             ["`--record`", "Capture base calls from a committed Python, CommonJS or ES module script, `pytest:tests` or `go:internal/cart`."],
             ["`--sequence`", "Preserve call order within a single module. Use explicit `setup` steps for one observation."],
