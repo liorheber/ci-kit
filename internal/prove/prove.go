@@ -183,7 +183,7 @@ func Run(o Options) (Report, error) {
 		}
 		defer dispose()
 	}
-	ctx = withLineTrace(ctx, roots, r.Edits)
+	ctx = withLineTrace(ctx, roots, r.Edits, o.Explore)
 	var targets []Target
 	keys := map[string]int{}
 	add := func(t Target) {
@@ -622,9 +622,10 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			continue
 		}
 		if encode(before) == encode(after) {
-			fresh := collectLineHits(run.ctx, before, after)
+			fresh := collectLineHits(run.ctx, before, after, plainJS(t.Path))
 			if before.Kind == "return" {
 				run.frontiers[c].observe(in, fresh)
+				run.verifyCaller(t, in, before, after)
 			}
 			run.count(c, in)
 			continue
@@ -661,7 +662,7 @@ func (run *comparison) confirm(x candidate) {
 			return
 		}
 	}
-	collectLineHits(run.ctx, x.before, x.after)
+	collectLineHits(run.ctx, x.before, x.after, plainJS(t.Path))
 	m, evidence := mention(run.description, t, in, x.before, x.after)
 	cmd := run.replayCommand(t, in)
 	run.Changes = append(run.Changes, Change{t.Path, t.Name, in, x.before, x.after, cmd, m, evidence})
@@ -704,7 +705,14 @@ func Human(r Report) string {
 		}
 	}
 	for _, hit := range r.LineCoverage {
-		fmt.Fprintf(&b, "  %q · edited Python lines observed on base %v · head %v\n", hit.Path, hit.Base, hit.Head)
+		language := "Python"
+		if plainJS(hit.Path) {
+			language = "JavaScript"
+		}
+		fmt.Fprintf(&b, "  %q · edited %s lines observed on base %v · head %v\n", hit.Path, language, hit.Base, hit.Head)
+		if via := hit.VerifiedCaller; via != nil {
+			fmt.Fprintf(&b, "    verified through %q · %q\n", via.Path, via.Function)
+		}
 	}
 	if a := r.AI; a != nil {
 		fmt.Fprintf(&b, "  AI inputs · %s / %s · %s · %d rounds · %d calls compared\n", a.Provider, a.Model, a.Status, len(a.Rounds), r.Sources["ai"])

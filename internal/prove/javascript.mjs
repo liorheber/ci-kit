@@ -371,7 +371,7 @@ function observeQueue(fn, owner, args) {
   });
 }
 
-async function observe({ fn, owner, instance, construct, factory }, input, session) {
+async function observe({ fn, owner, instance, construct, factory }, input, session, trace) {
   if (Object.keys(input.kwargs ?? {}).length) return { kind: 'unsupported' };
   const args = input.args ?? [];
   const steps = input.then ?? [];
@@ -423,7 +423,8 @@ async function observe({ fn, owner, instance, construct, factory }, input, sessi
         session?.set(ctor, { key, instance: owner });
       }
     }
-    value = await Reflect.apply(fn, owner, construct || initFactory ? args.slice(1) : args);
+    const values = construct || initFactory ? args.slice(1) : args;
+    value = await (trace ? trace.invoke(fn, owner, values) : Reflect.apply(fn, owner, values));
     for (const step of steps) {
       fn = step.property && value != null
         ? Object.getOwnPropertyDescriptor(value, step.property)?.value : value;

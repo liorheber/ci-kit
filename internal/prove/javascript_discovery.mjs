@@ -399,12 +399,16 @@ if (request.name === undefined) {
 } else {
   const batch = request.inputs;
   const session = batch.some(input => input.step) ? new Map() : null;
+  const prepare = request.trace && !typed && !session ? await watchEdits(request.trace) : null;
   // Listening keeps the worker live even for promises with no active handles.
   port.on('message', async index => {
     const input = batch[index];
     const target = functions.get(input.step || request.name);
     if (!target) throw Error('export unavailable');
-    port.postMessage(await observe(target, input, session));
+    const trace = prepare && !input.typed && !input.then?.length ? await prepare() : null;
+    const result = await observe(target, input, session, trace);
+    if (trace && result.kind === 'return') result.lines = trace.lines();
+    port.postMessage(result);
   });
   port.postMessage(null);
 }

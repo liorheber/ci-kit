@@ -92,7 +92,7 @@ Configure Prove with flags and local files. It reads no `.ci-kit.yml` policy. Th
 | Bound the run | `--max-inputs 2048` per function and `--timeout 110s` by default. `--include-rejected` includes generated calls that throw on the base. |
 | Reuse evidence | [`--save-inputs`](#supply-or-reuse-a-corpus) writes a new private file. [`--pr-body`](#read-a-result) checks for mentions. `--replay` repeats one call. |
 | Resolve dependencies | [`--go-import` or `--resolve-js`](#opt-in-project-layouts). `--node-modules` requires trusted local execution. |
-| Reach more branches | `--explore` combines arguments from successful calls. Python also uses edited line hits. |
+| Reach more branches | `--explore` combines arguments from successful calls. Python and JavaScript also use edited line hits. |
 | Find a shorter replay | `--minimize` tries fewer setup steps and smaller arguments. |
 | Request model inputs | [`--ai`, `--llm`, `--model` and `--ai-rounds`](#model-selected-inputs) require permission to share source and execute proposals. |
 
@@ -103,7 +103,7 @@ ci-kit prove --sandbox "$image" --base "$base" --head "$head" \
   --inputs calls.jsonl --explore --minimize --json > report.json
 ```
 
-`--explore` starts with up to four successful examples per function when no edited line hits are available. For JavaScript, TypeScript, Go and Java it swaps one string, number or boolean at a time between calls of equal length. Both calls must have the same kind of value at that position. Python also combines keyword arguments, tries nearby values and prioritizes calls that reach new edited lines. Further rounds require new Python line hits.
+`--explore` starts with up to four successful examples per function when no edited line hits are available. For JavaScript, TypeScript, Go and Java it swaps one string, number or boolean at a time between calls of equal length. Both calls must have the same kind of value at that position. Python also combines keyword arguments, tries nearby values and prioritizes calls that reached new lines. Further rounds require new line hits in Python or plain JavaScript.
 
 Run exploration after collecting examples. It skips typed and stateful calls and targets with confirmed differences. It adds at most 128 generated calls in three rounds within the input and time limits. See `exploration` for attempts, comparisons and changes.
 
@@ -160,7 +160,7 @@ The first request follows the offline comparisons. Review both revisions before 
 | Request data | Limits |
 | --- | --- |
 | Source from both commits, marked edits and paths | Up to eight files, four hunks per file and 32 KiB of source. Prove filters large, generated, test-like and potentially sensitive files. |
-| Functions, counts and edited Python lines reached | 64 KiB for the whole request. Later requests may include earlier model proposals. |
+| Functions, counts and edited Python or JavaScript lines reached | 64 KiB for the whole request. Later requests may include earlier model proposals. |
 | Recordings, test inputs, PR text and runtime results | Excluded from the request. |
 
 Each round accepts up to 12 proposals with plain JSON arguments and Python keyword arguments. Prove can try up to 24 more calls with locally inferred Python setup or Go writer constructors. Use a reviewed `--chosen` file for explicit setup, typed objects and follow-up operations. All proposals follow the usual input cap, base rejection filter and replay checks. Only observed results determine findings.
@@ -460,6 +460,8 @@ For a change from `subtotal >= 50` to `subtotal > 50`, the report shows `shippin
 - `--pr-body pr.md` sets `mentioned` to a literal match heuristic. A line must name the function and at least one argument or result. Inspect `evidence` for the matching line. False means no such match was found. Null means unknown. A match does not prove intent. Unmentioned concrete examples and new exceptions usually come first. Very small numeric differences appear later, preserving exact values.
 - Check `status`, `compared`, `sources` and `skipped` together. The `coverage` array gives the unique inputs selected, usable pairs and confirmed changes for each target. `exercised` counts targets with at least one comparison. A discovered target with no usable pairs prevents an unchanged result. A comparison does not prove that the edited line executed. `indirect_exports_only` means the tool tried a small JS module’s public surface without locating the changed function.
 - For Python, `line_coverage[]` lists the edited lines observed on each side during usable calls, including indirect calls and setup. Compare them with preview `edits[]`. This excludes initial module loading, background threads and rejected or unconfirmed probes. The trace records up to 65,536 hits per process. It can miss code where a debugger is active. Confirmations run without tracing. A line hit alone cannot show which branches were taken. An empty list can also mean the edits were comments or declarations.
+- With `--explore`, plain JavaScript can report edited lines reached during a synchronous call. The worker uses an in-process Node inspector session with up to 64 breakpoint locations and 1,024 installations per batch. It skips transformed files, ambiguous locations, asynchronous continuations and typed fixtures. An unavailable inspector leaves coverage unknown.
+- For an indirect JavaScript export, `line_coverage[].verified_caller` names a public call that reached every edited line in that file on both sides with the same input and reproduced its matching results without instrumentation. This resolves `indirect_exports_only` for that file. Prove checks up to 12 files. Other skips still count.
 - `js_timeout` means a call exceeded its allowance, or its batch could not resume. A generated call gets 750 ms and a supplied call gets five seconds within a 12-second batch budget. The count includes calls left unrun after the restart limit. After a stall, the adapter can restart independent calls in fresh processes up to three times. A stateful sequence stops. Calls run in a Node worker so the parent can interrupt synchronous loops. Modules that require the main thread may fail. Import and startup still count toward the batch budget. JS and TS run supplied and generated calls in separate batches.
 - Go skip reasons starting with `go_receiver`, `go_argument`, `go_snapshot` or `go_result` identify failures to bind the receiver or argument, capture argument state or serialize the return value. For plain structs you can supply unambiguous direct exported field names or their JSON names.
 - For `runtime_unavailable`, check the interpreter on PATH. For `module_unavailable`, check the dependencies in the image or the active virtual environment. For `syntax_or_loader`, verify the language version and loader. These are hints based on a bounded portion of runtime diagnostics. The CLI does not print process logs. A change can coexist with skips or a timeout.

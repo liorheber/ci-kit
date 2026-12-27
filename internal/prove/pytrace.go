@@ -9,9 +9,17 @@ import (
 // LineCoverage lists observed changed lines on either side. A blank list
 // can include non-executable edits, code loaded before a call and untested paths.
 type LineCoverage struct {
-	Path string `json:"path"`
-	Base []int  `json:"base"`
-	Head []int  `json:"head"`
+	VerifiedCaller *CallerEvidence `json:"verified_caller,omitempty"`
+	Path           string          `json:"path"`
+	Base           []int           `json:"base"`
+	Head           []int           `json:"head"`
+}
+
+// CallerEvidence identifies the public entry point whose single call reached
+// all edited lines on both revisions and matched a fresh, untraced run.
+type CallerEvidence struct {
+	Path     string `json:"path"`
+	Function string `json:"function"`
 }
 
 // LineHit is a compact [file index, line number] pair on the adapter wire.
@@ -25,16 +33,25 @@ type traceFile struct {
 
 type lineTraceKey struct{}
 type lineTrace struct {
-	roots [2]string
-	files [2][]traceFile
-	seen  [2]map[LineHit]bool
+	roots   [2]string
+	files   [2][]traceFile
+	seen    [2]map[LineHit]bool
+	checked map[string]*CallerEvidence
 }
 
-func withLineTrace(ctx context.Context, roots [2]string, edits []Edit) context.Context {
+func plainJS(path string) bool {
+	switch filepath.Ext(path) {
+	case ".js", ".cjs", ".mjs":
+		return true
+	}
+	return false
+}
+
+func withLineTrace(ctx context.Context, roots [2]string, edits []Edit, explore bool) context.Context {
 	trace := &lineTrace{roots: roots}
 	indices := make(map[string]int)
 	for _, edit := range edits {
-		if filepath.Ext(edit.Path) != ".py" {
+		if filepath.Ext(edit.Path) != ".py" && !(explore && plainJS(edit.Path)) {
 			continue
 		}
 		index, ok := indices[edit.Path]
@@ -75,10 +92,29 @@ func withoutLineTrace(ctx context.Context) context.Context {
 }
 
 func lineTraceRequest(ctx context.Context, root string) []traceFile {
+	return adapterTraceRequest(ctx, root, false)
+}
+
+func jsLineTraceRequest(ctx context.Context, root string) []traceFile {
+	return adapterTraceRequest(ctx, root, true)
+}
+
+// Preserve global indices in mixed projects without sending other adapters'
+// paths or ranges. A missing side of a pure insertion needs no tracing.
+func adapterTraceRequest(ctx context.Context, root string, js bool) []traceFile {
 	if trace, ok := ctx.Value(lineTraceKey{}).(*lineTrace); ok {
 		for side, path := range trace.roots {
 			if path == root && trace.seen[side] != nil {
-				return trace.files[side]
+				var files []traceFile
+				for i, file := range trace.files[side] {
+					if len(file.Ranges) > 0 && plainJS(file.Path) == js {
+						if files == nil {
+							files = make([]traceFile, len(trace.files[side]))
+						}
+						files[i] = file
+					}
+				}
+				return files
 			}
 		}
 	}
@@ -87,7 +123,7 @@ func lineTraceRequest(ctx context.Context, root string) []traceFile {
 
 // Only the comparison loop updates the sets, after a pair is accepted. Do
 // not count rejected probes, unsupported outcomes or unconfirmed differences.
-func collectLineHits(ctx context.Context, before, after Outcome) (fresh bool) {
+func collectLineHits(ctx context.Context, before, after Outcome, js bool) (fresh bool) {
 	trace, ok := ctx.Value(lineTraceKey{}).(*lineTrace)
 	if !ok {
 		return
@@ -100,7 +136,11 @@ func collectLineHits(ctx context.Context, before, after Outcome) (fresh bool) {
 			}
 			// The guest is untrusted. Never accept line numbers outside the
 			// specified hunks, or allow it to choose arbitrary paths.
-			ranges := trace.files[side][index].Ranges
+			file := trace.files[side][index]
+			if plainJS(file.Path) != js {
+				continue
+			}
+			ranges := file.Ranges
 			i := sort.Search(len(ranges), func(i int) bool { return ranges[i][1] > line })
 			if i < len(ranges) && ranges[i][0] <= line {
 				fresh = true
@@ -118,7 +158,7 @@ func lineCoverage(ctx context.Context) []LineCoverage {
 	}
 	result := make([]LineCoverage, len(trace.files[0]))
 	for i, file := range trace.files[0] {
-		result[i] = LineCoverage{Path: file.Path, Base: []int{}, Head: []int{}}
+		result[i] = LineCoverage{Path: file.Path, Base: []int{}, Head: []int{}, VerifiedCaller: trace.checked[file.Path]}
 	}
 	for hit := range trace.seen[0] {
 		result[hit[0]].Base = append(result[hit[0]].Base, hit[1])
@@ -131,4 +171,71 @@ func lineCoverage(ctx context.Context) []LineCoverage {
 		sort.Ints(file.Head)
 	}
 	return result
+}
+
+// An indirect export can exercise an edited helper. Do not infer this from
+// aggregate line coverage, which may combine unrelated inputs or revisions.
+func (trace *lineTrace) coveredByPair(path string, before, after Outcome) bool {
+	for i, file := range trace.files[0] {
+		if file.Path != path {
+			continue
+		}
+		for side, out := range [2]Outcome{before, after} {
+			ranges := trace.files[side][i].Ranges
+			if len(ranges) == 0 {
+				return false
+			}
+			hits := make(map[int]bool)
+			for _, hit := range out.lines {
+				if hit[0] == i {
+					hits[hit[1]] = true
+				}
+			}
+			for _, r := range ranges {
+				for n := r[0]; n < r[1]; n++ {
+					if !hits[n] {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (run *comparison) verifyCaller(t Target, in Input, before, after Outcome) {
+	if !run.options.Explore || !plainJS(t.Path) || len(before.lines) == 0 || len(after.lines) == 0 ||
+		before.opaque || after.opaque || len(in.Setup)+len(in.PriorArgs) > 0 {
+		return
+	}
+	trace, ok := run.ctx.Value(lineTraceKey{}).(*lineTrace)
+	if !ok {
+		return
+	}
+	if len(trace.checked) >= 12 {
+		return
+	}
+	if trace.checked == nil {
+		trace.checked = make(map[string]*CallerEvidence)
+	}
+	for i, skip := range run.Skipped {
+		if skip.Reason != "indirect_exports_only" || !plainJS(skip.Path) {
+			continue
+		}
+		if _, done := trace.checked[skip.Path]; done || !trace.coveredByPair(skip.Path, before, after) {
+			continue
+		}
+		// At most one extra pair per file, sharing the overall deadline.
+		// A mismatched untraced observation leaves the original skip intact.
+		trace.checked[skip.Path] = nil
+		check, reason := pair(pairedContext(run.ctx, 1), run.roots, t, []Input{in})
+		if reason != "" || check[0][0].opaque || check[1][0].opaque ||
+			encode(check[0][0]) != encode(before) || encode(check[1][0]) != encode(after) {
+			return
+		}
+		trace.checked[skip.Path] = &CallerEvidence{Path: t.Path, Function: t.Name}
+		run.Skipped = append(run.Skipped[:i], run.Skipped[i+1:]...)
+		return
+	}
 }

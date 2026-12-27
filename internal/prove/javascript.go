@@ -27,10 +27,13 @@ var jsTypes string
 //go:embed pipe.js
 var jsPipe string
 
+//go:embed javascript_trace.mjs
+var jsTraceSource string
+
 //go:embed javascript_runner.mjs
 var jsRunner string
 
-var jsAdapter = jsTypes + "\n" + jsMain + "\n" + jsInputs + "\n" + jsDiscoverySource + "\n" + jsPipe
+var jsAdapter = jsTypes + "\n" + jsMain + "\n" + jsInputs + "\n" + jsTraceSource + "\n" + jsDiscoverySource + "\n" + jsPipe
 var jsWatchdog = "const adapterURL = new URL('data:text/javascript;base64," +
 	base64.StdEncoding.EncodeToString([]byte(jsAdapter)) + "');\n" + jsRunner + "\n" + jsPipe
 
@@ -87,14 +90,22 @@ func jsRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 			break
 		}
 	}
+	request := map[string]any{"path": t.Path, "name": t.Name}
+	if !sequence && plainJS(t.Path) {
+		if trace := jsLineTraceRequest(ctx, root); len(trace) > 0 {
+			request["trace"] = trace
+		}
+	}
 	outcomes := make([]Outcome, 0, len(inputs))
 	for attempt := 0; len(outcomes) < len(inputs); attempt++ {
 		rest := inputs[len(outcomes):]
 		var batch []struct {
 			Outcome
-			Opaque bool `json:"opaque"`
+			Opaque bool      `json:"opaque"`
+			Lines  []LineHit `json:"lines"`
 		}
-		err := jsRequest(ctx, root, map[string]any{"path": t.Path, "name": t.Name, "inputs": rest}, &batch)
+		request["inputs"] = rest
+		err := jsRequest(ctx, root, request, &batch)
 		if err != nil {
 			if attempt == 0 || ctx.Err() == nil {
 				return nil, err
@@ -106,6 +117,9 @@ func jsRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 		}
 		for _, result := range batch {
 			result.Outcome.opaque = result.Opaque
+			if request["trace"] != nil {
+				result.Outcome.lines = result.Lines
+			}
 			outcomes = append(outcomes, result.Outcome)
 		}
 		if sequence || attempt == 3 {

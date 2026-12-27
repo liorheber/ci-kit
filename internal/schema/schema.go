@@ -90,7 +90,7 @@ func All() map[string]CommandSchema {
 				{"exploration", "object", "optional attempts, compared and changes from offline input exploration"},
 				{"decisions", "object", "optional advisory reviews, zero-based change_index and separate reachability, observability, contract risk and description scores"},
 				{"ai", "object", "optional input selection provider, model, status, eligible_targets, exercised_targets, timed rounds and counts of accepted calls, rejections, comparisons and changes"},
-				{"line_coverage", "object[]", "Python path and edited line numbers observed on base and head during usable comparisons"},
+				{"line_coverage", "object[]", "edited lines reached in Python or, with --explore, JavaScript, with optional verified_caller path and function"},
 				{"changes[].input", "object", "args, source and optional kwargs, prior_args, setup calls, typed fixtures, Python receiver, prepare and observe steps, or Python and JS/TS then operations"},
 				{"compared", "integer", "usable input pairs"}, {"sources", "object", "comparisons by source (recorded, chosen, proposed, test, generated, ai, replay)"},
 				{"changes", "object[]", "path, function, input, before, after, replay, mentioned and optional evidence"},

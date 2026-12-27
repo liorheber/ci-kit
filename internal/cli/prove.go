@@ -22,7 +22,7 @@ func newProve(global globalFlags) commandSpec {
 	fs.StringVar(&o.Chosen, "chosen", "", "local JSONL calls selected by a reviewer or coding agent, in the --inputs format")
 	fs.StringVar(&o.Proposals, "proposals", "", "local JSONL suggestions to probe offline, skipping calls rejected on the base")
 	fs.BoolVar(&o.Minimize, "minimize", false, "try shorter inputs that replay the same two outcomes")
-	fs.BoolVar(&o.Explore, "explore", false, "try new combinations of accepted inputs offline, guided by line hits in Python")
+	fs.BoolVar(&o.Explore, "explore", false, "try new combinations of accepted inputs offline, guided by line hits in Python and JavaScript")
 	fs.BoolVar(&o.AI, "ai", false, "enable authorized model requests and run proposed JSON calls unless --llm off")
 	fs.StringVar(&o.LLM, "llm", "", "input provider with --ai (vercel, openai, anthropic, claude-cli, or off for review only)")
 	fs.StringVar(&o.Model, "model", "", "override the input model with --ai (default amazon/ergo-1.0 on vercel)")

@@ -91,7 +91,7 @@ func (f *frontier) next(c *Coverage, limit int) []Input {
 		fresh = f.seeds[:min(len(f.seeds), 4)]
 	}
 	f.started = true
-	// Outside Python we have no line feedback. Only recombine values the
+	// Outside Python, only recombine scalar values the
 	// adapter has already accepted at that position. Do not perturb literal
 	// types, constructor arguments or the Go fixture protocol.
 	python := filepath.Ext(c.Path) == ".py"
