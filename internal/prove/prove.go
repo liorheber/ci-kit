@@ -182,7 +182,8 @@ func Run(o Options) (Report, error) {
 		excerpts := aiExcerpts(ctx, roots, r.Edits)
 		plan = prepareAI(excerpts)
 		if o.Agent == "fx" {
-			plan.callers = fxContext(ctx, roots, excerpts)
+			plan.members = map[string][]fxMember{}
+			plan.callers = fxContextWithMembers(ctx, roots, excerpts, plan.members)
 		}
 	}
 	if o.Record != "" {
@@ -605,6 +606,9 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 	if reason == batchWrite {
 		t.Inputs, results = run.recoverBatch(t, reason)
 	} else if reason != "" {
+		if (reason == "base_prior_call_failed" || reason == "head_prior_call_failed") && len(t.Inputs) == 1 && run.options.Agent == "fx" && t.Inputs[0].Source == "ai" {
+			run.fxSetupFailure(c, t, t.Inputs[0], reason, results)
+		}
 		if !exited || !canSplit(t.Inputs) || run.recoveryPairs >= 32 || run.ctx.Err() != nil {
 			run.skip(t, reason, len(t.Inputs))
 			return nil

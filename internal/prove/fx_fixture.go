@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,10 @@ import (
 // calls on the narrower aiCall protocol. Check the exact keys before Go's
 // case-insensitive struct decoder and preserve the original argument order.
 func fxCall(raw string, allowed map[string]int) (Case, bool) {
+	return fxStateCall(raw, allowed, nil)
+}
+
+func fxStateCall(raw string, allowed map[string]int, menu []fxSetup) (Case, bool) {
 	if len(raw) > 4096 || !utf8.ValidString(raw) || review.Sensitive(raw) {
 		return Case{}, false
 	}
@@ -47,14 +52,24 @@ func fxCall(raw string, allowed map[string]int) (Case, bool) {
 		_, ok := allowed[c.Path+"\x00"+name]
 		return ok && targetName.MatchString(name)
 	}
-	if !listed(c.Function) || !v.arguments(c.Function, call["args"]) {
+	if !listed(c.Function) || !v.arguments(c.Function, call["args"], c.Args) {
 		return Case{}, false
 	}
 	for k, value := range call {
 		switch k {
 		case "path", "function", "args":
 		case "kwargs":
-			if !v.keywords(value) {
+			if filepath.Ext(c.Path) == ".go" {
+				obj, _ := value.(map[string]any)
+				name, _ := obj["$new"].(string)
+				if len(obj) != 1 || name == "" || c.Typed || len(c.Setup)+len(c.PriorArgs) > 0 || len(c.Args) == 0 ||
+					!slices.Contains(menu, fxSetup{Path: c.Path, Target: c.Function, Constructor: name}) {
+					return Case{}, false
+				}
+				if args, ok := call["args"].([]any)[0].([]any); !ok || len(args) > 4 {
+					return Case{}, false
+				}
+			} else if !v.keywords(value) {
 				return Case{}, false
 			}
 		case "typed":
@@ -69,7 +84,10 @@ func fxCall(raw string, allowed map[string]int) (Case, bool) {
 			for i, step := range steps {
 				obj, ok := step.(map[string]any)
 				name := c.Setup[i].Function
-				if !ok || !listed(name) || !v.arguments(name, obj["args"]) {
+				if !ok || !v.arguments(name, obj["args"], c.Setup[i].Args) {
+					return Case{}, false
+				}
+				if !listed(name) && (!slices.Contains(menu, fxSetup{Path: c.Path, Target: c.Function, Function: name}) || !sameFXReceiver(c, c.Setup[i])) {
 					return Case{}, false
 				}
 				for field, arg := range obj {
@@ -80,11 +98,11 @@ func fxCall(raw string, allowed map[string]int) (Case, bool) {
 			}
 		case "prior_args":
 			steps, ok := value.([]any)
-			if !ok || len(steps) == 0 || len(steps) > 4 {
+			if !ok || len(steps) == 0 || len(steps) > 4 || len(steps) != len(c.PriorArgs) {
 				return Case{}, false
 			}
-			for _, args := range steps {
-				if !v.arguments(c.Function, args) {
+			for i, args := range steps {
+				if !v.arguments(c.Function, args, c.PriorArgs[i]) {
 					return Case{}, false
 				}
 			}
@@ -105,9 +123,9 @@ type fxValidation struct {
 	fixtures      int
 }
 
-func (v *fxValidation) arguments(name string, raw any) bool {
+func (v *fxValidation) arguments(name string, raw any, ordered []any) bool {
 	args, ok := raw.([]any)
-	if !ok {
+	if !ok || len(args) != len(ordered) {
 		return false
 	}
 	if v.native != "" {
@@ -127,6 +145,13 @@ func (v *fxValidation) arguments(name string, raw any) bool {
 		// Do not let a receiver argument select a context-manager method.
 		if len(args) == 0 {
 			return false
+		}
+		// An array is the cross-language shorthand for positional
+		// construction. Expand the order-preserving copy for replay, but
+		// validate every field of the original before accepting it.
+		if positional, ok := args[0].([]any); ok {
+			ordered[0] = map[string]any{"args": ordered[0]}
+			args[0] = map[string]any{"args": positional}
 		}
 		init, _ := args[0].(map[string]any)
 		if _, ok := init["args"].([]any); !ok {

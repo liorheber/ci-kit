@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,10 @@ import (
 // Call before running project code. No model-supplied path or line number
 // can cause another read. These are possible callers, not coverage evidence.
 func fxContext(ctx context.Context, roots [2]string, excerpts []aiExcerpt) map[string]aiExcerpt {
+	return fxContextWithMembers(ctx, roots, excerpts, nil)
+}
+
+func fxContextWithMembers(ctx context.Context, roots [2]string, excerpts []aiExcerpt, members map[string][]fxMember) map[string]aiExcerpt {
 	out := make(map[string]aiExcerpt)
 	for _, e := range excerpts[:min(len(excerpts), 8)] {
 		if ctx.Err() != nil {
@@ -33,13 +38,19 @@ func fxContext(ctx context.Context, roots [2]string, excerpts []aiExcerpt) map[s
 		if !ok {
 			continue
 		}
-		base, ok := fxContextSide(ctx, path, left, e.Base)
+		var before, after []fxMember
+		base, ok := fxContextSide(ctx, path, left, e.Base, &before)
 		if !ok {
 			continue
 		}
-		head, ok := fxContextSide(ctx, path, right, e.Head)
+		head, ok := fxContextSide(ctx, path, right, e.Head, &after)
 		if ok && len(base)+len(head) > 0 {
 			out[path] = aiExcerpt{path, base, head}
+			for _, m := range before {
+				if members != nil && slices.Contains(after, m) {
+					members[path] = append(members[path], m)
+				}
+			}
 		}
 	}
 	if ctx.Err() != nil {
@@ -64,7 +75,7 @@ type fxLine struct {
 	body        int // one-based line of enclosing function, zero for module scope
 }
 
-func fxContextSide(ctx context.Context, path string, lines, excerpt []string) ([]string, bool) {
+func fxContextSide(ctx context.Context, path string, lines, excerpt []string, members *[]fxMember) ([]string, bool) {
 	// Only use edits that survived the original model source filters.
 	edited := map[int]bool{}
 	for _, text := range excerpt {
@@ -112,6 +123,9 @@ func fxContextSide(ctx context.Context, path string, lines, excerpt []string) ([
 		if m := fxClass.FindStringSubmatch(l.mask); m != nil {
 			class, classLevel = m[1], level
 		} else if m := fxFunction.FindStringSubmatch(l.mask); m != nil {
+			if py && current != 0 {
+				continue
+			}
 			l.name, l.owner = m[2], class
 			if goFile {
 				l.owner = m[1]
@@ -225,6 +239,17 @@ func fxContextSide(ctx context.Context, path string, lines, excerpt []string) ([
 			}
 		} else if owners[l.owner] && (l.name == "__init__" || !strings.HasPrefix(l.name, "_")) && !strings.Contains(l.mask, "private ") && !strings.Contains(l.mask, "protected ") {
 			add(n, true)
+			// A setup guard is useful when an earlier call throws. Include
+			// only a standalone condition, never its error body.
+			if _, ok := fxMemberAt(path, source, n); ok && selected[n] != "" {
+				for j := n + 1; j < len(source) && j <= n+5 && source[j].body == n; j++ {
+					line := strings.TrimSpace(source[j].mask)
+					if (strings.HasPrefix(line, "if ") || strings.HasPrefix(line, "if(")) && (strings.HasSuffix(line, ":") || strings.HasSuffix(line, "{")) {
+						add(j, false)
+						break
+					}
+				}
+			}
 		}
 	}
 	var nums []int
@@ -235,6 +260,9 @@ func fxContextSide(ctx context.Context, path string, lines, excerpt []string) ([
 	result := []string{}
 	for _, n := range nums {
 		result = append(result, selected[n])
+		if m, ok := fxMemberAt(path, source, n); ok && (owners[m.owner] || goFile) {
+			*members = append(*members, m)
+		}
 	}
 	return result, true
 }

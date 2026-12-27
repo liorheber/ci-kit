@@ -17,7 +17,7 @@ Use the actual PR base and head SHAs in CI. To compare against a branch's common
 
 Inspect `base_project` and `head_project` for manifests, lockfiles and source roots near the edits. Review `base_project.workloads` before passing one value to `--record`. A suggestion means a matching path exists. Prove does not run it during preview. If `truncated` is true, some paths may be missing.
 
-Use the [offline staging helper](../scripts/prove-runtime/README.md#stage-from-a-preview) with a saved preview and reviewed wheels, installed Node packages, an npm cache or a local Go proxy. A missing dependency can leave a comparison inconclusive.
+Use the [offline staging helper](../scripts/prove-runtime/README.md#stage-from-a-preview) with a saved preview and reviewed wheels, installed Node packages, an npm cache or a local Go proxy. For a Python workspace with a committed `uv.lock`, [stage its dependencies](../scripts/prove-runtime/README.md#uv-workspaces) from a reviewed wheelhouse with `--uv-lock`. Add `--uv-group test` for the test group. Each revision must satisfy its own lock. A missing dependency can leave a comparison inconclusive.
 
 ### Isolation
 
@@ -234,6 +234,10 @@ Prove starts fx with a temporary home and a local HTTP connection on `127.0.0.1`
 - If a response is malformed, all calls fail validation or the planner stops before comparing anything, Prove can ask for a correction. Each attempt counts toward `--ai-rounds`. Check `ai.rounds[].issue` for the reason. Invalid calls never reach the runtime.
 - The selected provider can use skip categories, earlier proposals and observed edit lines to revise the next call. For example, it can change the input shape after `base_rejected`. Return values, error messages and recordings stay local.
 - A proposal can include up to four earlier calls to the same function (`prior_args`) or four setup calls to listed targets in the same file (`setup`). Python also accepts `$date`, `$clock`, `$bytes`, `$decimal` and `$iterator` fixtures.
+
+After inspection, fx can use a public setup method on the same Python or JavaScript/TypeScript class when both revisions expose its signature. For JavaScript this requires a `Class.prototype.method` target. The model repeats the same constructor arguments at every step. Prove expands positional constructor arguments to the adapter’s replay format. For Go, fx can choose arguments for a listed `NewType` constructor only when local discovery also found it compatible with the receiver.
+
+If setup fails, `ai.rounds[].feedback[].setup_step` identifies the first failed call, starting at one. The status identifies the revision. The rejection category can guide another attempt. An incomplete sequence earns no comparison and stays visible in `skipped`. The provider can see a nearby guard on an inspected method. Exception text and results stay local.
 
 For direct JavaScript and TypeScript functions, fx can request a callback trace. For Go functions, it can request scalar values with `$settable`, `$pointer` or `$as`. Use these fixtures as top-level positional arguments. The agent cannot combine them with a receiver, setup or prior calls. Typed Go calls reserve those three keys. Untyped calls keep them literal.
 
@@ -531,8 +535,9 @@ ci-kit prove --sandbox "$image" --base origin/main --record go:internal/cart --r
 ```
 
 - Python accepts a committed script or `pytest:path` with pytest available in the isolated interpreter. Prove wraps synchronous functions and simple instance, static and class methods when imports finish. Instances need ordinary construction and JSON-compatible fields. Standalone recording captures only the first method on a fresh receiver. For repeated calls or a public `@property` read after a method, use `--sequence`. Call the first method immediately after construction. Ambiguous receiver identity and external field mutations can prevent replay. Decorators, generators and async functions can be missed.
-- CommonJS accepts a committed script and tracks calls through `require` exports. Frozen properties, getters and class construction can be missed.
-- ES module recording uses Node 24 with `module.registerHooks`. It tracks direct function, `const` and default exports, including erasable TypeScript. Wrappers can affect identity and cycles. Re-exports, mutable bindings, custom loaders and classes may need explicit calls. Limits are 128 changed modules, 256 KiB per module and 256 direct declarations per module.
+- CommonJS accepts a committed script and tracks calls through `require` exports. Frozen properties and getters can be missed.
+- ES module recording uses Node 24 with `module.registerHooks`. It tracks direct function, `const` and default exports, including erasable TypeScript. Wrappers can affect identity and cycles. Re-exports, mutable bindings and custom loaders may need explicit calls. Limits are 128 changed modules, 256 KiB per module and 256 direct declarations per module.
+- For a directly exported JavaScript or TypeScript class, use `--record script.mjs --sequence`. Construct one instance per class and call its first synchronous method immediately. Prove saves constructor arguments before mutation and reuses the instance for later calls. Public fields must be JSON-compatible. Subclasses, overridden methods, external field writes and arguments to a constructor with zero declared length can prevent capture.
 - Go accepts `go:.` or `go:relative/directory`. It instruments a temporary copy of the selected package, then runs its base tests offline. Use named JSON-compatible arguments. Interfaces, custom encodings and hidden state can prevent capture.
 - By default each distinct recorded input is tried independently. For a short, sequential Python or Node script, add `--sequence` to preserve repeated calls and their order. This mode expects up to 33 top-level calls into one changed file. Avoid concurrency, nested workloads and test suites in this mode.
 - A recording is a source of examples. Instrumentation can change behavior. Prove runs both comparison snapshots without recording instrumentation. Capture is bounded to 1,024 calls and 4 KiB per call. A failing workload stops the command. Check skips for incomplete capture. Short Python and Node workloads have a 12-second process budget. Go tests have 60 seconds within the overall deadline.

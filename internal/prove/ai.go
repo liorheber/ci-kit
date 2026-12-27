@@ -92,6 +92,7 @@ func inputKey(in Input) string {
 // Feedback is parallel to previous. Only describe direct proposals from
 // this provider. Never copy runtime values, error strings or local setup.
 type callFeedback struct {
+	SetupStep int    `json:"setup_step,omitempty"`
 	Rejection string `json:"rejection,omitempty"`
 	Status    string `json:"status"`
 	Base      []int  `json:"base,omitempty"`
@@ -108,6 +109,8 @@ type aiRequest struct {
 }
 
 type aiPlan struct {
+	members  map[string][]fxMember
+	menu     []fxSetup
 	callers  map[string]aiExcerpt
 	feedback []callFeedback
 	setups   map[int][]Input
@@ -278,7 +281,7 @@ func (run *comparison) tryCalls(p *aiPlan, allowed map[string]int, calls []strin
 		var c Case
 		var valid bool
 		if run.options.Agent == "fx" {
-			c, valid = fxCall(s, allowed)
+			c, valid = fxStateCall(s, allowed, p.menu)
 		} else {
 			c, valid = aiCall(s)
 		}
@@ -321,7 +324,7 @@ func (run *comparison) tryCalls(p *aiPlan, allowed map[string]int, calls []strin
 		if run.options.Agent == "fx" {
 			direct = nil
 			for _, in := range batches[i] {
-				if !in.Typed && len(in.Setup)+len(in.PriorArgs) == 0 {
+				if !in.Typed && len(in.Setup)+len(in.PriorArgs) == 0 && in.Kwargs["$new"] == nil {
 					direct = append(direct, in)
 					continue
 				}
@@ -411,45 +414,52 @@ func aiValue(dec *json.Decoder, depth int) bool {
 	return err == nil
 }
 
-// Include only validated edited line numbers from the proposal's own file.
-// As with aggregate coverage, the guest cannot choose the path or send text.
-func (run *comparison) feedback(t Target, in Input, status string, before, after Outcome) {
+func (run *comparison) proposalFeedback(t Target, in Input) *callFeedback {
 	p := run.responding
 	if p == nil || in.Source != "ai" {
-		return
+		return nil
 	}
 	key := inputKey(in)
 	for i, prev := range p.previous {
 		if prev.Path != t.Path || prev.Function != t.Name || inputKey(prev.Input) != key {
 			continue
 		}
-		f := &p.feedback[i]
-		f.Status = status
-		if status == "base_rejected" && run.options.Agent == "fx" {
-			f.Rejection = rejectionKind(t.Path, before)
-		}
-		trace, ok := run.ctx.Value(lineTraceKey{}).(*lineTrace)
-		if !ok || status == "base_rejected" {
-			return
-		}
-		for side, out := range [2]Outcome{before, after} {
-			var lines []int
-			seen := map[int]bool{}
-			for _, hit := range out.lines {
-				if trace.seen[side][hit] && trace.files[side][hit[0]].Path == t.Path && !seen[hit[1]] {
-					lines = append(lines, hit[1])
-					seen[hit[1]] = true
-					if len(lines) == 16 {
-						break
-					}
+		return &p.feedback[i]
+	}
+	return nil
+}
+
+// Include only validated edited line numbers from the proposal's own file.
+// As with aggregate coverage, the guest cannot choose the path or send text.
+func (run *comparison) feedback(t Target, in Input, status string, before, after Outcome) {
+	f := run.proposalFeedback(t, in)
+	if f == nil {
+		return
+	}
+	f.Status = status
+	if status == "base_rejected" && run.options.Agent == "fx" {
+		f.Rejection = rejectionKind(t.Path, before)
+	}
+	trace, ok := run.ctx.Value(lineTraceKey{}).(*lineTrace)
+	if !ok || status == "base_rejected" {
+		return
+	}
+	for side, out := range [2]Outcome{before, after} {
+		var lines []int
+		seen := map[int]bool{}
+		for _, hit := range out.lines {
+			if trace.seen[side][hit] && trace.files[side][hit[0]].Path == t.Path && !seen[hit[1]] {
+				lines = append(lines, hit[1])
+				seen[hit[1]] = true
+				if len(lines) == 16 {
+					break
 				}
 			}
-			if side == 0 {
-				f.Base = lines
-			} else {
-				f.Head = lines
-			}
 		}
-		return
+		if side == 0 {
+			f.Base = lines
+		} else {
+			f.Head = lines
+		}
 	}
 }
