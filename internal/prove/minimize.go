@@ -101,7 +101,7 @@ func (run *comparison) minimize() {
 			attempts++
 			// Check the initial replay seed and both confirmation seeds.
 			checks := 2
-			if filepath.Ext(t.Path) == ".py" {
+			if ext := filepath.Ext(t.Path); ext != ".go" && ext != ".java" {
 				checks++
 			}
 			for n := 0; n < checks; n++ {

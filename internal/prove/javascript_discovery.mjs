@@ -217,6 +217,10 @@ function reExportExamples(name, entry, specifier, code) {
 }
 
 function discover() {
+  if (transformedTarget) {
+    findAliases(transformedTarget.source);
+    return transformedMethods(transformedTarget);
+  }
   const source = fs.readFileSync(file, 'utf8');
   if (typed) findAliases(source);
   const js = typed ? nodeModule.stripTypeScriptTypes(source) : source;
@@ -377,4 +381,62 @@ if (request.name === undefined) {
     port.postMessage(await observe(target, input, session));
   });
   port.postMessage(null);
+}
+
+// TypeScript parameter properties move code when transformed. Use the
+// runtime's source map for edit locations and original parameter types.
+function transformedMethods({source, js}) {
+  const marker = '\n//# sourceMappingURL=data:application/json;base64,';
+  const start = js.lastIndexOf(marker);
+  if (start < 0) return [];
+  const payload = JSON.parse(Buffer.from(js.slice(start + marker.length).trim(), 'base64').toString());
+  const map = new nodeModule.SourceMap(payload);
+  js = js.slice(0, start);
+  const lines = js.split('\n'), original = source.split('\n');
+  const starts = [0], offsets = [0], changed = new Set(request.lines ?? []);
+  const hits = [];
+  for (const text of original) offsets.push(offsets.at(-1) + text.length + 1);
+  for (const [i, text] of lines.entries()) {
+    const col = text.search(/\S/);
+    if (col >= 0 && changed.has(map.findEntry(i, col).originalLine + 1))
+      hits.push(starts[i] + col);
+    starts.push(starts[i] + text.length + 1);
+  }
+  const edited = (a,b) => hits.some(pos => a <= pos && pos < b);
+  const {relatedTo} = changedHelpers(js, edited);
+  function signature(pos, code) {
+    const line = starts.findIndex(n => n > pos) - 1;
+    if (line < 0) return;
+    const point = map.findEntry(line, pos - starts[line]);
+    if (point.generatedLine !== line || !Number.isInteger(point.originalLine)) return;
+    const index = offsets[point.originalLine] + point.originalColumn;
+    const match = /^[^()]{0,128}\(([^()]{0,2048})\)/.exec(source.slice(index, index + 2200));
+    if (!match) return;
+    const args = match[1].trim() ? splitType(match[1], ',').filter(Boolean)
+      .map(p => p.replace(/^(?:(?:public|protected|private|readonly|override)\s+)+/, '')) : [];
+    const actual = parameters(code, code);
+    if (actual.length !== args.length || args.some((p,i) =>
+      !/^[\w$]+\s*\??\s*:/.test(p) || /^[\w$]+/.exec(p)[0] !== /^[\w$]+/.exec(actual[i])?.[0])) return;
+    return args;
+  }
+  const targets = [];
+  for (const [name, entry] of functions) {
+    if (entry.instance === undefined || entry.prototypeMethod) continue;
+    const scope = Function.prototype.toString.call(entry.owner);
+    const code = Function.prototype.toString.call(entry.fn);
+    const parent = js.indexOf(scope), inner = scope.indexOf(code);
+    if (parent < 0 || inner < 0 || js.lastIndexOf(scope) !== parent) continue;
+    const pos = parent + inner;
+    const related = classHelpers(scope, parent, edited, relatedTo)(code, entry.instance);
+    if (!related && !edited(pos, pos + code.length)) continue;
+    const params = signature(pos, code);
+    const ctor = mask(scope).search(/\bconstructor\s*\(/);
+    const constructorParams = entry.construct && ctor >= 0
+      ? signature(parent + ctor, scope.slice(ctor)) : [];
+    const examples = params && constructorParams && constructorParams.length >= (entry.construct ? entry.owner.length : 0)
+      ? inputs(name, code, code, {...entry, hints:{params, constructorParams}}, related, scope)
+      : [...testCalls(name, entry.instance, entry.construct)].slice(0,32).map(args => ({args, source:'test'}));
+    targets.push({name, inputs:examples});
+  }
+  return targets;
 }

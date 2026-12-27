@@ -145,7 +145,10 @@ for (let i=0; i<code.length;) {
 }
 await import('data:text/javascript;base64,' + code.toString('base64'));`, len(loader))
 	}
-	out, err := runProcess(ctx, root, payload, "node", "--no-warnings", "--input-type=module", "--eval", loader)
+	// A zero seed lets V8 choose a random seed. Set this on the parent
+	// process before it creates the worker that imports project modules.
+	seed := fmt.Sprintf("--random-seed=%d", pairedSeed(ctx)+1)
+	out, err := runProcess(ctx, root, payload, "node", seed, "--no-warnings", "--input-type=module", "--eval", loader)
 	if err != nil {
 		return err
 	}

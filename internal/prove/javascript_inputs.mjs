@@ -352,9 +352,9 @@ function callbackExamples(param, code, nested) {
   return cases;
 }
 
-function inputs(name, js, source, {fn, owner, instance, construct, prototypeMethod}, helpers, klassSource) {
+function inputs(name, js, source, {fn, owner, instance, construct, prototypeMethod, hints}, helpers, klassSource) {
   let arity = fn.length;
-  const params = parameters(js, source);
+  const params = hints?.params ?? parameters(js, source);
   if (params.length > 12) return [];
   const cases = new Map();
   function add(args, source = 'generated') {
@@ -379,7 +379,7 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
     const klass = Function.prototype.toString.call(owner);
     const start = prototypeMethod ? 0 : mask(klass).search(/\bconstructor\s*\(/);
     const ctor = klass.slice(start);
-    const candidates = parameters(ctor, klassSource.slice(start)).map(p => choices(p, ctor));
+    const candidates = (hints?.constructorParams ?? parameters(ctor, klassSource.slice(start))).map(p => choices(p, ctor));
     if (candidates.length > 12 || candidates.some(s => !s.length)) return [...cases.values()];
     sets.unshift(Array.from({length: 24}, (_, i) => candidates.map(s => s[i % s.length])));
     arity++;

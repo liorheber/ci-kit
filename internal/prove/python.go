@@ -58,18 +58,8 @@ func pythonTargets(ctx context.Context, root, path string, lines []int) ([]Targe
 	return targets, nil
 }
 
-// Python's global PRNG starts in the same state on both sides. Vary
-// the paired seed between confirmation processes so a difference must
-// survive more than a single sequence of draws.
-type pythonSeedKey struct{}
-
-func pairedContext(ctx context.Context, seed int) context.Context {
-	return context.WithValue(withoutLineTrace(ctx), pythonSeedKey{}, seed)
-}
-
 func pythonRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcome, error) {
-	seed, _ := ctx.Value(pythonSeedKey{}).(int)
-	request := map[string]any{"path": t.Path, "name": t.Name, "inputs": inputs, "seed": seed}
+	request := map[string]any{"path": t.Path, "name": t.Name, "inputs": inputs, "seed": pairedSeed(ctx)}
 	if trace := lineTraceRequest(ctx, root); len(trace) > 0 {
 		request["trace"] = trace
 	}

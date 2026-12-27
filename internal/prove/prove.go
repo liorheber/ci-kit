@@ -600,6 +600,19 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 	return pending[1:]
 }
 
+// Start each language runtime with the same seed on both sides. Use
+// independent streams across confirmations to catch sampling noise.
+type pairedSeedKey struct{}
+
+func pairedContext(ctx context.Context, seed int) context.Context {
+	return context.WithValue(withoutLineTrace(ctx), pairedSeedKey{}, seed)
+}
+
+func pairedSeed(ctx context.Context) int {
+	seed, _ := ctx.Value(pairedSeedKey{}).(int)
+	return seed
+}
+
 func (run *comparison) confirm(x candidate) {
 	c, in := x.coverage, x.input
 	t := Target{Path: c.Path, Name: c.Function}

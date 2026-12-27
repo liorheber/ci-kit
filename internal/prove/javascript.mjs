@@ -54,6 +54,7 @@ if (request.resolveJS) {
 // TypeScript often targets a build directory, referring to local siblings
 // by their emitted extension. Prefer Node's resolution, then look for a real
 // source file inside this snapshot. Never synthesize missing dependencies.
+let transformedTarget;
 if (typed && nodeModule.registerHooks) {
   nodeModule.registerHooks({
     resolve(specifier, context, next) {
@@ -73,21 +74,30 @@ if (typed && nodeModule.registerHooks) {
       }
     },
     load(url, context, next) {
-      const result = next(url, context);
-      if (!url.startsWith('file:') || !['module-typescript', 'commonjs-typescript'].includes(result.format) ||
-          !result.source || result.source.length > 256_000) return result;
+      if (!url.startsWith('file:') || !/\.[cm]?ts$/.test(url)) return next(url, context);
       const local = fileURLToPath(url);
       if (!local.startsWith(here + path.sep) || local.includes(path.sep + 'node_modules' + path.sep) ||
-          !fs.realpathSync(local).startsWith(here + path.sep)) return result;
-      // Transform local dependencies only when Node cannot erase their
-      // syntax. Never use rewritten offsets for edited-line discovery.
-      if (local === file && !request.name) return result;
+          !fs.realpathSync(local).startsWith(here + path.sep) || fs.statSync(local).size > 256_000)
+        return next(url, context);
+      let result;
+      try { result = next(url, context); }
+      catch (err) {
+        // Node may try type erasure inside next() for an ambiguous .ts extension.
+        if (err.code !== 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX') throw err;
+        result = {source:fs.readFileSync(local), format:context.format};
+      }
+      if (!result.source) return result;
       const source = Buffer.from(result.source).toString('utf8');
       try { nodeModule.stripTypeScriptTypes(source); }
       catch (err) {
         if (err.code !== 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX') throw err;
-        return {format:result.format.replace('-typescript', ''),
-          source:nodeModule.stripTypeScriptTypes(source, {mode:'transform'})};
+        const map = local === file && !request.name;
+        const js = nodeModule.stripTypeScriptTypes(source, {mode:'transform', sourceMap:map, sourceUrl:url});
+        let format = result.format?.replace('-typescript', '');
+        if (!format && /^\s*(?:import|export)\s/m.test(mask(js))) format = 'module';
+        if (format !== 'module' && format !== 'commonjs') throw err;
+        if (map) transformedTarget = {source, js};
+        return {format, source:js, shortCircuit:true};
       }
       return result;
     }
