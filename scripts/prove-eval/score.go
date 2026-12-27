@@ -7,11 +7,14 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type summary struct {
+	AIRounds       int            `json:"ai_rounds,omitempty"`
+	AIExercised    int            `json:"cases_with_model_comparisons,omitempty"`
 	InputPolicy    string         `json:"input_policy"`
 	ImagesSHA256   string         `json:"images_sha256,omitempty"`
 	IndexSHA256    string         `json:"index_sha256"`
@@ -89,13 +92,21 @@ type change struct {
 	After    map[string]any `json:"after"`
 	Replay   string         `json:"replay"`
 }
+type selectionReport struct {
+	Provider string `json:"provider"`
+	Status   string `json:"status"`
+	Rounds   []struct {
+		Compared int `json:"compared"`
+	} `json:"rounds"`
+}
 type report struct {
-	Command  string   `json:"command"`
-	Base     string   `json:"base"`
-	Head     string   `json:"head"`
-	Status   string   `json:"status"`
-	Compared int      `json:"compared"`
-	Changes  []change `json:"changes"`
+	AI       *selectionReport `json:"ai,omitempty"`
+	Command  string           `json:"command"`
+	Base     string           `json:"base"`
+	Head     string           `json:"head"`
+	Status   string           `json:"status"`
+	Compared int              `json:"compared"`
+	Changes  []change         `json:"changes"`
 }
 
 const budget = 120 * time.Second
@@ -116,6 +127,10 @@ func evaluate(rows []entry, run runner) summary {
 	s := summary{InputPolicy: "default", Indexed: len(rows), Sources: map[string]int{}}
 	if len(rows) > 0 && rows[0].SelectionMS != nil {
 		s.InputPolicy = "default+chosen"
+		if rows[0].AIRounds > 0 {
+			s.InputPolicy = "default+frozen-model"
+			s.AIRounds = rows[0].AIRounds
+		}
 	}
 	var durations []int64
 	seen := map[string]bool{}
@@ -148,7 +163,11 @@ func evaluate(rows []entry, run runner) summary {
 		initial := append([]string{}, argv...)
 		if row.SelectionMS != nil {
 			selection = time.Duration(min(*row.SelectionMS, budget.Milliseconds())) * time.Millisecond
-			initial = append(initial, "--chosen", "/opt/choices.jsonl")
+			if row.AIRounds > 0 {
+				initial = append(initial, "--ai", "--llm", "claude-cli", "--ai-rounds", strconv.Itoa(row.AIRounds))
+			} else {
+				initial = append(initial, "--chosen", "/opt/choices.jsonl")
+			}
 		}
 		start := time.Now()
 		var got response
@@ -169,6 +188,26 @@ func evaluate(rows []entry, run runner) summary {
 		}
 		// An error or lack of coverage cannot improve the measured latency.
 		valid := err == nil && got.Exit != nil && r.Command == "prove" && r.Base == p.Base && r.Head == p.Head && r.Compared > 0 && r.Changes != nil
+		if valid && row.AIRounds > 0 {
+			// An absent or mismatched frozen response must never degrade
+			// silently to default-only evaluation.
+			a := r.AI
+			if a == nil || a.Provider != "claude-cli" || len(a.Rounds) > row.AIRounds || a.Status == "" || a.Status == "provider_failed" {
+				valid = false
+				s.InfraErrors++
+			} else {
+				compared := 0
+				for _, round := range a.Rounds {
+					compared += round.Compared
+				}
+				if compared > 0 {
+					s.AIExercised++
+				}
+				if r.Status == "unchanged" && (a.Status != "complete" || compared == 0) {
+					valid = false
+				}
+			}
+		}
 		if !valid || r.Status == "partial" {
 			elapsed = budget
 		}

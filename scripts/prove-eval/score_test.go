@@ -63,7 +63,7 @@ func TestScoreSynthetic(t *testing.T) {
 			}
 			return response{Base: base, Head: head, BaseTest: "pass", HeadTest: status}, nil
 		case "run":
-			r := report{"prove", base, head, "changed", 1, []change{c}}
+			r := report{nil, "prove", base, head, "changed", 1, []change{c}}
 			if calls[q.ID] == 2 {
 				if !reflect.DeepEqual(q.Argv, append(argv, "--json")) {
 					t.Fatal("incorrect orientation or hidden input leaked")
@@ -242,7 +242,7 @@ func TestAssistedSelectionBudget(t *testing.T) {
 				t.Fatal(r)
 			}
 			zero := 0
-			return response{Exit: &zero, Report: report{"prove", base, head, "unchanged", 1, []change{}}}, nil
+			return response{Exit: &zero, Report: report{nil, "prove", base, head, "unchanged", 1, []change{}}}, nil
 		})
 		if result.InputPolicy != "default+chosen" || result.P50 < ms {
 			t.Fatal(result)
@@ -321,5 +321,51 @@ func TestJudgePreservesInputOrder(t *testing.T) {
 	_, wire, err := containerArgs(pair{}, request{Task: "judge", Witness: &c})
 	if err != nil || !bytes.Contains(wire, []byte(`"args":[{"z":1,"a":2}]`)) || bytes.Contains(wire, []byte("chosen")) {
 		t.Fatal("lost ordered call in judge input", err)
+	}
+}
+
+func TestFrozenModelPolicy(t *testing.T) {
+	const valid = `{"id":"a","source":"Control","control":true,"selection_ms":1850,"ai_rounds":1}`
+	parse := func(s string) ([]entry, error) {
+		return loadIndex([]byte(s), fmt.Sprintf("%x", sha256.Sum256([]byte(s))))
+	}
+	for _, bad := range []string{
+		strings.Replace(valid, `"selection_ms":1850,`, "", 1),
+		strings.Replace(valid, `"ai_rounds":1`, `"ai_rounds":4`, 1),
+		valid + `{"id":"b","control":true,"source":"Control","selection_ms":1}`,
+		valid + `{"id":"b","control":true,"source":"Control","selection_ms":1,"ai_rounds":2}`,
+	} {
+		if _, err := parse(bad); err == nil {
+			t.Fatal("accepted mixed or invalid input policy")
+		}
+	}
+	rows, err := parse(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"complete", "no_eligible_targets", "provider_failed"} {
+		s := evaluate(rows, func(ctx context.Context, q request) (response, error) {
+			base, head := strings.Repeat("c", 40), strings.Repeat("f", 40)
+			if q.Task == "verify" {
+				return response{Base: base, Head: head, BaseTest: "pass", HeadTest: "pass"}, nil
+			}
+			if !strings.HasSuffix(strings.Join(q.Argv, " "), " --ai --llm claude-cli --ai-rounds 1 --json") {
+				t.Fatal(q)
+			}
+			if d, ok := ctx.Deadline(); !ok || time.Until(d) > budget-1850*time.Millisecond {
+				t.Fatal("uncharged model selection")
+			}
+			a := &selectionReport{Provider: "claude-cli", Status: status}
+			if status == "complete" {
+				if err := json.Unmarshal([]byte(`{"rounds":[{"compared":1}]}`), a); err != nil {
+					t.Fatal(err)
+				}
+			}
+			zero := 0
+			return response{Exit: &zero, Report: report{a, "prove", base, head, "unchanged", 1, []change{}}}, nil
+		})
+		if s.InputPolicy != "default+frozen-model" || s.AIRounds != 1 || (s.AIExercised == 1) != (status == "complete") || (s.Unresolved == 0) != (status == "complete") || (s.InfraErrors > 0) != (status == "provider_failed") {
+			t.Fatal(s)
+		}
 	}
 }

@@ -20,6 +20,7 @@ import (
 )
 
 type entry struct {
+	AIRounds    int    `json:"ai_rounds,omitempty"`
 	FixedAt     string `json:"fixed_at,omitempty"`
 	SelectionMS *int64 `json:"selection_ms,omitempty"`
 	ID          string `json:"id"`
@@ -57,7 +58,10 @@ func loadIndex(data []byte, pin string) ([]entry, error) {
 		if row.SelectionMS != nil && *row.SelectionMS < 1 {
 			return nil, errors.New("selection_ms must be positive")
 		}
-		if len(rows) > 0 && (row.SelectionMS == nil) != (rows[0].SelectionMS == nil) {
+		if row.AIRounds < 0 || row.AIRounds > 3 || row.AIRounds != 0 && row.SelectionMS == nil {
+			return nil, errors.New("model replay requires 1–3 ai_rounds and positive selection_ms")
+		}
+		if len(rows) > 0 && ((row.SelectionMS == nil) != (rows[0].SelectionMS == nil) || row.AIRounds != rows[0].AIRounds) {
 			return nil, errors.New("use a single input policy for all cases")
 		}
 		ids[row.ID] = true
