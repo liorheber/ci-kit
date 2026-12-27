@@ -98,7 +98,7 @@ function eraseTypeBindings(js, source, origin) {
       if (--budget < 0) return js;
       if (!item || (exposed && !exposed.has(item[1]))) continue;
       const id = (item[2] || item[1]).replaceAll('$', '\\$');
-      if (!new RegExp(String.raw`(?:[:|&<]|\bimplements\b)\s*${id}(?![\w$])`).test(syntax)) continue;
+      if (!new RegExp(String.raw`(?:[:|&<]|\b(?:implements|extends|satisfies)\b)\s*${id}(?![\w$])`).test(syntax)) continue;
       const offset = start + m.index;
       const erased = js.slice(0, offset) + m[0].replace(/[^\r\n]/g,' ') + js.slice(offset + m[0].length);
       if (!new RegExp(String.raw`(?<![\w$])${id}(?![\w$])`).test(erased)) js = erased;
