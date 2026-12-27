@@ -52,10 +52,12 @@ archive="$work/proposals"
 mkdir "$archive"
 printf '%s\n' '{"path":"delivery.py","function":"fee","args":[50]}' >"$archive/$base-$head.jsonl"
 : >"$archive/$head-$control.jsonl"
-python3 -I "$(dirname "$0")/shadow.py" "$work/index" --repo "$repo" \
+jq -c '. + {selection_ms: 1000, proposal_count: (if .control then 0 else 1 end)}' "$work/index" >"$work/timed"
+python3 -I "$(dirname "$0")/shadow.py" "$work/timed" --repo "$repo" \
     --ci-kit "$binary" --sandbox "$image" --proposals-dir "$archive" --resolve-js >"$work/result"
 jq -e '.prs == 2 and .changed == 1 and .unchanged == 1 and .controls == 1
     and .prs_with_proposals == 1 and .proposals_loaded == 1 and .proposed_compared == 1
+    and .with_selection_p50_ms == (.charged_p50_ms + 1000)
     and .verified_proposed_replays == 1 and .verified_replays == .changes
     and .noisy_controls == 0 and .unresolved_controls == 0' "$work/result"
 

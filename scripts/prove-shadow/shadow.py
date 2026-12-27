@@ -25,7 +25,13 @@ def cohort(index):
     with index.open("rb") as stream:
         for line in stream:
             row = json.loads(line)
-            require(set(row) == {"base", "head", "control"} and type(row["control"]) is bool)
+            keys = {"base", "head", "control"}
+            if "selection_ms" in row:
+                keys.update(("selection_ms", "proposal_count"))
+                require(type(row["selection_ms"]) is int and 0 < row["selection_ms"] < 2**63)
+                require(type(row.get("proposal_count")) is int and 0 <= row["proposal_count"] <= MAX_PROPOSALS)
+            require(set(row) == keys and type(row["control"]) is bool)
+            require(not rows or set(rows[0]) == keys)
             pair = row["base"], row["head"]
             require(all(re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", sha) for sha in pair))
             require(pair not in pairs and pair[0] != pair[1])
@@ -214,13 +220,18 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
                                     "timeout", "failure", "changes", "verified_replays", "failed_replays",
                                     "replay_timeouts", "controls", "noisy_controls", "unresolved_controls",
                                     "prs_with_proposals", "proposals_loaded", "proposed_compared", "verified_proposed_replays"), 0))
-    durations, charged = [], []
+    durations, charged, inclusive = [], [], []
+    timed = "selection_ms" in rows[0]
+    require(not timed or read_proposals is not None)
     skips = Counter()
     for row in rows:
         argv = ["prove", "--sandbox", sandbox, "--base", row["base"], "--head", row["head"]]
         if head_sandbox:
             argv.extend(["--head-sandbox", head_sandbox])
         proposals = read_proposals(row) if read_proposals else None
+        expected = sum(bool(line.strip()) for line in proposals.split(b"\n")) if proposals else 0
+        if timed:
+            require(row["proposal_count"] == expected)
         if proposals:
             counts["prs_with_proposals"] += 1
         started = time.monotonic()
@@ -232,7 +243,6 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
             if type(proposed) is Number and proposed.isdigit():
                 proposed = int(proposed)
             require(type(proposed) is int and 0 <= proposed <= report["compared"])
-            expected = sum(bool(line.strip()) for line in proposals.split(b"\n")) if proposals else 0
             loaded = report.get("proposals_loaded", 0)
             if type(loaded) is Number and loaded.isdigit():
                 loaded = int(loaded)
@@ -248,6 +258,8 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
             status = "failure"
         durations.append(round((time.monotonic() - started) * 1000))
         charged.append(durations[-1] if status in ("changed", "unchanged") else 120000)
+        if timed:
+            inclusive.append(charged[-1] + row["selection_ms"])
         counts[status] += 1
         counts["changes"] += len(changes)
         if row["control"]:
@@ -282,11 +294,15 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *, go_
                 counts["failed_replays"] += 1
     durations.sort()
     charged.sort()
+    inclusive.sort()
     at_risk = counts["noisy_controls"] + counts["unresolved_controls"]
     return dict(counts, prs=len(rows), p50_ms=durations[len(rows) // 2],
                 p95_ms=durations[(95 * len(rows) - 1) // 100],
                 charged_p50_ms=charged[len(rows) // 2],
                 charged_p95_ms=charged[(95 * len(rows) - 1) // 100],
+                with_selection_p50_ms=inclusive[len(rows) // 2] if timed else None,
+                with_selection_p95_ms=inclusive[(95 * len(rows) - 1) // 100] if timed else None,
+                with_selection_at_least_120s=sum(ms >= 120000 for ms in inclusive) if timed else None,
                 prs_with_skips=dict(sorted(skips.items())),
                 control_noise_or_unresolved=at_risk / counts["controls"] if counts["controls"] else None,
                 control_noise=counts["noisy_controls"] / counts["controls"] if counts["controls"] else None)

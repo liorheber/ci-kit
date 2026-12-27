@@ -27,6 +27,33 @@ def report(argv, data=None, timeout=120):
 
 
 class TestShadow(unittest.TestCase):
+    def test_selection_time_includes_abstentions(self):
+        row = dict(ROW, selection_ms=117000, proposal_count=0)
+        with tempfile.TemporaryDirectory() as tmp:
+            index = Path(tmp) / "index"
+            index.write_text(json.dumps(row))
+            self.assertEqual(shadow.cohort(index), [row])
+            for bad in (dict(row, selection_ms=True), dict(row, selection_ms=0),
+                        dict(row, proposal_count=-1), dict(row, proposal_count=False),
+                        dict(ROW, selection_ms=1), dict(ROW, proposal_count=0)):
+                index.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    shadow.cohort(index)
+            index.write_text(json.dumps(row) + "\n" + json.dumps(dict(ROW, head="d"*40)))
+            with self.assertRaises(ValueError):
+                shadow.cohort(index)
+        with self.assertRaises(ValueError):
+            shadow.summarize([row], IMAGE, report)
+        with self.assertRaises(ValueError):
+            shadow.summarize([row], IMAGE, report, read_proposals=lambda _: b"unexpected")
+        with patch("shadow.time.monotonic", side_effect=[1, 4, 5, 6]):
+            result = shadow.summarize([row], IMAGE, report, read_proposals=lambda _: b"")
+        self.assertEqual(result["charged_p50_ms"], 3000)
+        self.assertEqual(result["with_selection_p50_ms"], 120000)
+        self.assertEqual(result["with_selection_p95_ms"], 120000)
+        self.assertEqual(result["with_selection_at_least_120s"], 1)
+        self.assertIsNone(shadow.summarize([ROW], IMAGE, report)["with_selection_p50_ms"])
+
     def test_proposals_only_on_initial_comparison(self):
         secret = b'{"path":"demo.py","function":"fee","args":["private"]}\n'
         control = dict(ROW, base=ROW["head"], head="d" * 40)

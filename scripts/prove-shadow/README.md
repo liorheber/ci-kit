@@ -71,11 +71,22 @@ python3 -I shadow.py "$index" --repo "$absolute_checkout" \
   --ci-kit "$absolute_binary" --sandbox "$image_id" --proposals-dir "$archive"
 ```
 
+To measure the full time to find a difference, use a copy of the index
+with two additional integers on **every** row. Record the elapsed time
+to prepare inputs and choose calls in `selection_ms` (at least 1). Set
+`proposal_count` to the number of nonblank lines. Include the time for
+an agent that proposed no calls and set that row's count to zero. Freeze
+the index and archives together. A count mismatch aborts the run.
+
+```json
+{"base":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","control":false,"selection_ms":8300,"proposal_count":1}
+```
+
 Nonempty files go to the initial comparison via `--proposals /dev/stdin`.
 The runner checks `proposals_loaded` against the nonempty line count. A mismatch counts as a failure. Replays still receive only the verified case. `prs_with_proposals` counts
 nonempty files, `proposed_compared` sums `sources.proposed`, and
 `verified_proposed_replays` counts verified changes attributed to proposals
-in the initial report. Timings exclude selecting and archiving proposals.
+in the initial report. The initial comparison timer excludes selection.
 These counts cannot establish incremental bugs. An automatically generated
 call can overlap a proposal, and a reproducible difference can be intentional.
 
@@ -100,6 +111,10 @@ call can overlap a proposal, and a reproducible difference can be intentional.
 - `charged_p50_ms` and `charged_p95_ms` count a partial, inconclusive,
   failed, timed out or zero-target comparison as 120 seconds. These times
   expose fast failures that lower the observed median.
+- `with_selection_p50_ms` and `with_selection_p95_ms` add the recorded
+  selection time to each charged duration before sorting. The count
+  `with_selection_at_least_120s` includes runs that took exactly two minutes.
+  All three are null for an untimed index.
 - `prs_with_skips` counts PRs per skip category. A PR can appear in several
   categories and at most once per category, even if both commits fail.
   Check `dependency` before preparing another runtime. Check `unsupported`
