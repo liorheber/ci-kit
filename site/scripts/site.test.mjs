@@ -52,12 +52,13 @@ test("all internal links and fragments resolve in the exported pages", () => {
   }
 });
 
+const provePin = "487334bd0f9431a59fa519420df9d3e0ca54d2e5";
 const actionPin = "2514fda884c8ba940e5084a28fa79e01c69fedd2";
 const template = (ai) => readFileSync("../internal/initcmd/templates/ci-kit" + (ai ? "-ai" : "") + ".yml", "utf8");
 
-function checkZip(url, expected) {
+function checkZip(url, expected, path = ".github/workflows/ci-kit.yml") {
   const files = unzipSync(Buffer.from(url.split(",")[1], "base64"));
-  assert.deepEqual(Object.keys(files), [".github/workflows/ci-kit.yml"]);
+  assert.deepEqual(Object.keys(files), [path]);
   assert.equal(strFromU8(Object.values(files)[0]), expected);
 }
 
@@ -232,15 +233,14 @@ test("legacy lint links serve canonical content and preserve bookmarks", () => {
       content,
       /octo\/checkout|file:\/\/|\/Users\/|ci-kit schema jev-lint|ci-kit jev-lint|actions\/jev-lint@/,
     );
-    for (const [, ref] of content.matchAll(/liorheber\/ci-kit\/actions\/[\w-]+@([\w.-]+)/g))
-      assert.ok(ref === "v0.4.0" || ref === actionPin, ref);
+    for (const [, action, ref] of content.matchAll(/liorheber\/ci-kit\/actions\/([\w-]+)@([\w.-]+)/g))
+      assert.ok(action === "prove" ? ref === provePin : ref === "v0.4.0" || ref === actionPin, ref);
   }
 });
 
 // Evaluate the expressions from the actual exported steps with synthetic event
 // contexts. Never read credentials or execute workflow shell code in site tests.
-function inputs(yaml, { fork = false, actor = "author", author = "author", secrets = {} } = {}) {
-  const { review } = parse(yaml).jobs;
+function eventContext({ fork = false, actor = "author", author = "author", secrets = {} } = {}) {
   const github = {
     actor, token: "job-token", repository: "owner/project",
     event: { pull_request: {
@@ -255,6 +255,12 @@ function inputs(yaml, { fork = false, actor = "author", author = "author", secre
     const expr = new Parser(tokens, Object.keys(context), []).parse();
     return new Evaluator(expr, JSON.parse(JSON.stringify(context), data.reviver)).evaluate().coerceString();
   }
+  return { context, evaluate };
+}
+
+function inputs(yaml, event) {
+  const { review } = parse(yaml).jobs;
+  const { context, evaluate } = eventContext(event);
   assert.equal(review.if, undefined);
   context.env.TRUSTED = evaluate(review.env.TRUSTED);
   const [, brief, , lint] = review.steps;
@@ -401,6 +407,37 @@ test("search leads with the command guide and keeps legacy migration results", a
   for (const name of ["lint", "pr-brief", "visual-diff", "ci-doctor", "prove", "release"])
     assert.equal(searchDocs("ci-kit " + name)[0].doc.id, name);
   assert.ok(searchDocs("jev-lint").some((item) => item.href === "/docs/lint#migration"));
+});
+
+test("Prove downloads an isolated, pinned job with discovery off by default", async () => {
+  const { module: { proveWorkflow, proveCommands } } = await runnerImport("./src/prove.ts");
+  const { module: { archiveUrl, provePath } } = await runnerImport("./src/setupArchive.ts");
+  const example = readFileSync("../actions/prove/README.md", "utf8").split("```yaml\n")[1].split("```")[0];
+  assert.equal(proveWorkflow(), example);
+  assert.ok(pageText("/docs/prove").includes(example.trim()));
+  assert.match(proveCommands.preview.code, /--dry-run/);
+  assert.match(proveCommands.gate.code, /--gate .ci\/prove.jsonl --recorded-only/);
+  for (const discover of [false, true]) {
+    const yaml = proveWorkflow(discover);
+    checkZip(archiveUrl(yaml, undefined, provePath), yaml, ".github/workflows/prove.yml");
+    const { on, permissions, jobs: { prove } } = parse(yaml);
+    assert.equal(on, "pull_request");
+    assert.deepEqual(permissions, { contents: "read" });
+    assert.deepEqual(prove["runs-on"], ["self-hosted", "ephemeral-prove"]);
+    const [checkout, action] = prove.steps;
+    assert.match(checkout.uses, /^actions\/checkout@[0-9a-f]{40}$/);
+    assert.deepEqual(checkout.with, { "fetch-depth": 0, "persist-credentials": false });
+    assert.equal(action.uses, "liorheber/ci-kit/actions/prove@" + provePin);
+    assert.deepEqual(action.with, {
+      image: "${{ vars.PROVE_RUNTIME_ID }}", gate: ".ci/prove.jsonl", version: "source",
+      ...(discover && { discover: "true" }),
+    });
+    const bot = "dependabot[bot]";
+    for (const event of [{}, { fork: true }, { actor: bot }, { author: bot }]) {
+      const { evaluate } = eventContext(event);
+      assert.equal(evaluate("${{ " + prove.if + " }}"), Object.keys(event).length ? "false" : "true");
+    }
+  }
 });
 
 test("Prove previews from source and leaves the starter workflow alone", async () => {

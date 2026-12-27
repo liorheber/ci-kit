@@ -26,9 +26,9 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 
 | Start here | What to inspect | GitHub Actions |
 | --- | --- | --- |
-| [`ci-kit prove`](docs/prove.md) (source preview) | Run the same Python, JS/TS, Go or Java call on two commits. Replay a change with its exact input and both results. | [Prove](actions/prove/README.md) |
 | [`ci-kit pr-brief`](docs/pr-brief.md) | Review risky changes first. Follow links from a changed line to a caller and an existing test. Try the suggested check. | [PR brief](actions/pr-brief/README.md) |
 | [`ci-kit lint`](docs/lint.md) | Find policy violations on a committed diff. See the exact evidence, fix and coverage of each rule. | [Lint](actions/lint/README.md) |
+| [`ci-kit prove`](docs/prove.md) | Compare a call on two commits. Inspect the input, both results and the command that replays the change. | [Prove](actions/prove/README.md) |
 | [`ci-kit visual-diff`](docs/visual-diff.md) | Compare PNGs or affected Storybook stories. Inspect a focused crop and see which elements moved intact. | [Visual diff](actions/visual-diff/README.md) |
 | [`ci-kit ci-doctor`](docs/ci-doctor.md) | Trace failed steps to log evidence, related incidents and a recommendation to retry, fix or investigate. | [CI Doctor](actions/ci-doctor/README.md) |
 | [`ci-kit release`](docs/release.md) | Review changes since a tag, catch missing migration steps, group related notes and prepare a draft. | [Release](actions/release/README.md) |
@@ -73,23 +73,28 @@ ci-kit visual-diff --base origin/main --base-dir storybook-base --head-dir story
 ci-kit visual-diff --base-png before.png --head-png after.png --max-diff-ratio 0.001
 ```
 
-### Compare behavior
+## Compare behavior with Prove
 
-With a [source build](#install), preview the exact commits without running project code.
+[Try the checkout example](https://ci-kit.com/examples/prove). A test expects `price(20)` to return $20. The PR returns $18. Should guests get the discount too?
+
+Use a [source build](#install) to preview the edited lines and available workloads. The preview runs no project code.
 
 ```sh
 ci-kit prove --dry-run --base origin/main --head HEAD --json
 ```
 
-[Try the checkout example](docs/prove.md#replay-a-checkout-change). The same `price(20)` call returns `20` on the base and `18` on the head. Check whether guests should get the discount. Each confirmed difference includes a replay pinned to both commits.
+To compare calls, [prepare a local runtime image](scripts/prove-runtime/README.md) on a disposable runner without secrets. Prove supports Python, JavaScript, TypeScript, Go and [a subset of Java](docs/prove.md#runtime-coverage).
 
-Use [`--proposals`](docs/prove.md#try-agent-suggestions-offline) for a coding agent’s guesses. Use `--chosen` when you also want to compare errors on invalid inputs.
+```sh
+image=$(docker image inspect --format '{{.Id}}' ci-kit-runtime:local) &&
+  ci-kit prove --sandbox "$image" --base origin/main --head HEAD --json > prove.json
+```
 
-With permission to share filtered source and run proposed calls, add [`--ai --agent fx`](docs/prove.md#investigate-with-fx). Vercel fx can inspect possible callers, try setup steps and refine inputs after each comparison. Replays work offline.
+Inspect `changes[].replay` to repeat a difference offline. Check `coverage[]` and `skipped[]` for calls Prove couldn't verify. A confirmed difference exits `1`. Keep the report private.
 
-To protect a behavior in CI, add `--save-contract review.jsonl` to a replay. [Review the base result and commit the call](docs/prove.md#require-reviewed-calls) on the base branch. Use `--gate .ci/prove.jsonl --recorded-only` to fail the check if any required call changes or cannot be verified.
-
-Execution requires [isolation](docs/prove.md#isolation) or explicit trust. Configure inputs and limits with [CLI flags](docs/prove.md#choose-a-run). The starter workflows leave Prove off. For dependency upgrades, [pin a runtime for each commit](scripts/prove-runtime/README.md#different-dependencies-on-each-side). [Stage offline dependencies](scripts/prove-runtime/README.md#stage-from-a-preview) or [measure coverage and replay reliability](scripts/prove-shadow/README.md) before adding a check.
+- [Choose inputs](docs/prove.md#choose-a-run) with `--record` for a base workload, `--chosen` for reviewed calls or `--proposals` for an agent’s suggestions.
+- [Protect a result in CI](https://ci-kit.com/#start/prove). Save a call with `--save-contract review.jsonl`. Review the expected result and commit it to `.ci/prove.jsonl` on the base branch. The [Prove action](actions/prove/README.md) fails if a required call changes or cannot be verified.
+- [Measure discovery coverage](scripts/prove-shadow/README.md) before requiring it. The starter workflows leave Prove off.
 
 ## Review reports
 
@@ -152,7 +157,7 @@ ci-kit pr-brief --base origin/main --ai --llm openai --decision-provider typesaf
 ci-kit visual-diff --base-png before.png --head-png after.png --ai --llm vercel --decision-provider vercel
 ```
 
-[Prove](docs/prove.md#model-selected-inputs) runs offline by default. Its separate `--ai` option shares edited source excerpts, paths and coverage and runs model-selected inputs. Use it only with permission for both steps. Optional [Jev review](docs/prove.md#rank-changes-with-jev) scores observed changes separately. Replay works offline.
+[Prove](docs/prove.md#model-selected-inputs) runs offline by default. Its separate `--ai` option shares edited source excerpts, paths and coverage and runs model-selected inputs. Use it only with permission for both steps. With [`--ai --agent fx`](docs/prove.md#investigate-with-fx), Vercel fx can inspect callers and refine inputs after each comparison. Optional [Jev review](docs/prove.md#rank-changes-with-jev) scores observed changes separately. Replay works offline.
 
 ## Release notes
 

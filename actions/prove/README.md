@@ -10,6 +10,8 @@ Require a reviewed behavior on both commits of a pull request. A changed result 
 
 ## Workflow
 
+[Configure and download the workflow](https://ci-kit.com/#start/prove) or save this file as `.github/workflows/prove.yml`.
+
 ```yaml
 name: Check behavior
 on: pull_request
@@ -25,7 +27,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/prove@dc482c32c20f99087e0d0cec931668975817b04b
+      - uses: liorheber/ci-kit/actions/prove@487334bd0f9431a59fa519420df9d3e0ca54d2e5
         with:
           image: ${{ vars.PROVE_RUNTIME_ID }}
           gate: .ci/prove.jsonl

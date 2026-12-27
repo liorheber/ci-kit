@@ -66,7 +66,7 @@ export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
           </div>
         </div>
         {target === "prove" ? (
-          <ProveSetup method={method} />
+          <ProveSetup key={method} method={method} />
         ) : target === "ci-doctor" ? (
           <DoctorSetup key={method} method={method} />
         ) : target === "release" && !actions ? (
