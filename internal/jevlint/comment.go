@@ -8,9 +8,8 @@ import (
 	"github.com/liorheber/ci-kit/internal/githubx"
 )
 
-// CommentMarkdown keeps the action visible and puts policy diagnostics in one
-// disclosure. The job log and --json --explain retain the full trace.
-func CommentMarkdown(r Report) string {
+// Only findings that were not posted inline belong in the status comment.
+func commentMarkdown(r Report, inline int) string {
 	local, decisions, skipped := r.DeterministicRules, r.DecisionRules, 0
 	if r.JevSkipped {
 		decisions, skipped = 0, decisions
@@ -38,6 +37,9 @@ func CommentMarkdown(r Report) string {
 	case local+decisions == 0:
 		title = "No checks ran"
 	}
+	if inline > 0 {
+		title += " · " + count(inline, "line") + " flagged inline"
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "### Lint · %s\n\n", title)
 	if !r.OK && r.Errors == 0 && r.Warnings > 0 {
@@ -61,6 +63,9 @@ func CommentMarkdown(r Report) string {
 		b.WriteString("The model saw a partial diff. Review the remaining changes manually.\n\n")
 	}
 
+	if len(r.Findings) == 0 && local+decisions > 0 && !r.Truncated && (!r.JevSkipped || r.DecisionRules == 0) {
+		return strings.TrimSpace(b.String()) + " · " + count(local+decisions, "rule") + " ran · " + fmt.Sprint(skipped) + " skipped\n"
+	}
 	details := commentFindings(&b, r)
 	label := "Rule coverage"
 	if r.Errors > 0 {
@@ -95,7 +100,7 @@ func CommentMarkdown(r Report) string {
 }
 
 func commentFindings(b *strings.Builder, r Report) string {
-	const visible = 4
+	const visible = 2
 	results := make(map[string]RuleEval, len(r.JevResults))
 	for _, res := range r.JevResults {
 		results[res.RuleID] = res
@@ -112,7 +117,7 @@ func commentFindings(b *strings.Builder, r Report) string {
 			if (f.Severity == "warning") != warning {
 				continue
 			}
-			if shown >= 20 || b.Len()+details.Len() > 40000 {
+			if shown >= 5 || b.Len()+details.Len() > 40000 {
 				break
 			}
 			action := commentAction(f, r.OK)

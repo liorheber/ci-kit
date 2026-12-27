@@ -23,7 +23,7 @@ func TestCommentAdvisory(t *testing.T) {
 	r.traceDecisions([]config.JevRule{{
 		ID: "coverage", Type: "noul", Message: "Check the tests for the changed behavior.", WarnThreshold: .55, FailThreshold: .80,
 	}}, map[string]int{"coverage": 8}, r.Findings)
-	md := CommentMarkdown(r)
+	md := commentMarkdown(r, 0)
 	visible, details, _ := strings.Cut(md, "<details>")
 	if strings.TrimSpace(visible) != "### Lint · Passed · 1 warning\n\n**AI advisory** · Check the tests for the changed behavior." ||
 		strings.Count(md, "<details>") != 1 || strings.Contains(md, "largest contribution") || !strings.Contains(Markdown(r), "largest contribution") {
@@ -35,7 +35,7 @@ func TestCommentAdvisory(t *testing.T) {
 		}
 	}
 	r.OK, r.Truncated = false, true
-	visible, _, _ = strings.Cut(CommentMarkdown(r), "<details>")
+	visible, _, _ = strings.Cut(commentMarkdown(r, 0), "<details>")
 	if !strings.Contains(visible, "Lint · Failed") || !strings.Contains(visible, "--fail-on-warning") || !strings.Contains(visible, "partial diff") || strings.Contains(visible, "Advisory") {
 		t.Fatal(visible)
 	}
@@ -47,14 +47,14 @@ func TestCommentOfflineFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	md := CommentMarkdown(r)
+	md := commentMarkdown(r, 0)
 	visible, details, _ := strings.Cut(md, "<details>")
-	for _, want := range []string{"### Lint · Failed", "offline mode", "Remove the debugger.", "[`src/a #1.ts:1`](https://github.com/octo/app/blob/" + r.Head + "/src/a%20%231.ts#L1)", "Update docs.", "Reduce this file by at least 1 line."} {
+	for _, want := range []string{"### Lint · Failed", "offline mode", "Remove the debugger.", "[`src/a #1.ts:1`](https://github.com/octo/app/blob/" + r.Head + "/src/a%20%231.ts#L1)", "Update docs."} {
 		if !strings.Contains(visible, want) {
 			t.Errorf("missing %q in %s", want, visible)
 		}
 	}
-	if strings.Index(visible, "**Error**") > strings.Index(visible, "**Warning**") || strings.Contains(md, "never-export-this-line") || !strings.Contains(details, "5 rules ran · 2 skipped") || !strings.Contains(details, "tests/a.ts") {
+	if strings.Index(visible, "**Error**") > strings.Index(md, "**Warning**") || strings.Contains(md, "never-export-this-line") || !strings.Contains(details, "5 rules ran · 2 skipped") || !strings.Contains(details, "tests/a.ts") || !strings.Contains(details, "Reduce this file by at least 1 line.") {
 		t.Fatal(md)
 	}
 }
@@ -69,7 +69,7 @@ func TestCommentCoverage(t *testing.T) {
 		{Report{OK: true, JevSkipped: true, DecisionRules: 1, SkipReason: "missing_api_key"}, "No checks ran", "no API key"},
 		{Report{OK: true, DeterministicRules: 2}, "Passed", "2 rules ran"},
 	} {
-		md := CommentMarkdown(tc.r)
+		md := commentMarkdown(tc.r, 0)
 		if !strings.HasPrefix(md, "### Lint · "+tc.title) || !strings.Contains(md, tc.note) {
 			t.Fatal(md)
 		}
@@ -82,7 +82,7 @@ func TestCommentBoundsAndEscapes(t *testing.T) {
 	for range 30 {
 		r.Findings = append(r.Findings, Finding{File: unsafe, RuleID: unsafe, Message: unsafe + strings.Repeat("語", 5000), Evidence: unsafe, URL: "https://github.com/o/p/)\n<img>"})
 	}
-	md := CommentMarkdown(r)
+	md := commentMarkdown(r, 0)
 	if len(md) > 60000 || !utf8.ValidString(md) || strings.Count(md, "</details>") != 1 || !strings.Contains(md, "additional findings in the lint job") {
 		t.Fatal(len(md))
 	}
@@ -98,7 +98,7 @@ func TestCommentIncompleteDecision(t *testing.T) {
 		Errors: 1, DecisionRules: 1, JevResults: []RuleEval{{RuleID: "risk", Questions: []QuestionScore{{Question: "Partial answer?", Probability: .8}}}},
 		Findings: []Finding{{Kind: "decision", RuleID: "risk", Severity: "error", Message: "No answer for risk.", Remediation: "Retry the decision.", Evidence: incompleteDecision}},
 	}
-	md := CommentMarkdown(r)
+	md := commentMarkdown(r, 0)
 	if !strings.Contains(md, "No answer for risk. Retry the decision.") || !strings.Contains(md, incompleteDecision) || strings.Contains(md, "80% yes") {
 		t.Fatal(md)
 	}
@@ -112,11 +112,11 @@ func TestCommentLinksWholeDiffDecisionOnlyForCurrentPR(t *testing.T) {
 	t.Setenv("GITHUB_EVENT_PATH", event)
 	t.Setenv("GITHUB_REPOSITORY", "octo/app")
 	r := Report{Head: "abc", OK: true, Warnings: 1, DecisionRules: 1, Findings: []Finding{{Kind: "decision", Severity: "warning", RuleID: "tests", Message: "Check exit codes."}}}
-	if md := CommentMarkdown(r); !strings.Contains(md, "[Files changed](https://github.com/octo/app/pull/46/files)") {
+	if md := commentMarkdown(r, 0); !strings.Contains(md, "[Files changed](https://github.com/octo/app/pull/46/files)") {
 		t.Fatal(md)
 	}
 	r.Head = "old"
-	if md := CommentMarkdown(r); strings.Contains(md, "/pull/46/files") {
+	if md := commentMarkdown(r, 0); strings.Contains(md, "/pull/46/files") {
 		t.Fatal(md)
 	}
 }

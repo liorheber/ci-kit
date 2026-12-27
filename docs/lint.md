@@ -11,7 +11,7 @@ ci-kit schema lint
 
 The default head is `HEAD`. The base defaults to `origin/main` or the GitHub pull request's base branch. Lint uses the merge base when available, otherwise the supplied base commit. File contents and sizes come from the head commit. Commit fixes before rerunning. Configuration comes from the **working directory**, so you can try a policy change against the same commits without committing the policy.
 
-If no policy exists, use `ci-kit init` to generate a starter configuration and workflow. To test a separate policy, use `--config path/to/rules.yml`. The [GitHub Action](../actions/lint/README.md) adds annotations, outputs and an optional sticky comment.
+If no policy exists, use `ci-kit init` to generate a starter configuration and workflow. To test a separate policy, use `--config path/to/rules.yml`. The [GitHub Action](../actions/lint/README.md) adds annotations, outputs and optional inline review comments.
 
 ## Understand a finding
 
@@ -117,7 +117,15 @@ Use `--provider auto` in this source build for broader detection. It tries `AI_G
 
 Override the default model with `--model`. Gateway zero data retention is a request specific to Gateway. Custom endpoints ending in `/v1/evaluate` use Evaluate. Other custom URLs default to System One. Repository YAML cannot redirect requests or choose arbitrary runner secrets. Pass any endpoint override and key variable through trusted CLI flags.
 
-**Data sharing**. With a matching key and decision rules, lint sends changed path names, statuses, added and removed lines and rule questions to the selected provider. Questions are batched in groups of up to 64. A local finding does not prevent this transfer. Treat the diff as sensitive and use `--offline` for untrusted changes. This flag disables model requests. An explicit `--comment` still contacts GitHub. Use `--offline --markdown` to preview the report locally. Markdown shows up to 20 findings. The PR comment leads with the verdict and up to four findings, with errors first. Expand the details for additional findings, rule coverage and decision scores. File findings link to the source. Whole-diff model findings link to Files changed when the PR head matches. JSON includes the full list.
+**Data sharing**. With a matching key and decision rules, lint sends changed path names, statuses, added and removed lines and rule questions to the selected provider. Questions are batched in groups of up to 64. A local finding does not prevent this transfer. Treat the diff as sensitive and use `--offline` for untrusted changes. This flag disables model requests. An explicit `--comment` still contacts GitHub. Use `--offline --markdown` to preview the report locally. Markdown shows up to 20 findings. JSON includes the full list.
+
+## Review lint findings on GitHub
+
+With `lint --comment` and `pull-requests: write`, ci-kit puts each line-specific finding in **Files changed**. It groups findings on the same added line, submits one comment-only review for up to 20 lines, and reuses matching bot threads on reruns. Errors go first. The lint exit code still controls the check.
+
+The action selects the PR head by default. When running the binary directly, pass `--head` with the event’s PR head SHA so line numbers match. A different revision or a rejected review falls back to the status comment. If GitHub reports that the PR has moved on, ci-kit skips the stale review.
+
+The status comment shows the verdict and up to two remaining findings, including file limits, missing companion files and whole-diff model judgments. Expand for up to three more and their evidence. The job log and JSON retain the full list. Use `--annotate` without `--comment` for read-only annotations.
 
 ## Agent contract
 

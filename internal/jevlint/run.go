@@ -251,13 +251,11 @@ func Run(opt Options) (Report, error) {
 	report.OK = errors == 0 && !(opt.FailOnWarning && warnings > 0)
 
 	if opt.Comment {
-		// Keep updating the same sticky comment across upgrades.
-		renderComment := Markdown
 		if report.Command == "lint" {
-			renderComment = CommentMarkdown
+			report.Comment = postLint(report, diffs, opt.Token)
+		} else {
+			report.Comment = githubx.MaybeComment("jev-lint", githubx.WrapSticky("jev-lint", Markdown(report)), opt.Token)
 		}
-		md := githubx.WrapSticky("jev-lint", renderComment(report))
-		report.Comment = githubx.MaybeComment("jev-lint", md, opt.Token)
 	}
 	// Comments use coverage even when CLI output omits the trace.
 	if !opt.Explain {
