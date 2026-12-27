@@ -98,3 +98,79 @@ func Silent(s Sink) bool {return s != nil}
 		t.Fatal(encode(results[8:]))
 	}
 }
+
+func TestGoDiagnosticReceiver(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip(err)
+	}
+	const api = `package alerts
+type Reporter interface { Errorf(string, ...interface{}) }
+type Sink = Reporter
+type testSink interface{ Reporter; Helper() }
+type runner interface{ Reporter; FailNow() }
+`
+	const src = `package alerts
+type notifier struct { log Sink; secret string }
+func (n *notifier) Warn(label string, args ...any) bool { n.secret="hidden"; n.log.Errorf("low %s: %d",label,len(args));return false }
+type wrapped struct {testSink}
+func (w wrapped) Info() { w.Helper();w.Errorf("done") }
+type custom struct { log runner }
+func (c *custom) Try() { c.log.FailNow() }
+type generic[T any] struct { log Sink; data T }
+`
+	roots := [2]string{t.TempDir(), t.TempDir()}
+	for i, text := range []string{src, strings.Replace(src, "low %s:", "high %s:", 1)} {
+		for name, source := range map[string]string{"api.go": api, "warn.go": text} {
+			if err := os.WriteFile(filepath.Join(roots[i], name), []byte(source), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ctx, cleanup := withGoCache(context.Background())
+	defer cleanup()
+	ts, err := goTargets(ctx, roots[0], "warn.go", []int{3, 5, 7})
+	if err != nil || len(ts) != 3 {
+		t.Fatal(err, len(ts))
+	}
+	target := ts[0]
+	first := target.Inputs[0]
+	if !first.Typed || encode(first.Kwargs) != `{"$streams":{"log":"Sink"}}` || encode(first.Args) != `["a",{}]` {
+		t.Fatal(encode(first))
+	}
+	target.Inputs = []Input{first}
+	report := Report{Sources: map[string]int{}}
+	cmp := comparison{Report: &report, ctx: ctx, roots: roots}
+	cmp.batch(target, &Coverage{Path: target.Path, Function: target.Name})
+	if report.Compared != 1 || len(report.Changes) != 1 {
+		t.Fatal(encode(report))
+	}
+	change := report.Changes[0]
+	want := `{"args":[{"streams":{"log":{"diagnostics":["low a: 1"]}}},"a",{}]}`
+	if encode(change.Before.After) != want || encode(change.After.After) != strings.Replace(want, "low", "high", 1) {
+		t.Fatal(encode(change))
+	}
+	_, token, _ := strings.Cut(change.Replay, "--replay ")
+	cases, err := loadCases(Options{Replay: token})
+	if err != nil || len(cases) != 1 {
+		t.Fatal(err)
+	}
+	out, reason := pair(ctx, roots, target, []Input{cases[0].Input})
+	if reason != "" || encode(change.Before) != encode(out[0][0]) || encode(change.After) != encode(out[1][0]) {
+		t.Fatal(reason, encode(out))
+	}
+	embedded := ts[1].Inputs[0]
+	embedded.Step = ts[1].Name
+	lifecycle := ts[2].Inputs[0]
+	lifecycle.Step = ts[2].Name
+	wrong := first
+	wrong.Kwargs = map[string]any{"$streams": map[string]string{"log": "Reporter"}}
+	results, err := goRun(ctx, roots[0], target, []Input{embedded, lifecycle, wrong})
+	if err != nil || !strings.Contains(encode(results[0].After), `"diagnostics":["done"]`) {
+		t.Fatal(err, encode(results))
+	}
+	for _, got := range results[1:] {
+		if got.Kind != "unsupported" || got.Value != "go_receiver" {
+			t.Fatal(encode(got))
+		}
+	}
+}

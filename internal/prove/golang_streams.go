@@ -53,7 +53,50 @@ func goStreamFields(imports map[string]string, spec *ast.TypeSpec) map[string]st
 	return fields
 }
 
-// Only an exact replay of the same field names and standard types can bind.
+// A wrapper may delegate variadic messages to a package-local interface.
+// Treat it as a possible sink only. The compiled probe checks the whole
+// method set and will not bind lifecycle methods such as FailNow.
+func (s *goSeeds) goDiagnosticFields(spec *ast.TypeSpec) map[string]string {
+	st, ok := spec.Type.(*ast.StructType)
+	if !ok || spec.TypeParams != nil || spec.Assign.IsValid() || spec.Name.Name == "_" {
+		return nil
+	}
+	var fields map[string]string
+	for _, f := range st.Fields.List {
+		id, ok := ast.Unparen(f.Type).(*ast.Ident)
+		if !ok || !s.diagnostics(id) {
+			continue
+		}
+		names := f.Names
+		if len(names) == 0 {
+			names = []*ast.Ident{id}
+		}
+		for _, name := range names {
+			if name.Name == "_" {
+				continue
+			}
+			if fields == nil {
+				fields = map[string]string{}
+			}
+			fields[name.Name] = id.Name
+			if len(fields) > 8 {
+				return nil
+			}
+		}
+	}
+	return fields
+}
+
+// Preserve standard stream bindings and the deeper-caller search. A
+// diagnostic sink never displaces a previously usable receiver setup.
+func (p *goPackage) goReceiverFields(name string) map[string]string {
+	if fields := p.streams[name]; len(fields) > 0 {
+		return fields
+	}
+	return p.sinks[name]
+}
+
+// Only an exact replay of the same field names and declared types can bind.
 // Use direct Go addresses in the package-local probe, never unsafe access,
 // and never splice user-supplied input into generated source.
 func (p *goPackage) streamProbe() string {
@@ -64,7 +107,7 @@ func (p *goPackage) streamProbe() string {
 			continue
 		}
 		t := spec.Name.Name
-		fields := p.streams[t]
+		fields := p.goReceiverFields(t)
 		if len(fields) == 0 {
 			continue
 		}
@@ -118,6 +161,15 @@ var ciKitStreamFactories = map[ciReflect.Type]func(map[string]string) (ciReflect
 func (s ciKitStreamSet) bind(name string, ptr interface{}) bool {
 	dest := ciReflect.ValueOf(ptr).Elem()
 	t := dest.Type()
+	if t.Kind() == ciReflect.Interface {
+		if _, ok := t.MethodByName("Errorf"); ok {
+			d := &ciKitDiagnostics{}
+			if !ciReflect.TypeOf(d).Implements(t) {return false}
+			dest.Set(ciReflect.ValueOf(d))
+			s[name]=func() interface{} {return ciKitDiagnosticsSnapshot{d}}
+			return true
+		}
+	}
 	var v ciReflect.Value
 	var snapshot func() interface{}
 	if ciKitWebArg != nil {

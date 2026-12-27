@@ -32,6 +32,7 @@ type goPackage struct {
 	tests      map[string][]Input
 	writers    map[string][]string
 	streams    map[string]map[string]string
+	sinks      map[string]map[string]string
 	recorders  goRecorders
 }
 
@@ -70,6 +71,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 		callers:   map[string][]*goDecl{},
 		writers:   map[string][]string{},
 		streams:   map[string]map[string]string{},
+		sinks:     map[string]map[string]string{},
 	}
 	globals := map[string]*ast.Object{}
 	imports := map[string]map[string]string{}
@@ -180,7 +182,13 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 		}
 	}
 	p.recorders = p.interfaceRecorders(imports, globals)
+	seeds := goSeeds{types: p.types}
 	for _, d := range p.decls {
+		if spec, ok := d.node.(*ast.TypeSpec); ok && len(p.streams[spec.Name.Name]) == 0 {
+			if fields := seeds.goDiagnosticFields(spec); len(fields) > 0 {
+				p.sinks[spec.Name.Name] = fields
+			}
+		}
 		p.indexUses(d)
 		if d.fn != nil {
 			d.names = append(d.names, goPackageWrites(d.fn, globals)...)
@@ -411,7 +419,7 @@ func (p *goPackage) goTarget(seeds goSeeds, path string, d *goDecl) Target {
 			inputs = goWriterInputs(seeds, d.fn, p.writers[receiver], inputs)
 		} else {
 			inputs = p.constructedInputs(seeds, d.fn, receiver, inputs)
-			if fields := p.streams[receiver]; len(fields) > 0 {
+			if fields := p.goReceiverFields(receiver); len(fields) > 0 {
 				inputs = goStreamInputs(seeds, d.fn, fields, inputs)
 			}
 		}
