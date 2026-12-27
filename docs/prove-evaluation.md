@@ -43,6 +43,31 @@ R14 repeated the 20-case subset with the same 221 supplied calls as R10. It exer
 
 A JavaScript discovery failure on R13 made 64 targets disappear from one control. A large response filled the Node stdout pipe and a synchronous write failed partway through. R14 handles partial writes. The affected run recovered the dropped targets on both guest executions. A local regression test covers discovery of 128 exports and a separate test checks a large UTF-8 recording.
 
+### Wider assisted refactor check
+
+The wider run retained the same 20 controls and screened the other 80. The custodian excluded six during sensitivity screening and assigned 74 to new selectors using production excerpts. These controls have mixed validation. The result cannot certify a noise rate for harmless PRs. It measures the whole process, including cases where an agent or runtime could not supply a comparison.
+
+| Outcome | PRs |
+| --- | ---: |
+| Unchanged | 27 |
+| Reported | 2 |
+| Partial | 15 |
+| Inconclusive | 43 |
+| Rejected input file | 7 |
+| Screened out | 6 |
+
+Of 44 PRs with any comparisons, 36 compared a chosen call. Two PRs produced three exact replays. One was the exception case above. The other involved a whitespace-only return difference in a source-reviewed control. Both count as noise. Together with the 71 incomplete cases the conservative count is **73/100**. This is a worst-case bound, not 73 observed reports.
+
+Selectors proposed 1,157 calls. The custodian could map 1,051 to source files. Seven files with unmapped placeholder paths failed input validation. Twenty attempted cases received no proposals and ran with defaults. The tool compared 550 chosen inputs and 7,686 calls in total across 176 of 458 discovered targets. Missing modules affected 31 of 43 inconclusive cases. A subsequent CLI change adds advisory path and identifier checks to the dry run. It did not alter these results.
+
+For the 74 additional cases the custodian measured individual selection, any normalization and VM plus CLI wall time. The median was 5.96 seconds across attempts, including early failures. For the 24 with usable comparisons the median was 7.15 seconds, p95 was 22.83 seconds and the maximum was 43.90 seconds. These are development measurements on controls. The first 20 had no per-PR chooser timing.
+
+### Targeted dependency rerun
+
+Eight of the 31 missing-module cases could use production dependencies already in the offline guests or snapshots. The custodian retried five using `--go-import` and three using `--resolve-js` with the R15 executable. The other 23 needed additional packages. No network downloads were used.
+
+All eight cleared the missing-module failure. Previously none reached comparison. Three Go cases and one JavaScript case now compared calls. Across all eight, two were unchanged, two partial and four inconclusive. There were no reports. The tool exercised 23 of 50 targets, comparing 677 inputs including 37 of 52 selected calls. Median CLI time was 1.24 seconds and median guest wall time was 3.03 seconds. Unsupported inputs, rejected calls, baseline execution failures and missed functions still blocked coverage. This targeted rerun leaves the full R14 results intact.
+
 ## Original blind development comparison (R10)
 
 Independent evaluators selected 14 public fixes before running the tool. Each fix passed a separate regression assertion. Its parent failed that assertion. The evaluators kept the assertions out of the comparison repositories, ran the fixed version first and checked that a replay demonstrated the particular regression. A difference in related data alone did not qualify.
@@ -85,11 +110,14 @@ The [synthetic harness](../scripts/prove-trial/README.md) reproduced 12 expected
 
 ## Verification references
 
-R10 corresponds to `a106e95`, R13 to `b3fd824` and R14 to `21d6f06`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
+R10 corresponds to `a106e95`, R13 to `b3fd824` R14 to `21d6f06` and R15 to `aab1d06`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
 
 | Record | SHA-256 |
 | --- | --- |
+| Executable R15 | `b822db31dd0d7604850cc4b7607beb0b3df0b0583837da81d85db664fd5ac14f` |
+| Targeted runtime rerun R15 | `5e5415430219bf015cef20e57c355a9273766540637cb440684f1edabce2cb03` |
 | Executable R14 | `d796c762122e030a58f32621b8b9718748698ec6e3edecebc8cc1cfc5a77a44d` |
+| Wider assisted refactors R14 | `43ca8932f1c7cf4e8524de192278c294261f8b617957c1239a0285d4e548b2e1` |
 | Default refactors R14 | `5501416d63054d1be201b03ebc8bf25b03fa64cfccd522400f1cb684dd00d714` |
 | Refactor subset R14 | `420cbfef78b761c59358adbefbad3cc6ef637466339d2390daabb6b0f51a0828` |
 | Executable R13 | `98b3458be0ebf1bf51f994ba77ae9a4dadfc9bc5620c73a6a0fc731d507fbe98` |
