@@ -35,6 +35,13 @@ func Never()h.Handler{return nil}
 func Bad(f func(chan int)){ f(make(chan int)) }
 func Kind(t r.Type) r.Type {return t}
 func Binary(w h.ResponseWriter){ w.Header().Set("X-Sent","ok"); w.Write([]byte{255}); w.Header().Set("X-Late","ignore") }
+type Middleware func(h.Handler) h.Handler
+func Headers(keys ...string) Middleware {
+ return func(next h.Handler) h.Handler {return Filter(next)}
+}
+func NoHandler() func(h.HandlerFunc) h.HandlerFunc {
+ return func(next h.HandlerFunc) h.HandlerFunc {return nil}
+}
 
 `
 	roots := [2]string{t.TempDir(), t.TempDir()}
@@ -45,7 +52,7 @@ func Binary(w h.ResponseWriter){ w.Header().Set("X-Sent","ok"); w.Write([]byte{2
 	}
 	ctx, cleanup := withGoCache(context.Background())
 	defer cleanup()
-	ts, err := goTargets(ctx, roots[0], "sample.go", []int{5, 6, 7, 8, 15, 17})
+	ts, err := goTargets(ctx, roots[0], "sample.go", []int{5, 6, 7, 8, 15, 17, 24, 27})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +116,11 @@ func Binary(w h.ResponseWriter){ w.Header().Set("X-Sent","ok"); w.Write([]byte{2
 	if err != nil || len(kinds) != 4 || encode(kinds[0].Value) != `{"$type":"int"}` || encode(kinds[1].Value) != `{"$type":"string"}` || encode(kinds[2].Value) != `{"$type":"[]interface {}"}` || kinds[3].Value != nil {
 		t.Fatal(err, encode(kinds))
 	}
-	for _, name := range []string{"Run", "Filter"} {
+	web, err := goRun(ctx, roots[0], byName["Headers"], []Input{first("Headers"), first("NoHandler")})
+	if err != nil || len(web) != 2 || web[0].Kind != "return" || !strings.Contains(encode(web[0].Value), `"downstream":{"calls":[[`) || web[1].Kind != "unsupported" {
+		t.Fatal(err, encode(web))
+	}
+	for _, name := range []string{"Run", "Filter", "Headers"} {
 		tt := byName[name]
 		tt.Inputs = tt.Inputs[:1]
 		report := Report{Sources: map[string]int{}}

@@ -17,7 +17,7 @@ func ciKitRequestState(r *ciHTTP.Request) interface{} {
 	return map[string]interface{}{"method": r.Method, "url": r.URL.String(), "host": r.Host, "header": r.Header}
 }
 
-func ciKitRecorderState(w *ciHTTPTest.ResponseRecorder) interface{} {
+func ciKitRecorderState(w *ciHTTPTest.ResponseRecorder) map[string]interface{} {
 	resp := w.Result()
 	var body interface{}
 	if ciUTF8.Valid(w.Body.Bytes()) {
@@ -77,18 +77,39 @@ func ciKitPath(s string) bool {
 func init() {
 	ciKitWebArg = ciKitHTTPArg
 	ciKitServeRequest = func(t ciReflect.Type, target string) func(ciReflect.Value) interface{} {
+		// Some factories return a middleware function, which in turn
+		// wraps a downstream handler. Check both signatures before calling.
+		var next ciReflect.Value
+		var trace func() interface{}
+		if t.Kind() == ciReflect.Func && t.NumIn() == 1 && t.NumOut() == 1 && !t.IsVariadic() {
+			if t.In(0) != ciKitHTTPHandler && !t.In(0).ConvertibleTo(ciKitHTTPFunc) {
+				return nil
+			}
+			next, trace = ciKitHTTPArg(t.In(0), []byte("{\"$handler\":true}"))
+			t = t.Out(0)
+		}
 		if !ciKitPath(target) || (!t.Implements(ciKitHTTPHandler) && !t.ConvertibleTo(ciKitHTTPFunc)) {
 			return nil
 		}
 		req := ciHTTPTest.NewRequest("GET", target, nil)
 		return func(v ciReflect.Value) interface{} {
+			if trace != nil {
+				v = v.Call([]ciReflect.Value{next})[0]
+				if (v.Kind() == ciReflect.Interface || v.Kind() == ciReflect.Func || v.Kind() == ciReflect.Ptr) && v.IsNil() {
+					return nil
+				}
+			}
 			if !v.Type().Implements(ciKitHTTPHandler) {
 				v = v.Convert(ciKitHTTPFunc)
 			}
 			handler := v.Interface().(ciHTTP.Handler)
 			w := ciHTTPTest.NewRecorder()
 			handler.ServeHTTP(w, req)
-			return ciKitRecorderState(w)
+			state := ciKitRecorderState(w)
+			if trace != nil {
+				state["downstream"] = trace()
+			}
+			return state
 		}
 	}
 }

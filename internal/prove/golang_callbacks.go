@@ -56,8 +56,18 @@ func (s *goSeeds) handler(t ast.Expr) bool {
 	return ok && s.webType(f.Params.List[0].Type, "ResponseWriter") && s.webType(ptr.X, "Request")
 }
 
+func (s *goSeeds) middleware(t ast.Expr) bool {
+	fn, ok := s.callbackType(t).(*ast.FuncType)
+	return ok && fn.Params.NumFields() == 1 && fn.Results.NumFields() == 1 &&
+		s.handler(fn.Params.List[0].Type) && s.handler(fn.Results.List[0].Type)
+}
+
 func (s *goSeeds) serveInputs(fn *ast.FuncDecl, inputs []Input) []Input {
-	if !s.http || fn.Type.Results.NumFields() != 1 || !s.handler(fn.Type.Results.List[0].Type) {
+	if !s.http || fn.Type.Results.NumFields() != 1 {
+		return inputs
+	}
+	result := fn.Type.Results.List[0].Type
+	if !s.handler(result) && !s.middleware(result) {
 		return inputs
 	}
 	var calls []Input

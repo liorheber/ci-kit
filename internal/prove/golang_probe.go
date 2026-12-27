@@ -568,6 +568,10 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 			return nil
 		}
 		out[0] = ciReflect.ValueOf(serve(out[0]))
+		if !out[0].IsValid() {
+			stage = "go_result"
+			return nil
+		}
 	}
 	if writer != nil && methodName != "Flush" {
 		switch f := receiver.Interface().(type) {
