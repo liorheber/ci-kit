@@ -76,6 +76,7 @@ export const proveDoc: Doc = {
         "Use `then` with `invoke` to [call a returned JS or TS function](" + proveGuide + "#call-a-returned-javascript-function). In Go, use `$writer` to [compare output bytes](" + proveGuide + "#capture-go-writer-output).",
         "With `typed: true`, use `$callback` for a JavaScript callback or `$struct` for a [reflected Go struct](" + proveGuide + "#pass-a-reflected-go-struct).",
         "For [Go middleware](" + proveGuide + "#exercise-go-callbacks-and-http-handlers), pass `$handler` and send an in-memory GET with `$serve`. Compare sent headers, status and body.",
+        "Use a [Python context manager, JavaScript factory or Go stream](" + proveGuide + "#construct-a-receiver) to construct a receiver. Compare [Go event calls](" + proveGuide + "#exercise-go-callbacks-and-http-handlers) with `$interface`.",
         "Compare [Go diagnostics](" + proveGuide + "#compare-go-diagnostics) with `$diagnostics`. Use [`$iterator`](" + proveGuide + "#check-python-iterator-consumption) to see how many items a Python call consumed.",
         "Inject a fixed `$clock`, an in-memory `$sqlite` database or a canned `$http` client as a [Python argument](" + proveGuide + "#supply-a-python-clock-database-or-http-client).",
         "For Java, use JDK 17+ and a public method such as `Cart.price`. Prove compiles from source. Overloads and external jars can prevent comparison.",

@@ -92,7 +92,7 @@ Configure Prove with flags and local files. It reads no `.ci-kit.yml` policy. Th
 | Bound the run | `--max-inputs 2048` per function and `--timeout 110s` by default. `--include-rejected` includes generated calls that throw on the base. |
 | Reuse evidence | [`--save-inputs`](#supply-or-reuse-a-corpus) writes a new private file. [`--pr-body`](#read-a-result) checks for mentions. `--replay` repeats one call. |
 | Resolve dependencies | [`--go-import` or `--resolve-js`](#opt-in-project-layouts). `--node-modules` requires trusted local execution. |
-| Reach more Python branches | `--explore` uses edited lines reached by earlier calls to choose new arguments. |
+| Reach more branches | `--explore` combines arguments from successful calls. Python also uses edited line hits. |
 | Find a shorter replay | `--minimize` tries fewer setup steps and smaller arguments. |
 | Request model inputs | [`--ai`, `--llm`, `--model` and `--ai-rounds`](#model-selected-inputs) require permission to share source and execute proposals. |
 
@@ -103,7 +103,9 @@ ci-kit prove --sandbox "$image" --base "$base" --head "$head" \
   --inputs calls.jsonl --explore --minimize --json > report.json
 ```
 
-`--explore` combines positional and keyword arguments from successful Python calls and tries nearby values. If no call reached an edited line, it starts with up to four accepted examples. Further rounds require new line hits. It skips typed and stateful calls and targets with confirmed differences. It adds at most 128 generated calls in three rounds within the input and time limits. See `exploration` for attempts, comparisons and changes.
+`--explore` starts with up to four successful examples per function when no edited line hits are available. For JavaScript, TypeScript, Go and Java it swaps one string, number or boolean at a time between calls of equal length. Both calls must have the same kind of value at that position. Python also combines keyword arguments, tries nearby values and prioritizes calls that reach new edited lines. Further rounds require new Python line hits.
+
+Run exploration after collecting examples. It skips typed and stateful calls and targets with confirmed differences. It adds at most 128 generated calls in three rounds within the input and time limits. See `exploration` for attempts, comparisons and changes.
 
 `--minimize` tries up to 24 shorter variants across the report within eight seconds or one third of the remaining time, whichever is shorter. Each successful variant reproduces both original outcomes twice. Use `reductions[].change_index` to find the original in `changes[]`. The smaller input and replay are separate from saved calls. The search may miss shorter inputs.
 
@@ -259,6 +261,26 @@ For Python, use `observe` with a public property or `{"function":"value","args":
 
 The Go call runs `NewCounter(17)`, calls `Add(1)` and reads `Value()`. Prove prefers `New` and `NewT`. It can also use a same-package factory such as `NewStore` or `newStore` returning `T` or `*T` with an optional error. Supply up to four scalar or slice arguments. Pointers to those types are supported. Omit variadic options. Each call constructs a fresh receiver. Discovery looks for getters of fields the method touches. Go stream inputs also support common reader, writer, seeker and closer interfaces.
 
+### Construct a receiver
+
+Use a public Python context manager to scope a single method call. The first input constructs the receiver. Prove enters `partition("team")`, calls `get("key")` and exits the context. Use a method decorated with `contextlib.contextmanager` and up to four positional arguments. Omit setup and follow-up steps.
+
+```jsonl
+{"path":"table.py","function":"Table().get","typed":true,"args":[{"args":[],"context":{"function":"partition","args":["team"]}},"key"]}
+```
+
+For a JavaScript factory exposing its prototype as `units.ops`, use `$factory` to call `units(1)` before `shift(2)`. Prove checks that the returned object uses the exposed method. A `toJSON` or primitive `valueOf` projection can hide internal changes. Inspect `after.receiver` for mutations when the method returns a scalar.
+
+```jsonl
+{"path":"units.cjs","function":"ops.shift","typed":true,"args":[{"$factory":[1]},2]}
+```
+
+For a Go wrapper, name the stream fields and their declared types in `$streams`. Supply only the method arguments. Inspect `after.args[0].streams` for bytes, read positions or the HTTP response. Other fields start at their zero values.
+
+```jsonl
+{"path":"journal.go","function":"relay.Send","typed":true,"args":["paid"],"kwargs":{"$streams":{"ResponseWriter":"net/http.ResponseWriter","audit":"io.Writer"}}}
+```
+
 ### Compare Go diagnostics
 
 A validator can return the same boolean while reporting a different error. Supply a recorder for an interface with `Errorf(string, ...any)` and an optional `Helper()` method.
@@ -270,6 +292,12 @@ A validator can return the same boolean while reporting a different error. Suppl
 Read the messages in `before.after.args[0].diagnostics` and `after.after.args[0].diagnostics`. More than 32 messages, more than 16 KiB of text, invalid UTF-8 or additional required methods leave the input unsupported.
 
 ### Exercise Go callbacks and HTTP handlers
+
+Pass a recorder for a package-local exported interface to compare emitted events. Each method must be exported and return either nothing or one supported event sink. Prove records up to 32 calls across the interface and its nested sinks, within 16 KiB. Inspect `after.args[0].calls` for the method names and arguments.
+
+```jsonl
+{"path":"events.go","function":"Publish","typed":true,"args":[{"$interface":"Events"}]}
+```
 
 Use a callback to observe calls even when the return value stays the same.
 The callback returns the zero value for each result in its signature.
@@ -449,7 +477,7 @@ With `--json`, completed comparisons write a report to stdout. Setup errors writ
 | Runtime | Supported starting points | Common gaps |
 | --- | --- | --- |
 | Python 3.9+ | Functions, coroutines, finite generators and iterators up to 512 items within the 16 KiB outcome limit, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
-| JavaScript and TypeScript | CommonJS and ES module exports, explicit re-exports, prototype methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. Prove can transform some additional syntax in local TypeScript dependencies. For class methods with constructor parameter properties, Prove uses the runtime source map to locate edits. Unmapped signatures can require explicit calls. Prove follows one named import for local TypeScript types. It can compare a returned class instance through a data method named `toJSON` on the instance or its immediate prototype. |
+| JavaScript and TypeScript | CommonJS and ES module exports, explicit re-exports, prototype methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. Prove can transform some additional syntax in local TypeScript dependencies. Prove uses runtime source maps to locate transformed functions and methods. With `--resolve-js`, it can remove named imports used only in type positions while keeping module side effects. Unmapped signatures can require explicit calls. Prove follows one named import for local TypeScript types. It can compare a returned class instance through a data method named `toJSON` on the instance or its immediate prototype. |
 | Go 1.22.2+ | Same-package callers, unexported functions, variadic calls, multiple results, panics, errors, simple streams and methods | Generic functions without concrete callers, custom build tags, cgo and missing modules. Vendor dependencies or stage a reviewed offline Go module cache. |
 | JDK 17+ | Public static methods and zero-argument instances, primitive and boxed values, strings, one-dimensional arrays, exceptions and setup calls | Ambiguous overloads, complex objects, annotation processing, external jars and custom builds |
 
