@@ -59,3 +59,24 @@ def groups(mode):
 		t.Fatal(encode(got))
 	}
 }
+
+func TestPythonVariadicStreams(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{"ordered.py": `def weave(*streams, **options):
+    for batch in zip(*streams):
+        yield from batch
+`})
+	ts, err := pythonTargets(ctx, root, "ordered.py", []int{2})
+	if err != nil || len(ts) != 1 {
+		t.Fatal(err, ts)
+	}
+	for _, in := range ts[0].Inputs {
+		if encode(in.Args) == `[[1,3],[2,4]]` {
+			got, err := pythonRun(ctx, root, ts[0], []Input{in})
+			if err != nil || len(got) != 1 || encode(got[0].Value) != `{"$generator":[1,2,3,4]}` {
+				t.Fatal(err, got)
+			}
+			return
+		}
+	}
+	t.Fatal(ts[0].Inputs)
+}

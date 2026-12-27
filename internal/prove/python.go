@@ -32,7 +32,10 @@ var patternSource string
 //go:embed instance_examples.py
 var sequenceSource string
 
-var pythonAdapter = sequenceSource + "\n" + patternSource + "\n" + fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + pythonSource
+//go:embed constructor_examples.py
+var constructorSource string
+
+var pythonAdapter = constructorSource + "\n" + sequenceSource + "\n" + patternSource + "\n" + fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + pythonSource
 
 type skipPythonTestsKey struct{}
 

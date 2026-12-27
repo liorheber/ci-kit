@@ -305,6 +305,8 @@ def fixture(module, value, scope, depth=0, enums=None):
         return type("ProveFixture", (project_type(fixture_type(module, data)),), fields)
     if len(value) != 1:
         raise ValueError
+    if tag == "$ast":
+        return syntax_fixture(data)
     if tag == "$iterator" and type(data) is list and len(data) <= ITERATOR_LIMIT:
         obj = InputIterator(convert(data))
         return scope.observe(obj, obj.snapshot)

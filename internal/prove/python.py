@@ -443,6 +443,12 @@ def probes(fn, method, lines, constants, patterns=None):
             values[0] = str(value) if hints(pos[0], body, None) == "str" else value
             yield call(values, True)
     if fn.args.vararg:
+        if any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in body):
+            # Variadic merge and zip operations consume each argument as
+            # a separate iterable. Include empty, equal and interleaved runs.
+            for streams in ([[]], [[1]], [[1, 3], [2, 4]], [[1, 2], [1, 2]], [[], [0]], [["a"], ["b"]]):
+                args, kwargs = call(baseline)
+                yield args + streams, kwargs
         for extra in ([1], [0, 1], ["a", "b"], [1, 1, 2]):
             args, kwargs = call(baseline)
             yield args + extra, kwargs
@@ -646,6 +652,7 @@ def discover(path, lines):
 def targets(path, functions, lines, constants, classes=None, tree=None):
     if not functions:
         return []
+    owners = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)} if tree else {}
     methods = {}
     for name, (fn, initializer) in functions.items():
         if initializer and not any(getattr(d, "id", "") in ("classmethod", "staticmethod") for d in fn.decorator_list):
@@ -683,6 +690,9 @@ def targets(path, functions, lines, constants, classes=None, tree=None):
                     break
         inputs = instances.pop(name, []) + list(unique.values())
         owner, _, method = name.partition(".")
+        if owner.endswith("()"):
+            more = receiver_examples(owners, owner[:-2], initializer, fn, lines, constants)
+            inputs.extend(itertools.islice(more, 24))
         if classes and method:
             plans = classes.get(owner.removesuffix("()"), {})
             extra = list(stateful_inputs(method, plans, inputs))
@@ -851,6 +861,8 @@ def stable(value, depth=0, remaining=None):
         return {"$timedelta": [value.days, value.seconds, value.microseconds]}
     if type(value) is decimal.Decimal:
         return {"$decimal": str(value)}
+    if isinstance(value, ast.AST) and type(value).__module__ == "ast":
+        return {"$ast": ast.dump(value, include_attributes=True)}
     if isinstance(value, enum.Enum):
         return {"$enum": type(value).__qualname__, "name": value.name, "value": stable(value.value, depth + 1, remaining)}
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
