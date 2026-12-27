@@ -92,7 +92,7 @@ func All() map[string]CommandSchema {
 				{"ai", "object", "optional input selection provider, model, status, eligible_targets, exercised_targets, timed rounds and counts of accepted calls, rejections, comparisons and changes"},
 				{"line_coverage", "object[]", "Python path and edited line numbers observed on base and head during usable comparisons"},
 				{"changes[].input", "object", "args, source and optional kwargs, prior_args, setup calls, typed fixtures, Python receiver, prepare and observe steps, or Python and JS/TS then operations"},
-				{"compared", "integer", "usable input pairs"}, {"sources", "object", "comparisons by source (recorded, chosen, test, generated, ai, replay)"},
+				{"compared", "integer", "usable input pairs"}, {"sources", "object", "comparisons by source (recorded, chosen, proposed, test, generated, ai, replay)"},
 				{"changes", "object[]", "path, function, input, before, after, replay, mentioned and optional evidence"},
 				{"changes[].mentioned", "boolean|null", "possible literal match in PR text, null when unavailable"},
 				{"skipped", "object[]", "path, function, count and reason for untested or unconfirmed calls and files"},

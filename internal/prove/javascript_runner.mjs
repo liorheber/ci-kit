@@ -35,6 +35,6 @@ port1.on('message', observation => {
   deadline = setTimeout(() => {
     results.push({ kind: 'timeout' });
     finish();
-  }, (source === 'generated' || source === 'ai') ? 750 : 5000);
+  }, (source === 'generated' || source === 'ai' || source === 'proposed') ? 750 : 5000);
   port1.postMessage(results.length);
 });

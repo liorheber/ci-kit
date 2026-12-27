@@ -29,6 +29,48 @@ func readLocal(cwd, path string) ([]byte, error) {
 }
 
 func loadCases(o Options) ([]Case, error) {
+	if o.Proposals == "" {
+		return reviewedCases(o)
+	}
+	if o.Replay != "" || o.Sequence {
+		return nil, errors.New("--proposals cannot be combined with --replay or --sequence")
+	}
+	var cases []Case
+	if o.Inputs != "" || o.Chosen != "" {
+		reviewed, err := reviewedCases(o)
+		if err != nil {
+			return nil, err
+		}
+		cases = reviewed
+	}
+	data, err := readLocal(o.Cwd, o.Proposals)
+	if err != nil {
+		return nil, fmt.Errorf("proposed calls: %w", err)
+	}
+	start := len(cases)
+	for line := 1; len(data) > 0; line++ {
+		var raw []byte
+		raw, data, _ = bytes.Cut(data, []byte{'\n'})
+		raw = bytes.TrimSpace(raw)
+		if len(raw) == 0 {
+			continue
+		}
+		// Proposals have the same input restrictions as provider calls.
+		// In particular, they cannot request setup or override provenance.
+		c, ok := aiCall(string(raw))
+		if !ok {
+			return nil, fmt.Errorf("proposal line %d: expected a non-sensitive JSON call with path, function, args and optional Python kwargs (4 KiB maximum)", line)
+		}
+		c.Source = "proposed"
+		cases = append(cases, c)
+	}
+	if len(cases) == start {
+		return nil, errors.New("expected at least one proposed call")
+	}
+	return cases, nil
+}
+
+func reviewedCases(o Options) ([]Case, error) {
 	if o.Chosen == "" {
 		return readCases(o, "recorded")
 	}

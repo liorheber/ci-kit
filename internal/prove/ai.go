@@ -69,7 +69,9 @@ func configureChooser(o *Options) error {
 	return nil
 }
 
-func (in Input) speculative() bool { return in.Source == "generated" || in.Source == "ai" }
+func (in Input) speculative() bool {
+	return in.Source == "generated" || in.Source == "ai" || in.Source == "proposed"
+}
 
 func inputKey(in Input) string {
 	return encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup, in.Typed, in.Prepare, in.Then, in.Receiver, in.Observe})

@@ -237,6 +237,21 @@ func Run(o Options) (Report, error) {
 			}
 			t.Inputs = append(t.Inputs, extra...)
 		}
+		if o.Proposals != "" {
+			// Never let a duplicate proposal hide an error observed by a
+			// real base caller or displace a reviewed input at the cap.
+			order := func(in Input) int {
+				switch in.Source {
+				case "proposed":
+					return 1
+				case "generated":
+					return 2
+				default:
+					return 0
+				}
+			}
+			sort.SliceStable(t.Inputs, func(i, j int) bool { return order(t.Inputs[i]) < order(t.Inputs[j]) })
+		}
 		t.Inputs = r.unique(t, o.MaxInputs)
 		coverage.Inputs = len(t.Inputs)
 		if plan != nil {

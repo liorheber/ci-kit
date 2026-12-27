@@ -23,7 +23,7 @@ type Options struct {
 	ResolveJS                                                 bool
 	GoImport                                                  string
 	Sequence                                                  bool
-	Record, Chosen                                            string
+	Record, Chosen, Proposals                                 string
 	Sandbox, HeadSandbox                                      string
 	Cwd, Base, Head, Inputs, Replay, Description, SaveInputs  string
 	Trust, DryRun, RecordedOnly, IncludeRejected, NodeModules bool

@@ -90,3 +90,29 @@ func TestRuntimeDiagnosticCategories(t *testing.T) {
 		}
 	}
 }
+
+func TestProposalsKeepUnreviewedCallsPlain(t *testing.T) {
+	root := t.TempDir()
+	for _, value := range []string{
+		"",
+		`{"path":"a.py","function":"f","args":[],"source":"chosen"}`,
+		`{"path":"a.py","function":"f","args":[],"typed":true}`,
+		`{"path":"a.py","function":"f","args":[],"args":[4]}`,
+		`{"path":"a.py","function":"f","args":[],"setup":[{"function":"init","args":[]}]}`,
+		`{"path":"a.py","function":"f","args":[],"observe":{"property":"item"}}`,
+		`{"path":"a.go","function":"f","args":[],"kwargs":{"extra":true}}`,
+		`{"path":"a.py","function":"f","args":[],"secret":"private-value"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, "cases"), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadCases(Options{Cwd: root, Proposals: "cases"}); err == nil || strings.Contains(err.Error(), "private-value") {
+			t.Fatal(err, value)
+		}
+	}
+	for _, opts := range []Options{{Proposals: "cases", Replay: "x"}, {Proposals: "cases", Sequence: true}} {
+		if _, err := loadCases(opts); err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+			t.Fatal(err)
+		}
+	}
+}
