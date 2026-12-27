@@ -9,7 +9,13 @@ import (
 // as JSON. Exercise public read methods instead of inspecting private fields.
 // Keep the original calls, including test examples, with their provenance.
 func (p *goPackage) resultInputs(s goSeeds, fn *ast.FuncDecl, inputs []Input) []Input {
-	if fn.Type.Results.NumFields() != 1 || len(inputs) == 0 {
+	n := fn.Type.Results.NumFields()
+	if n == 2 && len(fn.Type.Results.List) == 2 {
+		errType, ok := fn.Type.Results.List[1].Type.(*ast.Ident)
+		if !ok || errType.Name != "error" {
+			return inputs
+		}
+	} else if n != 1 || len(inputs) == 0 {
 		return inputs
 	}
 	t := ast.Unparen(fn.Type.Results.List[0].Type)
@@ -26,8 +32,10 @@ func (p *goPackage) resultInputs(s goSeeds, fn *ast.FuncDecl, inputs []Input) []
 		return inputs
 	}
 	for _, field := range st.Fields.List {
+		// Embedded fields may promote public data. Keep the ordinary
+		// projection and probe the public getter independently.
 		if len(field.Names) == 0 {
-			return inputs
+			continue
 		}
 		for _, name := range field.Names {
 			if name.IsExported() {
@@ -47,7 +55,7 @@ func (p *goPackage) resultInputs(s goSeeds, fn *ast.FuncDecl, inputs []Input) []
 		if _, needsPointer := method.Recv.List[0].Type.(*ast.StarExpr); needsPointer && !pointer {
 			continue
 		}
-		if s.http && method.Name.Name == "ServeHTTP" && s.handler(method.Type) {
+		if n == 1 && s.http && method.Name.Name == "ServeHTTP" && s.handler(method.Type) {
 			probes = append(probes, map[string]any{"$serve": "/"}, map[string]any{"$serve": "/a?x=1"})
 		} else if simpleResultGetter(method) {
 			probes = append(probes, map[string]any{"$read": method.Name.Name})

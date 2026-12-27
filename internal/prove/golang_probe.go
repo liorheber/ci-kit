@@ -397,7 +397,8 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 	}
 	var read string
 	if data, ok := kwargs["$read"]; ok {
-		if !typed || drain || kwargs["$serve"] != nil || ft.NumOut() != 1 ||
+		withError := ft.NumOut() == 2 && ft.Out(1) == ciReflect.TypeOf((*error)(nil)).Elem()
+		if !typed || drain || kwargs["$serve"] != nil || (ft.NumOut() != 1 && !withError) ||
 			ciJSON.Unmarshal(data, &read) != nil || read == "" || len(read) > 128 {
 			return nil
 		}
@@ -722,7 +723,7 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 	}
 	stage = "go_result"
-	if read != "" {
+	if read != "" && (len(out) == 1 || out[1].IsNil()) {
 		// A missing receiver or a failed observation is never a result
 		// of the target call. Keep running false through the getter.
 		if out[0].Kind() == ciReflect.Ptr && out[0].IsNil() {

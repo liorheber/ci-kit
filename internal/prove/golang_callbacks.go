@@ -65,12 +65,34 @@ func (s *goSeeds) middleware(t ast.Expr) bool {
 		s.handler(fn.Params.List[0].Type) && s.handler(fn.Results.List[0].Type)
 }
 
+// An extended interface may return an http.Handler but require extra
+// methods from its implementers. Only use the embedded contract for results.
+// The probe still checks the actual method set before invoking ServeHTTP.
+func (s *goSeeds) returnedHandler(t ast.Expr, depth int) bool {
+	if depth > 3 {
+		return false
+	}
+	if s.webType(t, "Handler") {
+		return true
+	}
+	iface, ok := s.callbackType(t).(*ast.InterfaceType)
+	if !ok || len(iface.Methods.List) > 12 {
+		return false
+	}
+	for _, f := range iface.Methods.List {
+		if len(f.Names) == 0 && s.returnedHandler(f.Type, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *goSeeds) serveInputs(fn *ast.FuncDecl, inputs []Input) []Input {
 	if !s.http || fn.Type.Results.NumFields() != 1 {
 		return inputs
 	}
 	result := fn.Type.Results.List[0].Type
-	if !s.handler(result) && !s.middleware(result) {
+	if !s.handler(result) && !s.middleware(result) && !s.returnedHandler(result, 0) {
 		return inputs
 	}
 	var calls []Input

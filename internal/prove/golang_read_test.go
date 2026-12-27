@@ -14,7 +14,7 @@ func TestGoObserveConcreteResult(t *testing.T) {
 		t.Skip(err)
 	}
 	const src = `package sample
-import "net/http"
+import ("net/http";"errors")
 type report struct { n int }
 func Build() *report { return &report{7} }
 func (r *report) Count() int {return r.n}
@@ -29,6 +29,14 @@ func (s *site) ServeHTTP(w http.ResponseWriter,r *http.Request){w.WriteHeader(s.
 type public struct { N int }
 func Make() public {return public{7}}
 func (p public) Value()int{return p.N}
+type hidden struct{private int}
+type entry struct {hidden; data string}
+func Parse() (*entry,error) {return &entry{data:"ok"},nil}
+func Invalid() (*entry,error) {return nil,errors.New("invalid")}
+func (e *entry) Data() string{return e.data}
+type service interface {http.Handler; Code() int}
+func (s *site) Code()int{return s.price}
+func NewService()service{return &site{202}}
 `
 	ctx, cleanup := withGoCache(context.Background())
 	defer cleanup()
@@ -37,7 +45,7 @@ func (p public) Value()int{return p.N}
 		if err := os.WriteFile(filepath.Join(root, "view.go"), []byte(strings.ReplaceAll(src, "{7}", "{"+want+"}")), 0600); err != nil {
 			t.Fatal(err)
 		}
-		targets, err := goTargets(ctx, root, "view.go", []int{4, 12, 15})
+		targets, err := goTargets(ctx, root, "view.go", []int{4, 12, 15, 19, 24})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,6 +56,24 @@ func (p public) Value()int{return p.N}
 		build, site := byName["Build"], byName["NewSite"]
 		if len(build.Inputs) < 2 || build.Inputs[0].Kwargs["$read"] != "Count" || len(site.Inputs) == 0 || site.Inputs[0].Kwargs["$serve"] != "/" || strings.Contains(encode(byName["Make"]), "$read") {
 			t.Fatal(encode(targets))
+		}
+		web := byName["NewService"]
+		if len(web.Inputs) == 0 || web.Inputs[0].Kwargs["$serve"] != "/" {
+			t.Fatal(web)
+		}
+		res, err := goRun(ctx, root, web, web.Inputs[:1])
+		if err != nil || len(res) != 1 || !strings.Contains(encode(res[0].Value), "202") {
+			t.Fatal(err, res)
+		}
+		parse := byName["Parse"]
+		if len(parse.Inputs) == 0 || parse.Inputs[0].Kwargs["$read"] != "Data" {
+			t.Fatal(parse)
+		}
+		good, bad := parse.Inputs[0], parse.Inputs[0]
+		bad.Step = "Invalid"
+		rows, err := goRun(ctx, root, parse, []Input{good, bad})
+		if err != nil || len(rows) != 2 || encode(rows[0].Value) != `{"method":"Data","value":"ok"}` || rows[1].Kind != "throw" || !strings.Contains(encode(rows[1]), "invalid") {
+			t.Fatal(err, encode(rows))
 		}
 		batch := []Input{build.Inputs[0], site.Inputs[0], {Args: []any{}}, build.Inputs[0], build.Inputs[0]}
 		batch[1].Step = "NewSite"
