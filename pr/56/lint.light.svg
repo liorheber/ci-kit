@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="342" viewBox="0 0 880 342" role="img" aria-labelledby="title">
-<title id="title">Lint · Passed on partial diff · 0 errors · 2 warnings · 20 ran · 3 skipped</title>
+<title id="title">Lint · Passed on partial diff · 0 errors · 0 warnings · 21 ran · 2 skipped</title>
 <style>
 text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
@@ -21,38 +21,38 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 <text x="62" y="38" fill="#102238" font-weight="700" font-size="21">Lint</text>
 <text x="856" y="37" text-anchor="end" font-weight="650" fill="#995300" font-size="17">Passed on partial diff</text>
 <path d="M24 56H856" stroke="#d6dfeb"/>
-<text x="24" y="86" fill="#102238" font-weight="600" font-size="16">0 errors</text><text x="24" y="119" fill="#486078" font-size="12" font-weight="700" letter-spacing="1.5">RULE</text><text x="310" y="86" fill="#102238" font-weight="600" font-size="16">2 warnings</text><path d="M296 70v18" stroke="#d6dfeb"/><text x="310" y="119" fill="#486078" font-size="12" font-weight="700" letter-spacing="1.5">SCOPE</text><text x="596" y="86" fill="#102238" font-weight="600" font-size="16">20 ran · 3 skipped</text><path d="M582 70v18" stroke="#d6dfeb"/><text x="596" y="119" fill="#486078" font-size="12" font-weight="700" letter-spacing="1.5">RESULT</text><svg x="24" y="130" width="261" height="59"><title>go-max-file-lines · limit</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<text x="24" y="86" fill="#102238" font-weight="600" font-size="16">0 errors</text><text x="24" y="119" fill="#486078" font-size="12" font-weight="700" letter-spacing="1.5">RULE</text><text x="310" y="86" fill="#102238" font-weight="600" font-size="16">0 warnings</text><path d="M296 70v18" stroke="#d6dfeb"/><text x="310" y="119" fill="#486078" font-size="12" font-weight="700" letter-spacing="1.5">SCOPE</text><text x="596" y="86" fill="#102238" font-weight="600" font-size="16">21 ran · 2 skipped</text><path d="M582 70v18" stroke="#d6dfeb"/><text x="596" y="119" fill="#486078" font-size="12" font-weight="700" letter-spacing="1.5">RESULT</text><svg x="24" y="130" width="261" height="59"><title>go-swallowed-errors · decision</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
-<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">go-max-file-lines</text>
-<text x="25" y="44" font-size="13" fill="#486078">limit</text></svg>
-<svg x="310" y="130" width="261" height="59"><title>prove.go · Checked</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">go-swallowed-errors</text>
+<text x="25" y="44" font-size="13" fill="#486078">decision</text></svg>
+<svg x="310" y="130" width="261" height="59"><title>142 files · Score 0.170</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
-<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">prove.go</text>
-<text x="25" y="44" font-size="13" fill="#486078">Checked</text></svg>
-<svg x="596" y="130" width="261" height="59"><title>warning · 1 finding</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
-<rect x="12" y="13" width="4" height="32" rx="2" fill="#995300"/>
-<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">warning</text>
-<text x="25" y="44" font-size="13" fill="#486078">1 finding</text></svg>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">142 files</text>
+<text x="25" y="44" font-size="13" fill="#486078">Score 0.170</text></svg>
+<svg x="596" y="130" width="261" height="59"><title>Passed · Warn 0.650 / fail 0.850</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#087651"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">Passed</text>
+<text x="25" y="44" font-size="13" fill="#486078">Warn 0.650 / fail 0.850</text></svg>
 <svg x="24" y="198" width="261" height="59"><title>go-unsafe-concurrency · decision</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
 <text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">go-unsafe-concurrency</text>
 <text x="25" y="44" font-size="13" fill="#486078">decision</text></svg>
-<svg x="310" y="198" width="261" height="59"><title>138 files · Score 0.560</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<svg x="310" y="198" width="261" height="59"><title>142 files · Score 0.514</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
-<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">138 files</text>
-<text x="25" y="44" font-size="13" fill="#486078">Score 0.560</text></svg>
-<svg x="596" y="198" width="261" height="59"><title>warning · Warn 0.550 / fail 0.800</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
-<rect x="12" y="13" width="4" height="32" rx="2" fill="#995300"/>
-<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">warning</text>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">142 files</text>
+<text x="25" y="44" font-size="13" fill="#486078">Score 0.514</text></svg>
+<svg x="596" y="198" width="261" height="59"><title>Passed · Warn 0.550 / fail 0.800</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<rect x="12" y="13" width="4" height="32" rx="2" fill="#087651"/>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">Passed</text>
 <text x="25" y="44" font-size="13" fill="#486078">Warn 0.550 / fail 0.800</text></svg>
-<svg x="24" y="266" width="261" height="59"><title>go-swallowed-errors · decision</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<svg x="24" y="266" width="261" height="59"><title>ts-untyped-escape · decision</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
-<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">go-swallowed-errors</text>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">ts-untyped-escape</text>
 <text x="25" y="44" font-size="13" fill="#486078">decision</text></svg>
-<svg x="310" y="266" width="261" height="59"><title>138 files · Score 0.240</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<svg x="310" y="266" width="261" height="59"><title>28 files · Score 0.130</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
-<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">138 files</text>
-<text x="25" y="44" font-size="13" fill="#486078">Score 0.240</text></svg>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">28 files</text>
+<text x="25" y="44" font-size="13" fill="#486078">Score 0.130</text></svg>
 <svg x="596" y="266" width="261" height="59"><title>Passed · Warn 0.650 / fail 0.850</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#087651"/>
 <text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">Passed</text>
