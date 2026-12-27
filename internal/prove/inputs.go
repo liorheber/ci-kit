@@ -166,8 +166,15 @@ func mention(description string, t Target, in Input, before, after Outcome) (*bo
 	terms := make([]string, 0, len(values))
 	for _, v := range values {
 		if str, ok := v.(string); ok {
-			if str != "" {
+			// Separators, indentation and Markdown bullets are not
+			// evidence of a string argument unless explicitly quoted.
+			if strings.IndexFunc(str, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) >= 0 {
 				terms = append(terms, str)
+			} else {
+				terms = append(terms, encode(str))
+				if !strings.ContainsAny(str, "'\\\r\n") {
+					terms = append(terms, "'"+str+"'")
+				}
 			}
 		} else if s := encode(v); s != "" {
 			terms = append(terms, s)

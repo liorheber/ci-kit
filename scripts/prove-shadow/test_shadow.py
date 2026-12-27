@@ -33,11 +33,13 @@ def report(argv, data=None, timeout=120, *, compared=1, changed=True):
 
 class TestShadow(unittest.TestCase):
     def test_direct_and_indirect_coverage_stay_separate(self):
+        source = "store.go"
+
         def run(argv):
             _, r = report(argv, changed=False)
-            first = dict(r["coverage"][0], path="store.go")
+            first = dict(r["coverage"][0], path=source)
             second = dict(path="private.go", function="store.amount", inputs=1, compared=0, changes=0,
-                          entered_via=dict(path="store.go", function=caller))
+                          entered_via=dict(path=source, function=caller))
             return code, dict(r, status=status, targets=2, exercised=total, coverage=[first, second],
                               exploration=dict(attempts=0, compared=0, changes=0))
 
@@ -46,8 +48,13 @@ class TestShadow(unittest.TestCase):
         self.assertEqual([result[k] for k in ("targets", "exercised", "entered_via")], [2, 1, 1])
         self.assertEqual(result["unresolved_controls"], 1)
         self.assertNotIn("private", json.dumps(result))
-        for caller, total, status, code in [("missing", 1, "partial", 2), ("fee", 2, "partial", 2),
-                                             ("fee", 1, "unchanged", 0)]:
+        for source, caller, total, status, code in [
+            ("store.go", "missing", 1, "partial", 2),
+            ("store.go", "fee", 2, "partial", 2),
+            ("store.go", "fee", 1, "unchanged", 0),
+            ("other/store.go", "fee", 1, "partial", 2),
+            ("store.py", "fee", 1, "partial", 2),
+        ]:
             result = shadow.summarize([ROW], IMAGE, run, explore=True)
             self.assertEqual(result["failure"], 1)
             self.assertEqual(result["targets"], 0)

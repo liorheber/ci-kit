@@ -186,8 +186,13 @@ def coverage_counts(report, explore):
         require(calls[key] <= count(row["inputs"]))
         require(count(row["changes"]) == changes.pop(key, 0) <= calls[key])
         if "entered_via" in row:
-            require(explore and key[0].endswith(".go") and not calls[key])
-            indirect.append(identity(row["entered_via"]))
+            caller = identity(row["entered_via"])
+            # The entry overlay is local to a single Go package. A row
+            # from another directory or language cannot prove entry.
+            require(explore and not calls[key])
+            require(caller[0].endswith(".go") and key[0].endswith(".go"))
+            require(os.path.dirname(caller[0]) == os.path.dirname(key[0]))
+            indirect.append(caller)
     require(not changes and sum(calls.values()) == report["compared"])
     require(all(calls.get(key) for key in indirect))
     exercised = sum(n > 0 for n in calls.values())

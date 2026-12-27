@@ -27,3 +27,21 @@ func TestMentionRequiresIndependentEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestMentionSeparatorsRequireQuotes(t *testing.T) {
+	for _, arg := range []string{"", " ", "\t", "-", ".", "!", "—", "　"} {
+		target := Target{Name: "fee"}
+		in := Input{Args: []any{arg}}
+		matched, _ := mention("- fee updated.\n  fee "+arg+" details", target, in, Outcome{}, Outcome{})
+		if matched == nil || *matched {
+			t.Errorf("separator matched %q", arg)
+		}
+		for _, quoted := range []string{encode(arg), "'" + arg + "'"} {
+			line := "fee(" + quoted + ")"
+			matched, evidence := mention(line, target, in, Outcome{}, Outcome{})
+			if matched == nil || !*matched || evidence != line {
+				t.Errorf("missed quoted argument %q", line)
+			}
+		}
+	}
+}
