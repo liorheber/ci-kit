@@ -76,3 +76,39 @@ func Read() string {
 		t.Fatalf("the caller's working tree was modified: %v", err)
 	}
 }
+
+func TestProveRestoresSameSizeWritesWithPreservedTimestamp(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	// A same-length, in-place rewrite with the original mtime preserves
+	// the inode, size, mode and modification time of the tracked file.
+	const src = `import os
+from pathlib import Path
+data = Path(__file__).with_name("stock.txt")
+
+def save():
+    before = data.stat()
+    data.write_bytes(b"AAA")
+    os.utime(data, ns=(before.st_atime_ns, before.st_mtime_ns))
+    return True
+
+def read():
+    return data.read_text()
+`
+	dir := t.TempDir()
+	initGitRepo(t, dir)
+	for _, version := range []string{"AAA", "BBB"} {
+		write(t, dir, "stock.txt", "abc")
+		write(t, dir, "store.py", strings.Replace(src, "AAA", version, 1))
+		git(t, dir, "add", "stock.txt", "store.py")
+		git(t, dir, "commit", "-m", version)
+	}
+	write(t, dir, "calls.jsonl", `{"path":"store.py","function":"save","args":[]}
+{"path":"store.py","function":"read","args":[]}
+`)
+	r := proveResult(t, dir, exitcode.OK, "--base", "HEAD^", "--trust", "--recorded-only", "--chosen", "calls.jsonl")
+	if r.Status != "unchanged" || r.Compared != 2 || r.Exercised != 2 || r.Sources["chosen"] != 2 || len(r.Skipped) != 0 || len(r.Changes) != 0 {
+		t.Fatalf("independent reader saw a previous write: %+v", r)
+	}
+}
