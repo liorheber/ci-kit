@@ -2,6 +2,34 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R26 development results
+
+These projects informed development. They cannot establish detection, noise or latency on unseen PRs. See the [final check](#final-check) for the required sample.
+
+### Reversed bug fixes
+
+| Language | Offline | One Claude CLI round |
+| --- | ---: | ---: |
+| Python | 4/6 | 6/6 |
+| JavaScript | 1/5 | 5/5 |
+| Go | 1/3 | 3/3 |
+| Total | 6/14 | 14/14 |
+
+Each hit required a pinned replay and an independent check of the same behavior. No real TypeScript fixes were included. Two Python excerpts contained worked examples. All 13 eligible requests matched approved requests byte for byte. One case had no eligible target. This measures repeatability with cached answers. Fresh selections may differ.
+
+The assisted upper median was 13.47 seconds and the maximum was 43.35 seconds. These measurements include both guest runs and the original selection cost. They exclude queueing, manual review and independent verification.
+
+### Harmless changes
+
+| Mode | Comparisons | Reports | Unchanged | Partial | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Offline | 4,691 | 0 | 20 | 0 | 3.30 s | 8.23 s | 12.26 s |
+| One Claude CLI round | 4,800 | 0 | 19 | 1 | 11.94 s | 17.50 s | 37.50 s |
+
+Both modes exercised all 108 targets across 20 refactors. One control lacked an eligible model target. Counting it as unresolved puts this sample at the limit of one in twenty. One JavaScript project had 92 unsupported generated calls despite having comparisons on every target. The base rejected 2,174 offline calls and 2,196 assisted calls.
+
+All 19 eligible requests matched previously approved requests byte for byte. Of 128 proposals, 125 were accepted and three were duplicates. The CLI added six local setup variants. Together these attempts yielded 109 comparisons on 26 of 36 eligible targets. Times include VM queueing and the original selection times. Manual review is excluded. The final scorer charges unresolved runs the full budget.
+
 ## Automatic input selection
 
 The [model-input trial](../scripts/prove-ai-trial/README.md) uses five invented bugs and five matched equivalent edits. The default CLI caught 1/5 bugs. In the first working Claude CLI run, all five bugs replayed but the model declined to suggest calls for **every control**. All five control runs were inconclusive. We changed the instructions to request examples reaching the edited code even when both sides look equivalent. With R16 and up to two rounds the same ten comparisons produced five exact hits and five clean controls with model calls. The median was 5.349 seconds and the maximum was 9.087 seconds including selection and confirmation. This is a development regression test. It was designed to stress known gaps and reused during tuning. The separate offline suite reproduced 12/12 synthetic bugs with 23 clean controls and one uncovered control.
@@ -80,6 +108,12 @@ Both modes exercised 103/108 targets. JavaScript timeouts fell to zero. A Go met
 Eighteen model requests matched approved cached requests. One was fresh. The model proposed 128 calls. Prove accepted 125, skipped three duplicates and tried six additional calls with locally inferred setup. Of these 131 attempts, 109 contributed comparisons across 19 PRs and 22 threw on the base.
 
 The table includes VM queueing and, for assisted runs, both guests and original selection time. It excludes manual review. Shared runner contention varied across runs.
+
+### R24 and R25 coverage checks
+
+R24 generated rows matching Python tuple unpacking, supplied Go structs to reflection and exercised JavaScript callback factories. On the same 20 controls, R24 covered 106/108 targets. Offline, 19 were unchanged and one partial. With model input selection, 18 were unchanged and two partial. Neither mode reported a change.
+
+The two remaining JavaScript targets passed callbacks through a helper. R25 looked for exactly two arguments to that helper. The same control remained partial. R26 accepts extra arguments after the method and receiver. These retests informed the implementation.
 
 ## Follow-up experiments
 
@@ -189,10 +223,16 @@ The [synthetic harness](../scripts/prove-trial/README.md) reproduced 12 expected
 
 ## Verification references
 
-R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d06`, R16 to `62859c8`, R17 to `2e4beb9`, R18 to `c543ed4`, R20 to `4b96cfd`, R21 to `6285ece` and R23 to `f20b514`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
+R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d06`, R16 to `62859c8`, R17 to `2e4beb9`, R18 to `c543ed4`, R20 to `4b96cfd`, R21 to `6285ece`, R23 to `f20b514`, R24 to `5da038f`, R25 to `4e14d85` and R26 to `1ce7fc3`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
 
 | Record | SHA-256 |
 | --- | --- |
+| Linux arm64 R26 | `65fce02624acd3bf5851e3b70b534a848373635c48653c542470d1424aef9e4c` |
+| Supplemental controls R26 | `f697cf8072ffe0f880fab2210cfa0082cb95f996db32bb19e4449ad66fb5087a` |
+| Linux arm64 R25 | `9cda4d5a9b61bfda4d1f0aa4579df4550eb4ba2b6757c8eee67531d72ebeb317` |
+| Supplemental controls R25 | `44e645c3c0a292afb8b1a4e24e8e7da85983c0ccc0d3bbf44975fb515acf400a` |
+| Linux arm64 R24 | `782052e4f85bcc87db4358ca514f9fc834eaa1aee6af677d8c55b4ec149d59fd` |
+| Supplemental controls R24 | `5366404cf5ea275248368d0b0387830cdf52fcf2a22b7e01aa5c4afb6faba1e7` |
 | Linux arm64 R23 | `90998ae90e6e60db5ce04d9dd8c634be9721da834fe48bbf1abe910cf676296e` |
 | Supplemental controls R23 | `62d60cf530fde4f029b5253c7129898db39dfd1feea5432acd3e5e827dce97c5` |
 | Linux arm64 R21 | `b992a23f7d572f6a3991222648edd4439ca05b638c0fa95406ad6203bc0bf68c` |
