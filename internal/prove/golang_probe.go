@@ -395,6 +395,22 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 		delete(kwargs, "$drain")
 	}
+	var read string
+	if data, ok := kwargs["$read"]; ok {
+		if !typed || drain || kwargs["$serve"] != nil || ft.NumOut() != 1 ||
+			ciJSON.Unmarshal(data, &read) != nil || read == "" || len(read) > 128 {
+			return nil
+		}
+		t := ft.Out(0)
+		if t.Kind() != ciReflect.Struct && (t.Kind() != ciReflect.Ptr || t.Elem().Kind() != ciReflect.Struct) {
+			return nil
+		}
+		method, ok := t.MethodByName(read)
+		if !ok || method.PkgPath != "" || method.Type.NumIn() != 1 || method.Type.NumOut() != 1 {
+			return nil
+		}
+		delete(kwargs, "$read")
+	}
 	var serve func(ciReflect.Value) interface{}
 	if data, ok := kwargs["$serve"]; ok {
 		var target string
@@ -706,6 +722,15 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 	}
 	stage = "go_result"
+	if read != "" {
+		// A missing receiver or a failed observation is never a result
+		// of the target call. Keep running false through the getter.
+		if out[0].Kind() == ciReflect.Ptr && out[0].IsNil() {
+			return nil
+		}
+		v := ciKitResult(out[0].MethodByName(read).Call(nil)[0])
+		out[0] = ciReflect.ValueOf(map[string]interface{}{"method": read, "value": v})
+	}
 	if getter.IsValid() {
 		changes["observed"] = ciKitResult(getter.Call(nil)[0])
 		if !ciKitVisibleResult(changes["observed"]) {

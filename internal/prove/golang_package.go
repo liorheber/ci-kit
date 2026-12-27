@@ -442,6 +442,7 @@ func (p *goPackage) goTarget(seeds goSeeds, path string, d *goDecl) Target {
 		inputs = append(inputs, extra[:min(96-len(inputs), len(extra))]...)
 	}
 	inputs = seeds.channelInputs(d.fn, inputs)
+	inputs = p.resultInputs(seeds, d.fn, inputs)
 	return Target{Path: targetPath, Name: name, Inputs: inputs}
 }
 
