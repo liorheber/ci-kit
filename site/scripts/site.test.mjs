@@ -407,11 +407,13 @@ test("Prove previews from source and leaves the starter workflow alone", async (
   const { module: { toolPrompts } } = await runnerImport("./src/agents.ts");
   const guide = pageText("/docs/prove");
   for (const text of ["go install ./cmd/ci-kit", "ci-kit schema prove", "--sandbox", "--recorded-only",
-    "changes[].replay", "coverage[]", "--ai-rounds", "ai.exercised_targets"]) assert.ok(guide.includes(text), text);
+    "changes[].replay", "coverage[]", "--gate", "--save-contract", "gate.status", "--ai-rounds", "ai.exercised_targets"]) assert.ok(guide.includes(text), text);
   assert.match(toolPrompts.prove, /source build[\s\S]*--dry-run --json/);
   assert.doesNotMatch(toolPrompts.prove, /--trust|--sandbox|v0\.4\.0/);
   const demo = pageText("/examples/prove");
   assert.match(demo, /"function":"price", "args":\[20\]/);
+  assert.match(demo, /Blocked · exit 1/);
+  assert.match(demo, /"expect":\{"kind":"return","value":20\}/);
   assert.match(demo, /Base\$20.*Head\$18/s);
   assert.match(demo, /\.changes\[\]\.replay/);
   for (const ai of [true, false]) assert.doesNotMatch(template(ai), /ci-kit prove|actions\/prove@/);
