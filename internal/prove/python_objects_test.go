@@ -139,3 +139,55 @@ def read():
 		t.Fatal(err, encode(got))
 	}
 }
+
+func TestPythonSizedSequence(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{"sequence.py": `class Window:
+    __slots__ = ("_rows",)
+    def __init__(self, source): self._rows=tuple(source)
+    def __getitem__(self,i): return self._rows[i]
+    def __len__(self): return len(self._rows)
+    def copy(self): return Window(self._rows)
+class Infinite(Window):
+    def __getitem__(self,i): return i
+class Lookup(Window):
+    def keys(self): raise AssertionError("not a sequence")
+def make(mode):
+    if mode==1: return Infinite([42])
+    if mode==2: return Lookup([])
+    if mode==3: return Window(range(513))
+    if mode==4: return Window([object()])
+    return [Window([7,4])]
+`})
+	var inputs []Input
+	for i := 0; i < 5; i++ {
+		inputs = append(inputs, Input{Args: []any{i}})
+	}
+	got, err := pythonRun(ctx, root, Target{Path: "sequence.py", Name: "make"}, inputs)
+	if err != nil || len(got) != 5 || encode(got[0].Value) != `[{"$sequence":"Window","items":[7,4]}]` {
+		t.Fatal(err, encode(got))
+	}
+	for _, o := range got[1:] {
+		if o.Kind != "unsupported" {
+			t.Fatal(encode(got))
+		}
+	}
+	ts, err := pythonTargets(ctx, root, "sequence.py", []int{6})
+	if err != nil || len(ts) == 0 {
+		t.Fatal(ts, err)
+	}
+	for _, target := range ts {
+		if target.Name != "Window().copy" {
+			continue
+		}
+		out, err := pythonRun(ctx, root, target, target.Inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range out {
+			if o.Kind == "return" && !o.opaque {
+				return
+			}
+		}
+	}
+	t.Fatal("no valid constructor input")
+}

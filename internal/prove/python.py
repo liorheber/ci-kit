@@ -143,7 +143,9 @@ def iterable_input(arg, body):
         if isinstance(node, (ast.For, ast.comprehension)):
             source = node.iter
         elif (isinstance(node, ast.Call) and node.args
-              and getattr(node.func, "id", "") in ("iter", "islice", "enumerate", "reversed")):
+              and getattr(node.func, "id", "") in (
+                  "iter", "islice", "enumerate", "reversed", "sorted", "list",
+                  "tuple", "frozenset", "set", "sum", "all", "any", "zip")):
             source = node.args[0]
         else:
             continue
@@ -934,7 +936,10 @@ def stable(value, depth=0, remaining=None):
             return {"$dict": sorted(pairs, key=encode)}
         items = {k: stable(v, depth + 1, remaining) for k, v in value.items()}
         return {"$dict": sorted(items.items())} if any(k.startswith("$") for k in items) else items
-    return stable_record(value, depth, remaining)
+    try:
+        return stable_record(value, depth, remaining)
+    except TypeError:
+        return stable_sequence(value, depth, remaining)
 
 
 async def collect_async(generator):

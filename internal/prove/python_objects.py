@@ -128,3 +128,28 @@ def stable_record(value, depth, remaining):
     if unset:
         result["unset"] = sorted(unset)
     return result
+
+
+def stable_sequence(value, depth, remaining):
+    """Observe finite, sized sequences only when returning a result."""
+    cls = type(value)
+    if (remaining is None or type(cls) is not type
+            or inspect.getattr_static(cls, "__getitem__", None) is None
+            or inspect.getattr_static(cls, "__len__", None) is None
+            or isinstance(value, collections.abc.Mapping)
+            or inspect.getattr_static(cls, "keys", None) is not None):
+        raise TypeError
+    size = len(value)
+    if size > remaining[0]:
+        raise ValueError
+    remaining[0] -= size
+    items = [stable(value[i], depth + 1, remaining) for i in range(size)]
+    if len(value) != size:
+        raise ValueError
+    # An empty mapping or a partial prefix must not be mistaken for a
+    # sequence. Require the ordinary Python end-of-sequence signal.
+    try:
+        value[size]
+    except IndexError:
+        return {"$sequence": cls.__qualname__, "items": items}
+    raise TypeError
