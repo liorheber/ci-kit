@@ -26,12 +26,14 @@ jq -se --arg base "$PROVE_BASE" --arg head "$PROVE_HEAD" --arg gate "$PROVE_GATE
       .command=="prove" and .base==$base and .head==$head and
       .base_image==$image and .head_image==$image and
       .gate.path==$gate and .gate.scope==$scope and
+      (.gate.blob|type=="string" and test("^[0-9a-f]{40}$")) and
       (.changes|type=="array") and (.compared|count) and (.gate.required|count and .>0) and
       (.gate.verified|count) and .gate.verified<=.gate.required and
       (.gate.cases|type=="array") and (.gate.cases|length)==.gate.required and
       (if $code==0 then
          .ok==true and .status=="unchanged" and .gate.status=="passed" and
          .changes==[] and .gate.required==.gate.verified and
+         .compared>=.gate.verified and .sources.contract==.gate.verified and
          all(.gate.cases[]; .status=="unchanged")
        elif $code==1 then .ok==false and .gate.status=="blocked" and (.changes|length)>0
        elif $code==2 then .ok==false and .gate.status=="incomplete" and .changes==[]

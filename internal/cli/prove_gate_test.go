@@ -166,3 +166,16 @@ func TestProveGateRejectsBypass(t *testing.T) {
 		}
 	}
 }
+
+func TestProveGateReplayRemovedErrorContract(t *testing.T) {
+	dir := gateRepo(t, `{"path":"prices.py","function":"cost","args":[-1],"expect":{"kind":"throw","value":"ValueError"}}`,
+		"def cost(n): raise ValueError()\n", "def other(): pass\n")
+	r := proveResult(t, dir, 1, "--base", "HEAD^", "--gate", ".ci/calls.jsonl", "--recorded-only", "--trust")
+	if r.Gate.Verified != 1 || len(r.Changes) != 1 || r.Changes[0].After.Kind != "missing" {
+		t.Fatal(r)
+	}
+	again := proveResult(t, dir, 1, strings.Fields(r.Changes[0].Replay)[2:]...)
+	if len(again.Changes) != 1 || again.Changes[0].Before.Kind != "throw" || again.Changes[0].After.Kind != "missing" || again.Changes[0].Replay != r.Changes[0].Replay {
+		t.Fatal(again)
+	}
+}

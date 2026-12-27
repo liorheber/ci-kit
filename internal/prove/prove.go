@@ -628,6 +628,11 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			continue
 		}
 		missing := !in.speculative() && ((before.Kind == "missing" && after.Kind == "return") || (after.Kind == "missing" && before.Kind == "return"))
+		// A reviewed error contract can confirm removal of the API.
+		// Its standalone replay has no gate file from which to infer this.
+		if in.Source == "replay" && before.Kind == "throw" && after.Kind == "missing" {
+			missing = true
+		}
 		if !missing && (!supported(before) || !supported(after)) {
 			reason := "unsupported_" + in.Source
 			if before.Kind == "unsupported" && after.Kind == "unsupported" {

@@ -34,12 +34,23 @@ func TestProveActionEnforcesEvidence(t *testing.T) {
 		{"unreported change", "passed", "listed_calls", "[{}]", 0, 2},
 		{"wrong head", "passed", "listed_calls", "[]", 0, 2},
 		{"not JSON", "passed", "listed_calls", "[]", 0, 2},
+		{"no blob", "passed", "listed_calls", "[]", 0, 2},
+		{"no comparisons", "passed", "listed_calls", "[]", 0, 2},
+		{"no contracts", "passed", "listed_calls", "[]", 0, 2},
 		{"empty gate", "passed", "listed_calls", "[]", 0, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			bin := filepath.Join(dir, "ci-kit")
-			body := fmt.Sprintf(`{"command":"prove","status":"unchanged","ok":%t,"base":"%s","head":"%s","base_image":"%s","head_image":"%s","gate":{"scope":"%s","path":"%s","status":"%s","required":1,"verified":1,"cases":[{"status":"unchanged"}]},"changes":%s,"compared":1}`, tc.code == 0, base, head, image, image, tc.scope, gate, tc.status, tc.changes)
+			body := fmt.Sprintf(`{"command":"prove","status":"unchanged","ok":%t,"base":"%s","head":"%s","base_image":"%s","head_image":"%s","sources":{"contract":1},"gate":{"blob":"1234567890123456789012345678901234567890","scope":"%s","path":"%s","status":"%s","required":1,"verified":1,"cases":[{"status":"unchanged"}]},"changes":%s,"compared":1}`, tc.code == 0, base, head, image, image, tc.scope, gate, tc.status, tc.changes)
+			switch tc.name {
+			case "no blob":
+				body = strings.Replace(body, `"blob"`, `"other"`, 1)
+			case "no comparisons":
+				body = strings.Replace(body, `"compared":1`, `"compared":0`, 1)
+			case "no contracts":
+				body = strings.Replace(body, `"contract":1`, `"contract":0`, 1)
+			}
 			if tc.name == "wrong head" {
 				body = strings.Replace(body, head, base, 1)
 			}
