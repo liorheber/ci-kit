@@ -54,7 +54,7 @@ func example() {
 	}
 	ctx, cleanup := withGoCache(context.Background())
 	defer cleanup()
-	inputs := goTestInputs(root, "meter")["Meter.Read"]
+	inputs := (&goPackage{name: "meter"}).goTestInputs(root, "example.org/meter")["Meter.Read"]
 	if len(inputs) != 2 || encode(inputs[0].Args) != `[{"InitialValue":17},{"step":4}]` || encode(inputs[1].Args) != `[{"InitialValue":18},{"step":4}]` {
 		t.Fatalf("bad extracted methods %s", encode(inputs))
 	}

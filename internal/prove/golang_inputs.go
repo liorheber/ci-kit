@@ -77,7 +77,9 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 	seen := map[string]bool{}
 	inputs := append([]Input(nil), tests...)
 	for _, test := range tests {
-		seen[encode(test.Args)] = true
+		if len(test.Kwargs) == 0 {
+			seen[encode(test.Args)] = true
+		}
 	}
 	add := func(args []any) {
 		data, err := json.Marshal(args)

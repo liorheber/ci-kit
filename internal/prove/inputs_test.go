@@ -23,7 +23,7 @@ func test() {
 	if err := os.WriteFile(filepath.Join(root, "example_test.go"), []byte(src), 0600); err != nil {
 		t.Fatal(err)
 	}
-	examples := goTestInputs(root, "example")["sample"]
+	examples := (&goPackage{name: "example"}).goTestInputs(root, "")["sample"]
 	if len(examples) != 1 || encode(examples[0].Args) != `[12345,"value"]` {
 		t.Fatal(examples)
 	}

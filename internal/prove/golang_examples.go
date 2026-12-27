@@ -12,12 +12,14 @@ import (
 
 // Use literal arguments in sibling tests as examples. Don't run
 // the tests, inspect assertions, or try to evaluate arbitrary expressions.
-func goTestInputs(dir, pkg string) map[string][]Input {
+func (p *goPackage) goTestInputs(dir, importPath string) map[string][]Input {
+	pkg := p.name
 	samples := make(map[string][]Input)
 	files, _ := os.ReadDir(dir)
 	budget := int64(2 << 20)
 	count := 0
 	seen := map[string]bool{}
+	factories := map[string]goExampleFactory{}
 	for _, file := range files {
 		if count >= 64 || budget <= 0 {
 			break
@@ -34,6 +36,13 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 		tree, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, file.Name()), nil, 0)
 		if err != nil || (tree.Name.Name != pkg && tree.Name.Name != pkg+"_test") {
 			continue
+		}
+		qualifier := ""
+		if tree.Name.Name != pkg {
+			qualifier = goExampleQualifier(tree, pkg, importPath)
+			if qualifier == "" {
+				continue
+			}
 		}
 		// Include a local scalar bound once before use. Avoid stale values
 		// after reassignment, address-taking or mutation.
@@ -90,21 +99,29 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 			if !ok || call.Ellipsis.IsValid() || call.End()-call.Pos() > 8192 {
 				return true
 			}
-			name := ""
+			name := goExampleFunction(call.Fun, qualifier)
 			args := call.Args
-			if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
-				if recv, literal := goReceiverLiteral(sel.X, pkg, tree.Name.Name == pkg); recv != "" {
+			var ctor *ast.CallExpr
+			var factory string
+			if sel, ok := call.Fun.(*ast.SelectorExpr); name == "" && ok {
+				if qualifier != "" && !sel.Sel.IsExported() {
+					return true
+				}
+				if recv, literal := goReceiverLiteral(sel.X, qualifier); recv != "" {
 					name = recv + "." + sel.Sel.Name
 					args = append([]ast.Expr{literal}, args...)
-				}
-			}
-			if name == "" && tree.Name.Name == pkg {
-				if fn, ok := call.Fun.(*ast.Ident); ok && fn.Obj == nil {
-					name = fn.Name
-				}
-			} else if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
-				if id, ok := sel.X.(*ast.Ident); ok && id.Obj == nil && id.Name == pkg {
-					name = sel.Sel.Name
+				} else if setup, ok := ast.Unparen(sel.X).(*ast.CallExpr); ok && !setup.Ellipsis.IsValid() {
+					factory = goExampleFunction(setup.Fun, qualifier)
+					binding, found := factories[factory]
+					if !found {
+						binding = p.goExampleFactory(factory)
+						factories[factory] = binding
+					}
+					name = binding.method(p, sel.Sel.Name, len(setup.Args), len(args))
+					ctor = setup
+					// Resolve one combined row. Constructor and method arguments
+					// from a table must come from the same iteration.
+					args = append(setup.Args[:len(setup.Args):len(setup.Args)], args...)
 				}
 			}
 			if name == "" || len(samples[name]) >= 24 {
@@ -119,9 +136,15 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 				return expr
 			}
 			for _, args := range goExampleRows(args, lookup, ranges, invalid) {
-				key := name + encode(args)
+				in := Input{Args: args, Source: "test"}
+				if ctor != nil {
+					n := len(ctor.Args)
+					in.Args = append([]any{args[:n:n]}, args[n:]...)
+					in.Kwargs = map[string]any{"$new": factory}
+				}
+				key := name + encode(in)
 				if !seen[key] && len(samples[name]) < 24 {
-					samples[name] = append(samples[name], Input{Args: args, Source: "test"})
+					samples[name] = append(samples[name], in)
 					seen[key] = true
 				}
 			}
@@ -132,7 +155,7 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 }
 
 // Only immediate receivers have no intervening mutations to reconstruct.
-func goReceiverLiteral(expr ast.Expr, pkg string, samePackage bool) (string, *ast.CompositeLit) {
+func goReceiverLiteral(expr ast.Expr, qualifier string) (string, *ast.CompositeLit) {
 	expr = ast.Unparen(expr)
 	if addr, ok := expr.(*ast.UnaryExpr); ok && addr.Op == token.AND {
 		expr = ast.Unparen(addr.X)
@@ -143,11 +166,11 @@ func goReceiverLiteral(expr ast.Expr, pkg string, samePackage bool) (string, *as
 	}
 	switch typ := lit.Type.(type) {
 	case *ast.Ident:
-		if samePackage && typ.Obj == nil {
+		if qualifier == "" && typ.Obj == nil {
 			return typ.Name, lit
 		}
 	case *ast.SelectorExpr:
-		if id, ok := typ.X.(*ast.Ident); ok && !samePackage && id.Name == pkg && id.Obj == nil {
+		if id, ok := typ.X.(*ast.Ident); ok && id.Name == qualifier && id.Obj == nil && typ.Sel.IsExported() {
 			return typ.Sel.Name, lit
 		}
 	}

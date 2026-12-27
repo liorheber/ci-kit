@@ -108,7 +108,7 @@ func sample(){
 	if err := os.WriteFile(filepath.Join(root, "caller_test.go"), []byte(src), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cases := goTestInputs(root, "example")
+	cases := (&goPackage{name: "example"}).goTestInputs(root, "example.org/example")
 	if len(cases["Join"]) != 2 || encode(cases["Join"][0].Args) != `["x","y"]` || encode(cases["Join"][1].Args) != `["a","b"]` || len(cases["Parse"]) != 2 || len(cases["Bytes"]) != 1 || encode(cases["Bytes"][0].Args) != `["b2s=",[2,3]]` {
 		t.Fatal(encode(cases))
 	}

@@ -322,7 +322,7 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 		return nil, nil
 	}
 	if p.tests == nil {
-		p.tests = goTestInputs(dir, p.name)
+		p.tests = p.goTestInputs(dir, goExampleImport(ctx, root, dir))
 	}
 	var targets []Target
 	var seeds goSeeds
