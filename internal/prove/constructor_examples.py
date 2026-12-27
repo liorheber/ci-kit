@@ -242,6 +242,7 @@ def _context_factories(owners, owner, init, manager):
 def receiver_examples(owners, owner, init, method, lines, constants):
     if owner not in owners:
         return
+    yield from stored_inputs(owners[owner], init, method, lines, constants)
     receivers = list(_receiver_inputs(owners, owner, init, lines, constants))
     seen = {encode(receiver) for receiver in receivers}
     receivers.extend(r for r in dispatch_receivers(owners, owner, init, lines, constants)

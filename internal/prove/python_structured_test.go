@@ -154,6 +154,28 @@ func TestPythonTransformInputs(t *testing.T) {
 	for _, tc := range []struct {
 		name, code, expr, replacement string
 	}{
+		{"stored mapping", `class Invoice:
+    def __init__(self, data):
+        self.settings = data
+    def amount(self):
+        return self.settings["price"]["net"] + 1
+`, "+ 1", "+ 2"},
+		{"helper with dynamic selector", `class Invoice:
+    def __init__(self, *, data):
+        self.rates = data
+    def _rate(self, region):
+        return self.rates[region]["rate"]
+    def amount(self, data):
+        return self._rate(data["region"]) + 1
+`, "+ 1", "+ 2"},
+		{"row loop through helper", `class Invoice:
+    def __init__(self, data, /):
+        self.settings = data
+    def _count(self):
+        return sum(entry["units"] for entry in self.settings["items"])
+    def amount(self):
+        return self._count() * 3
+`, "* 3", "* 4"},
 		{"arithmetic on an alias", `def transform(order):
     row = order["payload"]
     return row["amount"] * row["units"]

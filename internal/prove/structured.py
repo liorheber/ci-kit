@@ -32,9 +32,12 @@ def _record_tree(values, keys):
     return roots
 
 
-def structured_probes(fn, params, lines, constants):
+def structured_probes(fn, params, lines, constants, stored=None, helpers=None):
     """Coordinate fields across parameters, aliases and one-row loops."""
     refs = {p.arg: (p.arg,) for p in params}
+    receiver = params[0].arg if stored else None
+    if receiver:
+        refs.pop(receiver)
     fields, keys, comparisons, memberships = {}, [], [], []
     aliased = False
     uses_text = False
@@ -43,6 +46,9 @@ def structured_probes(fn, params, lines, constants):
         nonlocal aliased
         if depth > 6:
             return
+        if (receiver and isinstance(node, ast.Attribute)
+                and getattr(node.value, "id", None) == receiver):
+            return stored.get(node.attr)
         if isinstance(node, ast.Name):
             path = refs.get(node.id)
             if path and len(path) > 1:
@@ -93,6 +99,20 @@ def structured_probes(fn, params, lines, constants):
         refs.clear()
         refs.update(outer)
 
+    # Follow one direct call on the same instance, binding the caller's
+    # paths to the helper's parameters. A new scope keeps aliases local.
+    def visit_helper(call, helper):
+        nonlocal refs, receiver, helpers
+        pos = helper.args.posonlyargs + helper.args.args
+        if not pos or helper.decorator_list or len(pos) > 24 or len(call.keywords) > 24:
+            return
+        outer = refs, receiver, helpers
+        bound = {p.arg: resolve(arg) for p, arg in zip(pos[1:], call.args)}
+        bound.update({kw.arg: resolve(kw.value) for kw in call.keywords if kw.arg})
+        refs, receiver, helpers = bound, pos[0].arg, None
+        yield from helper.body
+        refs, receiver, helpers = outer
+
     stack = [iter(fn.body)]
     remaining = 512
     while stack and remaining:
@@ -108,6 +128,9 @@ def structured_probes(fn, params, lines, constants):
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             stack.append(comprehension(node))
             continue
+        if (helpers and isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and getattr(node.func.value, "id", None) == receiver and node.func.attr in helpers):
+            stack.append(visit_helper(node, helpers[node.func.attr]))
         stack.append(ast.iter_child_nodes(node))
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.For)):
             targets = node.targets[:4] if isinstance(node, ast.Assign) else [node.target]
@@ -161,7 +184,7 @@ def structured_probes(fn, params, lines, constants):
     # records() handles direct single-argument object lookups, but cannot
     # connect a nested assignment to a later comparison through its alias.
     indexed = any(len(p) > 2 and any(isinstance(x, tuple) for x in p) for p in fields)
-    if not (keys or uses_text or (aliased and objects) or required or indexed):
+    if not (stored or keys or uses_text or (aliased and objects) or required or indexed):
         if len({p[0] for p in fields}) < 2 or not any(len(p) > 1 for p in fields):
             return
     parents = {p[:i] for p in fields for i in range(1, len(p))}
@@ -209,3 +232,51 @@ def structured_probes(fn, params, lines, constants):
                 yield chosen
                 if len(seen) >= 8:
                     return
+
+
+def stored_inputs(cls, init, method, lines, constants):
+    """Connect method reads to data passed to the real constructor."""
+    if not isinstance(init, ast.FunctionDef):
+        return
+    pos = init.args.posonlyargs + init.args.args
+    args = method.args.posonlyargs + method.args.args
+    if not pos or not args or len(pos) > 25 or len(args) > 25:
+        return
+    required = pos[1:len(pos) - len(init.args.defaults)]
+    required += [p for p, d in zip(init.args.kwonlyargs, init.args.kw_defaults) if d is None]
+    names = {p.arg for p in required}
+    # A dot cannot occur in an identifier. Keep identically named method
+    # and constructor parameters in separate namespaces.
+    stored = {}
+    for stmt in init.body[:128]:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+            target = stmt.targets[0]
+        elif isinstance(stmt, ast.AnnAssign):
+            target = stmt.target
+        else:
+            continue
+        if isinstance(target, ast.Attribute) and getattr(target.value, "id", None) == pos[0].arg:
+            stored.pop(target.attr, None)
+            if getattr(stmt.value, "id", None) in names:
+                stored[target.attr] = ("." + stmt.value.id,)
+    if not stored:
+        return
+    helpers = {f.name: f for f in cls.body[:128] if isinstance(f, FUNCTIONS) and f is not method}
+    shapes = structured_probes(method, args + method.args.kwonlyargs, lines, constants, stored, helpers)
+    seeds = None
+    for shape in shapes:
+        if not any(k.startswith(".") for k in shape):
+            continue
+        if not seeds:
+            seeds = [next(probes(fn, True, lines, constants), None) for fn in (init, method)]
+            if not all(seeds):
+                return
+        def fill(seed, params, prefix):
+            values, kwargs = seed
+            actual = [shape.get(prefix + p.arg, v) for p, v in zip(params[1:], values)]
+            return actual, {k: shape.get(prefix + k, v) for k, v in kwargs.items()}
+        values, kw = fill(seeds[0], pos, ".")
+        actual, keys = fill(seeds[1], args, "")
+        call = dict(args=[dict(args=values, kwargs=kw), *actual], kwargs=keys, source="generated")
+        if len(encode(call)) <= 4096:
+            yield call
