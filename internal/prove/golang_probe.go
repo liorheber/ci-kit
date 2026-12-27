@@ -166,7 +166,7 @@ func ciKitStandard(typ ciReflect.Type, s string) (interface{}, func() interface{
 	return nil, nil
 }
 
-` + goProbeReflect + `// A nil callback in an otherwise plain options struct makes json.Marshal
+` + goProbeReflect + goProbeVisibility + `// A nil callback in an otherwise plain options struct makes json.Marshal
 // reject the entire value. Preserve its nil state for comparison, but never
 // report the same state for a live callback or inspect hidden fields.
 func ciKitPlain(x interface{}) interface{} {
@@ -708,6 +708,9 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 	stage = "go_result"
 	if getter.IsValid() {
 		changes["observed"] = ciKitResult(getter.Call(nil)[0])
+		if !ciKitVisibleResult(changes["observed"]) {
+			return nil
+		}
 	}
 	resp := map[string]interface{}{"kind": "return", "value": nil}
 	if !ciBytes.Equal(before, after) {
@@ -729,6 +732,9 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 			list[i] = ciKitResult(v)
 		}
 		resp["value"] = list
+	}
+	if !ciKitVisibleResult(resp["value"]) {
+		return nil
 	}
 	if callErr != nil {
 		resp["kind"] = "throw"
