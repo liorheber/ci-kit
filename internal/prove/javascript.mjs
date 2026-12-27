@@ -702,7 +702,7 @@ if (request.name === undefined) {
       result.push({ kind: 'timeout' });
       writeProtocol(JSON.stringify(result));
       process.exit(0);
-    }, input.source === 'generated' ? 750 : 5000);
+    }, (input.source === 'generated' || input.source === 'ai') ? 750 : 5000);
     try {
       result.push(await observe(target, input, session));
     } finally {

@@ -1,6 +1,6 @@
 # ci-kit prove
 
-Compare the same function calls on two Git commits. Each confirmed difference includes a concrete input, the old and new outcomes and a command that replays that call. A reviewer decides whether the change is wanted. This preview runs offline without a model key. See the [development evaluation and limitations](prove-evaluation.md). [PR Brief](pr-brief.md) remains separate and never runs tests.
+Compare the same function calls on two Git commits. Each confirmed difference includes a concrete input, the old and new outcomes and a command that replays that call. A reviewer decides whether the change is wanted. The default run is offline. [Model-selected inputs](#model-selected-inputs) require explicit opt-in. See the [development evaluation and limitations](prove-evaluation.md). [PR Brief](pr-brief.md) remains separate and never runs tests.
 
 ## Start with a preview
 
@@ -36,6 +36,30 @@ Use sanitized calls captured by a test harness, literal examples or inputs chose
 {"path":"limits.ts","function":"canRetry","args":[3]}
 {"path":"discount.go","function":"Discount","args":[10]}
 ```
+
+### Model-selected inputs
+
+Use this only when you have permission to share the edited code and run model-selected arguments. Start with the offline preview. Use a trusted host to contact your selected provider and a disposable isolated environment for the code under test. Keep provider credentials out of both runtimes. Never expose them to an untrusted PR workflow.
+
+```sh
+ci-kit prove --base "$BASE" --head "$HEAD_SHA" --sandbox "$image" \
+  --ai --llm vercel --ai-rounds 2 --timeout 110s --json > report.json
+```
+
+| Selection | Model and access |
+| --- | --- |
+| `--ai` or `--ai --llm vercel` | Amazon Ergo via Vercel AI Gateway, `amazon/ergo-1.0`, using `AI_GATEWAY_API_KEY` |
+| `--ai --llm openai` | `gpt-5.4-mini` using `OPENAI_API_KEY` |
+| `--ai --llm anthropic` | `claude-sonnet-4-6` using `ANTHROPIC_API_KEY` |
+| `--ai --llm claude-cli` | Trusted authenticated Claude CLI on PATH, using its default model. Requires support for safe mode, disabled tools and disabled session persistence. Local authentication and managed settings still apply. |
+
+Use `--model` to override the selected provider's model. No fallback provider is used. Requests can incur charges. The executable for `claude-cli` runs on the host in a fresh directory. The project runs separately. With `--trust`, even a valid argument could cause the project to access files or make network requests. Use that mode only for code and environments safe for arbitrary inputs.
+
+The first batch follows ordinary comparisons. The model receives bounded source snippets from both revisions with edited lines marked, paths, discovered function names and counts, and observed edited Python line numbers. Later rounds may also include earlier model proposals. Recordings, test inputs, PR text and runtime values are excluded from the request. Edited code can itself contain sensitive data or examples. The filters are heuristic. Review both revisions first. At most eight files and four hunks per file contribute up to 32 KiB of source excerpts. Total request data is limited to 64 KiB. Large, generated, test-like or potentially sensitive files can be omitted.
+
+Each round can propose up to 12 calls for eligible discovered targets. Calls accept plain JSON arguments and Python keyword arguments. For typed objects, setup, sequences or follow-up methods use reviewed `--chosen` files. Proposals go through the same per-function input limit, base rejection filter and twice-repeated confirmation as generated calls. The model cannot declare a finding, hide one, or alter replay commands. Use `--ai-rounds` for one to three rounds. Each request has at most 25 seconds and half the remaining work budget. The loop can stop early. Replay, dry runs, sequences and recorded-only runs cannot use `--ai`.
+
+Read `ai.status`, `ai.rounds[]` and `sources.ai` alongside the usual coverage. Each round records proposed, rejected, duplicate, limited, accepted, compared and changed counts and elapsed selection and total milliseconds. An unavailable provider, zero eligible targets or no new model comparisons prevents a clean pass. Confirmed differences remain available. A missing API key is a configuration error. `complete` means the selection ran and at least one new input was compared. Some targets can still lack coverage. [Run the synthetic comparison](../scripts/prove-ai-trial/README.md) before trying your own project.
 
 ### Check selected calls before execution
 
@@ -126,7 +150,7 @@ By default the CLI prioritizes explicit calls, including callers in unchanged fi
 For a change from `subtotal >= 50` to `subtotal > 50`, the report shows `shipping(50)` returning `0` on the base and `5` on the head. Inspect `changes[].replay` and run it from that checkout. It carries both immutable SHAs and the call. The original input file is unnecessary. Preserve the runtime, dependencies and sandbox. Never evaluate commands from untrusted reports.
 
 - Each difference must reproduce twice in fresh processes with only the call and any explicit setup. Pending confirmations rotate across functions so the first target cannot consume the entire confirmation budget. The result compares returned data, exception type or Go error, and observable argument mutations. JSON object keys are compared independent of order. JS Maps retain iteration order. Exact temporary snapshot prefixes are normalized. State left on disk may persist within one comparison.
-- The input source is `recorded`, `chosen`, `test`, `generated` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
+- The input source is `recorded`, `chosen`, `test`, `generated`, `ai` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
 - `--pr-body pr.md` sets `mentioned` to a literal match heuristic. A line must name the function and at least one argument or result. Inspect `evidence` for the matching line. False means no such match was found. Null means unknown. A match does not prove intent. Unmentioned concrete examples and new exceptions usually come first. Very small numeric differences appear later, preserving exact values.
 - Check `status`, `compared`, `sources` and `skipped` together. The `coverage` array gives the unique inputs selected, usable pairs and confirmed changes for each target. `exercised` counts targets with at least one comparison. A discovered target with no usable pairs prevents an unchanged result. A comparison does not prove that the edited line executed. `indirect_exports_only` means the tool tried a small JS module’s public surface without locating the changed function.
 - For Python, `line_coverage[]` lists the edited lines observed on each side during usable calls, including indirect calls and setup. Compare them with preview `edits[]`. This excludes initial module loading, background threads and rejected or unconfirmed probes. The trace records up to 65,536 hits per process. It can miss code where a debugger is active. Confirmations run without tracing. A line hit alone cannot show which branches were taken. An empty list can also mean the edits were comments or declarations.

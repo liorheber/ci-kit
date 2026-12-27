@@ -12,6 +12,10 @@ import (
 )
 
 type Options struct {
+	AI                                                        bool
+	LLM, Model                                                string
+	AIRounds                                                  int
+	Choose                                                    Chooser
 	ResolveJS                                                 bool
 	GoImport                                                  string
 	Sequence                                                  bool
@@ -101,6 +105,7 @@ type Coverage struct {
 }
 
 type Report struct {
+	AI           *AIReport      `json:"ai,omitempty"`
 	InputChecks  []InputCheck   `json:"input_checks,omitempty"`
 	LineCoverage []LineCoverage `json:"line_coverage,omitempty"`
 	Edits        []Edit         `json:"edits,omitempty"`

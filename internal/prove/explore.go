@@ -126,7 +126,7 @@ func reviewPriority(c Change) int {
 	if c.Mentioned != nil && *c.Mentioned {
 		rank += 4
 	}
-	if c.Input.Source == "generated" {
+	if c.Input.speculative() {
 		rank += 2
 	}
 	if c.Before.Kind == "return" && c.After.Kind == "throw" {

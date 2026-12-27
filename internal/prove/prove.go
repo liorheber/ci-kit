@@ -16,6 +16,9 @@ import (
 func Run(o Options) (Report, error) {
 	start := time.Now()
 	r := Report{Command: "prove", Coverage: []Coverage{}, Files: []string{}, Changes: []Change{}, Skipped: []Skip{}, Sources: map[string]int{}}
+	if err := configureChooser(&o); err != nil {
+		return r, err
+	}
 	if err := validatePrefix(o.GoImport); err != nil {
 		return r, err
 	}
@@ -130,6 +133,11 @@ func Run(o Options) (Report, error) {
 			return r, err
 		}
 	}
+	// Capture source before any workload could modify the snapshots.
+	var plan *aiPlan
+	if o.AI {
+		plan = prepareAI(aiExcerpts(ctx, roots, r.Edits))
+	}
 	if o.Record != "" {
 		recorded, err := r.record(ctx, o, dirs[2])
 		if err != nil {
@@ -171,7 +179,12 @@ func Run(o Options) (Report, error) {
 			if ctx.Err() != nil {
 				break
 			}
-			if err = r.discover(ctx, byPath[path], roots, path, add); err != nil {
+			if err = r.discover(ctx, byPath[path], roots, path, func(t Target) {
+				add(t)
+				if plan != nil {
+					plan.register(t, keys[t.Path+"\x00"+t.Name])
+				}
+			}); err != nil {
 				return r, err
 			}
 		}
@@ -182,6 +195,7 @@ func Run(o Options) (Report, error) {
 		r.Coverage = append(r.Coverage, Coverage{Path: t.Path, Function: t.Name})
 	}
 	var queues [][]candidate
+	var emptyTargets []int
 	for i, t := range targets {
 		coverage := &r.Coverage[i]
 		if ctx.Err() != nil {
@@ -208,8 +222,11 @@ func Run(o Options) (Report, error) {
 		}
 		t.Inputs = r.unique(t, o.MaxInputs)
 		coverage.Inputs = len(t.Inputs)
+		if plan != nil {
+			plan.remember(i, t.Inputs)
+		}
 		if len(t.Inputs) == 0 {
-			r.skip(t, "no_inputs", 1)
+			emptyTargets = append(emptyTargets, i)
 			continue
 		}
 		// A stateful example requires its own process on each side.
@@ -264,6 +281,14 @@ func Run(o Options) (Report, error) {
 			}
 		}
 		queues = next
+	}
+	if plan != nil {
+		run.assist(plan)
+	}
+	for _, i := range emptyTargets {
+		if r.Coverage[i].Inputs == 0 {
+			r.skip(targets[i], "no_inputs", 1)
+		}
 	}
 	for _, coverage := range r.Coverage {
 		if coverage.Compared > 0 {
@@ -390,7 +415,7 @@ func (r *Report) unique(t Target, limit int) []Input {
 		if len(in.Kwargs) == 0 {
 			in.Kwargs = nil
 		}
-		key := encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup, in.Typed, in.Then, in.Receiver})
+		key := inputKey(in)
 		if seen[key] {
 			continue
 		}
@@ -500,10 +525,10 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			run.skip(t, "invalid_fixture", 1)
 			continue
 		}
-		missing := in.Source != "generated" && ((before.Kind == "missing" && after.Kind == "return") || (after.Kind == "missing" && before.Kind == "return"))
+		missing := !in.speculative() && ((before.Kind == "missing" && after.Kind == "return") || (after.Kind == "missing" && before.Kind == "return"))
 		if !missing && (!supported(before) || !supported(after)) {
 			reason := "unsupported_" + in.Source
-			if in.Source != "generated" && before.Kind == "unsupported" && after.Kind == "unsupported" {
+			if !in.speculative() && before.Kind == "unsupported" && after.Kind == "unsupported" {
 				if stage, ok := before.Value.(string); ok && stage == after.Value {
 					switch stage {
 					case "go_receiver", "go_argument", "go_snapshot", "go_result":
@@ -517,7 +542,7 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			run.skip(t, reason, 1)
 			continue
 		}
-		if !run.options.IncludeRejected && in.Source == "generated" && before.Kind == "throw" {
+		if !run.options.IncludeRejected && in.speculative() && before.Kind == "throw" {
 			run.skip(t, "base_rejected", 1)
 			continue
 		}
@@ -578,6 +603,9 @@ func Human(r Report) string {
 	}
 	for _, hit := range r.LineCoverage {
 		fmt.Fprintf(&b, "  %q · edited Python lines observed on base %v · head %v\n", hit.Path, hit.Base, hit.Head)
+	}
+	if a := r.AI; a != nil {
+		fmt.Fprintf(&b, "  AI inputs · %s / %s · %s · %d rounds · %d calls compared\n", a.Provider, a.Model, a.Status, len(a.Rounds), r.Sources["ai"])
 	}
 	if r.SavedInputs > 0 {
 		fmt.Fprintf(&b, "  saved %d calls\n", r.SavedInputs)
