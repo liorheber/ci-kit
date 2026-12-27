@@ -108,15 +108,47 @@ function countdownMinimum(name, body) {
 
 // A scan that advances by the match length may never advance on an
 // empty needle. Keep explicit calls and guarded boundary checks intact.
-function advancesByNeedle(name, body) {
-  if (!name || !body.includes('indexOf')) return false;
+function searchStep(name, body) {
+  if (!name || name.length > 128 || !body.includes('indexOf')) return;
   const code = mask(body);
   const loop = code.search(/\b(?:for|while|do)\b/);
-  if (loop < 0) return false;
+  if (loop < 0) return;
+  const prefix = code.slice(0, loop);
   const id = name.replaceAll('$', '\\$');
-  if (new RegExp(String.raw`\bif\s*\([^)]*\b${id}\b`).test(code.slice(0, loop))) return false;
-  return new RegExp(String.raw`\.indexOf\s*\(\s*${id}\s*[,)]`).test(code) &&
-    new RegExp(String.raw`\+\s*=?\s*${id}\.length\b`).test(code);
+  const guarded = ref => new RegExp(String.raw`\bif\s*\([^)]*(?<![\w$.])${ref}(?![\w$])`).test(prefix);
+  if (guarded(id)) return;
+  const search = new RegExp(String.raw`(?:(?<![\w$.])([\w$]{1,96})\s*)?\.indexOf\s*\(\s*${id}\s*[,)]`).exec(code);
+  if (!search) return;
+  const advances = width => new RegExp(String.raw`\+\s*=?\s*${width}(?![\w$])`).test(code.slice(loop));
+  if (advances(id + '\\.length')) return search;
+  // Require one local copy of the exact match length. Leave a conditional,
+  // a checked width or a reassignment alone. It could make zero valid.
+  const local = new RegExp(String.raw`\b(?:const|var|let)\s+([\w$]+)\s*=\s*${id}\.length[ \t]*(?=[;,\n])`).exec(prefix);
+  if (!local || local[1].length > 128 || !code.slice(loop).includes('.slice(')) return;
+  const width = local[1].replaceAll('$','\\$');
+  const uses = new RegExp(String.raw`(?<![\w$.])${width}(?![\w$])`, 'g');
+  if (prefix.match(uses)?.length !== 1 || guarded(width)) return;
+  const write = new RegExp(String.raw`(?<![\w$.])${width}\s*(?:[*/+%-]?=(?!=)|\+\+|--)`);
+  if (advances(width) && !write.test(code.slice(loop))) return search;
+}
+
+// Vary the location and number of matches together. Independent changes
+// to text and token rarely exercise both the loop and a nonempty suffix.
+function searchExamples(params, js, sets, add) {
+  if (!js.includes('indexOf') || params.length < 2) return;
+  const names = params.map(p => /^([\w$]+)\s*(?::\s*string\s*)?$/.exec(p)?.[1]);
+  for (const [i, name] of names.entries()) {
+    const match = searchStep(name, js);
+    if (!match?.[1]) continue;
+    const j = names.indexOf(match[1]);
+    if (i === j || j < 0 || !sets[i]?.includes('a') || !sets[j]?.includes('abc')) continue;
+    for (const value of ['aa', 'aba', 'baac']) {
+      const args = sets.map(d => d[0]);
+      args[i] = 'a';
+      args[j] = value;
+      add(args);
+    }
+  }
 }
 
 function choices(param, body, helpers = '') {
@@ -144,7 +176,7 @@ function choices(param, body, helpers = '') {
   }
   nums.push(0.5, -0.5, 100, 255, 256, 1024);
   const minimum = countdownMinimum(name, body);
-  const scan = advancesByNeedle(name, body);
+  const scan = searchStep(name, body);
   const bounded = n => Number.isInteger(n) && n >= minimum && n <= 1024;
   const arrays = [[], [1], [1, 2], [2, 1], [0, 1, 0], [-1, 0, 1], ['a', 'b'], ['']];
   if (/email/i.test(name)) strings.push('name@example.org', 'first.last+tag@example.org');
@@ -649,6 +681,7 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
   const seed = sets.map(s => s[0]);
   add(seed);
   if (arity < sets.length) add(seed.slice(0, arity));
+  if (!construct) searchExamples(params, js, sets, add);
   // Exercise boundaries in each argument, equal arguments, then pairs.
   for (let i = 0; i < Math.max(0, ...sets.map(s => s.length)); i++) {
     if (cases.size >= 96) break;
