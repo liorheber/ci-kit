@@ -12,11 +12,6 @@ disable:
   - go-panic-library
 
 forbidden:
-  - id: storybook-review-demo
-    paths: ["site/src/Tools.stories.tsx"]
-    pattern: 'background: #a01b32'
-    severity: warning
-    message: "Inline review demo. Check the badge contrast in the Lint error story. This color is scoped to Storybook."
   - id: no-cook-dir
     pattern: "."
     message: Do not commit a cook/ working folder.
