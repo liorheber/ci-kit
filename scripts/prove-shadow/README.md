@@ -133,3 +133,14 @@ from a trusted ci-kit build. Use an absolute binary path and a local
 image ID. The test checks the guest UID, read-only snapshot, loopback-only
 network, a changed fee, its replay and an equivalent edit. It repeats that
 cohort with proposals and separately checks a different local head image.
+
+For JavaScript, TypeScript and Go, use local Node 24 and Go 1.25 images.
+
+```sh
+bash scripts/prove-shadow/languages.sh "$binary" "$node_image" "$go_image"
+```
+
+The first repository changes a queue callback and a TypeScript price.
+The second changes a Go callback while keeping its return value fixed.
+The runner requires all three differences to replay with the same import
+settings. Both scripts create disposable synthetic repositories.

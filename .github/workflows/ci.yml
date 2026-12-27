@@ -36,6 +36,16 @@ jobs:
           docker pull "$runtime"
           image=$(docker image inspect --format '{{.Id}}' "$runtime")
           bash scripts/prove-shadow/smoke.sh "$PWD/ci-kit" "$image"
+      - name: Replay JS, TS and Go changes in isolated runtimes
+        timeout-minutes: 5
+        run: |
+          node_runtime=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+          go_runtime=golang:1.25-alpine@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59
+          docker pull "$node_runtime"
+          docker pull "$go_runtime"
+          node_image=$(docker image inspect --format '{{.Id}}' "$node_runtime")
+          go_image=$(docker image inspect --format '{{.Id}}' "$go_runtime")
+          bash scripts/prove-shadow/languages.sh "$PWD/ci-kit" "$node_image" "$go_image"
       - name: Cross-compile
         run: |
           GOOS=linux GOARCH=amd64 go build -o /tmp/ci-kit-linux-amd64 ./cmd/ci-kit
