@@ -352,6 +352,35 @@ function callbackExamples(param, code, nested) {
   return cases;
 }
 
+// A public factory may forward its arguments in a different order to a
+// sibling factory. Resolve one unambiguous exported helper, using only its
+// source. Execute the wrapper and its result, never the helper in isolation.
+function delegatedCallbacks(params, code) {
+  if (code.length > 4096 || !params.every(p => /^[\w$]+$/.test(p))) return [];
+  const call = /(?:\breturn[ \t]+|=>\s*)(?:[\w$]+\s*\.\s*)?([\w$]+)\s*\(([\w$,\s]{1,512})\)\s*;?\s*}?\s*$/.exec(code);
+  if (!call) return [];
+  const forwarded = call[2].split(',').map(s => s.trim());
+  if (forwarded.some(p => !params.includes(p))) return [];
+  const candidates = new Set();
+  for (const [name, entry] of functions) {
+    if (!entry.instance && (name === call[1] || name.endsWith('.' + call[1]))) candidates.add(entry.fn);
+    if (candidates.size > 1) return [];
+  }
+  if (!candidates.size) return [];
+  const js = Function.prototype.toString.call([...candidates][0]);
+  if (js.length > 16384) return [];
+  const body = mask(js);
+  const closure = /\breturn[ \t]+(?:function\b|(?:[\w$]+|\([^()]{0,256}\))\s*=>)/.exec(body);
+  if (!closure) return [];
+  const names = parameters(js, js);
+  const callbacks = new Set();
+  for (const [, name] of body.slice(closure.index).matchAll(/(?<![\w$.])([\w$]+)\s*\.\s*(?:call|apply)\s*\(/g)) {
+    const param = forwarded[names.indexOf(name)];
+    if (param) callbacks.add(param);
+  }
+  return [...callbacks];
+}
+
 function inputs(name, js, source, {fn, owner, instance, construct, prototypeMethod, hints}, helpers, klassSource) {
   let arity = fn.length;
   const params = hints?.params ?? parameters(js, source);
@@ -411,10 +440,18 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
     for (const [, callee] of code.matchAll(/(?<![\w$.])([\w$]+)\s*\.\s*(?:call|apply)\s*\(/g)) {
       if (params.includes(callee)) callbacks.add(callee);
     }
+    const delegated = !nested && !callbacks.size;
+    if (delegated) {
+      for (const p of delegatedCallbacks(params, code)) callbacks.add(p);
+    }
     if (callbacks.size) {
-      for (let i = 0; i < Math.min(16, Math.max(...sets.map(s => s.length))); i++) {
+      const limit = Math.min(delegated ? 4 : 16, Math.max(...sets.map(s => s.length)));
+      const invocations = delegated ? [[], [3], ['right', 4]] : nested ? [[]] : [null];
+      for (let i = 0; i < limit; i++) {
         const args = params.map((p, j) => callbacks.has(p) ? {$callback:'args'} : sets[j][i % sets[j].length]);
-        examples.push({args, typed:true, source:'generated', ...(nested && {then:[{invoke:[]}]})});
+        for (const invoke of invocations) {
+          examples.push({args, typed:true, source:'generated', ...(invoke && {then:[{invoke}]})});
+        }
       }
     }
   }
