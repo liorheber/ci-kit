@@ -10,9 +10,11 @@ import (
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
 	"github.com/liorheber/ci-kit/internal/globx"
+	"github.com/liorheber/ci-kit/internal/rich"
 )
 
 type Options struct {
+	Output            rich.Options
 	Command           string
 	Offline           bool
 	Explain           bool
@@ -260,11 +262,16 @@ func Run(opt Options) (Report, error) {
 	report.Warnings = warnings
 	report.OK = errors == 0 && !(opt.FailOnWarning && warnings > 0)
 
-	if opt.Comment {
-		if report.Command == "lint" {
-			report.Comment = postLint(report, diffs, opt.Token)
-		} else {
-			report.Comment = githubx.MaybeComment("jev-lint", githubx.WrapSticky("jev-lint", Markdown(report)), opt.Token)
+	if opt.Comment && report.Command == "jev-lint" {
+		report.Comment = githubx.MaybeComment("jev-lint", githubx.WrapSticky("jev-lint", Markdown(report)), opt.Token)
+	} else if opt.Comment || opt.Output.Dir != "" || opt.Output.Summary {
+		body := Markdown(report)
+		block, err := opt.Output.Write(opt.Cwd, opt.Token, report.Head, report.View(), body)
+		if err != nil {
+			return report, err
+		}
+		if opt.Comment {
+			report.Comment = postLint(report, diffs, opt.Token, block)
 		}
 	}
 	// Comments use coverage even when CLI output omits the trace.

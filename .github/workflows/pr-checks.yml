@@ -3,21 +3,21 @@ name: PR checks
 on:
   pull_request:
 
+concurrency:
+  group: ci-kit-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
 
 jobs:
+  # Exercise the proposed binary on every PR without write access or model keys.
   ci-kit:
-    concurrency:
-      group: ci-kit-pr-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
     runs-on: ubuntu-latest
     env:
-      CI_KIT_PR_ARTIFACTS: ${{ vars.CI_KIT_PR_ARTIFACTS || 'auto' }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      TRUSTED: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -29,27 +29,78 @@ jobs:
       - name: Build ci-kit
         run: go build -o ci-kit ./cmd/ci-kit
       - name: PR brief
-        env:
-          GITHUB_TOKEN: ${{ env.TRUSTED == 'true' && github.token || '' }}
-          AI_GATEWAY_API_KEY: ${{ env.TRUSTED == 'true' && secrets.AI_GATEWAY_API_KEY || '' }}
-        run: |
-          args=()
-          if [[ "$TRUSTED" == true && -n "$AI_GATEWAY_API_KEY" ]]; then
-            args=(--ai --llm vercel --model amazon/ergo-1.0 --decision-provider off)
-          fi
-          ./ci-kit pr-brief "${args[@]}" --comment="$TRUSTED" --base "$BASE_SHA" --head "$HEAD_SHA"
+        run: ./ci-kit pr-brief --summary --base "$BASE_SHA" --head "$HEAD_SHA"
       - name: Review release impact
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: ./ci-kit release --summary --comment="$TRUSTED" --pr "$PR_NUMBER"
+        run: ./ci-kit release --summary --pr "$PR_NUMBER"
       - name: Lint
+        run: ./ci-kit lint --summary --offline --explain --annotate --base "$BASE_SHA" --head "$HEAD_SHA"
+
+  # Analyze the checkout as data. Only run pinned actions in the write job.
+  # Advance the three ci-kit pins together after reviewing publisher changes.
+  publish:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      CI_KIT_PR_ARTIFACTS: ${{ vars.CI_KIT_PR_ARTIFACTS || 'auto' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.22"
+          cache: false
+      - name: PR brief
+        id: brief
+        uses: liorheber/ci-kit/actions/pr-brief@3a7ff43fdaf0644f4c5a7b5c895c2a712b4711b5
+        with:
+          version: source
+          publish-assets: "true"
+          ai: ${{ secrets.AI_GATEWAY_API_KEY != '' }}
+          llm: vercel
+          model: amazon/ergo-1.0
+          decision-provider: "off"
+          ai-gateway-api-key: ${{ secrets.AI_GATEWAY_API_KEY }}
+      - name: Review release impact
+        id: release
+        uses: liorheber/ci-kit/actions/release@3a7ff43fdaf0644f4c5a7b5c895c2a712b4711b5
+        with:
+          version: source
+          comment: "true"
+          publish-assets: "true"
+      - name: Lint
+        id: lint
+        uses: liorheber/ci-kit/actions/lint@3a7ff43fdaf0644f4c5a7b5c895c2a712b4711b5
         env:
-          GITHUB_TOKEN: ${{ env.TRUSTED == 'true' && github.token || '' }}
-          TYPESAFE_API_KEY: ${{ env.TRUSTED == 'true' && secrets.TYPESAFE_API_KEY || '' }}
-          JEV_API_KEY: ${{ env.TRUSTED == 'true' && secrets.JEV_API_KEY || '' }}
-          AI_GATEWAY_API_KEY: ${{ env.TRUSTED == 'true' && secrets.AI_GATEWAY_API_KEY || '' }}
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
+          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
+        with:
+          version: source
+          provider: auto
+          explain: "true"
+          comment: "true"
+          publish-assets: "true"
+      - name: Check image publishing
+        if: ${{ !cancelled() }}
+        env:
+          BRIEF: ${{ steps.brief.outputs.report-images }}
+          RELEASE: ${{ steps.release.outputs.report-images }}
+          LINT: ${{ steps.lint.outputs.report-images }}
         run: |
-          args=(--offline)
-          if [[ "$TRUSTED" == true ]]; then args=(--provider auto); fi
-          ./ci-kit lint --comment="$TRUSTED" --explain --annotate "${args[@]}" --base "$BASE_SHA" --head "$HEAD_SHA"
+          echo "PR brief=$BRIEF release=$RELEASE lint=$LINT"
+          if [[ "$BRIEF $RELEASE $LINT" == *fallback* ]]; then
+            echo "::warning::A report used Markdown. Check the PR head, contents permission and ci-kit-reports branch rules."
+          fi

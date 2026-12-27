@@ -72,6 +72,19 @@ ci-kit visual-diff --base origin/main --base-dir storybook-base --head-dir story
 ci-kit visual-diff --base-png before.png --head-png after.png --max-diff-ratio 0.001
 ```
 
+## Review reports
+
+All five tools can save a Markdown review with light and dark SVGs. Use a build from this checkout for these flags. The v0.4.0 binary predates them.
+
+```bash
+ci-kit pr-brief --json --base origin/main --report-dir tmp/reports
+ci-kit lint --json --offline --base origin/main --report-dir tmp/reports
+```
+
+Open `tmp/reports/pr-brief.md` to follow imports from affected files to related tests. Use `--summary` for a GitHub Actions job summary. PR comments include a Markdown overview by default.
+
+**Want inline images in PR comments?** Follow the [copyable publishing job](docs/reports.md#inline-images). Use `publish-assets: "true"` on a pinned source action or `--comment --publish-assets` with the CLI. Grant `contents: write` and `pull-requests: write` only to a trusted publishing job. ci-kit stores light and dark images on `ci-kit-reports` and falls back to Markdown if it cannot publish.
+
 ## Preview and customize
 
 ```bash
@@ -181,13 +194,13 @@ Measured on Linux amd64 with Go 1.22.2. Commands: `go build -trimpath -ldflags '
 
 Compare visual changes side by side, see lint findings inline and preview release notes. Open the Artifacts tab on the PR for details, or review in comments if the tab is unavailable.
 
-The [PR checks workflow](.github/workflows/pr-checks.yml) builds ci-kit from source for release impact, a PR brief and [repository lint](.ci-kit.yml). On trusted PRs, each updates its own comment. Lint posts review threads on the exact added lines. Its status comment keeps the verdict and any findings that apply across files. Release previews the note and flags missing guidance without creating a release. Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Trusted same-repository PRs use one Amazon Ergo 1.0 request through AI Gateway for [review advice](docs/pr-brief.md#optional-model-review) when the key is available. The brief sends filtered metadata only. Lint separately uses the bounded diff for matching model questions. Fork and Dependabot reviews run without model keys or comment writes.
+The [PR checks workflow](.github/workflows/pr-checks.yml) tests the proposed binary with read-only permissions for release impact, a PR brief and [repository lint](.ci-kit.yml). On trusted PRs, a separate job runs pinned actions to update each comment with a light or dark SVG. The `ci-kit-reports` branch keeps the images and a `site/vercel.json` that disables deployments for that branch. Lint posts review threads on the exact added lines. Its status comment keeps the verdict and any findings that apply across files. Release previews the note and flags missing guidance without creating a release. Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Trusted same-repository PRs use one Amazon Ergo 1.0 request through AI Gateway for [review advice](docs/pr-brief.md#optional-model-review) when the key is available. The brief sends filtered metadata only. Lint separately uses the bounded diff for matching model questions. Fork and Dependabot reviews run without model keys or comment writes.
 
 [Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all five demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. On trusted PRs, a single comment reports no visual changes in one line or shows aligned **Before** and **After** close-ups. Expand the full screenshots for context. First captures are grouped in a collapsed gallery. Pink outlines identify the largest changed regions on both images. A separate job publishes the review PNGs to the public `ci-kit-visuals` branch on GitHub. Each snapshot includes a `site/vercel.json` that disables automatic deployments for that branch. Identical screenshots reuse the latest snapshot. Those images remain in Git history. Originals and JSON stay in the seven-day `visual-review` artifact. Use **Approve visuals** or **Request visual changes** in the comment to record a decision. These checkboxes are advisory. When you switch choices, a workflow clears the earlier tick. An ambiguous double selection clears both. A new commit or a different comparison resets them. Forks and Dependabot get the read-only Actions summary and artifact. Build errors and blank captures fail the job.
 
 **PR artifacts and fallback.** On trusted PRs in this repository, both workflows try to attach [GitHub PR artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts) to the reviewed commit. Open a comment’s report link for the ranked review targets, lint coverage, release notes and sources, or an interactive gallery of changed and new views. The gallery embeds the existing review PNGs. No gallery is needed for a clean comparison.
 
-Reviewers without preview access can still use the comments, inline findings, images and checkboxes. Each report falls back independently when the upload is unavailable, rejected, too large or times out. A failed upload never changes the check verdict. Set the Actions repository variable `CI_KIT_PR_ARTIFACTS` to `off` for comments only. Remove it to restore automatic publishing. In custom workflows using this source revision, set `CI_KIT_PR_ARTIFACTS: auto` alongside the trusted `--comment` step and pass the PR head SHA. The same `pull-requests: write` permission covers both.
+Reviewers without preview access can still use the comments, inline findings, images and checkboxes. Each report falls back independently when the upload is unavailable, rejected, too large or times out. A failed upload never changes the check verdict. Set the Actions repository variable `CI_KIT_PR_ARTIFACTS` to `off` to disable PR artifacts. This leaves inline images enabled. Remove the variable to restore automatic artifact publishing. In custom workflows using this source revision, set `CI_KIT_PR_ARTIFACTS: auto` alongside the trusted `--comment` step and pass the PR head SHA. The same `pull-requests: write` permission covers both.
 
 Run Storybook with Node 24 from the repository root.
 

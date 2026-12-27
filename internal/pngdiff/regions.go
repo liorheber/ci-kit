@@ -118,10 +118,10 @@ func (g *grid) summarize(width, height, ignored int) Spatial {
 	return s
 }
 
-// writeFocus puts the largest change in context. Sample large crops at a
+// focusImage puts the largest change in context. Sample large crops at a
 // bounded size so a full-screen change never triples the image memory budget.
 // Use the original images to preserve transparency and color.
-func writeFocus(path string, r Region, base, head image.Image, diff *image.NRGBA) error {
+func focusImage(r Region, base, head image.Image, diff *image.NRGBA) (*image.NRGBA, [3]image.Image) {
 	crop := image.Rect(r.X, r.Y, r.X+r.Width, r.Y+r.Height).Inset(-40).Intersect(diff.Bounds())
 	scale := max(1, max((crop.Dx()+511)/512, (crop.Dy()+383)/384))
 	w, h := (crop.Dx()+scale-1)/scale, (crop.Dy()+scale-1)/scale
@@ -149,7 +149,12 @@ func writeFocus(path string, r Region, base, head image.Image, diff *image.NRGBA
 			out.SetNRGBA(x+2*(w+gap), y, marker)
 		}
 	}
-	return writePNG(path, out)
+	var panels [3]image.Image
+	for i := range panels {
+		x := i * (w + gap)
+		panels[i] = out.SubImage(image.Rect(x, 0, x+w, h))
+	}
+	return out, panels
 }
 
 // detectShift reports only translations that reproduce the foreground exactly.

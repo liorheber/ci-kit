@@ -51,3 +51,7 @@ For direct providers, pass `openai-api-key` or `anthropic-api-key` for advice an
 [Check what leaves the runner](../../docs/pr-brief.md#optional-model-review) before enabling model calls. Advice and scores appear in the PR comment and never block a merge.
 
 [Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. For inline images, [configure trusted publishing](../../docs/reports.md#inline-images) before enabling `publish-assets: "true"`.

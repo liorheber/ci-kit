@@ -5,6 +5,9 @@ branding:
   icon: activity
   color: blue
 inputs:
+  report-dir:
+    description: Write Markdown and light and dark SVG previews to this directory.
+    default: ""
   run-id:
     description: Completed run to inspect. Defaults to the triggering workflow run or inline diagnosis in a regular job.
     default: ${{ github.event.workflow_run.id }}
@@ -86,6 +89,7 @@ runs:
       shell: bash
       env:
         BIN: ${{ steps.install.outputs.bin }}
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         ATTEMPT: ${{ inputs.attempt }}
         RUN_ID: ${{ inputs.run-id }}
@@ -106,6 +110,7 @@ runs:
         FIX_BRANCH: ${{ inputs.fix-branch }}
       run: |
         args=(ci-doctor --json --summary --repo "$GITHUB_REPOSITORY")
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
         if [[ -n "$RUN_ID" ]]; then
           args+=(--run "$RUN_ID")
         else

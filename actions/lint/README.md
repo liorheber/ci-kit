@@ -51,3 +51,7 @@ Use `anthropic`, `typesafe`, `vercel` or `custom` with the corresponding secret 
 Run `ci-kit lint --offline --markdown --explain --base origin/main` locally to preview the review. See the [configuration examples and migration guide](../../docs/lint.md#migration).
 
 [Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. For inline images, [configure trusted publishing](../../docs/reports.md#inline-images) before enabling `publish-assets: "true"`.

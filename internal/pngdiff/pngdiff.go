@@ -18,12 +18,13 @@ type Result struct {
 }
 
 type Options struct {
-	Spatial      *Spatial // optional output for spatial review
-	FocusPath    string   // optional base/head/diff crop, only written for changes
-	Threshold    float64  // 0..1 color distance threshold, default 0.1
-	ThresholdSet bool     // distinguishes an explicit zero from the default
-	IncludeAA    bool     // if false, anti-aliased pixels are ignored
-	AATolerance  int      // extra neighbor slack, default 1
+	Focus        *[3]image.Image // optional return of base, head and mask panels from FocusPath
+	Spatial      *Spatial        // optional output for spatial review
+	FocusPath    string          // optional base/head/diff crop, only written for changes
+	Threshold    float64         // 0..1 color distance threshold, default 0.1
+	ThresholdSet bool            // distinguishes an explicit zero from the default
+	IncludeAA    bool            // if false, anti-aliased pixels are ignored
+	AATolerance  int             // extra neighbor slack, default 1
 }
 
 func DefaultOptions() Options {
@@ -117,8 +118,12 @@ func DiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error)
 			}
 		}
 		if opt.FocusPath != "" && len(s.Regions) > 0 {
-			if err := writeFocus(opt.FocusPath, s.Regions[0], base, head, diff); err != nil {
+			focus, panels := focusImage(s.Regions[0], base, head, diff)
+			if err := writePNG(opt.FocusPath, focus); err != nil {
 				return Result{}, fmt.Errorf("write focus PNG: %w", err)
+			}
+			if opt.Focus != nil {
+				*opt.Focus = panels
 			}
 		}
 		if opt.Spatial != nil {
