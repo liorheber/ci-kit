@@ -191,3 +191,32 @@ def make(mode):
 	}
 	t.Fatal("no valid constructor input")
 }
+
+func TestPythonDispatchOnIterableReceiver(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{"tree.py": `from ast import BinOp as Operation
+import ast as syntax
+TABLE = {Operation: 3, syntax.FunctionDef: 8}
+class Summary:
+    def __init__(self, scale, nodes, position, *, label):
+        self.values = [TABLE[type(child)] for child in nodes]
+    def size(self):
+        return sum(self.values)
+`})
+	ts, err := pythonTargets(ctx, root, "tree.py", []int{8})
+	if err != nil || len(ts) != 1 {
+		t.Fatal(err, ts)
+	}
+	var typed []Input
+	for _, in := range ts[0].Inputs {
+		if in.Typed {
+			typed = append(typed, in)
+		}
+	}
+	if len(typed) == 0 || len(typed) > 24 {
+		t.Fatal(typed)
+	}
+	got, err := pythonRun(ctx, root, ts[0], typed)
+	if err != nil || !strings.Contains(encode(got), `"value":3`) || !strings.Contains(encode(got), `"value":8`) {
+		t.Fatal(err, encode(got))
+	}
+}

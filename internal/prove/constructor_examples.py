@@ -56,6 +56,8 @@ def _syntax_entries(owners, owner, param, body):
         if (isinstance(key, ast.Call) and getattr(key.func, "id", None) == "type"
                 and len(key.args) == 1 and getattr(key.args[0], "id", None) == param):
             table = sub.value
+            if isinstance(table, ast.Name) and "<module>" in owners:
+                names.add(("<module>", table.id))
             if isinstance(table, ast.Attribute) and isinstance(table.value, ast.Name):
                 cls = owner if table.value.id in ("self", "cls") else table.value.id
                 if cls in owners:
@@ -63,15 +65,25 @@ def _syntax_entries(owners, owner, param, body):
     if not names:
         return
     allowed = {type(n).__name__ for n in syntax_nodes()}
+    modules = {"ast"}
+    imports = {}
+    if "<module>" in owners:
+        for item in owners["<module>"].body[:256]:
+            if isinstance(item, ast.Import):
+                modules.update(a.asname or a.name for a in item.names if a.name == "ast")
+            if isinstance(item, ast.ImportFrom) and item.module == "ast" and not item.level:
+                imports.update({a.asname or a.name: a.name for a in item.names})
     for cls, table in sorted(names)[:4]:
         for node in owners[cls].body[:256]:
             if not (isinstance(node, ast.Assign) and len(node.targets) == 1
                     and getattr(node.targets[0], "id", None) == table and isinstance(node.value, ast.Dict)):
                 continue
             for key, value in zip(node.value.keys[:128], node.value.values):
-                if (isinstance(key, ast.Attribute) and getattr(key.value, "id", None) == "ast"
+                if (isinstance(key, ast.Attribute) and getattr(key.value, "id", None) in modules
                         and key.attr in allowed):
                     yield key.attr, value
+                elif isinstance(key, ast.Name) and imports.get(key.id) in allowed:
+                    yield imports[key.id], value
 
 
 def _receiver_inputs(owners, owner, init, lines, constants):
@@ -231,6 +243,9 @@ def receiver_examples(owners, owner, init, method, lines, constants):
     if owner not in owners:
         return
     receivers = list(_receiver_inputs(owners, owner, init, lines, constants))
+    seen = {encode(receiver) for receiver in receivers}
+    receivers.extend(r for r in dispatch_receivers(owners, owner, init, lines, constants)
+                     if encode(r) not in seen)
     context = _stack_context(owners[owner], method)
     if context:
         name, needs_argument, factory = context
@@ -247,7 +262,7 @@ def receiver_examples(owners, owner, init, method, lines, constants):
         if not receivers:
             return
     calls = []
-    if receivers[0]["args"] and "$ast" in receivers[0]["args"][0]:
+    if receivers[0]["args"] and isinstance(receivers[0]["args"][0], dict) and "$ast" in receivers[0]["args"][0]:
         calls.extend((args, {}) for args in _method_syntax(method))
     for args, kw in itertools.islice(probes(method, True, lines, constants), 6):
         calls.append(([{"$literal": v} for v in args], {k: {"$literal": v} for k, v in kw.items()}))
@@ -263,7 +278,7 @@ def receiver_examples(owners, owner, init, method, lines, constants):
                     continue
                 values = receiver["args"][:1] if needs_argument else []
                 if needs_argument and factory:
-                    class_name = factories.get(values[0].get("$ast"))
+                    class_name = factories.get(values[0].get("$ast")) if isinstance(values[0], dict) else None
                     if not class_name:
                         continue
                     values = [{"$type": class_name}]
@@ -272,3 +287,54 @@ def receiver_examples(owners, owner, init, method, lines, constants):
                 scoped = dict(call, args=[configured, *args])
                 if len(encode(scoped)) <= 4096:
                     yield scoped
+
+
+def dispatch_receivers(owners, owner, init, lines, constants):
+    """Resolve type-table inputs at any constructor position, including loops."""
+    if not isinstance(init, ast.FunctionDef):
+        return
+    pos = (init.args.posonlyargs + init.args.args)[1:]
+    params = pos + init.args.kwonlyargs
+    if not params or len(params) > 24:
+        return
+    body = list(itertools.islice(ast.walk(init), 768))
+    parameters = {p.arg for p in params}
+    links = {name: (name, False) for name in parameters}
+    for node in body:
+        if isinstance(node, (ast.For, ast.comprehension)):
+            source = getattr(node.iter, "id", None)
+            if source in parameters and isinstance(node.target, ast.Name):
+                links[node.target.id] = (source, True)
+    options = {}
+    for name, (source, many) in list(links.items())[:32]:
+        entries = _syntax_entries(owners, owner, name, body)
+        for kind, _ in itertools.islice(entries, 12):
+            choices = options.setdefault(source, [])
+            arg = {"$ast": kind}
+            value = [arg] if many else arg
+            if value not in choices:
+                choices.append(value)
+    if not options:
+        return
+    # The basic receiver already covers a single node at argument zero.
+    if pos and set(options) == {pos[0].arg} and len(pos) - len(init.args.defaults) <= 1 and None not in init.args.kw_defaults:
+        if all(type(value) is dict for value in options[pos[0].arg]):
+            return
+    seeds = list(itertools.islice(probes(init, True, lines, constants), 8))
+    if not seeds:
+        return
+    def choose(key, value, index):
+        if key in options:
+            values = options[key]
+            return values[index % len(values)]
+        return {"$literal": value} if type(value) in (list, dict) else value
+    seen = set()
+    for index in range(12):
+        args, kw = seeds[index % len(seeds)]
+        values = [choose(p.arg, value, index) for p, value in zip(pos, args)]
+        keys = {k: choose(k, v, index) for k, v in kw.items()}
+        case = dict(args=values, kwargs=keys)
+        key = encode(case)
+        if key not in seen and len(key) <= 2048:
+            seen.add(key)
+            yield case

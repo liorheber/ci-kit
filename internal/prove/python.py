@@ -720,7 +720,7 @@ def targets(path, functions, lines, constants, classes=None, tree=None):
         inputs = instances.pop(name, []) + list(unique.values())
         owner, _, method = name.partition(".")
         if owner.endswith("()"):
-            more = receiver_examples(owners, owner[:-2], initializer, fn, lines, constants)
+            more = receiver_examples({**owners, "<module>": tree}, owner[:-2], initializer, fn, lines, constants)
             inputs.extend(itertools.islice(more, 24))
         if classes and method:
             plans = classes.get(owner.removesuffix("()"), {})
