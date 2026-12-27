@@ -141,6 +141,8 @@ func (d diagnosticTail) classify() error {
 func failureReason(side int, err error, fallback string) string {
 	prefix := sideName(side) + "_"
 	switch {
+	case errors.Is(err, errGoDeclaration):
+		return prefix + "declaration_unavailable"
 	case errors.Is(err, errRuntimeMissing):
 		return prefix + "runtime_unavailable"
 	case errors.Is(err, errModuleMissing):

@@ -69,7 +69,7 @@ func goRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 		defer cleanup()
 		c = ctx.Value(goCacheKey{}).(*goCache)
 	}
-	if !filepath.IsLocal(t.Path) || !strings.HasSuffix(t.Path, ".go") || strings.HasSuffix(t.Path, "_test.go") {
+	if !validGoTargetPath(t.Path) {
 		return nil, fmt.Errorf("go: expected a local Go source file")
 	}
 	dir := filepath.Dir(filepath.Join(root, t.Path))
@@ -78,7 +78,7 @@ func goRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 		return nil, err
 	}
 	if d := pkg.funcs[t.Name]; d == nil || d.path != filepath.Base(t.Path) {
-		return nil, fmt.Errorf("go: declaration not found")
+		return nil, errGoDeclaration
 	}
 	plan, _ := ctx.Value(goReachKey{}).(*goReachPlan)
 	key := goProbeKey{root, dir, plan}

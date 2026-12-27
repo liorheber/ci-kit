@@ -435,8 +435,15 @@ func (r Report) incomplete() bool {
 func (r *Report) discover(ctx context.Context, edits []Edit, roots [2]string, path string, add func(Target)) error {
 	empty := Target{Path: path}
 	a, _ := language(path)
-	for _, root := range roots {
+	var missing [2]bool
+	for i, root := range roots {
 		info, err := os.Lstat(filepath.Join(root, path))
+		if errors.Is(err, os.ErrNotExist) && validGoTargetPath(path) {
+			// Go binds at package scope. The declaration may have moved
+			// to an existing sibling, or this may be a genuinely new API.
+			missing[i] = true
+			continue
+		}
 		if err != nil || !info.Mode().IsRegular() {
 			r.skip(empty, "missing_revision", 1)
 			return nil
@@ -449,7 +456,7 @@ func (r *Report) discover(ctx context.Context, edits []Edit, roots [2]string, pa
 	found, direct := false, false
 	type key struct{ path, name string }
 	adjacent := map[key][]Input{}
-	if len(anchors) > 0 {
+	if len(anchors) > 0 && !missing[0] {
 		ts, err := a.find(ctx, roots[0], path, anchors)
 		if err != nil {
 			r.skip(empty, "base_examples_failed", 1)
@@ -464,7 +471,7 @@ func (r *Report) discover(ctx context.Context, edits []Edit, roots [2]string, pa
 		}
 	}
 	for side, root := range roots {
-		if len(lines[side]) == 0 {
+		if len(lines[side]) == 0 || missing[side] {
 			continue
 		}
 		discovery := ctx
@@ -480,6 +487,13 @@ func (r *Report) discover(ctx context.Context, edits []Edit, roots [2]string, pa
 		}
 		for _, t := range ts {
 			if side == 1 {
+				if filepath.Ext(path) == ".go" {
+					// Both files may be in the diff. Merge by the verified
+					// base path so a move produces only one replay.
+					if bound, reason := goPairTargets(ctx, roots, t, nil); reason == "" {
+						t.Path = bound[0].Path
+					}
+				}
 				inputs := adjacent[key{t.Path, t.Name}]
 				for _, in := range t.Inputs {
 					if in.Source != "test" {
@@ -558,10 +572,18 @@ func pairAttempt(ctx context.Context, roots [2]string, t Target, inputs []Input)
 		inputs = append(inputs, last)
 	}
 	var results [2][]Outcome
+	bound := [2]Target{t, t}
+	if filepath.Ext(t.Path) == ".go" {
+		var reason string
+		bound, reason = goPairTargets(ctx, roots, t, inputs)
+		if reason != "" {
+			return results, reason, false
+		}
+	}
 	var errs [2]error
 	done := make(chan struct{}, 2)
 	for i := range roots {
-		go func(i int) { results[i], errs[i] = a.run(ctx, roots[i], t, inputs); done <- struct{}{} }(i)
+		go func(i int) { results[i], errs[i] = a.run(ctx, roots[i], bound[i], inputs); done <- struct{}{} }(i)
 	}
 	<-done
 	<-done
