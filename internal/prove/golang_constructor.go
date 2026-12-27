@@ -55,10 +55,8 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 		kwargs := map[string]any{"$new": key}
 		if observer := p.goObserver(fn, receiver); observer != "" {
 			kwargs["$observe"] = observer
-		} else if fn.Type.Results.NumFields() == 0 {
-			// There may be no public way to see what this mutation did.
-			return plain
 		}
+		needsSink := fn.Type.Results.NumFields() == 0 && kwargs["$observe"] == nil
 
 		// Use the ordinary boundary and pair generator for both sets of
 		// parameters, including thresholds in the constructor body.
@@ -67,13 +65,34 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 		method.Recv = params
 		n := method.Recv.NumFields()
 		calls := goInputs(seeds, &method, nil)
-		for i, in := range calls {
-			calls[i].Args = append([]any{in.Args[:n:n]}, in.Args[n:]...)
-			calls[i].Kwargs = kwargs
+		configured := calls[:0]
+		for _, in := range calls {
+			if needsSink && !goRecordedArgument(in.Args[n:]) {
+				continue
+			}
+			in.Args = append([]any{in.Args[:n:n]}, in.Args[n:]...)
+			in.Kwargs = kwargs
+			configured = append(configured, in)
 		}
-		return goInterleave(plain, calls)
+		return goInterleave(plain, configured)
 	}
 	return plain
+}
+
+// For a method without results or a getter, a recorder can still
+// expose its effects. A nil callback or ordinary map is insufficient.
+func goRecordedArgument(args []any) bool {
+	for _, arg := range args {
+		if spec, ok := arg.(goFixtureArg); ok {
+			for key := range spec {
+				switch key {
+				case "$callback", "$interface", "$response", "$handler", "$diagnostics":
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (p *goPackage) basicFactory(fn *ast.FuncDecl, receiver string) bool {

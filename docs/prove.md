@@ -259,7 +259,7 @@ If both calls return nothing, read a public field or getter after the call. Insp
 
 For Python, use `observe` with a public property or `{"function":"value","args":[]}` for a zero-argument method. This checks the receiver. Use `then` instead to inspect a returned object.
 
-The Go call runs `NewCounter(17)`, calls `Add(1)` and reads `Value()`. Prove prefers `New` and `NewT`. It can also use a same-package factory such as `NewStore` or `newStore` returning `T` or `*T` with an optional error. Supply up to four scalar or slice arguments. Pointers to those types are supported. Omit variadic options. Each call constructs a fresh receiver. Discovery looks for getters of fields the method touches. Go stream inputs also support common reader, writer, seeker and closer interfaces.
+The Go call runs `NewCounter(17)`, calls `Add(1)` and reads `Value()`. Prove prefers `New` and `NewT`. It can also use a same-package factory such as `NewStore` or `newStore` returning `T` or `*T` with an optional error. Supply up to four scalar or slice arguments. Pointers to those types are supported. Omit variadic options. Each call constructs a fresh receiver. Discovery looks for getters of fields the method touches. For methods without a return value or getter, Prove can compare recorded HTTP responses, callbacks or diagnostics after construction. Go stream inputs also support common reader, writer, seeker and closer interfaces.
 
 ### Construct a receiver
 

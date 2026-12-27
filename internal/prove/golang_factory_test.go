@@ -110,3 +110,56 @@ func (f *Flag) Enabled() bool {return f.mode != 0}
 		t.Fatal(err, encode(ts))
 	}
 }
+
+func TestGoConstructorWithRecordedEffect(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip(err)
+	}
+	root := t.TempDir()
+	const src = `package delivery
+import "net/http"
+type Store struct{ code *int }
+func NewStore() *Store { n:=202;return &Store{&n} }
+func (s *Store) ServeHTTP(w http.ResponseWriter,r *http.Request) { w.WriteHeader(*s.code) }
+func (s *Store) Emit(send func(int)) {send(*s.code)}
+func (s *Store) Clear() {*s.code=0}
+func (s *Store) Read(r *http.Request) { *s.code=len(r.URL.Path) }
+`
+	if err := os.WriteFile(filepath.Join(root, "delivery.go"), []byte(src), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cleanup := withGoCache(context.Background())
+	defer cleanup()
+	targets, err := goTargets(ctx, root, "delivery.go", []int{5, 6, 7, 8})
+	if err != nil || len(targets) != 4 {
+		t.Fatal(err, len(targets))
+	}
+	for i, tt := range targets {
+		in := tt.Inputs[0]
+		if i >= 2 {
+			for _, x := range tt.Inputs {
+				if x.Kwargs["$new"] != nil {
+					t.Fatal("unobservable", tt.Name)
+				}
+			}
+			continue
+		}
+		if !in.Typed || in.Kwargs["$new"] != "NewStore" {
+			t.Fatal(tt.Name, encode(in))
+		}
+		_, tok, _ := strings.Cut(replay("base", "head", tt, in), "--replay ")
+		cases, err := loadCases(Options{Replay: tok})
+		if err != nil || len(cases) != 1 {
+			t.Fatal(err)
+		}
+		out, err := goRun(ctx, root, tt, []Input{in, cases[0].Input})
+		if err != nil || out[0].Kind != "return" || !strings.Contains(encode(out[0].After), "202") || encode(out[0]) != encode(out[1]) {
+			t.Fatal(err, encode(out))
+		}
+	}
+	manual := Input{Args: []any{[]any{}, map[string]any{"$request": "/"}}, Typed: true, Kwargs: map[string]any{"$new": "NewStore"}}
+	out, err := goRun(ctx, root, targets[3], []Input{manual})
+	if err != nil || out[0].Kind != "unsupported" || out[0].Value != "go_receiver" {
+		t.Fatal(err, encode(out))
+	}
+}

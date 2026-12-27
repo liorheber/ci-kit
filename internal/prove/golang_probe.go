@@ -464,6 +464,7 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 	if len(raw)+offset < n || (!ft.IsVariadic() && len(raw)+offset != n) {
 		return nil
 	}
+	recorded := false
 	args := make([]ciReflect.Value, len(raw))
 	values := make([]interface{}, len(raw))
 	snapshots := make([]func() interface{}, len(raw))
@@ -494,11 +495,14 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 			if ciKitWebArg != nil {
 				if arg, snapshot := ciKitWebArg(typ, data); snapshot != nil {
 					args[i], snapshots[i], values[i] = arg, snapshot, snapshot()
+					// Requests alone give no record of the response.
+					if typ.Kind() != ciReflect.Ptr { recorded = true }
 					continue
 				}
 			}
 			if typ.Kind() == ciReflect.Func {
 				args[i], values[i] = ciKitCallback(typ, data)
+				recorded = true
 				if !args[i].IsValid() {
 					return nil
 				}
@@ -522,6 +526,7 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 					return nil
 				}
 				args[i], values[i] = arg, trace
+				recorded = true
 				continue
 			}
 			if fields["$diagnostics"] != nil {
@@ -533,6 +538,7 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 				}
 				args[i] = ciReflect.ValueOf(d)
 				values[i] = ciKitDiagnosticsSnapshot{d}
+				recorded = true
 				continue
 			}
 		}
@@ -604,7 +610,7 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 	if initArgs != nil {
 		stage = "go_receiver"
 		receiver, getter = ciKitConstruct(ft.In(0), kwargs, initArgs)
-		if !receiver.IsValid() || (!getter.IsValid() && ft.NumOut() == 0) {
+		if !receiver.IsValid() || (!getter.IsValid() && ft.NumOut() == 0 && !recorded) {
 			return nil
 		}
 		args = append([]ciReflect.Value{receiver}, args...)
