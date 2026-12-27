@@ -166,6 +166,37 @@ def runner(binary, repo, home):
     return run
 
 
+def coverage_counts(report, explore):
+    # A caller observation is not a direct comparison. Cross-check every
+    # target against the CLI totals before counting the PR as unchanged.
+    def identity(item):
+        key = item["path"], item["function"]
+        require(all(type(part) is str and part for part in key))
+        return key
+
+    rows = report["coverage"]
+    require(isinstance(rows, list) and len(rows) == count(report["targets"]))
+    changes = Counter(identity(c) for c in report["changes"])
+    calls = {}
+    indirect = []
+    for row in rows:
+        key = identity(row)
+        require(key not in calls)
+        calls[key] = count(row["compared"])
+        require(calls[key] <= count(row["inputs"]))
+        require(count(row["changes"]) == changes.pop(key, 0) <= calls[key])
+        if "entered_via" in row:
+            require(explore and key[0].endswith(".go") and not calls[key])
+            indirect.append(identity(row["entered_via"]))
+    require(not changes and sum(calls.values()) == report["compared"])
+    require(all(calls.get(key) for key in indirect))
+    exercised = sum(n > 0 for n in calls.values())
+    require(exercised == count(report["exercised"]))
+    require(report["status"] != "unchanged" or exercised == len(rows))
+    require(report["status"] != "no_targets" or not rows)
+    return len(rows), exercised, len(indirect)
+
+
 def validate(result, row, sandbox, head_sandbox):
     code, report = result
     require(report["command"] == "prove" and report["base"] == row["base"] and report["head"] == row["head"])
@@ -258,7 +289,7 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *,
                                     "replay_timeouts", "controls", "noisy_controls", "unresolved_controls",
                                     "prs_with_proposals", "proposals_loaded", "proposed_compared", "verified_proposed_replays",
                                     "prs_with_exploration", "exploration_attempts", "exploration_compared",
-                                    "exploration_changes", "compared"), 0))
+                                    "exploration_changes", "compared", "targets", "exercised", "entered_via"), 0))
     durations, charged, inclusive, through_replay = [], [], [], []
     incomplete_replays = 0
     timed = "selection_ms" in rows[0]
@@ -285,7 +316,11 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *,
             require(loaded == expected and proposed <= min(loaded, report["compared"]))
             require(sum(1 for item in report["changes"] if item["input"].get("source") == "proposed") <= proposed)
             attempts, compared, found = exploration_counts(report, explore, proposed)
+            targets, exercised, entered = coverage_counts(report, explore)
             skips.update(skip_categories(report))
+            counts["targets"] += targets
+            counts["exercised"] += exercised
+            counts["entered_via"] += entered
             counts["compared"] += report["compared"]
             counts["prs_with_exploration"] += int(attempts > 0)
             counts["exploration_attempts"] += attempts
@@ -326,6 +361,7 @@ def summarize(rows, sandbox, run, head_sandbox=None, read_proposals=None, *,
                     counts["replay_timeouts"] += 1
                     continue
                 require(replay["status"] == "changed" and replay["compared"] == 1)
+                require(coverage_counts(replay, False) == (1, 1, 0))
                 other, = replay["changes"]
                 require(other["input"].get("source") == "recorded")
                 require(checked_case(other, argv, layout) == data)

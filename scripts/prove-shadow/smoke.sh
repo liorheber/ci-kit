@@ -42,6 +42,7 @@ CI_KIT_HOST_ONLY=fixture python3 -I "$(dirname "$0")/shadow.py" "$work/index" \
     --repo "$repo" --ci-kit "$binary" --sandbox "$image" >"$work/result"
 cat "$work/result"
 jq -e '.prs == 2 and .changed == 1 and .unchanged == 1 and .changes > 0
+    and .targets == 2 and .exercised == 2 and .entered_via == 0
     and .verified_replays == .changes and .controls == 1
     and .noisy_controls == 0 and .unresolved_controls == 0
     and .prs_with_proposals == 0 and .proposed_compared == 0

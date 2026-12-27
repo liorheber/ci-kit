@@ -101,6 +101,12 @@ call can overlap a proposal, and a reproducible difference can be intentional.
 
 ## Interpret the counts
 
+- `targets` sums the functions selected on each initial run. `exercised`
+  counts targets with at least one usable direct comparison. `entered_via`
+  counts additional Go targets reached through a verified caller on both
+  revisions with `--explore`. It gives no direct comparison credit.
+  The runner checks per-target counts, reported changes and caller references.
+  Inconsistent reports count as failures. Paths and names stay local.
 - `prs_with_exploration` counts PRs with at least one extra attempt.
   `exploration_attempts`, `exploration_compared` and `exploration_changes`
   sum the extra attempts, comparisons and reported changes. The latter

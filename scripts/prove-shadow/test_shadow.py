@@ -16,7 +16,7 @@ IMAGE = "sha256:" + "c" * 64
 ROW = {"base": "a" * 40, "head": "b" * 40, "control": True}
 
 
-def report(argv, data=None, timeout=120):
+def report(argv, data=None, timeout=120, *, compared=1, changed=True):
     call = dict(path="demo.py", function="fee", args=["private"])
     raw = json.dumps(call).encode()
     token = base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
@@ -25,10 +25,44 @@ def report(argv, data=None, timeout=120):
                   before=dict(kind="return", value=1), after=dict(kind="return", value=2),
                   replay="ci-kit " + " ".join(argv) + " --replay " + token)
     return 1, dict(command="prove", base_image=argv[2], head_image=argv[-1] if "--head-sandbox" in argv else argv[2],
-                   base=argv[4], head=argv[6], status="changed", compared=1, changes=[change])
+                   base=argv[4], head=argv[6], status="changed", compared=compared,
+                   changes=[change] if changed else [], targets=1, exercised=int(compared > 0),
+                   coverage=[dict(path=call["path"], function=call["function"], inputs=compared,
+                                  compared=compared, changes=int(changed))])
 
 
 class TestShadow(unittest.TestCase):
+    def test_direct_and_indirect_coverage_stay_separate(self):
+        def run(argv):
+            _, r = report(argv, changed=False)
+            first = dict(r["coverage"][0], path="store.go")
+            second = dict(path="private.go", function="store.amount", inputs=1, compared=0, changes=0,
+                          entered_via=dict(path="store.go", function=caller))
+            return code, dict(r, status=status, targets=2, exercised=total, coverage=[first, second],
+                              exploration=dict(attempts=0, compared=0, changes=0))
+
+        caller, total, status, code = "fee", 1, "partial", 2
+        result = shadow.summarize([ROW], IMAGE, run, explore=True)
+        self.assertEqual([result[k] for k in ("targets", "exercised", "entered_via")], [2, 1, 1])
+        self.assertEqual(result["unresolved_controls"], 1)
+        self.assertNotIn("private", json.dumps(result))
+        for caller, total, status, code in [("missing", 1, "partial", 2), ("fee", 2, "partial", 2),
+                                             ("fee", 1, "unchanged", 0)]:
+            result = shadow.summarize([ROW], IMAGE, run, explore=True)
+            self.assertEqual(result["failure"], 1)
+            self.assertEqual(result["targets"], 0)
+            self.assertEqual(result["unresolved_controls"], 1)
+
+    def test_inconsistent_replay_coverage(self):
+        def run(argv, data=None, timeout=120):
+            code, r = report(argv, data)
+            if data:
+                r["coverage"][0]["changes"] = 0
+            return code, r
+        result = shadow.summarize([ROW], IMAGE, run)
+        self.assertEqual((result["failed_replays"], result["noisy_controls"]), (1, 1))
+        self.assertEqual(result["targets"], 1)
+
     def test_channel_diagnostics(self):
         self.assertEqual(shadow.skip_categories({"skipped":[{"reason":"go_stream_timeout_generated"},
                         {"reason":"go_stream_pending_chosen"}]}), {"budget","unsupported"})
@@ -48,6 +82,7 @@ class TestShadow(unittest.TestCase):
                 result["exploration"] = shadow.decode('{"attempts":5,"compared":2,"changes":1}')
                 result["sources"] = shadow.decode('{"generated":4}')
                 result["compared"] = 4
+                result["coverage"][0].update(inputs=4, compared=4)
             else:
                 self.assertEqual(json.loads(data), dict(path="demo.py", function="fee", args=["private"]))
             return code, result
@@ -100,7 +135,7 @@ class TestShadow(unittest.TestCase):
 
     def test_explore_report_validation(self):
         def execute(argv, data=None, timeout=120):
-            _, result = report(argv)
+            _, result = report(argv, changed=False)
             result.update(status="unchanged", changes=[], sources={"generated": 1})
             if stats is not None:
                 result["exploration"] = stats
@@ -120,7 +155,7 @@ class TestShadow(unittest.TestCase):
 
         def early(argv):
             _, result = report(argv)
-            return 0, dict(result, status="no_targets", changes=[], compared=0)
+            return 0, dict(result, status="no_targets", changes=[], compared=0, coverage=[], targets=0, exercised=0)
         result = shadow.summarize([ROW], IMAGE, early, explore=True)
         self.assertEqual(result["no_targets"], 1)
         self.assertEqual(result["exploration_attempts"], 0)
@@ -131,8 +166,8 @@ class TestShadow(unittest.TestCase):
 
         def execute(argv, *, proposals=None):
             self.assertIn("--explore", argv)
-            _, result = report(argv)
-            result.update(changes=[], status="unchanged", compared=4)
+            _, result = report(argv, compared=4, changed=False)
+            result.update(status="unchanged")
             if proposals:
                 result.update(proposals_loaded=1, sources={"proposed": 1, "generated": 3},
                               exploration=dict(attempts=5, compared=3, changes=0))
@@ -225,7 +260,7 @@ class TestShadow(unittest.TestCase):
     def test_proposals_must_load_before_comparison(self):
         for actual in (0, 1, 3, True, "2"):
             def execute(argv, *, proposals):
-                _, result = report(argv)
+                _, result = report(argv, changed=False)
                 return 0, dict(result, changes=[], status="unchanged", proposals_loaded=actual)
             result = shadow.summarize([ROW], IMAGE, execute, read_proposals=lambda _: b"one\n\ntwo\n")
             self.assertEqual(result["unresolved_controls"], 1)
@@ -325,6 +360,7 @@ class TestShadow(unittest.TestCase):
                 r["changes"][0]["after"]["value"] = 99
             else:
                 r["compared"] = 2
+                r["coverage"][0].update(inputs=2, compared=2, changes=2)
                 c = r["changes"][0]
                 r["changes"].append(dict(c, replay=c["replay"] + " --trust"))
             return code, r
@@ -399,7 +435,7 @@ class TestShadow(unittest.TestCase):
 
     def test_private_skips(self):
         def skipped(argv):
-            _, result = report(argv)
+            _, result = report(argv, changed=False)
             reasons = ("base_module_unavailable", "head_module_unavailable",
                        "unsupported_generated", "private-project", "unstable_or_unconfirmed")
             return 2, dict(result, changes=[], status="partial",
@@ -433,7 +469,7 @@ class TestShadow(unittest.TestCase):
                 raise subprocess.TimeoutExpired("hidden", 120)
             if status == "failure":
                 raise ValueError("private")
-            _, initial = report(argv)
+            _, initial = report(argv, changed=False, compared=int(status!="inconclusive"))
             return (0 if status == "unchanged" else 2), dict(initial, status=status, changes=[])
         with patch("shadow.time.monotonic", side_effect=[t for i in range(1, 6) for t in (0, i, i, i)]):
             result = shadow.summarize([ROW] * 5, IMAGE, execute)
