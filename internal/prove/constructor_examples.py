@@ -45,10 +45,9 @@ def syntax_fixture(kind):
     raise ValueError
 
 
-def _syntax_kinds(owners, owner, fn, param):
+def _syntax_entries(owners, owner, param, body):
     # Only follow direct table lookups indexed by type(param). The class
     # body supplies admissible keys. Never evaluate the table's values.
-    body = list(itertools.islice(ast.walk(fn), 1024))
     names = set()
     for sub in body:
         if not isinstance(sub, ast.Subscript):
@@ -62,17 +61,17 @@ def _syntax_kinds(owners, owner, fn, param):
                 if cls in owners:
                     names.add((cls, table.attr))
     if not names:
-        return []
+        return
     allowed = {type(n).__name__ for n in syntax_nodes()}
-    kinds = []
     for cls, table in sorted(names)[:4]:
         for node in owners[cls].body[:256]:
             if not (isinstance(node, ast.Assign) and len(node.targets) == 1
                     and getattr(node.targets[0], "id", None) == table and isinstance(node.value, ast.Dict)):
                 continue
-            kinds.extend(k.attr for k in node.value.keys[:128] if isinstance(k, ast.Attribute)
-                         and getattr(k.value, "id", None) == "ast" and k.attr in allowed)
-    return list(dict.fromkeys(kinds))[:16]
+            for key, value in zip(node.value.keys[:128], node.value.values):
+                if (isinstance(key, ast.Attribute) and getattr(key.value, "id", None) == "ast"
+                        and key.attr in allowed):
+                    yield key.attr, value
 
 
 def _receiver_inputs(owners, owner, init, lines, constants):
@@ -82,7 +81,8 @@ def _receiver_inputs(owners, owner, init, lines, constants):
     if not params or len(params) > 24:
         return
     first = params[0].arg
-    kinds = _syntax_kinds(owners, owner, init, first)
+    entries = _syntax_entries(owners, owner, first, itertools.islice(ast.walk(init), 1024))
+    kinds = list(dict.fromkeys(kind for kind, _ in entries))[:16]
     # Class transforms often inspect the class namespace, then add methods.
     # Supply a fresh throwaway class instead of a live project class.
     needs_class = first in ("cls", "klass", "class_", "type_") and any(
@@ -166,8 +166,13 @@ def _stack_context(cls, method):
         if not pos or len(pos) > 2 or None in fn.args.kw_defaults:
             continue
         pushed, popped = set(), set()
+        factory = False
         for node in itertools.islice(ast.walk(fn), 256):
-            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            if not isinstance(node, ast.Call):
+                continue
+            if len(pos) == 2 and getattr(node.func, "id", None) == pos[1].arg:
+                factory = True
+            if not isinstance(node.func, ast.Attribute):
                 continue
             field = node.func.value
             if not (isinstance(field, ast.Attribute) and getattr(field.value, "id", None) == pos[0].arg):
@@ -177,7 +182,49 @@ def _stack_context(cls, method):
             if node.func.attr == "pop":
                 popped.add(field.attr)
         if pushed & popped & used:
-            return fn.name, len(pos) > 1 and not fn.args.defaults
+            return fn.name, len(pos) > 1 and not fn.args.defaults, factory
+
+
+def _context_lookup(init, receiver, manager):
+    """Follow at most one local binding into a receiver's with statement."""
+    assignments = {}
+    for stmt in init.body[:128]:
+        if isinstance(stmt, ast.With):
+            for item in stmt.items[:8]:
+                call = item.context_expr
+                if (not isinstance(call, ast.Call) or len(call.args) != 1 or call.keywords
+                        or _simple_ref(call.func) != receiver + "." + manager):
+                    continue
+                expr = call.args[0]
+                return assignments.get(expr.id) if isinstance(expr, ast.Name) else expr
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+            target = stmt.targets[0]
+            if isinstance(target, ast.Name):
+                assignments[target.id] = stmt.value if target.id not in assignments else None
+            elif not isinstance(target, ast.Attribute):
+                assignments.clear()
+        elif not isinstance(stmt, (ast.Expr, ast.Pass)):
+            assignments.clear()
+
+
+def _context_factories(owners, owner, init, manager):
+    """Select public local classes from a literal table without executing it."""
+    if not isinstance(init, ast.FunctionDef):
+        return {}
+    pos = init.args.posonlyargs + init.args.args
+    if len(pos) < 2:
+        return {}
+    expr = _context_lookup(init, pos[0].arg, manager)
+    factories = {}
+    for kind, value in _syntax_entries(owners, owner, pos[1].arg, [expr]):
+        name = getattr(value, "id", "")
+        # Reject ambiguous entries and names resolved specially by $type.
+        if (kind in factories or name not in owners or name.startswith("_") or name in vars(builtins)
+                or name in ("NoneType", "date", "time", "datetime", "timedelta", "Decimal")):
+            factories[kind] = None
+        else:
+            factories[kind] = name
+    return factories
 
 
 def receiver_examples(owners, owner, init, method, lines, constants):
@@ -185,6 +232,12 @@ def receiver_examples(owners, owner, init, method, lines, constants):
         return
     receivers = list(_receiver_inputs(owners, owner, init, lines, constants))
     context = _stack_context(owners[owner], method)
+    if context:
+        name, needs_argument, factory = context
+        if needs_argument and factory:
+            factories = _context_factories(owners, owner, init, name)
+            if not any(factories.values()):
+                context = None
     if not receivers:
         if not context:
             return
@@ -206,10 +259,15 @@ def receiver_examples(owners, owner, init, method, lines, constants):
             if len(encode(call)) <= 4096:
                 yield call
             if context:
-                name, needs_argument = context
                 if needs_argument and not receiver["args"]:
                     continue
-                op = dict(function=name, args=receiver["args"][:1] if needs_argument else [])
+                values = receiver["args"][:1] if needs_argument else []
+                if needs_argument and factory:
+                    class_name = factories.get(values[0].get("$ast"))
+                    if not class_name:
+                        continue
+                    values = [{"$type": class_name}]
+                op = dict(function=name, args=values)
                 configured = dict(receiver, context=op)
                 scoped = dict(call, args=[configured, *args])
                 if len(encode(scoped)) <= 4096:

@@ -209,3 +209,60 @@ class Reader:
 		}
 	}
 }
+
+func TestPythonContextFactoryFromLocalDispatch(t *testing.T) {
+	const source = `import ast
+from contextlib import contextmanager
+class Numbering: pass
+class Formatting: pass
+class _Internal: pass
+class RuleBook:
+    table = {ast.List: Numbering, ast.Name: Formatting, ast.Return: _Internal, ast.If: int}
+class Printer:
+    def __init__(self, value):
+        self.layers = []
+        mode = RuleBook.table[type(value)]
+        with self.layer(mode):
+            self.expected = type(self.layers[-1])
+    @contextmanager
+    def layer(self, make):
+        self.layers.append(make())
+        try:
+            yield
+        finally:
+            self.layers.pop()
+    def output(self):
+        assert self.layers
+        assert type(self.layers[-1]) is self.expected
+        return self.expected.__name__
+`
+	ctx, root := pythonFixture(t, map[string]string{"paint.py": source})
+	ts, err := pythonTargets(ctx, root, "paint.py", []int{23})
+	if err != nil || len(ts) != 1 {
+		t.Fatal(err, ts)
+	}
+	var calls []Input
+	for _, in := range ts[0].Inputs {
+		if !strings.Contains(encode(in), `"context"`) {
+			continue
+		}
+		if !in.Typed || !strings.Contains(encode(in), `"$type"`) || strings.Contains(encode(in), "_Internal") {
+			t.Fatal(encode(in))
+		}
+		calls = append(calls, in)
+	}
+	if len(calls) != 2 {
+		t.Fatal("expected only two public local classes", encode(calls))
+	}
+	out, err := pythonRun(ctx, root, ts[0], calls)
+	if err != nil || len(out) != 2 || out[0].Value != "Numbering" || out[1].Value != "Formatting" {
+		t.Fatal(err, encode(out))
+	}
+	// No inference through dynamic substitutions or arbitrary calls.
+	dynamic := strings.Replace(source, "with self.layer(mode):", "with self.layer(choose(mode)):", 1)
+	ctx, root = pythonFixture(t, map[string]string{"paint.py": dynamic})
+	ts, err = pythonTargets(ctx, root, "paint.py", []int{23})
+	if err != nil || len(ts) != 1 || strings.Contains(encode(ts[0].Inputs), `"context"`) {
+		t.Fatal("unexpected context through dynamic call", err)
+	}
+}
