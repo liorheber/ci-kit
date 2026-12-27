@@ -6,6 +6,7 @@ package prove
 const goProbeSource = `package %s
 
 import (
+%s
 	ciBytes "bytes"
 	ciContext "context"
 	ciJSON "encoding/json"
@@ -27,6 +28,10 @@ import (
 var ciKitFunctions = map[string]interface{}{
 %s}
 
+var ciKitWebArg func(ciReflect.Type, []byte) (ciReflect.Value, func() interface{})
+var ciKitServeRequest func(ciReflect.Type, string) func(ciReflect.Value) interface{}
+%s
+` + goProbeCallbacks + `
 func TestCIKitProbe(t *ciTesting.T) {
 	var request struct {
 		Name   string
@@ -163,6 +168,13 @@ func ciKitStandard(typ ciReflect.Type, s string) (interface{}, func() interface{
 // reject the entire value. Preserve its nil state for comparison, but never
 // report the same state for a live callback or inspect hidden fields.
 func ciKitPlain(x interface{}) interface{} {
+	if t, ok := x.(ciReflect.Type); ok {
+		name := t.String()
+		if t.PkgPath() != "" {
+			name = t.PkgPath() + "." + t.Name()
+		}
+		return map[string]string{"$type": name}
+	}
 	if r, ok := x.(ciReflect.Value); ok {
 		return ciKitReflected{r}
 	}
@@ -369,6 +381,18 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 	}()
 	ft := fn.Type()
+	var serve func(ciReflect.Value) interface{}
+	if data, ok := kwargs["$serve"]; ok {
+		var target string
+		if !typed || ciKitServeRequest == nil || ft.NumOut() != 1 || ciJSON.Unmarshal(data, &target) != nil {
+			return nil
+		}
+		serve = ciKitServeRequest(ft.Out(0), target)
+		if serve == nil {
+			return nil
+		}
+		delete(kwargs, "$serve")
+	}
 	_, methodName, method := ciStrings.Cut(name, ".")
 	offset := 0
 	var constructor, receiver, getter ciReflect.Value
@@ -421,6 +445,21 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		} else {
 			typ = ft.In(n).Elem()
 		}
+		if typed && len(data) > 0 && data[0] == '{' {
+			if ciKitWebArg != nil {
+				if arg, snapshot := ciKitWebArg(typ, data); snapshot != nil {
+					args[i], snapshots[i], values[i] = arg, snapshot, snapshot()
+					continue
+				}
+			}
+			if typ.Kind() == ciReflect.Func {
+				args[i], values[i] = ciKitCallback(typ, data)
+				if !args[i].IsValid() {
+					return nil
+				}
+				continue
+			}
+		}
 		if typed && typ.Kind() == ciReflect.Interface && typ.NumMethod() > 0 && len(data) > 0 && data[0] == '{' {
 			var fields map[string]ciJSON.RawMessage
 			if ciJSON.Unmarshal(data, &fields) == nil && fields["$diagnostics"] != nil {
@@ -435,7 +474,8 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 				continue
 			}
 		}
-		if typ == ciReflect.TypeOf(ciReflect.Value{}) {
+		isType := typ == ciReflect.TypeOf((*ciReflect.Type)(nil)).Elem()
+		if typ == ciReflect.TypeOf(ciReflect.Value{}) || (isType && !ciBytes.Equal(data, []byte("null"))) {
 			var x interface{}
 			dec := ciJSON.NewDecoder(ciBytes.NewReader(data))
 			dec.UseNumber()
@@ -457,7 +497,11 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 					}
 				}
 			}
-			values[i] = ciReflect.ValueOf(x)
+			if isType {
+				values[i] = ciReflect.TypeOf(x)
+			} else {
+				values[i] = ciReflect.ValueOf(x)
+			}
 			args[i] = ciReflect.ValueOf(values[i])
 			continue
 		}
@@ -518,6 +562,13 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		args = append([]ciReflect.Value{arg}, args...)
 	}
 	out := ciKitCall(fn, args)
+	if serve != nil {
+		if (out[0].Kind() == ciReflect.Interface || out[0].Kind() == ciReflect.Func || out[0].Kind() == ciReflect.Ptr) && out[0].IsNil() {
+			stage = "go_result"
+			return nil
+		}
+		out[0] = ciReflect.ValueOf(serve(out[0]))
+	}
 	if writer != nil && methodName != "Flush" {
 		switch f := receiver.Interface().(type) {
 		case interface{ Flush() error }:

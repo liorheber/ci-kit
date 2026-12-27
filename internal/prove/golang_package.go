@@ -17,6 +17,7 @@ import (
 // Index one package per snapshot. Discovery and probe compilation must use
 // the same source set, including build constraints and excluding TestMain.
 type goPackage struct {
+	httpNames map[string]bool
 	name      string
 	fs        *token.FileSet
 	files     []string
@@ -106,6 +107,18 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 			return nil, fmt.Errorf("go: mixed packages")
 		}
 		p.name = tree.Name.Name
+		for _, imp := range tree.Imports {
+			if path, _ := strconv.Unquote(imp.Path.Value); path == "net/http" {
+				if p.httpNames == nil {
+					p.httpNames = map[string]bool{}
+				}
+				key := "http"
+				if imp.Name != nil {
+					key = imp.Name.Name
+				}
+				p.httpNames[key] = true
+			}
+		}
 		for name, obj := range tree.Scope.Objects {
 			globals[name] = obj
 			p.objects[obj] = true
@@ -267,6 +280,8 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 	var targets []Target
 	var seeds goSeeds
 	seeds.types = p.types
+	seeds.httpNames = p.httpNames
+	seeds.http = len(p.httpNames) > 0
 	seeds.constants = p.constants
 	for _, d := range frontier {
 		// Prioritize changed literals over incidental strings elsewhere in
@@ -309,7 +324,7 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 						inputs = p.constructedInputs(seeds, d.fn, receiver, inputs)
 					}
 				}
-				targets = append(targets, Target{Path: targetPath, Name: name, Inputs: inputs})
+				targets = append(targets, Target{Path: targetPath, Name: name, Inputs: seeds.serveInputs(d.fn, inputs)})
 				if depth > 0 {
 					indirect++
 					if indirect == 24 {

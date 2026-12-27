@@ -62,7 +62,9 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 				typ = ellipsis.Elt
 			}
 			values := seeds.values(typ, 0)
-			if seeds.diagnostics(typ) {
+			if fixtures := seeds.callbackArgs(typ); fixtures != nil {
+				values = fixtures
+			} else if seeds.diagnostics(typ) {
 				// The probe checks the full method set on both revisions.
 				// A custom interface cannot bind ordinary JSON data.
 				values = []any{goFixtureArg{"$diagnostics": true}, nil}
@@ -139,6 +141,8 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 }
 
 type goSeeds struct {
+	http          bool
+	httpNames     map[string]bool
 	structFields  bool
 	editedStrings []string
 	types         map[string]ast.Expr
@@ -239,7 +243,7 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 		// Include useful nonzero inputs for types whose zero JSON value
 		// cannot exercise the function. The probe checks exact Go types.
 		switch t.Sel.Name {
-		case "Value":
+		case "Value", "Type":
 			// reflect.ValueOf distinguishes invalid, zero and empty values.
 			// Include mutable containers and constants used by the caller.
 			values := []any{
