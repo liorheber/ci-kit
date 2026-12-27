@@ -87,6 +87,7 @@ func goRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 	c.mu.Unlock()
 	if binary == "" && err == nil {
 		binary, err = buildGoProbe(ctx, root, dir, pkg)
+		compiledIn(ctx, root, dir)
 		c.mu.Lock()
 		if err != nil {
 			// Missing offline dependencies affect every caller. Avoid paying

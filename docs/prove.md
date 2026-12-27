@@ -40,6 +40,8 @@ ci-kit prove --base "$base" --head "$head" --sandbox "$base_image" --head-sandbo
 
 `--trust` executes code **with local user permissions**. Use it only for reviewed local examples or inside your own isolated guest. Temporary directories and a restricted environment cannot prevent access to host files or the network. Both revisions share the host toolchain. `--node-modules` explicitly allows both trusted revisions to resolve the checkout's installed Node packages. For sandboxed Node projects put equivalent dependencies in the runtime image at `/node_modules`.
 
+With `--trust`, Prove checks the extracted files after each batch. It removes new files and restores changed or missing files from the pinned commit. If a batch wrote to the snapshot, Prove retries independent calls one at a time. Retries share the worker recovery budget of 16 pairs per batch, 32 per run and three seconds per batch. Unchecked inputs appear as `batch_snapshot_write`. A failed reset stops further comparisons. Explicit setup and sequence steps still share state. This check cannot isolate writes outside the snapshots or detect every in-memory side effect.
+
 ## Replay a checkout change
 
 [PR Brief](pr-brief.md#follow-the-evidence) found an unchanged test that expects `price(20)` to return `20`. Does the new code still do that?

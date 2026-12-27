@@ -33,6 +33,17 @@ func (run *comparison) recoverBatch(t Target, reason string) ([]Input, [2][]Outc
 	n := len(t.Inputs)
 	queue := []span{{0, n / 2, reason}, {n / 2, n, reason}}
 	budget := min(16, 32-run.recoveryPairs)
+	// A write can mask even a matching result. Recheck independent inputs
+	// individually, including chosen calls. Keep explicit sequences intact.
+	if reason == batchWrite {
+		queue = nil
+		for i := 0; i < min(n, budget); i++ {
+			queue = append(queue, span{i, i + 1, reason})
+		}
+		if n > budget {
+			run.skip(t, reason, n-budget)
+		}
+	}
 	var pairs [2][]Outcome
 	for i := range pairs {
 		pairs[i] = make([]Outcome, n)
@@ -78,7 +89,7 @@ func (run *comparison) recoverBatch(t Target, reason string) ([]Input, [2][]Outc
 	for i := range pairs {
 		pairs[i] = pairs[i][:len(calls)]
 	}
-	if len(calls) == n {
+	if len(calls) == n && reason != batchWrite {
 		run.skip(t, "unstable_batch", 1)
 	}
 	return calls, pairs

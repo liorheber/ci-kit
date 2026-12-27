@@ -66,7 +66,10 @@ func loadJavaProbe(ctx context.Context, root, path string) (*javaProbe, func(), 
 		c.probes[key] = p
 	}
 	c.mu.Unlock()
-	p.once.Do(func() { p.err = p.compile(ctx, root, path) })
+	p.once.Do(func() {
+		p.err = p.compile(ctx, root, path)
+		compiledIn(ctx, root, root)
+	})
 	return p, cleanup, p.err
 }
 

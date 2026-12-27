@@ -50,6 +50,16 @@ type jsDiscovery struct {
 	}
 }
 
+// A module initializer can write files before discovery returns. Restore
+// both snapshots before inspecting any caller or re-export.
+func discoverJSModule(ctx context.Context, root string, request map[string]any, result *jsDiscovery) error {
+	err := jsRequest(ctx, root, request, result)
+	if _, cleanErr := resetScratch(ctx); cleanErr != nil {
+		return cleanErr
+	}
+	return err
+}
+
 // Discovery imports the module in its own process. Use with trusted or isolated code.
 func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
 	var found jsDiscovery
@@ -63,7 +73,7 @@ func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 			}
 		}
 	}
-	if err := jsRequest(ctx, root, map[string]any{"path": path, "lines": lines, "explore": explore}, &found); err != nil {
+	if err := discoverJSModule(ctx, root, map[string]any{"path": path, "lines": lines, "explore": explore}, &found); err != nil {
 		return nil, err
 	}
 	for i := range found.Targets {
@@ -81,7 +91,7 @@ func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 			continue
 		}
 		var caller jsDiscovery
-		if err := jsRequest(ctx, root, map[string]any{"path": c.Path, "lines": c.Lines, "boundary": c.Boundary}, &caller); err != nil {
+		if err := discoverJSModule(ctx, root, map[string]any{"path": c.Path, "lines": c.Lines, "boundary": c.Boundary}, &caller); err != nil {
 			continue
 		}
 		for _, t := range caller.Targets {
@@ -103,7 +113,7 @@ func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 				}
 			}
 			var api jsDiscovery
-			if err := jsRequest(ctx, root, map[string]any{"path": route[0], "route": route, "lines": lines}, &api); err != nil {
+			if err := discoverJSModule(ctx, root, map[string]any{"path": route[0], "route": route, "lines": lines}, &api); err != nil {
 				continue
 			}
 			for _, t := range api.Targets[:min(len(api.Targets), 4)] {
