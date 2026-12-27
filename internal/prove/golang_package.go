@@ -28,6 +28,7 @@ type goPackage struct {
 	objects   map[*ast.Object]bool
 	callers   map[string][]*goDecl
 	tests     map[string][]Input
+	writers   map[string][]string
 }
 
 type goDecl struct {
@@ -63,6 +64,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 		constants: map[string]ast.Expr{},
 		objects:   map[*ast.Object]bool{},
 		callers:   map[string][]*goDecl{},
+		writers:   map[string][]string{},
 	}
 	globals := map[string]*ast.Object{}
 	budget := int64(16 << 20)
@@ -121,6 +123,9 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 				p.decls = append(p.decls, entry)
 				if n != "" {
 					p.funcs[n] = entry
+					if receiver := goWriterConstructor(tree, d); receiver != "" {
+						p.writers[receiver] = append(p.writers[receiver], n)
+					}
 				}
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
@@ -165,6 +170,38 @@ func importsC(f *ast.File) bool {
 		}
 	}
 	return false
+}
+
+// Recognize only New…(io.Writer) *T in the method's own package. Resolve
+// the io qualifier in this file so an unrelated Writer cannot opt in.
+func goWriterConstructor(file *ast.File, fn *ast.FuncDecl) string {
+	if fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "New") ||
+		fn.Type.Params.NumFields() != 1 || fn.Type.Results.NumFields() != 1 {
+		return ""
+	}
+	ptr, ok := fn.Type.Results.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return ""
+	}
+	receiver, ok := ptr.X.(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	arg, ok := fn.Type.Params.List[0].Type.(*ast.SelectorExpr)
+	if !ok || arg.Sel.Name != "Writer" {
+		return ""
+	}
+	q, ok := arg.X.(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	for _, imp := range file.Imports {
+		if path, _ := strconv.Unquote(imp.Path.Value); path == "io" &&
+			(imp.Name == nil && q.Name == "io" || imp.Name != nil && imp.Name.Name == q.Name) {
+			return receiver.Name
+		}
+	}
+	return ""
 }
 
 // Only follow same-package names. Local variables shadow package declarations.
@@ -264,7 +301,11 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 			if d.fn != nil && goName(d.fn) != "" {
 				name := goName(d.fn)
 				targetPath := filepath.ToSlash(filepath.Join(filepath.Dir(path), d.path))
-				targets = append(targets, Target{Path: targetPath, Name: name, Inputs: goInputs(seeds, d.fn, p.tests[name])})
+				inputs := goInputs(seeds, d.fn, p.tests[name])
+				if receiver, _, method := strings.Cut(name, "."); method && len(p.writers[receiver]) != 0 {
+					inputs = goWriterInputs(seeds, d.fn, p.writers[receiver], inputs)
+				}
+				targets = append(targets, Target{Path: targetPath, Name: name, Inputs: inputs})
 				if depth > 0 {
 					indirect++
 					if indirect == 24 {

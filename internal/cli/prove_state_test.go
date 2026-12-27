@@ -55,3 +55,35 @@ func TestProveReceiverSequence(t *testing.T) {
 		}
 	}
 }
+
+func TestProveClosureReplay(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node unavailable")
+	}
+	const base = "export function plan() { return async amount => amount >= 47 ? 2 : 0 }"
+	for _, tc := range []struct {
+		edit string
+		exit int
+	}{{"amount > 47", exitcode.Findings}, {"47 <= amount", exitcode.OK}} {
+		dir := proveRepo(t, "price.mjs", base, strings.Replace(base, "amount >= 47", tc.edit, 1))
+		r := proveResult(t, dir, tc.exit, "--base", "HEAD^", "--trust", "--save-inputs", "compared.jsonl")
+		if r.Compared == 0 || r.SavedInputs != r.Compared {
+			t.Fatal(r)
+		}
+		if tc.exit == exitcode.OK {
+			continue
+		}
+		c := r.Changes[0]
+		if c.Function != "plan" || len(c.Input.Then) != 1 || string(c.Input.Then[0].Invoke) != "[47]" || c.Before.Value != float64(2) || c.After.Value != float64(0) {
+			t.Fatal(c)
+		}
+		replay := proveResult(t, dir, exitcode.Findings, strings.Fields(c.Replay)[2:]...)
+		if len(replay.Changes) != 1 || replay.Changes[0].Replay != c.Replay {
+			t.Fatal(replay)
+		}
+		saved := proveResult(t, dir, exitcode.Findings, "--base", "HEAD^", "--trust", "--inputs", "compared.jsonl", "--recorded-only")
+		if saved.Changes[0].Replay != c.Replay {
+			t.Fatal(saved)
+		}
+	}
+}

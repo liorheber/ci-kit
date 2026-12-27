@@ -67,12 +67,14 @@ def stateful_inputs(method, plans, inputs):
     # included in every replay and each probe starts from a new instance.
     setups = configs[:3] + ([[]] if observations else [])
     tails = observations[:2] or [[]]
-    remaining = 24
-    for call in inputs:
-        if call["source"] != "generated":
-            continue
-        for prepare in setups:
-            for then in tails:
+    # Rotate among argument tuples before trying another observation of
+    # the same input. Each setup gets a turn with each selected tuple.
+    calls = [call for call in inputs if call["source"] == "generated"]
+    remaining = 48
+    for offset in range(len(tails)):
+        for index, call in enumerate(calls):
+            for prepare in setups:
+                then = tails[(index + offset) % len(tails)]
                 yield dict(call, prepare=prepare, then=then)
                 remaining -= 1
                 if not remaining:

@@ -44,19 +44,15 @@ func TestCIKitProbe(t *ciTesting.T) {
 	results := make([]ciJSON.RawMessage, len(inputs))
 	for i, input := range inputs {
 		results[i] = ciKitUnsupported("go_argument")
-		if len(input.Kwargs) == 0 {
-			name, call := request.Name, fn
-			if input.Step != "" {
-				name = input.Step
-				call = ciReflect.ValueOf(ciKitFunctions[name])
-				if !call.IsValid() {
-					continue
-				}
-			}
-			if out := ciKitInvoke(call, input.Args, ciStrings.Contains(name, ".")); out != nil {
-				results[i] = out
+		name, call := request.Name, fn
+		if input.Step != "" {
+			name = input.Step
+			call = ciReflect.ValueOf(ciKitFunctions[name])
+			if !call.IsValid() {
+				continue
 			}
 		}
+		results[i] = ciKitInvoke(call, name, input.Args, input.Kwargs)
 	}
 	ciFmt.Println()
 	ciFmt.Print("CIKIT-RESULT:")
@@ -405,23 +401,59 @@ func ciKitUnsupported(stage string) []byte {
 	return b
 }
 
-func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage, method bool) (result []byte) {
+func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwargs map[string]ciJSON.RawMessage) (result []byte) {
 	stage := "go_argument"
 	running := false
+	var writer *ciBytes.Buffer
+	changes := map[string]interface{}{}
+	observe := func(resp map[string]interface{}) {
+		if writer != nil {
+			changes["writer"] = writer.Bytes()
+		}
+		if len(changes) > 0 {
+			resp["after"] = changes
+		}
+	}
 	defer func() {
 		if p := recover(); p != nil && running {
-			result, _ = ciJSON.Marshal(map[string]interface{}{"kind": "throw", "value": map[string]string{"panic": ciFmt.Sprint(p)}})
+			resp := map[string]interface{}{"kind": "throw", "value": map[string]string{"panic": ciFmt.Sprint(p)}}
+			observe(resp)
+			result, _ = ciJSON.Marshal(resp)
 		}
 		if len(result) == 0 {
 			result = ciKitUnsupported(stage)
 		}
 	}()
 	ft := fn.Type()
+	_, methodName, method := ciStrings.Cut(name, ".")
+	offset := 0
+	var constructor ciReflect.Value
+	if len(kwargs) != 0 {
+		// Go has no keyword arguments. Reserve this single directive outside
+		// the receiver JSON contract, and recheck the signature on replay.
+		var key string
+		if !method || len(kwargs) != 1 || ciJSON.Unmarshal(kwargs["$writer"], &key) != nil {
+			return nil
+		}
+		stage = "go_receiver"
+		constructor = ciReflect.ValueOf(ciKitFunctions[key])
+		if !ciStrings.HasPrefix(key, "New") || ciStrings.Contains(key, ".") || !constructor.IsValid() {
+			return nil
+		}
+		ct := constructor.Type()
+		if ct.NumIn() != 1 || ct.In(0) != ciReflect.TypeOf((*ciIO.Writer)(nil)).Elem() ||
+			ct.NumOut() != 1 || ct.Out(0).Kind() != ciReflect.Ptr ||
+			(ct.Out(0) != ft.In(0) && ct.Out(0).Elem() != ft.In(0)) {
+			return nil
+		}
+		offset = 1
+	}
+	stage = "go_argument"
 	n := ft.NumIn()
 	if ft.IsVariadic() {
 		n--
 	}
-	if len(raw) < n || (!ft.IsVariadic() && len(raw) != n) {
+	if len(raw)+offset < n || (!ft.IsVariadic() && len(raw)+offset != n) {
 		return nil
 	}
 	args := make([]ciReflect.Value, len(raw))
@@ -429,12 +461,12 @@ func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage, method bool) (resu
 	snapshots := make([]func() interface{}, len(raw))
 	for i, data := range raw {
 		stage = "go_argument"
-		if method && i == 0 {
+		if method && i+offset == 0 {
 			stage = "go_receiver"
 		}
 		var typ ciReflect.Type
-		if i < n {
-			typ = ft.In(i)
+		if i+offset < n {
+			typ = ft.In(i+offset)
 		} else {
 			typ = ft.In(n).Elem()
 		}
@@ -486,8 +518,37 @@ func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage, method bool) (resu
 		return nil
 	}
 	running = true
+	var receiver ciReflect.Value
+	if constructor.IsValid() {
+		stage = "go_receiver"
+		writer = ciBytes.NewBuffer([]byte{})
+		receiver = constructor.Call([]ciReflect.Value{ciReflect.ValueOf(writer)})[0]
+		if receiver.IsNil() {
+			return nil
+		}
+		arg := receiver
+		if arg.Type() != ft.In(0) {
+			arg = arg.Elem()
+		}
+		args = append([]ciReflect.Value{arg}, args...)
+	}
 	out := fn.Call(args)
+	if writer != nil && methodName != "Flush" {
+		switch f := receiver.Interface().(type) {
+		case interface{ Flush() error }:
+			if err := f.Flush(); err != nil {
+				changes["flush_error"] = err.Error()
+			}
+		case interface{ Flush() }:
+			f.Flush()
+		default:
+			if receiver.MethodByName("Flush").IsValid() {
+				return nil
+			}
+		}
+	}
 	running = false
+	stage = "go_snapshot"
 	for i, snapshot := range snapshots {
 		if snapshot != nil {
 			values[i] = snapshot()
@@ -500,8 +561,9 @@ func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage, method bool) (resu
 	stage = "go_result"
 	resp := map[string]interface{}{"kind": "return", "value": nil}
 	if !ciBytes.Equal(before, after) {
-		resp["after"] = map[string]interface{}{"args": ciJSON.RawMessage(after)}
+		changes["args"] = ciJSON.RawMessage(after)
 	}
+	observe(resp)
 	var callErr error
 	if l := len(out); l > 0 && ft.Out(l-1) == ciReflect.TypeOf((*error)(nil)).Elem() {
 		callErr, _ = out[l-1].Interface().(error)

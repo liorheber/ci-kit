@@ -112,3 +112,43 @@ export function compared(count) { while (count-- > 0) {} }
 		}
 	}
 }
+
+func TestJSCountdownThroughLocalDefaults(t *testing.T) {
+	root := nodeFixture(t, map[string]string{
+		"defaults.mjs": `export function ternary(items, limit) { let left = limit == null ? items.length : limit; while (left--) {} }
+export function reversed(items, limit) { var x = 0, length = (undefined !== limit) ? limit : items.length; while (length--) x++ }
+export function chain(items, limit) { const n = limit ?? items.length; let left = n; while (--left) {} }
+export function truthy(items, limit) { let left = limit ? limit : items.length; while (left--) {} }
+export function guarded(items, limit) { let left = limit ?? items.length; if (left < 0) return; while (left--) {} }
+export function rounded(items, limit) { let left = Math.abs(Math.floor(limit)); while (left--) {} }
+export function checked(items, limit) { let left = limit > 0 ? limit : items.length; while (left--) {} }
+export function reassigned(items, limit) { let left = limit; left = items.length; while (left--) {} }
+`,
+		"defaults.test.mjs": "import {ternary} from './defaults.mjs'; ternary([], -3)",
+	})
+	targets, err := jsTargets(context.Background(), root, "defaults.mjs", []int{1, 2, 3, 4, 5, 6, 7, 8})
+	if err != nil || len(targets) != 8 {
+		t.Fatalf("discovery: %v %v", targets, err)
+	}
+	for _, target := range targets {
+		seen := map[string]string{}
+		for _, in := range target.Inputs {
+			if _, ok := in.Args[0].([]any); !ok {
+				t.Fatalf("%s constrained the length source: %+v", target.Name, in)
+			}
+			seen[encode(in.Args[1])] = in.Source
+		}
+		switch target.Name {
+		case "ternary", "reversed", "chain", "truthy":
+			if seen["-1"] != "" || seen["0.5"] != "" || seen["1"] != "generated" ||
+				(seen["0"] == "generated") != (target.Name != "chain") ||
+				(target.Name == "ternary" && seen["-3"] != "test") {
+				t.Fatalf("invalid countdown values for %s: %v", target.Name, seen)
+			}
+		default:
+			if seen["-1"] != "generated" || seen["0.5"] != "generated" {
+				t.Fatalf("overconstrained %s: %v", target.Name, seen)
+			}
+		}
+	}
+}

@@ -9,6 +9,30 @@ import (
 	"strings"
 )
 
+// Keep the original method target and literal test calls. Interleave
+// constructed and plain receivers so either can run under a small budget.
+func goWriterInputs(seeds goSeeds, fn *ast.FuncDecl, constructors []string, plain []Input) []Input {
+	method := *fn
+	method.Recv = nil
+	calls := goInputs(seeds, &method, nil)
+	var inputs []Input
+	for len(plain) > 0 && plain[0].Source == "test" {
+		inputs = append(inputs, plain[0])
+		plain = plain[1:]
+	}
+	for i := 0; len(inputs) < 96 && (i < len(calls)*len(constructors) || i < len(plain)); i++ {
+		if i < len(calls)*len(constructors) {
+			in := calls[i/len(constructors)]
+			in.Kwargs = map[string]any{"$writer": constructors[i%len(constructors)]}
+			inputs = append(inputs, in)
+		}
+		if i < len(plain) && len(inputs) < 96 {
+			inputs = append(inputs, plain[i])
+		}
+	}
+	return inputs
+}
+
 // Prefer literals used in the function and their immediate neighbors. The
 // same input is always supplied to both revisions, including method receivers.
 func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {

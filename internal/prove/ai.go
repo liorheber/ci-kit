@@ -25,6 +25,7 @@ type AIReport struct {
 }
 
 type AIRound struct {
+	Configured  int   `json:"configured,omitempty"`
 	Proposed    int   `json:"proposed"`
 	Rejected    int   `json:"rejected"`
 	Duplicates  int   `json:"duplicates"`
@@ -76,6 +77,7 @@ type aiRequest struct {
 }
 
 type aiPlan struct {
+	setups   map[int][]Input
 	source   map[string]aiExcerpt
 	targets  []int
 	seen     map[int]map[string]bool
@@ -83,7 +85,7 @@ type aiPlan struct {
 }
 
 func prepareAI(excerpts []aiExcerpt) *aiPlan {
-	p := &aiPlan{source: map[string]aiExcerpt{}, seen: map[int]map[string]bool{}}
+	p := &aiPlan{setups: map[int][]Input{}, source: map[string]aiExcerpt{}, seen: map[int]map[string]bool{}}
 	for _, e := range excerpts {
 		p.source[e.Path] = e
 	}
@@ -120,6 +122,7 @@ func (p *aiPlan) remember(i int, inputs []Input) {
 	if seen := p.seen[i]; seen != nil {
 		for _, in := range inputs {
 			seen[inputKey(in)] = true
+			p.addSetup(i, in)
 		}
 	}
 }
@@ -268,7 +271,7 @@ func (run *comparison) tryCalls(p *aiPlan, allowed map[string]int, calls []strin
 			break
 		}
 		c := &run.Coverage[i]
-		t := Target{Path: c.Path, Name: c.Function, Inputs: batches[i]}
+		t := Target{Path: c.Path, Name: c.Function, Inputs: run.configuredCalls(p, i, batches[i], stats)}
 		pending = append(pending, run.batch(t, c)...)
 	}
 	for _, x := range pending {

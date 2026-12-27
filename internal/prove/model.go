@@ -43,6 +43,7 @@ type SetupCall struct {
 // Operation configures a Python receiver or observes a call result. Keep argument
 // bytes intact so dict order survives the report and exact replay.
 type Operation struct {
+	Invoke   json.RawMessage `json:"invoke,omitempty"`
 	Property string          `json:"property,omitempty"`
 	Function string          `json:"function,omitempty"`
 	Args     json.RawMessage `json:"args,omitempty"`
@@ -169,9 +170,14 @@ func (c Case) validate() error {
 		if !c.Typed || json.Unmarshal(c.Receiver, &fields) != nil || (fields["$new"] == nil && fields["$subclass"] == nil && fields["$class"] == nil) || strings.HasPrefix(c.Function, "_") || strings.ContainsAny(c.Function, ".() ") {
 			return errors.New("receiver needs typed:true, a $new, $class or $subclass descriptor, and one public method")
 		}
+		if len(c.Prepare) > 0 && (fields["$class"] != nil || fields["$subclass"] != nil) {
+			return errors.New("prepare requires an instance, not a class")
+		}
 	}
-	if (c.Typed || len(c.Then)+len(c.Prepare) > 0) && filepath.Ext(c.Path) != ".py" {
-		return errors.New("typed, prepare and then require Python")
+	ext := filepath.Ext(c.Path)
+	js := ext != ".py" && ext != ".go"
+	if (c.Typed || len(c.Prepare) > 0) && ext != ".py" {
+		return errors.New("typed and prepare require Python")
 	}
 	if len(c.Prepare) > 0 {
 		owner, method, qualified := strings.Cut(c.Function, ".")
@@ -184,6 +190,15 @@ func (c Case) validate() error {
 		return errors.New("at most 8 follow-up operations per call")
 	}
 	for _, op := range append(c.Prepare[:len(c.Prepare):len(c.Prepare)], c.Then...) {
+		if js {
+			if len(op.Invoke) == 0 || op.Invoke[0] != '[' || op.Property != "" || op.Function != "" || len(op.Args)+len(op.Kwargs) > 0 {
+				return errors.New("JavaScript and TypeScript follow-ups require only an invoke array")
+			}
+			continue
+		}
+		if ext != ".py" || len(op.Invoke) > 0 {
+			return errors.New("invoke requires JavaScript or TypeScript, method and property follow-ups require Python")
+		}
 		property := op.Property != "" && op.Function == "" && len(op.Args)+len(op.Kwargs) == 0
 		method := op.Property == "" && op.Function != "" && len(op.Args) > 0 && op.Args[0] == '[' && (len(op.Kwargs) == 0 || op.Kwargs[0] == '{')
 		name := op.Function + op.Property

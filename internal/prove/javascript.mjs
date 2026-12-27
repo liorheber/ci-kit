@@ -153,9 +153,11 @@ function normalize(value, seen = new Set()) {
 async function observe({ fn, owner, instance, construct }, input, session) {
   if (Object.keys(input.kwargs ?? {}).length) return { kind: 'unsupported' };
   const args = input.args ?? [];
+  const steps = input.then ?? [];
+  const state = () => normalize(steps.length ? {args, then: steps} : {args});
   let before;
   try {
-    before = JSON.stringify(normalize(args));
+    before = JSON.stringify(state());
     if (construct && !Array.isArray(args[0])) return { kind: 'unsupported' };
   } catch { return { kind: 'unsupported' }; }
   let kind = 'return', value, iterable = false;
@@ -172,6 +174,11 @@ async function observe({ fn, owner, instance, construct }, input, session) {
       }
     }
     value = await Reflect.apply(fn, owner, construct ? args.slice(1) : args);
+    for (const step of steps) {
+      if (typeof value !== 'function') return {kind: 'unsupported'};
+      fn = value;
+      value = await Reflect.apply(fn, undefined, step.invoke);
+    }
     if (['GeneratorFunction', 'AsyncGeneratorFunction'].includes(Object.getPrototypeOf(fn)?.constructor?.name)) {
       const items = [];
       for await (const item of value) {
@@ -188,9 +195,9 @@ async function observe({ fn, owner, instance, construct }, input, session) {
     value = err instanceof Error ? err.name : err;
   }
   try {
-    const after = normalize(args);
+    const after = state();
     const result = { kind, value: iterable ? tag('iterable', normalize(value)) : normalize(value) };
-    if (JSON.stringify(after) !== before) result.after = { args: after };
+    if (JSON.stringify(after) !== before) result.after = after;
     if (JSON.stringify(result).length <= 16_384) return result;
   } catch {
     // A cycle or an unsupported result is not evidence of a behavior change.
@@ -259,21 +266,50 @@ function objectChoices(name, param, code, literals) {
   return [...result, ...generic];
 }
 
+// Follow direct copies and simple defaults only. In a conditional the
+// non-default arm must return the very identifier being tested. A range
+// check or transformation may make negatives and fractions safe to probe.
+function countdownSource(expression) {
+  const value = expression.trim().replace(/^\(([\s\S]+)\)$/, '$1').trim();
+  const copy = /^([\w$]+)(?:\s*(?:\?\?|\|\|)\s*[\w$]+(?:\.length)?)?$/.exec(value);
+  if (copy) return copy[1];
+  const choice = /^([\s\S]+)\?\s*([\w$]+(?:\.length)?)\s*:\s*([\w$]+(?:\.length)?)$/.exec(value);
+  if (!choice) return;
+  const [, condition, yes, no] = choice;
+  const test = condition.replace(/\s+/g, '').replace(/^\((.+)\)$/, '$1');
+  if (test === yes || test === '!' + no) return test === yes ? yes : no;
+  const compare = /^([\w$]+)([!=]==?)([\w$]+)$/.exec(test);
+  if (!compare) return;
+  const source = compare[2][0] === '!' ? yes : no;
+  const other = compare[1] === source ? compare[3] : compare[3] === source ? compare[1] : undefined;
+  if (['null', 'undefined', 'void0'].includes(other)) return source;
+}
+
 // A bare decrement condition reaches zero only from integers, and prefix
-// decrement skips an initial zero. Leave guards and any prior use of the
-// parameter alone. Only constrain guesses, never examples from the project.
+// decrement skips an initial zero. Trace up to three local declarations
+// backwards, stopping on any intervening use, guard, or reassignment.
 function countdownMinimum(name, body) {
   if (!name || !body.includes('--')) return;
   const code = mask(body);
   for (const m of code.matchAll(/\bwhile\s*\(\s*(?:--\s*([\w$]+)|([\w$]+)\s*--)\s*\)/g)) {
-    if ((m[1] ?? m[2]) !== name) continue;
-    let declared = false;
-    for (const [id] of code.slice(0, m.index).matchAll(/[\w$]+/g)) {
-      if (id !== name) continue;
-      if (declared) return;
-      declared = true;
+    let counter = m[1] ?? m[2];
+    let prefix = code.slice(0, m.index);
+    for (let depth = 0; counter && depth <= 3; depth++) {
+      let index;
+      for (const ref of prefix.matchAll(/[\w$]+/g)) {
+        if (ref[0] !== counter || prefix[ref.index - 1] === '.') continue;
+        if (index !== undefined) { index = undefined; break; }
+        index = ref.index;
+      }
+      if (index === undefined) break;
+      if (counter === name) return m[1] ? 1 : 0;
+      const before = prefix.slice(0, index);
+      if (!/\b(?:let|const|var)\s+(?:[^;,{}]{1,256},\s*)?$/.test(before)) break;
+      const init = /^\s*=\s*([^;,{}]{1,512}?)(?=[;,]|$|\n\s*(?:let|const|var)\b)/.exec(prefix.slice(index + counter.length));
+      if (!init) break;
+      counter = countdownSource(init[1]);
+      prefix = before;
     }
-    if (declared) return m[1] ? 1 : 0;
   }
 }
 
@@ -512,7 +548,27 @@ function inputs(name, js, source, {fn, owner, instance, construct}, helpers, kla
       for (const b of sets[1].slice(0, 5)) add([sets[0][i % sets[0].length], b]);
     }
   }
-  return [...cases.values()];
+  const direct = [...cases.values()];
+  // A function object is opaque. Observe a direct returned closure through
+  // its public call instead. Do not execute project code during generation.
+  const nested = /(?:\breturn[ \t]+|=>\s*)((?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*\(|(?:[\w$]+|\([^()]{0,256}\))\s*=>))/.exec(mask(js));
+  if (!nested) return direct;
+  const offset = nested.index + nested[0].length - nested[1].length;
+  const body = js.slice(offset);
+  const inner = parameters(body, source.slice(offset));
+  if (inner.length > 4) return direct;
+  const domains = inner.map(p => choices(p, body, helpers));
+  if (domains.some(s => !s.length)) return direct;
+  const calls = new Map();
+  // Cover each inner boundary against a fixed factory, then vary both.
+  for (let i = 0; i < 24; i++) {
+    const invoke = domains.map(s => s[i % s.length]);
+    for (const outer of [direct[0], direct[i % direct.length]]) {
+      const call = {args: outer.args, source:'generated', then:[{invoke}]};
+      calls.set(JSON.stringify(call), call);
+    }
+  }
+  return [...direct, ...calls.values()];
 }
 
 // Walk local declarations without exporting or evaluating private code. The

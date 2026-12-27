@@ -26,7 +26,10 @@ var traceSource string
 //go:embed fluent.py
 var fluentSource string
 
-var pythonAdapter = fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + pythonSource
+//go:embed patterns.py
+var patternSource string
+
+var pythonAdapter = patternSource + "\n" + fluentSource + "\n" + typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + pythonSource
 
 func pythonTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
 	var functions []struct {

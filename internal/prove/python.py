@@ -335,7 +335,7 @@ def scales(body, constants):
                     yield magnitude + delta
 
 
-def probes(fn, method, lines, constants):
+def probes(fn, method, lines, constants, patterns=None):
     pos = fn.args.posonlyargs + fn.args.args
     if method and "staticmethod" not in [getattr(d, "id", "") for d in getattr(fn, "decorator_list", ())]:
         pos = pos[1:]
@@ -347,6 +347,10 @@ def probes(fn, method, lines, constants):
     required = len(pos) - len(fn.args.defaults)
     defaults = [None] * required + fn.args.defaults + fn.args.kw_defaults
     domains = [domain(arg, body, default, constants) for arg, default in zip(args, defaults)]
+
+    if patterns:
+        for arg, domain_values in zip(args, domains):
+            domain_values[:0] = patterns.get(arg.arg, ())
 
     def call(values, omit_defaults=False):
         args, kwargs = [], {}
@@ -560,7 +564,7 @@ def discover(path, lines):
                     constants[name.id] = scalar(statement.value, constants)
     classes = {node.name: method_plans(node) for node in tree.body
                if isinstance(node, ast.ClassDef) and any(k.startswith(node.name + ".") for k in functions)}
-    results = targets(path, functions, lines, constants, classes)
+    results = targets(path, functions, lines, constants, classes, tree)
     # Limit indirect callers so a popular helper cannot monopolize the budget.
     remaining = 8
     for caller, functions, aliases in callers(path, touched):
@@ -573,7 +577,7 @@ def discover(path, lines):
     return results
 
 
-def targets(path, functions, lines, constants, classes=None):
+def targets(path, functions, lines, constants, classes=None, tree=None):
     if not functions:
         return []
     methods = {}
@@ -591,8 +595,12 @@ def targets(path, functions, lines, constants, classes=None):
     results = []
     for name, (fn, initializer) in methods.items():
         unique = {}
-        generated = itertools.chain(branch_probes(fn, "." in name, lines, constants),
-                                    probes(fn, "." in name, lines, constants))
+        patterns = pattern_examples(tree, fn, constants) if tree else {}
+        ordinary = probes(fn, "." in name, lines, constants, patterns)
+        # Keep a small share of valid format examples ahead of branch
+        # guesses so a long list of constants cannot starve them.
+        early = list(itertools.islice(ordinary, 12)) if patterns else []
+        generated = itertools.chain(early, branch_probes(fn, "." in name, lines, constants), ordinary)
         if "()." in name:
             generated = with_constructor(initializer, generated, lines, constants)
         typed = typed_examples(fn, "." in name, lines, constants)
