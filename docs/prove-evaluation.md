@@ -2,6 +2,14 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R69 write isolation rerun
+
+Separating write retries from crash recovery restored the missing input on the [same ten merged PRs](#r61-timing-on-merged-pull-requests). Of 716 targets, 321 ran. Prove compared 17,772 calls and reported 1,995 differences. A fresh process reproduced all **139 distinct sampled commands**. The sample combined 89 first changes per PR, file and function with 51 inputs that now gave different results than R63. One input belonged to both groups. All three previous replay failures reproduced their corrected outcomes.
+
+Wall time was 15.87 seconds median and 37.07 seconds maximum before independent replay. These ten PRs have no bug labels. The local binary was built from the R69 source before committing it. Its SHA-256 was `77e3117bf6fd3dc87225adc50c26b83b978f9cee0d0f7a852a0b988a6804f58e`.
+
+The clean Linux arm64 build at `eb3e47a` repeated the R68 control outcomes and 17,502 comparisons exactly. No control triggered write recovery. The staged run still left 39 unresolved. The charged median was 1.973 seconds and p95 was 120 seconds. The binary SHA-256 was `08d3946f62ace5aca5558177c25308ea1726d39384c369cd5c19ceb9ab943b09`. The control aggregate was `b989cec1ef67d1499d01dca34292822a90b60c8f9dd96948c9610b8454599344`.
+
 ## R68 combined check
 
 The offline build at `4a2bb14` repeated the 14 previously studied bugs with independent checks and pinned replays. The same 94 attempted controls yielded 61 unchanged, 21 partial and 12 inconclusive. Six exclusions bring the unresolved total to 39. No differences appeared on the 82 controls that reached comparison. Direct coverage remained 436 of 507 targets over 17,502 calls. Three callers reached nine additional Go methods on both commits across two controls. Neither control earned a pass from method entry.

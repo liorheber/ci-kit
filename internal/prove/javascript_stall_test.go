@@ -13,10 +13,13 @@ func TestJSWorkerFailuresRemainErrors(t *testing.T) {
 	root := nodeFixture(t, map[string]string{
 		"exit.mjs":    "export function run() { process.exit(0) }",
 		"missing.mjs": "import './absent.mjs'; export function run() {}",
+		"missing.cjs": "require('./absent.cjs'); exports.run = () => 1",
+		"broken.mjs":  "export function run( {",
+		"verbose.mjs": "const e=new Error('untrusted'); e.code='ERR_MODULE_NOT_FOUND'; e.stack='x'.repeat(32000); e.detail='x'.repeat(12000); throw e",
 	})
-	for _, file := range []string{"exit.mjs", "missing.mjs"} {
+	for file, want := range map[string]error{"exit.mjs": errProbeExit, "missing.mjs": errModuleMissing, "missing.cjs": errModuleMissing, "broken.mjs": errSourceSyntax, "verbose.mjs": errModuleMissing} {
 		_, err := jsRun(context.Background(), root, Target{Path: file, Name: "run"}, []Input{{Source: "generated"}})
-		if err == nil || (file == "missing.mjs" && !errors.Is(err, errModuleMissing)) {
+		if !errors.Is(err, want) {
 			t.Fatalf("lost execution error for %s: %v", file, err)
 		}
 	}
