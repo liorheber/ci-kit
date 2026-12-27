@@ -12,15 +12,15 @@ import { Guide } from "./Guide";
 import "./docs.css";
 
 const demos: Record<string, string> = {
-  start: "how-it-works",
+  start: "start",
   "visual-diff": "visual-diff",
   lint: "lint",
   "pr-brief": "pr-brief",
   "ci-doctor": "ci-doctor",
   release: "release",
   configuration: "start",
-  cli: "start",
-  agents: "start",
+  cli: "start/cli",
+  agents: "start/agents",
 };
 
 function rich(text: string) {
@@ -64,7 +64,15 @@ function Content({ block }: { block: Block }) {
         <CodeBlock title={block.report.command + ".json"} code={JSON.stringify(block.report, null, 2)} />
       </details>
     );
-  if ("code" in block) return <CodeBlock title={block.title} code={block.code} />;
+  if ("code" in block) {
+    const snippet = <CodeBlock title={block.title} code={block.code} />;
+    return block.disclosure ? (
+      <details className="doc-report">
+        <summary>{block.disclosure}</summary>
+        {snippet}
+      </details>
+    ) : snippet;
+  }
   if ("list" in block)
     return (
       <ol>
@@ -204,11 +212,7 @@ export function Docs({ path, ask, motion }: { path: string; ask: () => void; mot
           <svg width="17" height="17" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
             <path d="M3 1l13 8-13 8z" />
           </svg>
-          {demo === "start"
-            ? "Open setup"
-            : demo === "how-it-works"
-              ? "Watch the walkthrough"
-              : "Try the interactive example"}
+          {demo.startsWith("start") ? "Open setup" : "Try the interactive example"}
         </a>
         <Guide topic={doc.id} message={doc.tip} />
         {doc.sections.map(({ title, blocks }) => (
@@ -276,25 +280,55 @@ const contextual: Record<string, Question> = {
     "/docs/release#resolve-a-blocker",
   ],
   start: [
-    "Where should I save the two files?",
-    "Put ci-kit.yml in .github/workflows/ and .ci-kit.yml in the repository root. The leading dot matters. The first file runs the workflow and the second tells ci-kit which rules to apply.",
-    "Read the setup guide",
-    "/docs",
+    "Where do I save the workflow?",
+    "Commit .github/workflows/ci-kit.yml and open a pull request. PR Brief runs first. Lint reads your policy or applies all five presets temporarily. You only need the workflow file.",
+    "Copy the workflow",
+    "/#start",
   ],
   cli: [
-    "Why did my changes get skipped?",
-    "Check that you committed your edits and fetched your base branch. By default, ci-kit compares commits, so it won’t see unsaved or uncommitted changes.",
-    "Compare your branch",
-    "/docs/cli#compare-your-branch",
+    "Why is the setup preview missing?",
+    "The v0.4.0 download supports the pasted workflows. To preview setup, build the current ci-kit source, then run ci-kit init --dry-run --json in your target repository.",
+    "Check your CLI version",
+    "/docs/cli#initialize-a-repository",
+  ],
+  agents: [
+    "How can my agent set up ci-kit?",
+    "Use the setup prompt in your target repository. It asks the agent to inspect existing CI, keep model calls off, merge missing checks and verify a real committed diff.",
+    "Get the setup prompt",
+    "/#start/agents",
   ],
   configuration: [
     "What happens to an existing config?",
-    "ci-kit init keeps existing files unless you pass --force. I’d save the starter workflow first and review the detected presets before committing the config.",
+    "The one-file workflow uses your checked-in policy. The current source installer preserves legacy policies and custom workflows. Preview its plan before making changes.",
     "Choose a config",
     "/docs/configuration#choose-a-config-file",
   ],
 };
 const questions: Question[] = [
+  [
+    "How do I get PR checks without an API key?",
+    "Copy the default workflow into .github/workflows/ci-kit.yml and open a pull request. You get a prioritized review plan and lint checks without a separate policy file.",
+    "Copy the workflow",
+    "/#start",
+  ],
+  [
+    "Can I use existing GitHub secrets?",
+    "Turn on “Use AI on trusted PRs” to let Actions choose the first available key for each role. Missing roles are skipped. Review data sharing and possible charges before enabling it.",
+    "See the provider order",
+    "/docs#how-providers-are-chosen",
+  ],
+  [
+    "What happens on forks and Dependabot PRs?",
+    "The standard workflows run PR Brief and Lint locally on the runner. Fork and Dependabot PRs receive no model keys or comment writes.",
+    "Review permissions",
+    "/docs#control-comment-writes",
+  ],
+  [
+    "Why did my changes get skipped?",
+    "Check that you committed your edits and fetched your base branch. By default, ci-kit compares commits, so it won’t see unsaved or uncommitted changes.",
+    "Compare your branch",
+    "/docs/cli#compare-your-branch",
+  ],
   [
     "What does AI add to CI Doctor?",
     "Rules identify known failures. An optional LLM explains the evidence and suggests a fix. Jev scores retry safety and the need for a code change independently. A disagreement sends the decision to a person.",
@@ -315,15 +349,15 @@ const questions: Question[] = [
   ],
   [
     "Which branch does ci-kit check?",
-    `GitHub checks out your pull request. The @${ACTION_REF} in the uses line selects ci-kit’s code. The comparison uses your PR target unless you choose a different base in setup.`,
+    `The workflow compares committed changes against your PR target. The pinned action commits select the action code and version selects the ${ACTION_REF} binary. Use Customize to change the base.`,
     "Choose a base branch",
     "/#start",
   ],
   [
     "Which check should I start with?",
-    "Start with pr-brief. It uses your Git history to draft a summary and a checklist. Add lint when you know which mistakes you want to catch.",
-    "Explore the brief",
-    "/#pr-brief",
+    "The default workflow includes PR Brief and Lint. Review the plan first, then inspect any changed-line annotations and policy findings.",
+    "See the first run",
+    "/docs#add-the-workflow",
   ],
   [
     "Do I need an API key?",
@@ -357,9 +391,9 @@ const questions: Question[] = [
   ],
   [
     "Can my coding agent use ci-kit?",
-    "Yes. Use ci-kit schema to discover commands, then ask for JSON and read the evidence. For release, check quality.ready even if the command exits 0.",
-    "Connect an agent",
-    "/docs/agents",
+    "Yes. Copy the setup prompt to add missing checks. For ongoing reviews, use the separate instructions to inspect each report without duplicating jobs.",
+    "Set up an agent",
+    "/docs/agents#copy-a-setup-prompt",
   ],
 ];
 export function Help({

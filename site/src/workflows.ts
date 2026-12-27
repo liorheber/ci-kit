@@ -1,4 +1,5 @@
-import { ACTION_REF } from "./data";
+import offlineTemplate from "./templates/ci-kit.yml?raw";
+import aiTemplate from "./templates/ci-kit-ai.yml?raw";
 import { providers, type Provider } from "./doctor";
 
 export const LINT_RULE = String.raw`version: 1
@@ -17,7 +18,8 @@ pairs:
     require_changed: ["src/auth/*.test.ts"]
     message: Test changes to authentication.`;
 
-export function policy(provider: NonNullable<Options["lint"]> = "typesafe") {
+export function policy(provider: NonNullable<Options["lint"]> | "auto" = "typesafe") {
+  if (provider === "off") return LINT_RULE;
   return `${LINT_RULE}
 presets: [security, typescript]
 layers:
@@ -31,9 +33,7 @@ limits:
     max_lines: 400
     severity: warning
     message: Split large checkout modules.
-decision:
-  provider: ${provider}
-decision_rules:
+${provider === "auto" ? "" : "decision:\n  provider: " + provider + "\n"}decision_rules:
   - id: price-risk
     message: Verify how rounding affects the final charge.
     warn_threshold: 0.55
@@ -52,73 +52,104 @@ export const firstRun = {
   "visual-diff": "ci-kit visual-diff --base-png before.png --head-png after.png",
 };
 export type Options = {
+  ai?: boolean;
   comments?: boolean;
-  lint?: Provider | "custom";
-  "pr-brief"?: Provider;
-  "visual-diff"?: Provider;
+  lint?: Provider | "custom" | "off";
+  "pr-brief"?: Provider | "off";
+  "visual-diff"?: Provider | "off";
 };
 
-function action(name: Check, options: Options, base: string) {
-  const provider = options[name];
-  const inputs: string[] = [];
-  if (base) inputs.push("base: " + base);
-  if (!options.comments) inputs.push(name === "lint" ? 'comment: "false"' : 'github-token: ""');
-  if (name === "visual-diff")
-    inputs.push("base-dir: storybook-base", "head-dir: storybook-head", "output-dir: visual-results");
-  if (name === "lint") {
-    inputs.push('explain: "true"');
-    if (!provider) inputs.push('offline: "true"');
-    else {
-      const secret = provider === "custom" ? "DECISION_API_KEY" : providers[provider].secret;
-      inputs.push("provider: " + provider, `api-key: \${{ secrets.${secret} }}`);
-      if (provider === "custom") inputs.push("base-url: ${{ vars.DECISION_BASE_URL }}");
-    }
-  } else if (provider && provider !== "custom") {
-    const secret = providers[provider].secret;
-    inputs.push(
-      'ai: "true"',
-      "llm: " + (provider === "typesafe" ? "off" : provider),
-      "decision-provider: " + (provider === "typesafe" || provider === "vercel" ? provider : "off"),
-      `${secret.toLowerCase().replaceAll("_", "-")}: \${{ secrets.${secret} }}`,
-    );
+// A customized file reuses the template steps verbatim wherever possible. In
+// particular, keep the trust predicate, provider order and policy lookup in one place.
+function parts(template: string) {
+  const [header, checkout, brief, policy, lint, extra] = template.split(/(?=^      - )/m);
+  if (extra || !brief?.includes("/pr-brief@") || !policy?.includes("id: policy") || !lint?.includes("/lint@")) {
+    throw new Error("Check the ci-kit workflow template steps");
   }
-  const withBlock = inputs.length ? "\n        with:\n          " + inputs.join("\n          ") : "";
-  return `      - uses: liorheber/ci-kit/actions/${name}@${ACTION_REF}${withBlock}`;
+  const [permissions, review] = header.split("jobs:\n");
+  return { permissions, review, checkout, brief, policy, lint };
 }
 
-export function visualSteps(options: Options = {}, base = "") {
-  return `${action("visual-diff", options, base)}
-      - uses: actions/upload-artifact@v4
+const local = parts(offlineTemplate);
+const automatic = parts(aiTemplate);
+const noComment = 'github-token: ""';
+const upload = "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2";
+
+function credential(provider: Provider | "custom") {
+  if (provider === "custom") return "secrets.DECISION_API_KEY";
+  if (provider === "typesafe") return "(secrets.TYPESAFE_API_KEY || secrets.JEV_API_KEY)";
+  return "secrets." + providers[provider].secret;
+}
+
+function trusted(value: string) {
+  return `\${{ env.TRUSTED == 'true' && ${value} || '' }}`;
+}
+
+// Direct selections expose only the requested secret. A missing key never
+// suppresses deterministic checks or causes another provider to be tried.
+function advice(provider: Provider) {
+  const key = credential(provider);
+  const input = providers[provider].secret.toLowerCase().replaceAll("_", "-");
+  const jev = provider === "typesafe" || provider === "vercel";
+  return `          ai: \${{ env.TRUSTED == 'true' && !!${key} }}
+          llm: ${provider === "typesafe" ? '"off"' : provider}
+          decision-provider: ${jev ? provider : '"off"'}
+          ${input}: ${trusted(key)}
+`;
+}
+
+function reviewSteps(checks: Check[], options: Options, base: string) {
+  let steps = "";
+  if (checks.includes("pr-brief")) {
+    const provider = options.ai ? options["pr-brief"] : "off";
+    let brief = provider ? local.brief : automatic.brief;
+    if (provider && provider !== "off") brief += advice(provider);
+    if (options.comments === false) brief = brief.replace(/github-token: .*/, noComment);
+    steps += brief;
+  }
+  if (checks.includes("lint")) {
+    const provider = options.ai ? options.lint : "off";
+    let lint = provider ? local.lint : automatic.lint;
+    if (provider && provider !== "off") {
+      const key = credential(provider);
+      const inputs = `offline: \${{ env.TRUSTED != 'true' || !${key} }}
+          provider: ${provider}
+          api-key: ${trusted(key)}`;
+      lint = lint.replace("offline: 'true'", inputs);
+      if (provider === "custom") lint += "          base-url: \${{ vars.DECISION_BASE_URL }}\n";
+    }
+    if (options.comments === false) lint = lint.replace(/comment: .*/, 'comment: "false"');
+    steps += local.policy + lint;
+  }
+  return base ? steps.replaceAll("        with:\n", `        with:\n          base: ${base}\n`) : steps;
+}
+
+export function visualSteps(options: Options = { comments: false }, base = "", directory = "") {
+  const provider = options.ai && options["visual-diff"];
+  const action = local.brief.replace("/pr-brief@", "/visual-diff@");
+  let step = options.comments === false ? action.replace(/github-token: .*/, noComment) : action;
+  if (base) step += "          base: " + base + "\n";
+  step += `          base-dir: ${directory}storybook-base
+          head-dir: ${directory}storybook-head
+          output-dir: visual-results
+`;
+  if (provider && provider !== "off") step += advice(provider);
+  return `${step}      - uses: ${upload}
         if: always()
         with:
           name: visual-diff
           path: visual-results/*.png`;
 }
 
-export function workflow(checks: Check[], branch = "", options: Options = {}) {
-  if (!validBranch(branch)) throw new Error("Invalid base branch");
-  const base = branch ? "refs/remotes/origin/" + branch : "";
-  const review = checks.filter((name) => name !== "visual-diff");
-  function checkout(names: Check[]) {
-    const privileged = options.comments || names.some((name) => options[name]);
-    const guard = privileged ? "\n    if: github.event.pull_request.head.repo.full_name == github.repository" : "";
-    return `    runs-on: ubuntu-latest${guard}
+// Build untrusted project code in its own read-only job. Only the static
+// Storybook outputs travel to the comparison runner, outside its checkout.
+function visualJobs(options: Options, base: string) {
+  return `  storybook:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false`;
-  }
-  const jobs = [];
-  if (review.length) {
-    jobs.push(`  review:
-${checkout(review)}
-${review.map((name) => action(name, options, base)).join("\n")}`);
-  }
-  if (checks.includes("visual-diff")) {
-    jobs.push(`  screenshots:
-${checkout(["visual-diff"])}
-      - uses: actions/setup-node@v4
+${local.checkout}      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Build base Storybook
@@ -133,14 +164,34 @@ ${checkout(["visual-diff"])}
         run: |
           npm ci
           npm run build-storybook -- --output-dir storybook-head
-${visualSteps(options, base)}`);
-  }
-  return `name: PR checks
-on: pull_request
-permissions:
-  contents: read${options.comments ? "\n  pull-requests: write" : ""}
-jobs:
-${jobs.join("\n\n")}`;
+      - uses: ${upload}
+        with:
+          name: storybooks
+          path: |
+            storybook-base
+            storybook-head
+          if-no-files-found: error
+          retention-days: 1
+
+${local.review.replace("  review:", "  screenshots:\n    needs: storybook")}${local.checkout}      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: storybooks
+          path: \${{ runner.temp }}/storybooks
+${visualSteps(options, base, "${{ runner.temp }}/storybooks/")}
+`;
+}
+
+export function workflow(checks: Check[], branch = "", options: Options = {}) {
+  if (!validBranch(branch)) throw new Error("Invalid base branch");
+  const base = branch ? "refs/remotes/origin/" + branch : "";
+  const permissions = options.comments === false
+    ? local.permissions.replace("  pull-requests: write\n", "")
+    : local.permissions;
+  const steps = reviewSteps(checks, options, base);
+  const jobs = [];
+  if (steps) jobs.push(local.review + local.checkout + steps);
+  if (checks.includes("visual-diff")) jobs.push(visualJobs(options, base));
+  return permissions + "jobs:\n" + jobs.join("\n");
 }
 
 export const methods = ["GitHub Actions", "Local CLI", "Coding agents"] as const;

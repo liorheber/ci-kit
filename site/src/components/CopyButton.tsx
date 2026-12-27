@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { copyText } from "../lib";
 
-export function CopyButton({ value }: { value: string }) {
+export function CopyButton({ value, label = "Copy", onCopy }: {
+  value: string;
+  label?: string;
+  onCopy?: () => void;
+}) {
   const [status, setStatus] = useState("Copy");
 
   useEffect(() => {
@@ -14,13 +18,14 @@ export function CopyButton({ value }: { value: string }) {
     try {
       await copyText(value);
       setStatus("Copied");
+      onCopy?.();
     } catch {
       setStatus("Copy failed");
     }
   }
 
   return (
-    <button type="button" className="copy-btn" onClick={copy} aria-live="polite">
+    <button type="button" className="copy-btn" onClick={copy}>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
         {status === "Copied" ? <path d="m2 8 4 4 8-8" /> : (
           <>
@@ -29,7 +34,7 @@ export function CopyButton({ value }: { value: string }) {
           </>
         )}
       </svg>
-      {status}
+      <span role="status">{status === "Copy" ? label : status}</span>
     </button>
   );
 }
