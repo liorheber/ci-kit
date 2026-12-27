@@ -88,3 +88,124 @@ class Visitor:
 	}
 	t.Fatal(encode(got))
 }
+
+func TestPythonScopedSyntaxDispatch(t *testing.T) {
+	const code = `import ast, contextlib
+class Tree:
+    accepted = {ast.Module: 1, ast.FunctionDef: 2}
+    def __init__(self, parent):
+        self.depth = Tree.accepted[type(parent)]
+        self.path = []
+    @contextlib.contextmanager
+    def inside(self, parent):
+        self.path.append(parent)
+        try:
+            yield
+        finally:
+            self.path.pop()
+    def visit_BinOp(self, term):
+        assert self.path
+        return [self.depth, type(term.op).__name__]
+`
+	ctx, root := pythonFixture(t, map[string]string{"tree.py": code})
+	ts, err := pythonTargets(ctx, root, "tree.py", []int{15})
+	if err != nil || len(ts) != 1 || ts[0].Name != "Tree().visit_BinOp" {
+		t.Fatal(err, ts)
+	}
+	var cases []Input
+	for _, in := range ts[0].Inputs {
+		if in.Typed && strings.Contains(encode(in), `"context"`) && strings.Contains(encode(in), `"$ast":"BinOp"`) {
+			_, token, ok := strings.Cut(replay("a", "b", ts[0], in), "--replay ")
+			decoded, err := readCases(Options{Replay: token}, "replay")
+			if !ok || err != nil || len(decoded) != 1 || inputKey(decoded[0].Input) != inputKey(in) {
+				t.Fatal("scope not preserved on replay", err)
+			}
+			cases = append(cases, decoded[0].Input)
+		}
+	}
+	if len(cases) == 0 {
+		t.Fatal("no typed scoped examples")
+	}
+	out, err := pythonRun(ctx, root, ts[0], cases)
+	if err != nil || len(out) != len(cases) {
+		t.Fatal(err, out)
+	}
+	for _, v := range out {
+		if v.Kind != "return" || v.opaque || !strings.Contains(encode(v.Value), "Add") {
+			t.Fatal(encode(v))
+		}
+	}
+}
+
+func TestPythonContextIsolation(t *testing.T) {
+	const code = `from contextlib import contextmanager
+class Reader:
+    active = 0
+    def __init__(self):
+        self.state = Reader.active
+    @contextmanager
+    def enable(self, n):
+        Reader.active += n
+        try:
+            yield
+        finally:
+            Reader.active -= n
+    @contextmanager
+    def broken(self):
+        yield
+        raise ValueError()
+    @contextmanager
+    def empty(self):
+        raise RuntimeError()
+        yield
+    @contextmanager
+    def _private(self):
+        yield
+    @property
+    def trap(self):
+        Reader.active += 100
+        return self.enable
+    def raw(self):
+        Reader.active += 100
+        yield
+    def value(self, fail):
+        if fail:
+            raise LookupError()
+        return [self.state, Reader.active]
+`
+	ctx, root := pythonFixture(t, map[string]string{"reader.py": code})
+	sample := func(name string, fail bool, args ...any) Input {
+		op := map[string]any{"function": name, "args": append([]any{}, args...)}
+		return Input{Typed: true, Args: []any{map[string]any{"args": []any{}, "context": op}, fail}}
+	}
+	calls := []Input{
+		sample("enable", false, 4), sample("enable", true, 3),
+		sample("broken", false), sample("empty", false), sample("_private", false),
+		sample("trap", false), sample("raw", false), sample("enable", false, 1, 2, 3, 4, 5),
+		sample("enable", false, 6),
+	}
+	target := Target{Path: "reader.py", Name: "Reader().value"}
+	out, err := pythonRun(ctx, root, target, calls)
+	if err != nil || len(out) != len(calls) {
+		t.Fatal(err, out)
+	}
+	if encode(out[0].Value) != "[0,4]" || out[1].Kind != "throw" || out[1].Value != "LookupError" ||
+		encode(out[len(out)-1].Value) != "[0,6]" {
+		t.Fatal(encode(out))
+	}
+	for _, bad := range out[2 : len(out)-1] {
+		if bad.Kind != "invalid_fixture" {
+			t.Fatal(encode(bad))
+		}
+	}
+	shared := sample("enable", false, 5)
+	shared.Source = "setup"
+	plain := sample("enable", false, 5)
+	plain.Typed = false
+	for _, in := range []Input{shared, plain} {
+		got, err := pythonRun(ctx, root, target, []Input{in})
+		if err != nil || len(got) != 1 || got[0].Kind != "invalid_fixture" {
+			t.Fatal(err, got)
+		}
+	}
+}

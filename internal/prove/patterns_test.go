@@ -90,3 +90,64 @@ def skip(text):
 		t.Fatalf("missing pattern subjects %v", want)
 	}
 }
+
+func TestPythonSubstitutionBoundaries(t *testing.T) {
+	// A metacharacter must occur both in the separator and in the subject.
+	// A second transformation consumes an alias of the normalized subject.
+	const src = `import re
+def split_fields(payload, *, marker: str = ";"):
+    cleaned = payload.strip()
+    fields = re.sub(re.escape(marker) + "+", " ", cleaned)
+    return fields.split()
+def headings(payload):
+    words = re.compile(r"\b[a-z]")
+    return words.sub(lambda m: m.group().upper(), payload.title())
+def not_regex(payload):
+    return payload.sub("x", "y")
+def unrelated(payload):
+    payload = "constant"
+    return re.sub("x", "y", payload)
+`
+	ctx, root := pythonFixture(t, map[string]string{"events.py": src})
+	targets, err := pythonTargets(ctx, root, "events.py", []int{})
+	if err != nil || len(targets) != 4 {
+		t.Fatal(err, targets)
+	}
+	var coupled, transitions bool
+	caseBoundary := regexp.MustCompile(`[A-Z]{2}[a-z]`)
+	repeated := regexp.MustCompile(`[a-z]\.\.[A-Z]`)
+	for _, target := range targets {
+		if len(target.Inputs) > 96 {
+			t.Fatal(target.Name, len(target.Inputs))
+		}
+		for _, in := range target.Inputs {
+			if len(in.Args) != 1 {
+				continue
+			}
+			s, ok := in.Args[0].(string)
+			if !ok {
+				continue
+			}
+			mixed := caseBoundary.MatchString(s)
+			switch target.Name {
+			case "split_fields":
+				if in.Kwargs["marker"] == "." && repeated.MatchString(s) {
+					out, err := pythonRun(ctx, root, target, []Input{in})
+					if err != nil || len(out) != 1 || out[0].Kind != "return" || encode(out[0].Value) != `["a","B","1"]` {
+						t.Fatal(err, out)
+					}
+					coupled = true
+				}
+			case "headings":
+				transitions = transitions || mixed
+			default:
+				if mixed {
+					t.Fatalf("unrelated string transformation was sampled for %s", target.Name)
+				}
+			}
+		}
+	}
+	if !coupled || !transitions {
+		t.Fatalf("missing probes: dynamic delimiter %v, case boundaries %v", coupled, transitions)
+	}
+}

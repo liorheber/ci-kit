@@ -13,6 +13,41 @@ class InvalidFixture(Exception):
     pass
 
 
+# Match the standard decorator itself, not just a generator function or an
+# arbitrary object with __enter__. Keep the reference before project import.
+_context_wrapper = contextlib.contextmanager(lambda: None).__code__
+
+
+def enter_receiver_context(instance, operation, scope):
+    """Bind one explicit public @contextmanager to this isolated receiver."""
+    try:
+        if type(operation) is not dict or set(operation) != {"function", "args"}:
+            raise ValueError
+        name = public_name(operation["function"])
+        args = operation["args"]
+        if type(args) is not list or len(args) > 4:
+            raise ValueError
+        cls = project_type(type(instance))
+        factory = inspect.getattr_static(cls, name, None)
+        if (not inspect.isfunction(factory) or factory.__code__ is not _context_wrapper
+                or not inspect.isgeneratorfunction(getattr(factory, "__wrapped__", None))
+                or factory.__name__ != name or inspect.getattr_static(instance, name, None) is not factory):
+            raise ValueError
+        manager = factory(instance, *args)
+        manager.__enter__()
+    except (Exception, SystemExit):
+        raise InvalidFixture from None
+
+    def finish():
+        try:
+            manager.__exit__(None, None, None)
+        except (Exception, SystemExit):
+            raise InvalidFixture from None
+
+    # A context fixture cannot suppress a target failure or outlive this call.
+    scope.callback(finish)
+
+
 class CallLog:
     def __init__(self):
         self._calls = []

@@ -132,17 +132,10 @@ def _pattern_sample(pattern, longer):
     return text if longer or first is None else first
 
 
-def _pattern_ref(node):
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-        return node.value.id + "." + node.attr
-
-
 def _pattern_value(node, constants):
     if isinstance(node, ast.Constant):
         return scalar(node, constants)
-    return constants.get(_pattern_ref(node))
+    return constants.get(_simple_ref(node))
 
 
 def _compiled_patterns(tree, fn, constants):
@@ -158,13 +151,88 @@ def _compiled_patterns(tree, fn, constants):
             if not isinstance(stmt, (ast.Assign, ast.AnnAssign)):
                 continue
             call = stmt.value
-            if not (isinstance(call, ast.Call) and call.args and _pattern_ref(call.func) == "re.compile"):
+            if not (isinstance(call, ast.Call) and call.args and _simple_ref(call.func) == "re.compile"):
                 continue
             for name in stmt.targets[:8] if isinstance(stmt, ast.Assign) else [stmt.target]:
                 if isinstance(name, ast.Name):
                     for prefix in prefixes:
                         compiled[prefix + name.id] = _pattern_value(call.args[0], constants)
     return compiled
+
+
+def _text_paths(fn, params, compiled):
+    """Follow simple chains of substitutions back to their input strings."""
+    sources = {name: name for name in params}
+    subjects = {}
+
+    def source(node, depth=0):
+        if depth >= 6:
+            return
+        if isinstance(node, ast.Name):
+            return sources.get(node.id)
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            return
+        obj, method = node.func.value, node.func.attr
+        if method in ("strip", "lstrip", "rstrip", "lower", "upper", "casefold",
+                      "title", "capitalize", "swapcase", "replace"):
+            return source(obj, depth + 1)
+        if method not in ("sub", "subn"):
+            return
+        module = _simple_ref(obj) == "re"
+        if not (module or _simple_ref(obj) in compiled or
+                isinstance(obj, ast.Call) and _simple_ref(obj.func) == "re.compile"):
+            return
+        index = 2 if module else 1
+        options = {k.arg: k.value for k in node.keywords[:8]}
+        arg = node.args[index] if index < len(node.args) else options.get("string")
+        name = source(arg, depth + 1)
+        if name:
+            choices = subjects.setdefault(name, [])
+            # A delimiter or replacement passed into a pattern may itself
+            # contain punctuation. Couple it to a subject that exercises it.
+            for expr in [*node.args[:index], options.get("pattern"), options.get("repl")]:
+                if expr is None or isinstance(expr, ast.Lambda):
+                    continue
+                for item in itertools.islice(ast.walk(expr), 32):
+                    if (isinstance(item, ast.Name) and item.id in params
+                            and item.id != name and item.id not in choices):
+                        choices.append(item.id)
+        if method == "sub":
+            return name
+
+    for stmt in fn.body[:128]:
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            origin = source(stmt.value)
+            for target in stmt.targets[:8] if isinstance(stmt, ast.Assign) else [stmt.target]:
+                if isinstance(target, ast.Name):
+                    sources[target.id] = origin
+        elif isinstance(stmt, ast.Return):
+            source(stmt.value)
+    return subjects
+
+
+def text_variants(params, defaults, baseline, subjects):
+    """Probe repeated, leading and embedded boundaries in a single short string."""
+    positions = {p.arg: i for i, p in enumerate(params)}
+    for name, options in subjects.items():
+        if name not in positions:
+            continue
+        pos = positions[name]
+        for separator in (" ", "-", "_", ".", "/", "'", ":", "\\", "\n", "’"):
+            # Vary casing, digit placement and character width around a
+            # separator. Keep the rest of the call at its baseline.
+            values = baseline.copy()
+            values[pos] = separator.join(("", "aB", "", "CDd", "2e", "Éf", ""))
+            yield values
+        indexes = [positions[key] for key in options if key in positions]
+        for separator in (".", "+", "\\", "|", "*", "-", " ", "$", "[]", "ab", "?", "^", "(", ")"):
+            for index in indexes[:2]:
+                if not isinstance(baseline[index], str) and (params[index].annotation or defaults[index]):
+                    continue
+                values = baseline.copy()
+                values[pos] = separator.join(("a", "", "B", "1", ""))
+                values[index] = separator
+                yield values
 
 
 def pattern_examples(tree, fn, constants):
@@ -203,12 +271,12 @@ def pattern_examples(tree, fn, constants):
             if getattr(obj, "id", "") == "re":
                 pattern = _pattern_value(node.args[0] if node.args else keywords.get("pattern"), constants)
                 index += 1
-            elif isinstance(obj, ast.Call) and _pattern_ref(obj.func) == "re.compile" and obj.args:
+            elif isinstance(obj, ast.Call) and _simple_ref(obj.func) == "re.compile" and obj.args:
                 pattern = _pattern_value(obj.args[0], constants)
             else:
                 if compiled is None:
                     compiled = _compiled_patterns(tree, fn, constants)
-                pattern = compiled.get(_pattern_ref(obj))
+                pattern = compiled.get(_simple_ref(obj))
             subject = node.args[index] if index < len(node.args) else keywords.get("string")
             name = _string_param(subject)
             if name in params and isinstance(pattern, str) and pattern:
@@ -242,4 +310,5 @@ def pattern_examples(tree, fn, constants):
                 value = prefix + char * (length - fixed) + suffix
                 if value not in choices:
                     choices.append(value)
-    return {name: choices for name, choices in result.items() if choices}
+    subjects = _text_paths(fn, params, compiled or {})
+    return {name: choices for name, choices in result.items() if choices}, subjects

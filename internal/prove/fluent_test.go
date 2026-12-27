@@ -64,3 +64,62 @@ async def aseq(n):
 		}
 	}
 }
+
+func TestPythonCopyProjections(t *testing.T) {
+	const src = `import copy
+UNSET = object()
+class Canvas:
+    def __init__(self):
+        self.width = 0
+        self._scale = 0
+    @property
+    def scale(self):
+        return self._scale
+    def resize(self, width=0, *, pixels=UNSET):
+        assert pixels is UNSET
+        other = copy.copy(self)
+        other.width = width
+        return other
+    def stretch(self):
+        other = object.__new__(self.__class__)
+        other.__dict__.update(self.__dict__)
+        other._scale = 4
+        return other
+    def opaque(self):
+        other = copy.deepcopy(self)
+        other._hidden = 42
+        return other
+`
+	ctx, root := pythonFixture(t, map[string]string{"draw.py": src})
+	ts, err := pythonTargets(ctx, root, "draw.py", []int{13, 18, 22})
+	if err != nil || len(ts) != 3 {
+		t.Fatal(err, ts)
+	}
+	found := 0
+	for _, target := range ts {
+		for _, in := range target.Inputs {
+			if len(in.Then) == 0 {
+				continue
+			}
+			if target.Name == "Canvas.opaque" || strings.HasPrefix(in.Then[0].Property, "_") {
+				t.Fatal("generated projection of hidden state", encode(in))
+			}
+			if target.Name == "Canvas.resize" && encode(in.Kwargs) != `{"width":1}` {
+				continue
+			}
+			want := "4"
+			if target.Name == "Canvas.resize" {
+				want = "1"
+			}
+			out, err := pythonRun(ctx, root, target, []Input{in})
+			if err != nil || len(out) != 1 || out[0].Kind != "return" || encode(out[0].Value) != want {
+				t.Fatal(err, encode(in), encode(out))
+			}
+			found++
+			break
+		}
+	}
+	if found != 2 {
+		t.Fatal("missing public clone observations", found)
+	}
+}

@@ -190,6 +190,13 @@ def hints(arg, body, default):
     return "int"
 
 
+def _simple_ref(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return node.value.id + "." + node.attr
+
+
 def scalar(node, constants):
     """Recognize safe literal boundaries, including 1 << 31 and 10 ** 9."""
     if isinstance(node, (ast.Name, ast.Attribute)):
@@ -401,7 +408,7 @@ def scales(body, constants):
                     yield magnitude + delta
 
 
-def probes(fn, method, lines, constants, patterns=None):
+def probes(fn, method, lines, constants, patterns=None, subjects=None):
     pos = fn.args.posonlyargs + fn.args.args
     if method and "staticmethod" not in [getattr(d, "id", "") for d in getattr(fn, "decorator_list", ())]:
         pos = pos[1:]
@@ -430,13 +437,26 @@ def probes(fn, method, lines, constants, patterns=None):
         return args, kwargs
 
     baseline = [d[0] for d in domains]
+    opaque_defaults = False
     for i, default in enumerate(defaults):
         if default is not None:
             try:
                 baseline[i] = literal(default)
             except (TypeError, ValueError, RecursionError):
-                pass
+                opaque_defaults = True
     yield call(baseline, True)
+    if subjects:
+        for values in itertools.islice(text_variants(args, defaults, baseline, subjects), 24):
+            yield call(values)
+    # Supplying every option at once replaces nonliteral defaults (such as
+    # sentinels) with guesses. Exercise each independently by keyword.
+    if opaque_defaults or len(fn.args.defaults) + len(kw) >= 5:
+        for i, param in enumerate(args):
+            if defaults[i] is None or param in fn.args.posonlyargs:
+                continue
+            actual, keywords = call(baseline, True)
+            keywords[param.arg] = next((v for v in domains[i] if v != baseline[i]), baseline[i])
+            yield actual, keywords
     if required and hints(pos[0], body, None) in ("int", "float", "str"):
         for value in scales(body, constants):
             values = baseline.copy()
@@ -669,11 +689,11 @@ def targets(path, functions, lines, constants, classes=None, tree=None):
     results = []
     for name, (fn, initializer) in methods.items():
         unique = {}
-        patterns = pattern_examples(tree, fn, constants) if tree else {}
-        ordinary = probes(fn, "." in name, lines, constants, patterns)
+        patterns, subjects = pattern_examples(tree, fn, constants) if tree else ({}, {})
+        ordinary = probes(fn, "." in name, lines, constants, patterns, subjects)
         # Keep a small share of valid format examples ahead of branch
         # guesses so a long list of constants cannot starve them.
-        early = list(itertools.islice(ordinary, 12)) if patterns else []
+        early = list(itertools.islice(ordinary, 12)) if patterns or subjects else []
         generated = itertools.chain(early, branch_probes(fn, "." in name, lines, constants), ordinary)
         if "()." in name:
             generated = with_constructor(initializer, generated, lines, constants)
@@ -773,17 +793,26 @@ def prepare_instance(instance, operations):
     return instance
 
 
-def resolve(module, name, args, session, raw_args, prepare):
+def resolve(module, name, args, session, raw_args, prepare, context_scope):
     if "." not in name:
         return getattr(module, name), args
     owner, attr = name.split(".", 1)
     if owner.endswith("()"):
         init = args[0]
-        if not isinstance(init, dict) or set(init) - {"args", "kwargs"}:
+        if not isinstance(init, dict) or set(init) - {"args", "kwargs", "context"}:
             raise TypeError
         if not isinstance(init.get("args"), list) or not isinstance(init.get("kwargs", {}), dict):
             raise TypeError
-        instance = construct(getattr(module, owner[:-2]), init, session, raw_args[0])
+        if "context" in init:
+            if (context_scope is None or prepare or not isinstance(raw_args[0], dict)
+                    or "context" not in raw_args[0] or not attr.isidentifier() or attr.startswith("_")
+                    or not owner[:-2].isidentifier() or owner.startswith("_")):
+                raise InvalidFixture
+            cls = project_type(vars(module)[owner[:-2]])
+            instance = construct(cls, init, session, raw_args[0])
+            enter_receiver_context(instance, init["context"], context_scope)
+        else:
+            instance = construct(getattr(module, owner[:-2]), init, session, raw_args[0])
         args = args[1:]
         if "." in attr:
             # Resolve a short public property path without evaluating an
@@ -902,7 +931,7 @@ async def collect_async(generator):
     return items
 
 
-def evaluate(module, name, case, session, scope):
+def evaluate(module, name, case, session, scope, shared):
     args = case.get("args") or []
     kwargs = case.get("kwargs") or {}
     steps = case.get("then") or []
@@ -927,7 +956,8 @@ def evaluate(module, name, case, session, scope):
         if receiver is not None:
             fn, call_args = getattr(prepare_instance(receiver, prepare), public_name(symbol)), args
         else:
-            fn, call_args = resolve(module, symbol, args, session, case.get("args") or [], prepare)
+            context_scope = scope if typed and not shared else None
+            fn, call_args = resolve(module, symbol, args, session, case.get("args") or [], prepare, context_scope)
         if not callable(fn):
             return {"kind": "unsupported"}
     except AttributeError:
@@ -995,7 +1025,7 @@ def execute(path, name, inputs):
             try:
                 with FixtureScope() as local:
                     scope = sequence if shared else local
-                    outcome = trace.run(evaluate, module, name, case, session, scope)
+                    outcome = trace.run(evaluate, module, name, case, session, scope, shared)
                     # Early constructor or lookup failures can skip argument_state.
                     for log in scope.logs:
                         log.snapshot()
