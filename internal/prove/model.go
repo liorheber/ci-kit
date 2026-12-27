@@ -97,11 +97,12 @@ type Skip struct {
 
 // Coverage counts pairs actually compared, not merely generated inputs.
 type Coverage struct {
-	Path     string `json:"path"`
-	Function string `json:"function"`
-	Inputs   int    `json:"inputs"`
-	Compared int    `json:"compared"`
-	Changes  int    `json:"changes"`
+	AICompared int    `json:"ai_compared,omitempty"`
+	Path       string `json:"path"`
+	Function   string `json:"function"`
+	Inputs     int    `json:"inputs"`
+	Compared   int    `json:"compared"`
+	Changes    int    `json:"changes"`
 }
 
 type Report struct {

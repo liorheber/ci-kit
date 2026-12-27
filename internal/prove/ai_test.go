@@ -91,7 +91,7 @@ def hidden(): return False
 		return []string{first, second}, nil
 	}}
 	r, err := Run(o)
-	if err != nil || r.Status != "changed" || len(r.Changes) != 1 || r.Sources["ai"] != 2 || rounds != 2 || r.AI.Rounds[0].Rejected != 1 || r.AI.Rounds[1].Duplicates != 1 || r.AI.Rounds[1].Changes != 1 {
+	if err != nil || r.Status != "changed" || len(r.Changes) != 1 || r.Sources["ai"] != 2 || r.AI.Eligible != 1 || r.AI.Exercised != 1 || rounds != 2 || r.AI.Rounds[0].Rejected != 1 || r.AI.Rounds[1].Duplicates != 1 || r.AI.Rounds[1].Changes != 1 {
 		t.Fatalf("report %s %v", encode(r), err)
 	}
 	c := r.Changes[0]

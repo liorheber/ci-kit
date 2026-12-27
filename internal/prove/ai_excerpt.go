@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,7 +29,10 @@ var (
 	generatedSource  = regexp.MustCompile(`(?i)@generated|code generated|auto[- ]?generated|generated (by|file)|do not edit`)
 	credentialSource = regexp.MustCompile(`(api|access|private)[-_ ]?key|tokens?(\b|_)|\b(key|pwd|auth|jwt|dsn)\b["']?\s*[:=]`)
 	opaqueValue      = regexp.MustCompile(`[A-Za-z0-9+/=_-]{32,}|(?:ASIA|AKIA)[0-9A-Z]{16}|glpat-|AIza[\w-]{20}|eyJ[\w-]+\.`)
-	functionHeader   = regexp.MustCompile(`^\s*(export\s+)?(default\s+)?(async\s+)?(def |func |function\b|(const|let|var)\s+.*=>)`)
+	// Python uses key for order functions. Mask only unambiguous neutral
+	// defaults or forwarding, leaving literal and multiline assignments blocked.
+	orderingKey    = regexp.MustCompile(`[(,][ \t]*key[ \t]*=[ \t]*(?:None|key)[ \t]*([,)])`)
+	functionHeader = regexp.MustCompile(`^\s*(export\s+)?(default\s+)?(async\s+)?(def |func |function\b|(const|let|var)\s+.*=>)`)
 )
 
 // Fast substring checks handle common markers. Only scan for assignments
@@ -139,6 +145,9 @@ func excerptSource(root, path string) ([]string, bool) {
 			return nil, false
 		}
 	}
+	if strings.HasSuffix(path, ".py") && strings.Contains(s, "key") {
+		s = orderingKey.ReplaceAllString(s, "ordering$1")
+	}
 	if excerptCredential(s) {
 		return nil, false
 	}
@@ -172,6 +181,9 @@ func excerptSide(root, path string, edits []Edit, head bool) ([]string, bool) {
 		}
 		for n := min(start, len(lines)); n >= max(1, start-80); n-- {
 			if functionHeader.MatchString(lines[n-1]) {
+				if strings.HasSuffix(path, ".py") {
+					add(pythonEnclosingClass(lines, n), 1)
+				}
 				add(n, 1)
 				break
 			}
@@ -180,6 +192,9 @@ func excerptSide(root, path string, edits []Edit, head bool) ([]string, bool) {
 			add(start-i-1, 2+i)
 			add(start+count+i, 2+i)
 		}
+	}
+	if strings.HasSuffix(path, ".go") {
+		goConsumerLines(lines, edits, head, add)
 	}
 	// Prefer edited lines, then signatures and nearby context. Two 1880-byte
 	// arrays plus a 240-byte ASCII path and JSON framing fit in 4 KiB/file.
@@ -217,4 +232,84 @@ func excerptSide(root, path string, edits []Edit, head bool) ([]string, bool) {
 		}
 	}
 	return out, true
+}
+
+// Include the signatures of same-file consumers when an edit changes a
+// package-level initializer. Use physical locations, ignoring //line directives.
+// Follow calls through two additional levels, just as Go discovery does.
+func goConsumerLines(lines []string, edits []Edit, head bool, add func(int, int)) {
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "", strings.Join(lines, "\n"), 0)
+	if err != nil {
+		return
+	}
+	line := func(p token.Pos) int { return fs.PositionFor(p, false).Line }
+	affected := map[*ast.Object]bool{}
+	for _, decl := range file.Decls {
+		group, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range group.Specs {
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for _, e := range edits {
+				start, n := e.BaseStart, e.BaseCount
+				if head {
+					start, n = e.HeadStart, e.HeadCount
+				}
+				if n == 0 || start > line(value.End()) || start+n <= line(value.Pos()) {
+					continue
+				}
+				for _, name := range value.Names {
+					if name.Obj != nil {
+						affected[name.Obj] = true
+					}
+				}
+				add(line(value.Pos()), 1)
+			}
+		}
+	}
+	for depth := 0; depth < 3 && len(affected) > 0; depth++ {
+		next := map[*ast.Object]bool{}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			found := false
+			ast.Inspect(fn.Body, func(node ast.Node) bool {
+				if id, ok := node.(*ast.Ident); ok && !found && affected[id.Obj] {
+					add(line(fn.Pos()), 1)
+					add(line(id.Pos()), 2)
+					if fn.Name.Obj != nil {
+						next[fn.Name.Obj] = true
+					}
+					found = true
+				}
+				return !found
+			})
+		}
+		affected = next
+	}
+}
+
+// A nearby method signature can omit the class name required for dispatch.
+func pythonEnclosingClass(lines []string, n int) int {
+	indent := func(s string) int { return len(s) - len(strings.TrimLeft(s, " \t")) }
+	level := indent(lines[n-1])
+	for i := n - 1; level > 0 && i >= max(1, n-500); i-- {
+		s := lines[i-1]
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || indent(s) >= level {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "class ") {
+			return i
+		}
+		level = indent(s)
+	}
+	return 0
 }

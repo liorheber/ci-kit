@@ -497,6 +497,9 @@ func (run *comparison) count(c *Coverage, in Input) {
 	}
 	run.Compared++
 	c.Compared++
+	if in.Source == "ai" {
+		c.AICompared++
+	}
 	run.Sources[in.Source]++
 }
 

@@ -147,3 +147,21 @@ func TestAIExcerptLimits(t *testing.T) {
 		t.Fatal("included excerpts after cancellation")
 	}
 }
+
+func TestAIExcerptStaticContext(t *testing.T) {
+	roots := [2]string{t.TempDir(), t.TempDir()}
+	for _, root := range roots {
+		writeExcerptFile(t, root, "foo.py", "class Sorter:\n"+strings.Repeat("    # padding\n", 7)+"    def order(self,items,key=None):\n        return sorted(items,key=key)\n")
+		writeExcerptFile(t, root, "calc.go", "package calc\nvar amounts = []int{\n  5,\n}\n"+strings.Repeat("// spacing\n", 9)+"func amount() int {return amounts[0]}\nfunc Charge() int {return amount()}\nfunc Unrelated() int {return 0}\n")
+	}
+	got := aiExcerpts(context.Background(), roots, []Edit{{"foo.py", 10, 1, 10, 1}, {"calc.go", 3, 1, 3, 1}})
+	if len(got) != 2 || !strings.Contains(encode(got[0]), "class Sorter") || !strings.Contains(encode(got[1]), "func Charge") || strings.Contains(encode(got[1]), "Unrelated") {
+		t.Fatal(got)
+	}
+	for _, line := range []string{"key='private'", "key = (\n 'private'\n)", "api_key=None", "private key=key,", "key = None, key='private'"} {
+		writeExcerptFile(t, roots[0], "foo.py", "def f(x): return x\n"+line+"\n")
+		if _, ok := excerptSource(roots[0], "foo.py"); ok {
+			t.Fatal("credential assignment leaked")
+		}
+	}
+}

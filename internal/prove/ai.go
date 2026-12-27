@@ -16,11 +16,14 @@ import (
 type Chooser func(context.Context, []byte) ([]string, error)
 
 type AIReport struct {
-	Provider string    `json:"provider"`
-	Model    string    `json:"model"`
-	Status   string    `json:"status"`
-	Rounds   []AIRound `json:"rounds"`
+	Eligible  int       `json:"eligible_targets"`
+	Exercised int       `json:"exercised_targets"`
+	Provider  string    `json:"provider"`
+	Model     string    `json:"model"`
+	Status    string    `json:"status"`
+	Rounds    []AIRound `json:"rounds"`
 }
+
 type AIRound struct {
 	Proposed    int   `json:"proposed"`
 	Rejected    int   `json:"rejected"`
@@ -59,6 +62,7 @@ func configureChooser(o *Options) error {
 }
 
 func (in Input) speculative() bool { return in.Source == "generated" || in.Source == "ai" }
+
 func inputKey(in Input) string {
 	return encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup, in.Typed, in.Then, in.Receiver})
 }
@@ -70,6 +74,7 @@ type aiRequest struct {
 	Observed []LineCoverage `json:"observed,omitempty"`
 	Previous []Case         `json:"previous,omitempty"`
 }
+
 type aiPlan struct {
 	source   map[string]aiExcerpt
 	targets  []int
@@ -110,6 +115,7 @@ func (p *aiPlan) register(t Target, i int) {
 	p.targets = append(p.targets, i)
 	p.seen[i] = map[string]bool{}
 }
+
 func (p *aiPlan) remember(i int, inputs []Input) {
 	if seen := p.seen[i]; seen != nil {
 		for _, in := range inputs {
@@ -117,6 +123,7 @@ func (p *aiPlan) remember(i int, inputs []Input) {
 		}
 	}
 }
+
 func (run *comparison) request(p *aiPlan, round int) (aiRequest, map[string]int) {
 	req := aiRequest{Round: round, Previous: p.previous}
 	allowed := map[string]int{}
@@ -148,6 +155,9 @@ func (run *comparison) assist(p *aiPlan) {
 	run.AI = a
 	for n := 1; n <= run.options.AIRounds; n++ {
 		req, allowed := run.request(p, n)
+		if n == 1 {
+			a.Eligible = len(allowed)
+		}
 		if len(allowed) == 0 {
 			if n == 1 {
 				a.Status = "no_eligible_targets"
@@ -194,6 +204,11 @@ func (run *comparison) assist(p *aiPlan) {
 			break
 		}
 	}
+	for _, c := range run.Coverage {
+		if c.AICompared > 0 {
+			a.Exercised++
+		}
+	}
 	if a.Status == "complete" && run.Sources["ai"] == 0 {
 		a.Status = "no_new_comparisons"
 	}
@@ -201,6 +216,7 @@ func (run *comparison) assist(p *aiPlan) {
 		run.skip(Target{}, "ai_"+a.Status, 1)
 	}
 }
+
 func (run *comparison) allChanged(p *aiPlan) bool {
 	for _, i := range p.targets {
 		if run.Coverage[i].Changes == 0 {

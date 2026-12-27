@@ -43,6 +43,7 @@ func proveResult(t *testing.T, dir string, wantCode int, flags ...string) prove.
 }
 
 func TestProvePreviewAndTrust(t *testing.T) {
+	t.Setenv("AI_GATEWAY_API_KEY", "")
 	marker := filepath.Join(t.TempDir(), "imported")
 	module := fmt.Sprintf("open(%q, 'w').close()\ndef probe(): return ", marker)
 	dir := proveRepo(t, "src/a file.py", module+"0\n", module+"1\n")
@@ -52,7 +53,10 @@ func TestProvePreviewAndTrust(t *testing.T) {
 	}
 	write(t, dir, "calls", `{"path":"../outside.py","function":"probe","args":[]}`)
 	for _, flags := range [][]string{
-		{}, {"--trust", "--base", "missing-ref"}, {"--trust", "--inputs", "calls"},
+		{}, {"--trust", "--base", "missing-ref"},
+		{"--trust", "--ai"}, {"--trust", "--ai", "--llm", "unknown"}, {"--trust", "--llm", "vercel"},
+		{"--trust", "--ai", "--ai-rounds", "4"}, {"--trust", "--ai", "--recorded-only"}, {"--trust", "--ai", "--sequence"},
+		{"--trust", "--ai", "--replay", "token"}, {"--dry-run", "--ai"}, {"--dry-run", "--model", "example"}, {"--trust", "--inputs", "calls"},
 		{"--trust", "--recorded-only"}, {"--trust", "--replay", "??"},
 		{"--trust", "--max-inputs", "0"}, {"--trust", "--timeout", "0s"},
 	} {
