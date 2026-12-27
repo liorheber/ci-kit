@@ -52,7 +52,14 @@ def _pattern_sample(pattern, longer):
             text = ""
             continue
         if token == "(":
-            if pattern.startswith("?", i) and i + 1 < len(pattern) and pattern[i + 1] in "aiLmsux":
+            # Include positive assertion text as surrounding context, even
+            # though it is not consumed. For negative assertions try both
+            # the empty boundary and a subject that violates the guard.
+            assertion = next((op for op in ("?<=", "?<!", "?=", "?!")
+                              if pattern.startswith(op, i)), None)
+            if assertion:
+                i += len(assertion)
+            elif pattern.startswith("?", i) and i + 1 < len(pattern) and pattern[i + 1] in "aiLmsux":
                 i += 1
                 while i < len(pattern) and pattern[i] in "aiLmsux":
                     i += 1
@@ -69,14 +76,16 @@ def _pattern_sample(pattern, longer):
                 if end < 0:
                     return None
                 i = end + 1
-            stack.append((text, first))
+            stack.append((text, first, assertion))
             text, first = "", None
             continue
         if token == ")":
             if not stack:
                 return None
             token = text if longer or first is None else first
-            text, first = stack.pop()
+            text, first, assertion = stack.pop()
+            if assertion in ("?!", "?<!") and not longer:
+                token = ""
         elif token == ".":
             token = "a"
         elif token == "[":
@@ -160,17 +169,44 @@ def _compiled_patterns(tree, fn, constants):
     return compiled
 
 
-def _text_paths(fn, params, compiled):
+def _text_helpers(tree):
+    # Infer a possible source, never an output value. Require a local
+    # unary function with a return expression that uses its argument.
+    for helper in tree.body[:256]:
+        if not isinstance(helper, ast.FunctionDef) or helper.decorator_list:
+            continue
+        args = helper.args.posonlyargs + helper.args.args
+        if len(args) != 1:
+            continue
+        for stmt in helper.body[:32]:
+            if isinstance(stmt, ast.Return) and stmt.value and any(
+                    isinstance(n, ast.Name) and n.id == args[0].arg
+                    for n in itertools.islice(ast.walk(stmt.value), 48)):
+                yield helper.name
+                break
+
+
+def _text_paths(tree, fn, params, compiled):
     """Follow simple chains of substitutions back to their input strings."""
     sources = {name: name for name in params}
-    subjects = {}
+    subjects, origins = {}, {}
+    helpers = None
+    callbacks = {n.name: n for n in fn.body[:128] if isinstance(n, ast.FunctionDef)}
 
     def source(node, depth=0):
         if depth >= 6:
             return
         if isinstance(node, ast.Name):
             return sources.get(node.id)
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        nonlocal helpers
+        if not isinstance(node, ast.Call):
+            return
+        if isinstance(node.func, ast.Name) and len(node.args) == 1:
+            if helpers is None:
+                helpers = set(_text_helpers(tree))
+            if node.func.id in helpers or node.func.id == "str":
+                return source(node.args[0], depth + 1)
+        if not isinstance(node.func, ast.Attribute):
             return
         obj, method = node.func.value, node.func.attr
         if method in ("strip", "lstrip", "rstrip", "lower", "upper", "casefold",
@@ -187,28 +223,54 @@ def _text_paths(fn, params, compiled):
         arg = node.args[index] if index < len(node.args) else options.get("string")
         name = source(arg, depth + 1)
         if name:
+            origins[node] = name
             choices = subjects.setdefault(name, [])
             # A delimiter or replacement passed into a pattern may itself
             # contain punctuation. Couple it to a subject that exercises it.
             for expr in [*node.args[:index], options.get("pattern"), options.get("repl")]:
-                if expr is None or isinstance(expr, ast.Lambda):
+                if expr is None:
                     continue
-                for item in itertools.islice(ast.walk(expr), 32):
-                    if (isinstance(item, ast.Name) and item.id in params
-                            and item.id != name and item.id not in choices):
-                        choices.append(item.id)
+                if isinstance(expr, ast.Name):
+                    expr = callbacks.get(expr.id, expr)
+                items = list(itertools.islice(ast.walk(expr), 48))
+                bound = {n.arg for n in items if isinstance(n, ast.arg)}
+                bound.update(n.id for n in items if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+                for item in items:
+                    if isinstance(item, ast.Name) and item.id not in bound:
+                        option = sources.get(item.id)
+                        if option and option != name and option not in choices:
+                            choices.append(option)
         if method == "sub":
             return name
 
-    for stmt in fn.body[:128]:
-        if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
-            origin = source(stmt.value)
-            for target in stmt.targets[:8] if isinstance(stmt, ast.Assign) else [stmt.target]:
-                if isinstance(target, ast.Name):
-                    sources[target.id] = origin
-        elif isinstance(stmt, ast.Return):
-            source(stmt.value)
-    return subjects
+    budget = 128
+
+    def visit(block, depth=0):
+        nonlocal budget
+        for stmt in block:
+            if budget <= 0 or depth > 4:
+                break
+            budget -= 1
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                origin = source(stmt.value)
+                for target in stmt.targets[:8] if isinstance(stmt, ast.Assign) else [stmt.target]:
+                    if isinstance(target, ast.Name):
+                        sources[target.id] = origin
+            elif isinstance(stmt, ast.Return):
+                source(stmt.value)
+            elif isinstance(stmt, ast.If):
+                before = sources.copy()
+                visit(stmt.body, depth + 1)
+                left = sources.copy()
+                sources.clear()
+                sources.update(before)
+                visit(stmt.orelse, depth + 1)
+                # After a branch, retain only unambiguous input origins.
+                for key in list(sources):
+                    if sources[key] != left.get(key):
+                        sources.pop(key)
+    visit(fn.body)
+    return subjects, origins
 
 
 def text_variants(params, defaults, baseline, subjects):
@@ -224,7 +286,23 @@ def text_variants(params, defaults, baseline, subjects):
             values = baseline.copy()
             values[pos] = separator.join(("", "aB", "", "CDd", "2e", "Éf", ""))
             yield values
+        # Exercise token transitions both inside a word and at its end.
+        # Leading/trailing delimiters can mask end-of-string conditions.
+        for token in ("aB", "ABc", "a2", "2A", "Éà"):
+            values = baseline.copy()
+            values[pos] = token + "x " + token + "_" + token
+            yield values
         indexes = [positions[key] for key in options if key in positions]
+        # Replacement templates can expand escapes even when the
+        # delimiter does not occur literally in the original subject.
+        for template in (r"\n", r"\g<0>", r"\1"):
+            for index in indexes[:2]:
+                if not isinstance(baseline[index], str) and (params[index].annotation or defaults[index]):
+                    continue
+                values = baseline.copy()
+                values[pos] = "a-B c_d.1" + template + "e"
+                values[index] = template
+                yield values
         for separator in (".", "+", "\\", "|", "*", "-", " ", "$", "[]", "ab", "?", "^", "(", ")"):
             for index in indexes[:2]:
                 if not isinstance(baseline[index], str) and (params[index].annotation or defaults[index]):
@@ -241,13 +319,14 @@ def pattern_examples(tree, fn, constants):
     result, sizes, fills, starts, ends = {}, {}, {}, {}, {}
     characters = {"isdigit": "1", "isdecimal": "1", "isnumeric": "1", "isupper": "A",
                   "islower": "a", "isalpha": "a", "isalnum": "a"}
-    compiled = None
     constants = constants.copy()
     for stmt in fn.body[:128]:
         if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
             for target in stmt.targets[:8] if isinstance(stmt, ast.Assign) else [stmt.target]:
                 if isinstance(target, ast.Name):
                     constants[target.id] = _pattern_value(stmt.value, constants)
+    compiled = _compiled_patterns(tree, fn, constants)
+    subjects, origins = _text_paths(tree, fn, params, compiled)
     for node in itertools.islice(ast.walk(fn), 1500):
         if isinstance(node, ast.Compare):
             parts = [node.left, *node.comparators[:6]]
@@ -274,11 +353,9 @@ def pattern_examples(tree, fn, constants):
             elif isinstance(obj, ast.Call) and _simple_ref(obj.func) == "re.compile" and obj.args:
                 pattern = _pattern_value(obj.args[0], constants)
             else:
-                if compiled is None:
-                    compiled = _compiled_patterns(tree, fn, constants)
                 pattern = compiled.get(_simple_ref(obj))
             subject = node.args[index] if index < len(node.args) else keywords.get("string")
-            name = _string_param(subject)
+            name = origins.get(node) or _string_param(subject)
             if name in params and isinstance(pattern, str) and pattern:
                 choices = result.setdefault(name, [])
                 for longer in (False, True):
@@ -310,5 +387,4 @@ def pattern_examples(tree, fn, constants):
                 value = prefix + char * (length - fixed) + suffix
                 if value not in choices:
                     choices.append(value)
-    subjects = _text_paths(fn, params, compiled or {})
     return {name: choices for name, choices in result.items() if choices}, subjects

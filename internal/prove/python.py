@@ -446,7 +446,7 @@ def probes(fn, method, lines, constants, patterns=None, subjects=None):
                 opaque_defaults = True
     yield call(baseline, True)
     if subjects:
-        for values in itertools.islice(text_variants(args, defaults, baseline, subjects), 24):
+        for values in itertools.islice(text_variants(args, defaults, baseline, subjects), 36):
             yield call(values)
     # Supplying every option at once replaces nonliteral defaults (such as
     # sentinels) with guesses. Exercise each independently by keyword.

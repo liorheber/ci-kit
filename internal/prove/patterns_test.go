@@ -151,3 +151,77 @@ def unrelated(payload):
 		t.Fatalf("missing probes: dynamic delimiter %v, case boundaries %v", coupled, transitions)
 	}
 }
+
+func TestPythonGuardedSubstitutions(t *testing.T) {
+	const src = `import re
+def clean(value):
+    return value.strip().lower()
+def labels(line, *, mark: str = "-"):
+    subject = clean(line)
+    if subject:
+        return re.sub("[-_ ]", lambda m: mark, subject)
+def alias(line, *, mark: str = "-"):
+    def emit(m):
+        return mark
+    if line:
+        word = clean(line)
+    else:
+        word = line
+    return re.sub("[-_ ]", emit, word)
+def shadowed(line, *, mark: str = "-"):
+    return re.sub("[-_ ]", lambda mark: mark.group(), line)
+def ambiguous(line, *, mark: str = "-"):
+    word = line
+    if mark:
+        word = "fixed"
+    return re.sub("[-_ ]", lambda m: mark, word)
+def guarded(value):
+    return re.search(r"(?<=id:)[0-9]{3}(?=;)", value) is not None
+def negative(value):
+    return re.search(r"(?<!#)SKU\d(?!x)", value) is not None
+`
+	ctx, root := pythonFixture(t, map[string]string{"shipment.py": src})
+	ts, err := pythonTargets(ctx, root, "shipment.py", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, tt := range ts {
+		if len(tt.Inputs) > 96 {
+			t.Fatal(len(tt.Inputs))
+		}
+		for _, in := range tt.Inputs {
+			if len(in.Args) != 1 {
+				continue
+			}
+			switch tt.Name {
+			case "guarded", "negative":
+				if in.Args[0] != "id:000;" && in.Args[0] != "SKU1" {
+					continue
+				}
+				got, err := pythonRun(ctx, root, tt, []Input{in})
+				if err != nil || len(got) != 1 || got[0].Value != true {
+					t.Fatal(err, got)
+				}
+			case "labels", "alias", "shadowed", "ambiguous":
+				if in.Kwargs["mark"] != `\g<0>` {
+					continue
+				}
+				if tt.Name == "shadowed" || tt.Name == "ambiguous" {
+					t.Fatal(tt.Name, encode(in))
+				}
+				got, err := pythonRun(ctx, root, tt, []Input{in})
+				if err != nil || len(got) != 1 || got[0].Value != `a\g<0>b\g<0>c\g<0>d.1\g<0>e` {
+					t.Fatal(err, encode(got))
+				}
+			default:
+				continue
+			}
+			found[tt.Name] = true
+			break
+		}
+	}
+	if len(found) != 4 {
+		t.Fatal(found)
+	}
+}
