@@ -98,6 +98,7 @@ export const proveDoc: Doc = {
   --gate .ci/prove.jsonl --recorded-only --json > prove.json` },
         "Prove runs each required call three times on each commit. Check `gate.status` for `passed` (0), `blocked` (1) or `incomplete` (2). Inspect `gate.cases[]` by line. The discount changes 20 to 18 and blocks the check.",
         "Omit `--recorded-only` to include discovery. A pass covers the calls compared. Some edits may remain untested.",
+        "The [Prove action](" + REPO + "/blob/main/actions/prove/README.md) checks the base contract on a disposable runner. Set `discover` to `true` to include automatic discovery. Only counts and status appear in the summary.",
         "Preserve the exit code in the [isolated job](" + proveGuide + "#github-actions). Test a passing PR and a deliberate regression before requiring the check in your branch ruleset. The example skips forks and Dependabot.",
       ],
     },

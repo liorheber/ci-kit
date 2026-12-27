@@ -92,9 +92,11 @@ jq '.gate' gate.json
 
 Expect `blocked` and exit `1`. The call reproduced each time, so `verified` is `1` even though the price changed. Return to your original repository with `cd -`.
 
-For your project, add `--save-contract review.jsonl` to a comparison, model-assisted run or single replay. Prove writes confirmed changes to a new private file, preserving argument order and each full base outcome. Check `saved_contract` for the count. No changes means no file. Omit `--dry-run` and `--save-inputs`.
+For your project, add `--save-contract review.jsonl` to a comparison, model-assisted run or single replay. Prove writes confirmed changes to a new private file, preserving argument order and each full base outcome. Check `saved_contract` for the count. No changes means no file. If any witness lacks a usable base outcome, has opaque state or exceeds the contract limits, the export fails as a whole. Run without export to inspect the findings and add the flag to one eligible replay. A new API has no base outcome. To protect that API, reverse the commits so the revision with the API runs first.
 
-Choose the behavior to protect. To preserve a fix, use the **fixed commit as base** and the buggy commit as head. Review and sanitize the selected lines. Merge the nonempty JSONL file on the base branch before enabling the [CI check](#github-actions). Prove reads that Git blob even if the PR deletes the file or your checkout replaces it. Use one distinct call per line.
+Omit `--dry-run` and `--save-inputs`.
+
+Choose the behavior to protect. To preserve a fix, use the **fixed commit as base** and the buggy commit as head. Review and sanitize the selected lines. Merge the nonempty JSONL file on the base branch before enabling the [CI check](#github-actions). Prove reads that Git blob even if the PR deletes the file or your checkout replaces it. Use one distinct call per line. Each call can occupy up to 32 KiB, or 64 KiB including the expected result. The entire file must fit in 8 MiB. The per-function input limit also applies.
 
 ```jsonl
 {"path":"src/checkout/price.ts","function":"price","args":[20],"expect":{"kind":"return","value":20}}
@@ -544,7 +546,7 @@ With `--json`, completed comparisons write a report to stdout. Setup errors writ
 
 Use `Class.method` for the top-level Java class matching the filename. For example, supply `{"path":"src/main/java/shop/Cart.java","function":"Cart.price","args":[20]}`. Prove needs both `javac` and `java`. It compiles from source with annotation processing disabled. It can read direct literal calls in the base class’s adjacent or mirrored `CartTest.java` and `CartTests.java` without running JUnit.
 
-For a Go function returning a struct with private state, use a public zero-argument method with one result. The report identifies the method and its return value. Missing methods, a nil receiver or unreadable results leave the call unverified. Discovery tries simple getters and in-memory requests for concrete HTTP handlers. It skips opaque results that would otherwise serialize as an empty object.
+For a Go function returning a struct with private state and an optional trailing error, use a public zero-argument method with one result. The report identifies the method and its return value. Missing methods, a nil receiver or unreadable results leave the call unverified. Discovery tries simple getters and in-memory requests for concrete HTTP handlers. It skips opaque results that would otherwise serialize as an empty object.
 
 ```json
 {"path":"queue.go","function":"NewQueue","args":[3],"typed":true,"kwargs":{"$read":"Count"}}
@@ -562,6 +564,10 @@ Choose the same loader and dependency layout that the project uses. Both options
 - `--resolve-js` enables a local ESM fallback for projects normally built with an extension-resolving loader. After native resolution fails for a relative extensionless import, it tries a unique matching `.js`, `.mjs` or `index.js` inside the checkout. For an extensionless package subpath such as `tools/parser`, it retries `tools/parser.js` through Node after a module lookup failure. Package export restrictions still apply. Prove never adds extensions to bare package names. It requires Node with `module.register`. This setting applies to comparison and discovery. The Node recorder continues to use the project's own loader.
 
 ## GitHub Actions
+
+Use the [Prove action](../actions/prove/README.md) to require reviewed calls. It checks the base contract, publishes aggregate counts and deletes the private report. Set `discover: "true"` to include discovery.
+
+### Run the CLI directly
 
 Use a dedicated disposable runner with Docker, jq, a trusted prebuilt ci-kit binary on PATH and a preinstalled runtime image. Set the repository variable `PROVE_RUNTIME_ID` to that image's full local SHA-256 ID. This opt-in example skips fork and Dependabot PRs. Keep the runner free of secrets. Do not build the tool or runtime image from a PR under review. Configure runner access outside the workflow so an edited workflow cannot gain privileges.
 
