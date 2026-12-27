@@ -29,6 +29,16 @@ func validatePrefix(prefix string) error {
 // workload. No symlinks to a developer's workspace or module downloads.
 func workspaceRoots(ctx context.Context, dir, prefix string) (context.Context, [3]string, error) {
 	var roots [3]string
+	// A legacy build resolves packages below GOPATH but locates its overlay
+	// relative to the process working directory. Use the same physical path
+	// for both, including systems where the temporary root is a symlink.
+	if prefix != "" {
+		physical, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return ctx, roots, err
+		}
+		dir = physical
+	}
 	layout := goLayout{prefix: prefix, workspaces: map[string]string{}}
 	for i, side := range []string{"base", "head", "recorder"} {
 		work := filepath.Join(dir, side)

@@ -13,12 +13,27 @@ func TestGoTracePrivateEntries(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip(err)
 	}
-	for _, module := range []bool{true, false} {
+	for _, layout := range []string{"gopath", "module", "standalone"} {
+		module := layout == "module"
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		ctx, cleanup := withGoCache(ctx)
 		defer cleanup()
 		roots := [2]string{t.TempDir(), t.TempDir()}
+		if layout == "gopath" {
+			var dirs [3]string
+			var err error
+			ctx, dirs, err = workspaceRoots(ctx, t.TempDir(), "example.org/entry")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range roots {
+				roots[i] = dirs[i]
+				if err = os.MkdirAll(roots[i], 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		const body = `package entry
 type job struct { key int }
 //line other.go:78
@@ -56,7 +71,7 @@ func Public(k int) int {j:=job{k}; `
 		r.traceGoCallers()
 		if r.Coverage[1].EnteredVia == nil || r.Coverage[1].EnteredVia.Function != "Public" ||
 			r.Coverage[1].Compared != 0 || r.Coverage[2].EnteredVia != nil || r.Coverage[3].EnteredVia != nil {
-			t.Fatal(module, encode(r.Coverage), ctx.Value(goCacheKey{}).(*goCache).failures)
+			t.Fatal(layout, encode(r.Coverage), ctx.Value(goCacheKey{}).(*goCache).failures)
 		}
 		r.Coverage[1].EnteredVia = nil
 		r.goExamples = nil

@@ -86,3 +86,29 @@ base=$(commit_fixture 'Send event 7')
 sed -i 's/write(7)/write(8)/;s/"ready"/"sent"/' "$repo/notify.go"
 head=$(commit_fixture 'Send event 8')
 compare "$go_image" 2 --go-import example.org/team/notify
+
+# A complete caller result is useful evidence even when a zero-value
+# receiver cannot be compared. Entry must not erase the uncovered target.
+repo="$work/invoice"
+git init -q "$repo"
+cat >"$repo/invoice.go" <<'GO'
+package invoice
+type rates struct { factor *int }
+func (r *rates) quote(n int) int {
+    return *r.factor * n
+}
+func Charge(n int) int {
+    v := 2
+    r := &rates{factor:&v}
+    return r.quote(n)
+}
+GO
+base=$(commit_fixture 'Calculate charge')
+sed -i 's/return \*r.factor \* n/return n * *r.factor/' "$repo/invoice.go"
+head=$(commit_fixture 'Reorder factors')
+code=0
+(cd "$repo" && "$binary" prove --base "$base" --head "$head" \
+    --sandbox "$go_image" --explore --go-import example.org/team/invoice --json) >"$work/trace" || code=$?
+test "$code" -eq 2
+jq -e '.status == "partial" and (.coverage | any(.function == "rates.quote"
+    and .compared == 0 and .entered_via.function == "Charge"))' "$work/trace"
