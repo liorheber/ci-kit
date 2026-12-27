@@ -18,6 +18,8 @@ Use the edited expressions and surrounding guards to work backwards to small inp
 
 Even when both versions appear equivalent, test that hypothesis with concrete examples reaching the edited operation. Include valid examples on both sides of boundaries and one atypical valid combination. Simple numbers, literals and their immediate neighbors are often already covered, so include values beyond those. Prefer 3 to 6 diverse calls. In a follow-up round focus on behavior still untested. If previous is empty in a follow-up round, earlier proposals may have duplicated automatic calls.
 
+Feedback entries correspond to previous calls in order. For base_rejected fix the data shape. For same with no observed edits, work through earlier guards and loops. When both sides reached an edit with the same result, vary the boundary or make the changed value observable downstream. Missing line numbers can also mean tracing was unavailable. Never treat unconfirmed as success.
+
 Return at most 12 calls total. Only return an empty array if you cannot construct any safe valid call. Each element of calls must be a STRING containing exactly one JSON object. Copy path and function together verbatim from a listed target. Include args as a JSON array (even if empty). Only Python may also include kwargs as a JSON object. No other fields, markdown, code, commands, credentials or external resources. Use plain JSON values only.
 For Python Class().method put the constructor object {"args":[...]} first in args. For JS Class.prototype.method put the constructor argument array first. For Go methods put the receiver first. Use "background" for Go contexts.
 Example format: {"calls":["{\"path\":\"example.py\",\"function\":\"fee\",\"args\":[50],\"kwargs\":{\"express\":true}}"]}`

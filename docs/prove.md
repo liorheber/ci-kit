@@ -195,8 +195,8 @@ The first request follows the offline comparisons. Review both revisions before 
 | Request data | Limits |
 | --- | --- |
 | Source from both commits, marked edits and paths | Up to eight files, four hunks per file and 32 KiB of source, including earlier guards and loops when available. Prove filters large, generated, test-like and potentially sensitive files. |
-| Functions, counts and edited Python or JavaScript lines reached | 64 KiB for the whole request. Later requests may include earlier model proposals. |
-| Recordings, test inputs, PR text and runtime results | Excluded from the request. |
+| Functions, counts and edited Python or JavaScript lines reached | 64 KiB for the whole request. Later requests can pair each earlier proposal with its status (same, changed, base rejected or unconfirmed) and up to 16 observed edit lines per side. Missing line numbers can mean tracing was unavailable. |
+| Recordings, test inputs, PR text, return values and error messages | Excluded from the request. |
 
 Each round accepts up to 12 proposals with plain JSON arguments and Python keyword arguments. Prove can try up to 24 more calls with locally inferred Python setup or Go writer constructors. Use a reviewed `--chosen` file for explicit setup, typed objects and follow-up operations. All proposals follow the usual input cap, base rejection filter and replay checks. Only observed results determine findings.
 

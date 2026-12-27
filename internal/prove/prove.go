@@ -573,6 +573,7 @@ func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]
 func supported(o Outcome) bool { return o.Kind == "return" || o.Kind == "throw" }
 
 type comparison struct {
+	responding *aiPlan
 	goExamples map[*Coverage][]candidate
 	frontiers  map[*Coverage]*frontier
 	*Report
@@ -651,11 +652,13 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			continue
 		}
 		if !run.options.IncludeRejected && in.speculative() && before.Kind == "throw" {
+			run.feedback(t, in, "base_rejected", before, after)
 			run.skip(t, "base_rejected", 1)
 			continue
 		}
 		if encode(before) == encode(after) {
 			fresh := collectLineHits(run.ctx, before, after, plainJS(t.Path))
+			run.feedback(t, in, "same", before, after)
 			if before.Kind == "return" {
 				run.frontiers[c].observe(in, fresh)
 				run.verifyCaller(t, in, before, after)
@@ -710,6 +713,7 @@ func (run *comparison) repeatable(t Target, x candidate) bool {
 func (run *comparison) addChange(t Target, x candidate) {
 	c, in := x.coverage, x.input
 	collectLineHits(run.ctx, x.before, x.after, plainJS(t.Path))
+	run.feedback(t, in, "changed", x.before, x.after)
 	m, evidence := mention(run.description, t, in, x.before, x.after)
 	cmd := run.replayCommand(t, in)
 	run.Changes = append(run.Changes, Change{t.Path, t.Name, in, x.before, x.after, cmd, m, evidence})

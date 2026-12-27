@@ -77,7 +77,16 @@ func inputKey(in Input) string {
 	return encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup, in.Typed, in.Prepare, in.Then, in.Receiver, in.Observe})
 }
 
+// Feedback is parallel to previous. Only describe direct proposals from
+// this provider. Never copy runtime values, error strings or local setup.
+type callFeedback struct {
+	Status string `json:"status"`
+	Base   []int  `json:"base,omitempty"`
+	Head   []int  `json:"head,omitempty"`
+}
+
 type aiRequest struct {
+	Feedback []callFeedback `json:"feedback,omitempty"`
 	Round    int            `json:"round"`
 	Excerpts []aiExcerpt    `json:"excerpts"`
 	Targets  []Coverage     `json:"targets"`
@@ -86,6 +95,7 @@ type aiRequest struct {
 }
 
 type aiPlan struct {
+	feedback []callFeedback
 	setups   map[int][]Input
 	source   map[string]aiExcerpt
 	targets  []int
@@ -137,7 +147,7 @@ func (p *aiPlan) remember(i int, inputs []Input) {
 }
 
 func (run *comparison) request(p *aiPlan, round int) (aiRequest, map[string]int) {
-	req := aiRequest{Round: round, Previous: p.previous}
+	req := aiRequest{Round: round, Previous: p.previous, Feedback: p.feedback}
 	allowed := map[string]int{}
 	paths := map[string]bool{}
 	for _, i := range p.targets {
@@ -242,6 +252,8 @@ func (run *comparison) allChanged(p *aiPlan) bool {
 }
 
 func (run *comparison) tryCalls(p *aiPlan, allowed map[string]int, calls []string, stats *AIRound) {
+	run.responding = p
+	defer func() { run.responding = nil }()
 	batches := map[int][]Input{}
 	var order []int
 	if len(calls) > 12 {
@@ -274,6 +286,7 @@ func (run *comparison) tryCalls(p *aiPlan, allowed map[string]int, calls []strin
 		// Only repeat proposals originating from this same provider.
 		if len(encode(c)) <= 512 {
 			p.previous = append(p.previous, c)
+			p.feedback = append(p.feedback, callFeedback{Status: "unconfirmed"})
 		}
 	}
 	compared, changes := run.Compared, len(run.Changes)
@@ -356,4 +369,44 @@ func aiValue(dec *json.Decoder, depth int) bool {
 	}
 	_, err = dec.Token()
 	return err == nil
+}
+
+// Include only validated edited line numbers from the proposal's own file.
+// As with aggregate coverage, the guest cannot choose the path or send text.
+func (run *comparison) feedback(t Target, in Input, status string, before, after Outcome) {
+	p := run.responding
+	if p == nil || in.Source != "ai" {
+		return
+	}
+	key := inputKey(in)
+	for i, prev := range p.previous {
+		if prev.Path != t.Path || prev.Function != t.Name || inputKey(prev.Input) != key {
+			continue
+		}
+		f := &p.feedback[i]
+		f.Status = status
+		trace, ok := run.ctx.Value(lineTraceKey{}).(*lineTrace)
+		if !ok || status == "base_rejected" {
+			return
+		}
+		for side, out := range [2]Outcome{before, after} {
+			var lines []int
+			seen := map[int]bool{}
+			for _, hit := range out.lines {
+				if trace.seen[side][hit] && trace.files[side][hit[0]].Path == t.Path && !seen[hit[1]] {
+					lines = append(lines, hit[1])
+					seen[hit[1]] = true
+					if len(lines) == 16 {
+						break
+					}
+				}
+			}
+			if side == 0 {
+				f.Base = lines
+			} else {
+				f.Head = lines
+			}
+		}
+		return
+	}
 }

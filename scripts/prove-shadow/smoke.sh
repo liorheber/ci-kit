@@ -87,3 +87,29 @@ python3 -I "$(dirname "$0")/shadow.py" "$work/index" --repo "$repo" \
     --ci-kit "$binary" --sandbox "$image" --head-sandbox "$other" >"$work/result"
 cat "$work/result"
 jq -e '.changed == 1 and .verified_replays == 1 and .changes == 1' "$work/result"
+
+# Promote one observed difference, then enforce it with a base contract
+# even when the PR deletes the policy. A stale expectation must fail closed.
+prove_gate() {
+    CI_KIT_HOST_ONLY=fixture "$binary" prove --cwd "$repo" --json --sandbox "$image" --base "$base" --head "$head" --recorded-only "$@" >"$work/gate"
+}
+echo '{"path":"delivery.py","function":"version","args":[]}' >"$work/call"
+status=0
+prove_gate --head-sandbox "$other" --inputs "$work/call" --save-contract "$repo/review.jsonl" || status=$?
+test "$status" -eq 1
+jq -e '.saved_contract == 1' "$work/gate"
+sed 's/"first"/"stale"/' "$repo/review.jsonl" >"$repo/stale.jsonl"
+git -C "$repo" add review.jsonl stale.jsonl
+base=$(commit_example "Protect the runtime response")
+git -C "$repo" rm -q review.jsonl stale.jsonl
+head=$(commit_example "Drop the local checks")
+prove_gate --gate review.jsonl
+jq -e '.gate.status=="passed" and .gate.verified==1 and .compared==1' "$work/gate"
+status=0
+prove_gate --gate stale.jsonl || status=$?
+test "$status" -eq 2
+jq -e '.gate.status=="incomplete" and .gate.cases[0].reason=="contract_base_mismatch"' "$work/gate"
+status=0
+prove_gate --gate review.jsonl --head-sandbox "$other" || status=$?
+test "$status" -eq 1
+jq -e '.gate.status=="blocked" and .changes[0].input.source=="contract" and .changes[0].before.value=="first" and .changes[0].after.value=="second"' "$work/gate"

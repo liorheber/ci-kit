@@ -85,7 +85,7 @@ def hidden(): return False
 		if rounds == 1 {
 			return []string{first, first, `{"path":"cost.py","function":"hidden","args":[]}`}, nil
 		}
-		if len(q.Previous) != 1 || len(q.Observed) != 1 || !reflect.DeepEqual(q.Observed[0].Head, []int{4}) {
+		if !reflect.DeepEqual(q.Feedback, []callFeedback{{Status: "same", Base: []int{4}, Head: []int{4}}}) || len(q.Previous) != 1 || len(q.Observed) != 1 || !reflect.DeepEqual(q.Observed[0].Head, []int{4}) {
 			t.Fatalf("missing feedback %s", req)
 		}
 		return []string{first, second}, nil
