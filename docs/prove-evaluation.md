@@ -2,6 +2,37 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R46 development checks
+
+**Keep Prove advisory.** One frozen Linux arm64 build (`15b670d`) ran on previously studied projects in offline VMs. Each hit required a matching independent assertion and a fresh replay pinned to both commits. These projects informed the implementation. The [sealed check](#final-check) is pending.
+
+| Real fixes | Default | With archived proposals | Default comparisons | Combined comparisons |
+| --- | ---: | ---: | ---: | ---: |
+| Python | 5/6 | 6/6 | 315 | 339 |
+| JavaScript | 5/5 | 5/5 | 431 | 468 |
+| Go | 3/3 | 3/3 | 575 | 595 |
+| Total | 13/14 | 14/14 | 1,321 | 1,402 |
+
+Since R41, default inputs exposed two more JavaScript bugs by varying one option at a time and one more Python bug by following text through helpers. The assisted run compared 86 of 92 archived suggestions. Six threw on the base. No new model calls were made. Fresh selection quality and detection on real TypeScript and Java fixes remain unknown.
+
+| Same 100 refactors | Unchanged | Partial | Inconclusive | Excluded | Targets exercised | Calls compared |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| R43 | 54 | 14 | 26 | 6 | 389/486 | 15,670 |
+| R43 with supplemental setup | 61 | 20 | 13 | 6 | 423/499 | 16,457 |
+| R46 | 56 | 12 | 26 | 6 | 393/486 | 15,694 |
+| R46 with supplemental setup | 64 | 18 | 12 | 6 | 428/500 | 16,524 |
+
+There were no reports. With supplemental setup, 82 refactors reached comparison. Only 64 finished unchanged. **36 unresolved exceed the limit of five** when each partial, inconclusive and excluded control counts against the noise budget.
+
+- Replacing 17 ordinary runs with pinned dependencies or runtime changes enabled 14 more projects to compare at least one call. Eight finished unchanged. Both TypeScript projects finished unchanged on Node 24 with `--resolve-js`. Some original dependency ranges lacked exact pins.
+- The 12 inconclusive results included four missing modules, three rejected inputs, two discovery misses and one each for execution failure, timeout and unsupported calls. The 18 partial results included seven unsupported, three rejected, three timed out, two indirect exports, two unstable and one execution failure.
+- The upper median across 100 refactors was 8.524 seconds ordinary and 6.451 seconds staged, charging each unresolved case 120 seconds. The adjusted p95 was 120 seconds for both. Observed p95 across 94 attempts was 28.784 and 33.528 seconds respectively. Wall time includes shared VM contention. Typical PR latency is unverified.
+- The 20 paired refactors are a subset of the 100. All finished unchanged in both arms, exercising 142/142 targets. With archived suggestions, comparisons rose from 5,917 to 6,020. Prove compared 106 of 128 suggestions. Including historical selection time, the assisted median was 8.697 seconds and p95 was 51.634 seconds.
+
+R43 (`1c133f1`) exposed 12/14 with default inputs and 14/14 with the archive. `--explore` added 66 comparisons and no additional hits. R44 (`7dcc8ed`) resolved two clock-dependent factory calls and the remaining TypeScript import issue on four targeted refactors. R45 (`d1205d7`) verified 5/6 Python hits by default. R46 added four more exercised targets through Python context managers.
+
+[Linux CI](https://github.com/liorheber/ci-kit/actions/runs/52136757772) verified sandboxed comparison and replay on synthetic Python, JavaScript, TypeScript and Go changes, including a result found by combining two suggestions and an ordered Go channel. Use the [shadow runner](../scripts/prove-shadow/README.md) to measure initial comparisons and time through replay on a separately labeled cohort.
+
 ## R41 development checks
 
 **Keep Prove advisory.** One Linux arm64 build (`a1dbf2d`) ran on previously studied projects in disposable offline VMs. The [final check](#final-check) is pending. The runs measure replay on known cases. No new model requests were made. [Linux CI](https://github.com/liorheber/ci-kit/actions/runs/52130392797) also verified isolated comparison and replay on synthetic commits in Python, JavaScript, TypeScript and Go.
@@ -355,7 +386,7 @@ The target and call counts and timings cover all ten PRs. Chosen inputs can add 
 
 ## Synthetic checks
 
-The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30 and R41. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
+The [synthetic harness](../scripts/prove-trial/README.md) reproduced all 12 expected witnesses on R30, R41 and R47. All 24 controls finished clean, up from 23 on R29. These examples check implementation behavior and carry no weight in the real-project score.
 
 ## Verification references
 
@@ -363,6 +394,32 @@ R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d0
 
 | Record | SHA-256 |
 | --- | --- |
+| Linux arm64 R46 | `7787bd12380201b6826d2e9e4296e21a0282fb82a4c4fa27e4d2dda21d53ba58` |
+| JavaScript fixes R46 | `dfd6e9abe89175f282e248e3aeadf96437dc268d4c530de467a787ed3acc7435` |
+| Python fixes R46 | `3d89d86ca623dc0f48c561526671f904bbcc11a14df42b5c672d4fde9fd44379` |
+| Go fixes R46 | `2d825f2eadcc6b73de021762ff2df93ba8896caec5c4f1faa2b8a6e244c6bd68` |
+| Wider controls R46 | `6dca3a16d5a6388c5193d2888f096fe03488874055c4f2b2e1b94e4889cda53b` |
+| Ordinary R46 | `30be2eac624f4467eeb8d057046f04cfff0d195d0914c719d9005e89ee69fcc8` |
+| Staged R46 | `fcc4d543e9219d5b8b7b0e76d1217ef33ec000f581c64c97bf5debc0b6528ef8` |
+| Additional runtime checks R46 | `f8f9bee84eccfe5c881b5ba7f0462ff5570faa5230da095d0998316b1e708928` |
+| Paired default R46 | `bdad2bb37741ad4227a1a2c4c3d0e904befe2db1cc4f630bf0354a4b772b9875` |
+| Paired proposals R46 | `d66b67390527d3bc6a0438c2041b6a8dc7c8362571b7c252c8586c2c52af1a1b` |
+| Linux arm64 R43 | `fd93658258bf826e2c27525bd0e474c27aaddac3fba47fed1746f82844f27101` |
+| JavaScript fixes R43 | `7ce0656ae708c4e71a49d0e7fa0465588a7d950aa682727352342b2ddf9de791` |
+| Python fixes R43 | `b4bda93190ed1d841d42af00ac4a776fe4b47c6140ed04384a685eba7a430c18` |
+| Python exploration R43 | `824657e1fbc04b7212b70f8463a78d20567e55a16ea9b0ff8069e96709f99ed6` |
+| Go fixes R43 | `319303a25120b30b91ae79debd4fd96b6846eb99d86146ca217822d289953523` |
+| Go exploration R43 | `0e6ba81cf0348c613b1d12b5644c778f2f1ebfb5f5f5294174d60e2985952aed` |
+| Wider controls R43 | `c9c31b24886c96e7afa6fa16833a2dc58d0347d4f44f526efd187fdbeb0f0f8a` |
+| Ordinary R43 | `3907041a6bfc4ae6e8ff3f30c575ae41345319d4d0c61059eb4ba6ca22a6a287` |
+| Staged R43 | `79a0dd0545878fd42d35a44218bd9c0f1d29aeff23f90b3c24a2fddd5769e0a3` |
+| Additional runtime checks R43 | `12374de79502b2c1b57484842eb21b6d17b96aa4728b5ad68530c5715a7d97a1` |
+| Paired default R43 | `9a26c674122f8c7d6516019886930f8ddf1765766f2aa2b7ef0342d46e663e7d` |
+| Paired proposals R43 | `ebc7f9bf66aef48eb26d3f9d554de350c68303c713278af8146ad057610e46e1` |
+| Linux arm64 R44 | `a7a951d348db8530da27620404be899992071f98d8ddd1549356a352c3f6285c` |
+| Targeted JS and TS refactors R44 | `394b8ba322abe92421b66c7dff79cf51276c60ced0f749ef511ba0abdbc4c82a` |
+| Linux arm64 R45 | `32aab5298e561731362fce4b77a3626194359e069a3435b0b7a8fd9cf7de0b9c` |
+| Python fixes R45 | `2128b79e47a69ca22d9f46837bfda460bd214585235efb7a5ab4e8b7a3ea56c7` |
 | Linux arm64 R41 | `78508dfb6b4d1ddb78b3e0fdc7d4775889a7dc46303519643b340ede8c73cbba` |
 | JavaScript fixes R41 | `a1fc524731f18f5ec4575ad6055ff303532443db5d80d388ddb199d797fc77f5` |
 | Wider controls R41 | `69dd995f202301a047fe81bdd334142366570b5b067eb6d1e6e2b49982afa4e7` |
