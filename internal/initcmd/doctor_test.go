@@ -62,7 +62,7 @@ func TestDoctorScaffold(t *testing.T) {
 func TestDoctorWithoutWorkflows(t *testing.T) {
 	opt := Options{Cwd: t.TempDir(), CIDoctor: true}
 	body, _, err := doctorWorkflow(opt)
-	if err != nil || !strings.Contains(body, "Replace CI") {
+	if err == nil || !strings.Contains(err.Error(), "no named workflows") || body != "" {
 		t.Fatal(body, err)
 	}
 }
@@ -70,6 +70,7 @@ func TestDoctorWithoutWorkflows(t *testing.T) {
 func TestDoctorAISetup(t *testing.T) {
 	for _, write := range []bool{true, false} {
 		opt := Options{Cwd: t.TempDir(), CIDoctor: true, AI: true, Remember: write}
+		repoFile(t, opt.Cwd, ".github/workflows/build.yml", "name: Build")
 		if write {
 			opt.RetentionDays = 90
 		}
@@ -89,7 +90,7 @@ func TestDoctorAISetup(t *testing.T) {
 			t.Fatal(err, body)
 		}
 		job := workflow.Jobs.Diagnose
-		if len(job.Steps) != 1 || job.Steps[0].Uses != "liorheber/ci-kit/actions/ci-doctor@v0.3.0" || !strings.Contains(job.If, "head_repository.full_name == github.repository") {
+		if len(job.Steps) != 1 || job.Steps[0].Uses != "liorheber/ci-kit/actions/ci-doctor@2514fda884c8ba940e5084a28fa79e01c69fedd2" || job.Steps[0].With["version"] != "v0.4.0" || !strings.Contains(job.If, "head_repository.full_name == github.repository") {
 			t.Fatal(body)
 		}
 		inputs := job.Steps[0].With

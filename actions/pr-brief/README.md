@@ -20,7 +20,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/pr-brief@v0.3.0
+      - uses: liorheber/ci-kit/actions/pr-brief@v0.4.0
         id: brief
 ```
 
@@ -39,7 +39,7 @@ Full history allows the tool to compare the PR head with its merge base, even wh
 Add these inputs in a trusted job to use one Vercel AI Gateway secret for advice and Jev priority scoring.
 
 ```yaml
-      - uses: liorheber/ci-kit/actions/pr-brief@v0.3.0
+      - uses: liorheber/ci-kit/actions/pr-brief@v0.4.0
         id: brief
         with:
           ai: 'true'
@@ -51,3 +51,7 @@ For direct providers, pass `openai-api-key` or `anthropic-api-key` for advice an
 [Check what leaves the runner](../../docs/pr-brief.md#optional-model-review) before enabling model calls. Advice and scores appear in the PR comment and never block a merge.
 
 [Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. For inline images, [configure trusted publishing](../../docs/reports.md#inline-images) before enabling `publish-assets: "true"`.

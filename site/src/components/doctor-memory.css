@@ -7,7 +7,7 @@
   padding: clamp(12px, 4cqw, 21px);
   border: 1px solid #d1c1ea;
   border-radius: 12px;
-  background: linear-gradient(165deg, #f0e7ff, #fbfaff 80%);
+  background: #f6f3ff;
 }
 .doctor-branch {
   display: flex;
@@ -41,9 +41,9 @@
 }
 .doctor-track button:first-child::before { left: 50%; }
 .doctor-track button:last-child::before { right: 50%; }
-.doctor-track button svg { color: #82edbf; }
-.doctor-track [data-outcome="failed"] svg { color: #ff929f; }
-.doctor-track [data-outcome="pending"] svg { color: #ffdd7e; }
+:is(.history-preview, .doctor-track) svg { color: #82edbf; }
+:is(.history-preview, .doctor-track) [data-outcome="failed"] svg { color: #ff929f; }
+:is(.history-preview, .doctor-track) [data-outcome="pending"] svg { color: #ffdd7e; }
 .doctor-track span { padding: 3px clamp(0px, 4cqw - 8px, 10px); border-radius: 6px; }
 .doctor-track button:hover span { background: var(--orchid); }
 .doctor-track button[aria-pressed="true"] span { background: var(--color-ink); color: white; }
@@ -51,7 +51,7 @@
 .doctor-entry p { color: var(--color-mute); margin-top: 4px; }
 
 .doctor-track button { min-width: 0; }
-.memory-links, .memory-clean label {
+.memory-links, .memory-limit {
   display: flex;
   gap: 4px 14px;
   flex-wrap: wrap;
@@ -71,8 +71,8 @@
 .memory-record { background: white; border: 1px solid #d1c1ea; border-radius: 9px; padding: 12px; margin-bottom: 12px; }
 .memory-clean { font-size: 13px; border-top: 1px solid #d8caec; margin-bottom: -7px; }
 .memory-clean summary { color: #513881; }
-.memory-clean label { justify-content: space-between; color: var(--color-ink); font-weight: 520; }
-.memory-clean select { background: white; border-radius: 7px; border: 1px solid #8670ab; padding: 6px; cursor: pointer; }
+.memory-limit { justify-content: space-between; color: var(--color-ink); font-weight: 520; }
+.memory-limit .picker-trigger { width: 124px; min-height: 40px; }
 .memory-clean p { margin-top: 6px; color: var(--color-mute); }
 .memory-clean p[role=status] { font-weight: 590; color: #513881; }
 .memory-clean p:last-child { margin-bottom: 8px; }

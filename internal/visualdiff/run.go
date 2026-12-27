@@ -21,6 +21,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/globx"
 	"github.com/liorheber/ci-kit/internal/pngdiff"
 	"github.com/liorheber/ci-kit/internal/review"
+	"github.com/liorheber/ci-kit/internal/rich"
 )
 
 var (
@@ -29,6 +30,8 @@ var (
 )
 
 type Options struct {
+	Output          rich.Options
+	preview         *preview
 	Review          review.Options
 	Cwd             string
 	Base            string
@@ -101,16 +104,30 @@ type Report struct {
 }
 
 func Run(opt Options) (Report, error) {
+	if opt.Output.Dir != "" || opt.Output.Publish {
+		opt.preview = &preview{}
+	}
 	report, err := compare(opt)
-	if err != nil || opt.DryRun {
+	if err != nil {
 		return report, err
 	}
 	// All completed comparisons share one reporting path, including direct
 	// PNG pairs and UI changes with no matching target.
-	report.analyze(opt.Review)
-	if opt.Comment {
-		md := githubx.WrapSticky("visual-diff", Markdown(report))
-		report.Comment = githubx.MaybeComment("visual-diff", md, opt.Token)
+	if !opt.DryRun {
+		report.analyze(opt.Review)
+	}
+	if opt.Comment || opt.Output.Summary || opt.Output.Dir != "" {
+		body := Markdown(report)
+		if opt.DryRun {
+			opt.Output.Publish = false
+		}
+		block, err := opt.Output.Write(opt.Cwd, opt.Token, report.Head, report.view(opt.preview), body)
+		if err != nil {
+			return report, err
+		}
+		if opt.Comment && !opt.DryRun {
+			report.Comment = githubx.CommentWithReport("visual-diff", rich.Insert(body, block), opt.Token, githubx.ReportArtifact{Head: report.Head})
+		}
 	}
 	return report, nil
 }

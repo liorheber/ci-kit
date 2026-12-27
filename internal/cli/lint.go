@@ -10,6 +10,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/jevlint"
 	"github.com/liorheber/ci-kit/internal/jsonout"
+	"github.com/liorheber/ci-kit/internal/rich"
 	"github.com/liorheber/ci-kit/internal/term"
 )
 
@@ -28,18 +29,31 @@ func newLint(command string, global globalFlags) commandSpec {
 	fs.StringVar(&opt.APIKeyEnv, "api-key-env", "", "environment variable that holds the API key")
 	fs.StringVar(&opt.BaseURL, "base-url", "", "provider base URL")
 	fs.StringVar(&opt.Model, "model", "", "decision model id")
-	fs.StringVar(&opt.Provider, "provider", "", "typesafe, vercel, openai, anthropic or custom")
+	fs.StringVar(&opt.Provider, "provider", "", "auto (detect Gateway, TypeSafe, OpenAI or Anthropic keys), typesafe, vercel, openai, anthropic or custom")
 	fs.BoolVar(&opt.ZeroDataRetention, "zero-data-retention", false, "request Vercel AI Gateway zero data retention")
 	fs.BoolVar(&opt.FailOnWarning, "fail-on-warning", false, "treat warnings as failures")
-	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
+	commentHelp := "post inline lint findings and update the PR status comment"
+	if command == "jev-lint" {
+		commentHelp = "upsert a sticky GitHub PR comment"
+	}
+	fs.BoolVar(&opt.Comment, "comment", false, commentHelp)
 	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
 	annotate := fs.Bool("annotate", os.Getenv("GITHUB_ACTIONS") == "true", "emit GitHub Actions annotations")
+	if command == "lint" {
+		opt.Output.Flags(fs, true)
+	}
 	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		if err := opt.Output.Validate(opt.Comment); err != nil {
+			return fail(stderr, *jsonOut, fs.Name(), err)
+		}
 		if *markdown && *jsonOut {
 			return fail(stderr, true, command, fmt.Errorf("choose --markdown or --json"))
 		}
 		opt.Cwd = *cwd
 		opt.JSON = *jsonOut
+		if *markdown && command == "lint" {
+			opt.Explain = true
+		}
 		opt.Annotate = *annotate && !*jsonOut
 		applyPRDefaults(&opt.Base, &opt.Head)
 
@@ -62,8 +76,10 @@ func newLint(command string, global globalFlags) commandSpec {
 			if err := jsonout.Write(stdout, report); err != nil {
 				return fail(stderr, true, command, err)
 			}
-		case *markdown:
+		case *markdown && command == "jev-lint":
 			fmt.Fprint(stdout, jevlint.Markdown(report))
+		case *markdown:
+			fmt.Fprint(stdout, rich.Insert(jevlint.Markdown(report), report.View().Overview()))
 		case command == "jev-lint" && !opt.Explain:
 			printJev(stdout, report)
 		default:

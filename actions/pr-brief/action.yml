@@ -5,6 +5,12 @@ branding:
   icon: book-open
   color: green
 inputs:
+  report-dir:
+    description: Write Markdown and light and dark SVG previews to this directory.
+    default: ""
+  publish-assets:
+    description: Publish inline images to ci-kit-reports on trusted pull requests. Requires contents write and commenting.
+    default: "false"
   base:
     description: Base git ref or SHA.
     required: false
@@ -57,6 +63,9 @@ inputs:
     required: false
     default: ${{ github.token }}
 outputs:
+  report-images:
+    description: Published images return published. A Markdown fallback returns fallback. Empty when disabled.
+    value: ${{ steps.brief.outputs.report-images }}
   files:
     description: Number of changed files analyzed.
     value: ${{ steps.brief.outputs.files }}
@@ -82,6 +91,9 @@ runs:
       id: brief
       shell: bash
       env:
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
+        CI_KIT_VERSION: ${{ inputs.version }}
+        INPUT_PUBLISH_ASSETS: ${{ inputs.publish-assets }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_BASE: ${{ inputs.base }}
         INPUT_HEAD: ${{ inputs.head }}
@@ -101,6 +113,9 @@ runs:
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
         args=(pr-brief --comment)
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
+        if [[ -n "$GITHUB_STEP_SUMMARY" && ( -z "$CI_KIT_VERSION" || "$CI_KIT_VERSION" == source ) ]]; then args+=(--summary); fi
+        if [[ "$INPUT_PUBLISH_ASSETS" == true ]]; then args+=(--publish-assets); fi
         if [[ -n "$INPUT_BASE" ]]; then
           args+=(--base "$INPUT_BASE")
         elif [[ -n "$PR_BASE_SHA" ]]; then

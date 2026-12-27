@@ -1,0 +1,181 @@
+name: Release notes
+description: Review PR impact and migrations, prepare release notes and optionally maintain labels, memory or a GitHub draft.
+author: Lior Heber
+branding:
+  icon: book-open
+  color: green
+inputs:
+  report-dir:
+    description: Write Markdown and light and dark SVG previews to this directory.
+    default: ""
+  comment:
+    description: Post a sticky release preview for the matching pr input.
+    default: "false"
+  publish-assets:
+    description: Publish inline images to ci-kit-reports on trusted pull requests. Requires contents write and commenting.
+    default: "false"
+  pr:
+    description: PR number. Defaults to the pull request event. Leave empty on push for a release range.
+    default: ${{ github.event.pull_request.number }}
+  since:
+    description: Exclusive base ref. Defaults to the nearest version tag in first-parent history.
+    default: ""
+  head:
+    description: Inclusive head ref for a range. Defaults to HEAD.
+    default: ""
+  tag:
+    description: Release version, required for a draft.
+    default: ""
+  audience:
+    description: developers, customers or internal
+    default: developers
+  check:
+    description: Fail for blockers or no selected notes.
+    default: "false"
+  labels:
+    description: Synchronize managed release labels on a PR.
+    default: "false"
+  draft:
+    description: Create or refresh an unedited GitHub release draft when ready.
+    default: "false"
+  memory:
+    description: Read or store snapshots and approved edits on ci-kit-releases (off, read or write).
+    default: "off"
+  edit:
+    description: One SHA=text maintainer note per line.
+    default: ""
+  migration:
+    description: One SHA=text verified upgrade instruction per line.
+    default: ""
+  ai:
+    description: Share bounded metadata with configured providers for optional writing and assessment.
+    default: "false"
+  llm:
+    description: Writing provider (auto, openai, anthropic, vercel or off).
+    default: ""
+  model:
+    description: Override the writing model.
+    default: ""
+  decision-provider:
+    description: Jev scoring provider (auto, typesafe, vercel or off).
+    default: ""
+  decision-model:
+    description: Override the decision model.
+    default: ""
+  openai-api-key:
+    description: OpenAI API key.
+    default: ""
+  anthropic-api-key:
+    description: Anthropic API key.
+    default: ""
+  typesafe-api-key:
+    description: TypeSafe or Jev API key.
+    default: ""
+  ai-gateway-api-key:
+    description: Vercel AI Gateway key for either role.
+    default: ""
+  version:
+    description: Binary release tag, latest or source. A full action version downloads the matching executable.
+    default: ""
+  github-token:
+    description: Token for PR metadata and explicitly enabled GitHub operations.
+    default: ${{ github.token }}
+outputs:
+  report-images:
+    description: Published images return published. A Markdown fallback returns fallback. Empty when disabled.
+    value: ${{ steps.release.outputs.report-images }}
+  ready:
+    description: Whether the selection has entries and no blockers.
+    value: ${{ steps.release.outputs.ready }}
+  notes:
+    description: Markdown copy. Only use for publication if ready is true.
+    value: ${{ steps.release.outputs.notes }}
+  entries:
+    description: Number of grouped notes.
+    value: ${{ steps.release.outputs.entries }}
+  blockers:
+    description: Number of review blockers.
+    value: ${{ steps.release.outputs.blockers }}
+  labels:
+    description: Comma-separated PR label recommendations.
+    value: ${{ steps.release.outputs.labels }}
+  draft-url:
+    description: URL of the saved draft.
+    value: ${{ steps.release.outputs.draft-url }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
+      run: |
+        bin="$(bash "$GITHUB_ACTION_PATH/../../scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Prepare release
+      id: release
+      shell: bash
+      env:
+        BIN: ${{ steps.install.outputs.bin }}
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_PUBLISH_ASSETS: ${{ inputs.publish-assets }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        TYPESAFE_API_KEY: ${{ inputs.typesafe-api-key }}
+        AI_GATEWAY_API_KEY: ${{ inputs.ai-gateway-api-key }}
+        PR: ${{ inputs.pr }}
+        SINCE: ${{ inputs.since }}
+        HEAD_REF: ${{ inputs.head }}
+        TAG: ${{ inputs.tag }}
+        AUDIENCE: ${{ inputs.audience }}
+        CHECK: ${{ inputs.check }}
+        LABELS: ${{ inputs.labels }}
+        DRAFT: ${{ inputs.draft }}
+        MEMORY: ${{ inputs.memory }}
+        EDITS: ${{ inputs.edit }}
+        MIGRATIONS: ${{ inputs.migration }}
+        AI: ${{ inputs.ai }}
+        LLM: ${{ inputs.llm }}
+        MODEL: ${{ inputs.model }}
+        DECISION: ${{ inputs.decision-provider }}
+        DECISION_MODEL: ${{ inputs.decision-model }}
+      run: |
+        args=(release --summary --audience "$AUDIENCE")
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
+        if [[ "$INPUT_COMMENT" == true ]]; then args+=(--comment); fi
+        if [[ "$INPUT_PUBLISH_ASSETS" == true ]]; then args+=(--publish-assets); fi
+        for value in "$AI" "$CHECK" "$LABELS" "$DRAFT"; do
+          if [[ "$value" != true && "$value" != false ]]; then
+            echo "Use true or false for ai, check, labels and draft." >&2
+            exit 2
+          fi
+        done
+        case "$MEMORY" in
+          off) ;;
+          read) args+=(--history) ;;
+          write) args+=(--remember) ;;
+          *) echo "Use off, read or write for memory." >&2; exit 2 ;;
+        esac
+        if [[ -n "$PR" ]]; then args+=(--pr "$PR"); fi
+        if [[ -n "$SINCE" ]]; then args+=(--since "$SINCE"); fi
+        if [[ -n "$HEAD_REF" ]]; then args+=(--head "$HEAD_REF"); fi
+        if [[ -n "$TAG" ]]; then args+=(--tag "$TAG"); fi
+        if [[ "$CHECK" == true ]]; then args+=(--check); fi
+        if [[ "$LABELS" == true ]]; then args+=(--labels); fi
+        if [[ "$DRAFT" == true ]]; then args+=(--draft); fi
+        if [[ "$AI" == true ]]; then args+=(--ai); fi
+        if [[ -n "$LLM" ]]; then args+=(--llm "$LLM"); fi
+        if [[ -n "$MODEL" ]]; then args+=(--model "$MODEL"); fi
+        if [[ -n "$DECISION" ]]; then args+=(--decision-provider "$DECISION"); fi
+        if [[ -n "$DECISION_MODEL" ]]; then args+=(--decision-model "$DECISION_MODEL"); fi
+        while IFS= read -r line; do
+          if [[ -n "$line" ]]; then args+=(--edit "$line"); fi
+        done <<< "$EDITS"
+        while IFS= read -r line; do
+          if [[ -n "$line" ]]; then args+=(--migration "$line"); fi
+        done <<< "$MIGRATIONS"
+        "$BIN" "${args[@]}"

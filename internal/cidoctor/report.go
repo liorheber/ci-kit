@@ -18,15 +18,17 @@ var categories = map[string]string{
 	"test": "Test failure", "dependencies": "Dependency mismatch", "build": "Build error",
 	"lint": "Lint failure", "transient": "Likely temporary", "gofmt": "Go formatting",
 	"unknown": "Cause unclear", "unavailable": "Missing logs", "oversized": "Large log",
-	"timeout": "Time limit", "incomplete": "Incomplete job",
+	"timeout": "Time limit", "visual": "Visual comparison incomplete", "incomplete": "Incomplete job",
 }
+
+var decisions = map[string]string{"none": "Workflow passed", "review": "Review required", "rerun": "Retry failed jobs once", "fix": "Fix before retrying"}
 
 func (r Report) Render(markdown bool) string {
 	if r.Conclusion == "history" {
 		return r.Memory.cleanupSummary() + renderIncidents(r.Repo, r.Memory.Incidents, markdown, true)
 	}
 	var b strings.Builder
-	title := map[string]string{"none": "Workflow passed", "review": "Review required", "rerun": "Retry failed jobs once", "fix": "Fix before retrying"}[r.Decision]
+	title := decisions[r.Decision]
 	switch r.Action {
 	case "rerun_requested":
 		title = "Rerun requested"

@@ -7,6 +7,23 @@ export function Arrow({ direction = "right" }: { direction?: "right" | "up" | "o
   );
 }
 
+export function DecisionIcon({ decision }: { decision: "review" | "rerun" | "fix" }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      {decision === "review" ? (
+        <>
+          <circle cx="8" cy="8" r="6" />
+          <path d="M12 12l6 6" />
+        </>
+      ) : decision === "rerun" ? (
+        <path d="M2 3v6h6M2 9a8 8 0 1 1 1 6" />
+      ) : (
+        <path d="M3 13 14 2l4 4L7 17H3zM11 5l4 4" />
+      )}
+    </svg>
+  );
+}
+
 export function GitHub() {
   return (
     <svg aria-hidden="true" width="21" height="21" viewBox="0 0 16 16" fill="currentColor">
@@ -28,7 +45,61 @@ export function Coffee() {
   );
 }
 
-const illustrations = {
+export const illustrations = {
+  start: (
+    <>
+      <path d="M1 5h2V3h6v1h2v1h2V4h2V3h6v2h2v15h-8v1H9v-1H1z"/>
+      <path fill="#438bf5" d="M2 6h20v13h-8v1h-4v-1H2z"/>
+      <path fill="#a1dfff" d="M3 4h6v1h2v1h2V5h2V4h6v14h-7v1h-4v-1H3z"/>
+      <path fill="#f4fbff" d="M4 4h5v1h2v12H9v-1H4zm9 1h2V4h5v12h-5v1h-2z"/>
+      <path fill="#4784cd" d="M11 6h2v12h-2zM5 8h4v1H5zm0 3h4v1H5zm10 0h4v1h-4z"/>
+      <path fill="#ff696c" d="M16 4h3v5h-1V8h-1v1h-1z"/>
+    </>
+  ),
+  configuration: (
+    <>
+      <path d="M2 3h20v1h1v16h-1v1H2v-1H1V4h1z"/>
+      <path fill="#7895c9" d="M2 4h20v16H2z"/>
+      <path fill="#cadfff" d="M2 4h19v14H2z"/>
+      <path fill="#f2fcff" d="M2 4h19v1H3v12H2z"/>
+      <path d="M4 8h16v2H4zm0 6h16v2H4zM6 6h6v6H6zm7 6h6v6h-6z"/>
+      <path fill="#ff8e35" d="M7 7h4v4H7z"/>
+      <path fill="#ffdc72" d="M7 7h3v3H7z"/>
+      <path fill="#04a69d" d="M14 13h4v4h-4z"/>
+      <path fill="#5bf1bf" d="M14 13h3v3h-3z"/>
+    </>
+  ),
+  agents: (
+    <>
+      <path d="M10 1h4v4h-1v2h7v1h1v3h2v6h-2v3h-1v1H4v-1H3v-3H1v-6h2V8h1V7h7V5h-1z"/>
+      <path fill="#ff807e" d="M11 2h2v2h-2z"/>
+      <path fill="#9781e1" d="M4 8h16v12H4zM2 12h1v4H2zm19 0h1v4h-1z"/>
+      <path fill="#d3c7ff" d="M4 8h15v10H4z"/>
+      <path fill="#fff" d="M4 8h14v1H5v6H4z"/>
+      <path d="M7 10h10v1h1v5h-1v1H7v-1H6v-5h1z"/>
+      <path fill="#78ffe1" d="M8 12h2v3H8zm6 0h2v3h-2z"/>
+    </>
+  ),
+  search: (
+    <>
+      <path d="M6 2h8v1h2v2h2v2h1v6h-1v2h-1v1h2v2h2v2h1v2h-3v-1h-2v-2h-2v-2h-2v1H7v-1H5v-1H3v-2H2V6h1V4h2V3h1z"/>
+      <path fill="#60bcff" d="M7 4h6v1h2v2h2v6h-2v2h-2v1H7v-1H5v-2H4V7h1V5h2z"/>
+      <path fill="#cceeff" d="M7 4h6v1h2v6h-2v2H5V7h1V5h1z"/>
+      <path fill="white" d="M8 6h3v1H9v2H7v2H6V8h2z"/>
+      <path fill="#ffa546" d="M16 16h1v1h1v1h1v1h1v1h-2v-1h-1v-1h-1z"/>
+    </>
+  ),
+  release: (
+    <>
+      <path d="M2 3h12v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v3h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-3v-1h-1v-1h-1v-1H9v-1H8v-1H7v-1H6v-1H5v-1H4v-1H3v-1H2z"/>
+      <path fill="#f46b78" d="M3 4h11v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v3h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-3v-1h-1v-1h-1v-1H9v-1H8v-1H7v-1H6v-1H5v-1H4v-1H3z"/>
+      <path fill="#ffabb2" d="M3 4h11v1h1v1h1v1h1v1h1v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-2v-1h-1v-1h-1v-1H9v-1H8v-1H7v-1H6v-1H5v-1H4v-1H3z"/>
+      <path fill="#fff1dc" d="M3 4h10v1H4v6H3z"/>
+      <path d="M6 6h3v1h1v3H9v1H6v-1H5V7h1z"/>
+      <path fill="white" d="M6 7h3v3H6z"/>
+      <path fill="#ad2d4c" d="M14 10h2v2h2v2h-2v2h-2v-2h-2v-2h2z"/>
+    </>
+  ),
   "ci-doctor": (
     <>
       <path d="M8 2h8v1h1v3h4v1h1v1h1v11h-1v1h-1v1H3v-1H2v-1H1V8h1V7h1V6h4V3h1z"/>
@@ -104,6 +175,18 @@ export function Heart() {
       <path fill="#e63940" d="M3 3h4v1h1v1h2V4h1V3h4v1h1v5h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1H8v-1H7v-1H6v-1H5v-1H4v-1H3V9H2V4h1z"/>
       <path fill="#ff7462" d="M3 3h4v1h1v1h2V4h1V3h3v5h-1v1h-1v1h-1v1h-1v1H7v-1H5v-1H4V9H3z"/>
       <path fill="white" d="M4 5h2v2H4z"/>
+    </svg>
+  );
+}
+
+export function FailureIcon() {
+  return (
+    <svg className="failed-icon" aria-hidden="true" viewBox="0 0 20 20" shapeRendering="crispEdges">
+      <path fill="currentColor" d="M5 0h10v1h2v2h2v2h1v10h-1v2h-2v2h-2v1H5v-1H3v-2H1v-2H0V5h1V3h2V1h2z"/>
+      <path fill="#b12b40" d="M5 1h10v1h2v2h1v1h1v10h-2v2h-2v2H5v-2H3v-2H1V5h1V4h2V2h1z"/>
+      <path fill="#f44e50" d="M5 1h10v1h2v2h1v9h-1v2h-2v1H5v-1H3v-2H1V5h1V4h2V2h1z"/>
+      <path fill="#ffaba1" d="M5 1h10v1H5zM3 3h2V2H3zM2 4h1v3H2z"/>
+      <path fill="white" d="M5 5h2v1h1v1h1v1h2V7h1V6h1V5h2v2h-1v1h-1v1h-1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1H9v1H8v1H7v1H5v-2h1v-1h1v-1h1V9H7V8H6V7H5z"/>
     </svg>
   );
 }

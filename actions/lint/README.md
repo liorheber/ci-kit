@@ -1,6 +1,8 @@
 # Lint GitHub Action
 
-Run [repository policy checks](../../docs/lint.md) on a pull request, annotate affected lines and update one review comment. Checkout needs enough history to resolve both commits.
+For a complete setup including a PR review plan, copy the [offline workflow](../../internal/initcmd/templates/ci-kit.yml) or the [AI workflow](../../internal/initcmd/templates/ci-kit-ai.yml) to `.github/workflows/ci-kit.yml`. Both include a fallback policy. The AI version selects a provider from named Actions secrets for trusted PRs.
+
+Run [repository policy checks](../../docs/lint.md) on a pull request, annotate affected lines and post inline review comments. For the lint-only example below, add a `.ci-kit.yml` such as `presets: [security, ci-workflows]` first. Checkout needs enough history to resolve both commits.
 
 ```yaml
 name: Lint
@@ -15,12 +17,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/lint@v0.3.0
+          persist-credentials: false
+      - uses: liorheber/ci-kit/actions/lint@v0.4.0
         id: policy
         with:
           offline: "true"
           explain: "true"
 ```
+
+The source version groups findings by changed line in one review. The status comment summarizes results and keeps whole-PR findings separate. The pinned v0.4.0 example uses the older single comment. To try inline reviews from this checkout, use `./actions/lint` with `version: source`.
 
 Set `comment: "false"` to run without comment writes and omit the write permission. Annotations and lint results still work on fork pull requests with a read-only token.
 
@@ -39,10 +44,14 @@ Use `anthropic`, `typesafe`, `vercel` or `custom` with the corresponding secret 
 
 ## Controls and outputs
 
-- `base` defaults to the pull request base SHA and `head` to the checked-out commit. `config` selects a policy file. `fail-on-warning: "true"` makes warnings block the check.
+- `base` defaults to the pull request base SHA and `head` to the PR head SHA when available. Outside a PR, `head` defaults to the checked-out commit. `config` selects a policy file. `fail-on-warning: "true"` makes warnings block the check.
 - `model` overrides the provider default. `zero-data-retention` requests Gateway zero data retention. `github-token` defaults to the job token. `version` selects a compatible binary release.
 - Read `steps.policy.outputs.errors`, `warnings` and `findings` for counts. Other outputs are `decision-skipped`, `decision-skip-reason`, `decision-provider` and `decision-requests`. Use `if: always()` on a subsequent reporting step to inspect outputs even when lint fails.
 
 Run `ci-kit lint --offline --markdown --explain --base origin/main` locally to preview the review. See the [configuration examples and migration guide](../../docs/lint.md#migration).
 
 [Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. For inline images, [configure trusted publishing](../../docs/reports.md#inline-images) before enabling `publish-assets: "true"`.

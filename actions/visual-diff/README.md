@@ -34,7 +34,7 @@ jobs:
           cd /tmp/base
           npm ci
           npm run build-storybook -- --output-dir "$GITHUB_WORKSPACE/storybook-base"
-      - uses: liorheber/ci-kit/actions/visual-diff@v0.3.0
+      - uses: liorheber/ci-kit/actions/visual-diff@v0.4.0
         with:
           base-dir: storybook-base
           head-dir: storybook-head
@@ -81,3 +81,7 @@ Alternatively use `llm: openai` with `openai-api-key` or `llm: anthropic` with `
 Only bounded [measurements](../../docs/visual-diff.md#optional-review) from failing comparisons go to providers. Advice is optional and cannot change the pixel gate. Keep secrets out of untrusted pull request builds.
 
 [Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. For inline images, [configure trusted publishing](../../docs/reports.md#inline-images) before enabling `publish-assets: "true"`.

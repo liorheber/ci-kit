@@ -10,9 +10,23 @@ import {
   type Provider,
 } from "../doctor";
 import type { Method } from "../workflows";
+import { doctorPrompt } from "../agents";
+import { CopyButton } from "./CopyButton";
 import { Arrow } from "./Icons";
-import { Guide } from "./Guide";
 import { CodeBlock } from "./CodeBlock";
+
+const jobExample = `jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Your test steps
+${DOCTOR_INLINE.replace(/^/gm, "      ")}`;
 
 const agent = `When CI fails, inspect the run.
 ci-kit schema ci-doctor
@@ -69,31 +83,47 @@ export function DoctorSetup({ method }: { method: Method }) {
   const actions = method === "GitHub Actions";
   const local = method === "Local CLI";
   const [provider, select] = useState<Provider>("vercel");
-  const [watchAI, setWatchAI] = useState(true);
+  const [watchAI, setWatchAI] = useState(false);
   return (
     <div className="doctor-setup">
       {actions ? (
         <>
           <div>
-            <h3>
-              Diagnose a failed job <small>No AI key</small>
-            </h3>
+            <h3>Diagnose failed jobs</h3>
+            <p className="setup-defaults">Read-only · No API key needed</p>
             <p className="setup-direction">
-              Add this read-only step last. Grant <code>actions: read</code> for logs. The release installs without Go.
-              Find the diagnosis in the job summary.
+              Grant the job <code>actions: read</code> and add this final step. If the job fails, check the job summary
+              for the diagnosis.
             </p>
           </div>
           <div className="setup-output">
             <CodeBlock code={DOCTOR_INLINE} title="Workflow step" />
           </div>
+          <details className="setup-options">
+            <summary>Where to set permissions</summary>
+            <div className="doctor-row">
+              <div>
+                <p className="setup-direction">
+                  Put <code>permissions</code> alongside <code>steps</code> in the job. Add <code>actions: read</code> and
+                  keep all other permissions the job needs, including those it inherits from the workflow.
+                </p>
+                <p className="setup-direction">
+                  This job keeps <code>contents: read</code> for checkout.
+                </p>
+              </div>
+              <div className="setup-output doctor-job-example">
+                <CodeBlock code={jobExample} title="Workflow example" />
+              </div>
+            </div>
+          </details>
         </>
       ) : local ? (
         <>
           <div>
             <h3>Try a failed test offline</h3>
             <p className="setup-direction">
-              <a href="/docs/cli">Install the CLI</a> and pipe a saved log into ci-doctor. It reports the failed
-              assertion and exits with code 1. No GitHub token or AI key required.
+              <a href="/docs/cli">Install the CLI</a> and run this example. Look for the failed assertion on line 42 and
+              exit code 1.
             </p>
           </div>
           <div className="setup-output">
@@ -105,9 +135,13 @@ export function DoctorSetup({ method }: { method: Method }) {
           <div>
             <h3>Give your agent a failed run</h3>
             <p className="setup-direction">
-              Install the <a href="/docs/cli">CLI</a>, supply a GitHub token with Actions and contents read access, and
-              add this to <code>AGENTS.md</code>. Supply your repository and run ID when you ask for a diagnosis.
+              <a href="/docs/cli">Install ci-kit</a> and grant <code>GH_TOKEN</code> read access to Actions and
+              contents. Paste the prompt and a run URL into your agent. For future runs, save the instructions in{" "}
+              <code>AGENTS.md</code>.
             </p>
+            <div className="setup-links">
+              <CopyButton value={doctorPrompt} label="Copy agent prompt" />
+            </div>
           </div>
           <div className="setup-output">
             <CodeBlock code={agent} title="AGENTS.md" />
@@ -115,80 +149,75 @@ export function DoctorSetup({ method }: { method: Method }) {
         </>
       )}
       {(actions || local) && (
-        <>
-          <div>
-            <h3>
-              {actions ? "Add AI review" : "Investigate an existing run"} <small>Optional</small>
-            </h3>
-            <p className="setup-direction">
-              {actions ? (
-                <>
-                  In a trusted job, replace the step above. Add <code>contents: read</code> to consult repository
-                  memory.
-                </>
-              ) : (
-                <>
-                  Replace the repo and run ID. Set <code>GH_TOKEN</code> with <code>actions: read</code> and{" "}
-                  <code>contents: read</code>.
-                </>
-              )}
-            </p>
-            <ProviderPicker provider={provider} select={select} actions={actions} />
+        <details className="setup-options" key={method}>
+          <summary>{actions ? "Add AI review" : "Investigate a GitHub run with AI"}</summary>
+          <div className="doctor-row">
+            <div>
+              <p className="setup-direction">
+                {actions ? (
+                  <>
+                    In a trusted job, replace the step above. Grant <code>contents: read</code> for past incidents.
+                  </>
+                ) : (
+                  <>
+                    Replace the repo and run ID. Set <code>GH_TOKEN</code> with <code>actions: read</code> and{" "}
+                    <code>contents: read</code>.
+                  </>
+                )}
+              </p>
+              <ProviderPicker provider={provider} select={select} actions={actions} />
+            </div>
+            <div className="setup-output">
+              <CodeBlock
+                key={provider}
+                code={actions ? doctorInline(provider) : doctorInvestigation(provider)}
+                title={actions ? "Workflow step" : "Terminal"}
+              />
+              <p className="setup-direction provider-notice">
+                Providers receive filtered logs and related history
+                {local && provider !== "typesafe" && ". The LLM can also see up to nine lines of source"}.{" "}
+                <a href="/docs/ci-doctor#data-shared-with-providers">Review data sharing</a>
+              </p>
+            </div>
           </div>
-          <div className="setup-output">
-            <CodeBlock
-              key={provider}
-              code={actions ? doctorInline(provider) : doctorInvestigation(provider)}
-              title={actions ? "Workflow step" : "Terminal"}
-            />
-            <p className="setup-direction provider-notice">
-              Providers receive filtered logs and related history
-              {local && provider !== "typesafe" && ". The LLM can also see up to nine lines of source"}.{" "}
-              <a href="/docs/ci-doctor#data-shared-with-providers">Review data sharing</a>
-            </p>
-          </div>
-        </>
+        </details>
       )}
       {actions && (
-        <>
-          <div>
-            <h3>Watch the whole repository</h3>
-            <p className="setup-direction">
-              Run the <a href="/docs/cli">CLI</a> at the repo root. Review the workflow names,{" "}
-              <code>actions: read</code> and <code>contents: write</code> in <code>ci-doctor.yml</code> before
-              committing it to the default branch.
-            </p>
-            <label className="doctor-watch">
-              <input type="checkbox" checked={watchAI} onChange={(e) => setWatchAI(e.target.checked)} />
-              Include AI review and 90-day cleanup
-            </label>
+        <details className="setup-options">
+          <summary>Track failures across workflows</summary>
+          <div className="doctor-row">
+            <div>
+              <p className="setup-direction">
+                Run the <a href="/docs/cli#initialize-a-repository">source-built CLI</a> at the repo root.
+                Give each workflow a top-level <code>name</code> or save the <a href="/#start">starter workflow</a> first.
+                The watchdog records outcomes on{" "}
+                <code>ci-doctor-history</code>. Review the workflow names, <code>actions: read</code> and{" "}
+                <code>contents: write</code> in <code>ci-doctor.yml</code> before committing it to the default branch.
+                For read-only diagnosis, <a href="/docs/ci-doctor#set-up-the-watchdog">omit history recording</a>.
+              </p>
+              <label className="doctor-watch">
+                <input type="checkbox" checked={watchAI} onChange={(e) => setWatchAI(e.target.checked)} />
+                Include AI review and 90-day cleanup
+              </label>
+            </div>
+            <div className="setup-output doctor-watch-command">
+              <CodeBlock code={watchAI ? DOCTOR_AI_WATCHDOG : DOCTOR_WATCHDOG} title="Terminal" />
+              <p className="setup-direction provider-notice">
+                {watchAI ? (
+                  <>
+                    The watchdog sends filtered logs and history to configured providers.{" "}
+                    <a href="/docs/ci-doctor#clean-up-old-records">Age cleanup</a> keeps unresolved incidents and notes
+                    within the 100-step limit.
+                  </>
+                ) : (
+                  "Local rules only. Keeps the latest 100 failed steps. Automatic retries and draft PRs stay off."
+                )}
+              </p>
+            </div>
           </div>
-          <div className="setup-output doctor-watch-command">
-            <CodeBlock code={watchAI ? DOCTOR_AI_WATCHDOG : DOCTOR_WATCHDOG} title="Terminal" />
-            <p className="setup-direction provider-notice">
-              {watchAI ? (
-                <>
-                  The watchdog uses available provider secrets.{" "}
-                  <a href="/docs/ci-doctor#clean-up-old-records">Age cleanup</a> keeps unresolved incidents and notes
-                  within the 100-step limit.
-                </>
-              ) : (
-                "Local rules only. The watchdog records completed outcomes and keeps the latest 100 failed steps."
-              )}
-            </p>
-          </div>
-        </>
+        </details>
       )}
       <div className="doctor-foot">
-        <Guide
-          topic="ci-doctor"
-          mood="working"
-          message={
-            actions
-              ? "The inline step is read-only. The watchdog writes to ci-doctor-history. Neither enables automatic retries or draft PRs."
-              : "I can explain a fix and show you how to verify it. You decide which suggestions to try."
-          }
-        />
         <a className="text-link" href="/docs/ci-doctor">
           CI Doctor guide <Arrow />
         </a>

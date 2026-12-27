@@ -501,14 +501,6 @@ func details(b Brief) string {
 		}
 		out.WriteString("\n")
 	}
-	out.WriteString("### Key risk areas\n\n")
-	for _, risk := range b.Risks {
-		out.WriteString("- " + risk + "\n")
-	}
-	out.WriteString("\n### Review checklist\n\n")
-	for _, item := range b.Checklist {
-		out.WriteString("- [ ] " + item + "\n")
-	}
 	return out.String()
 }
 

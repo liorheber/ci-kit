@@ -1,5 +1,5 @@
 // Regenerate the checkout report and both diff PNGs from the committed inputs.
-// Run from site/ with the v0.3.0 CLI on PATH or CI_KIT_BIN set.
+// Run from site/ with the v0.4.0 CLI on PATH or CI_KIT_BIN set.
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";

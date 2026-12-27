@@ -1,12 +1,12 @@
 name: ci-kit
-description: CI tools for visual diffs, policy checks, PR briefs, and Actions diagnosis.
+description: CI tools for visual diffs, policy checks, PR briefs, release notes and Actions diagnosis.
 author: Lior Heber
 branding:
   icon: check-circle
   color: blue
 inputs:
   command:
-    description: visual-diff, lint (alias jev-lint), pr-brief, or ci-doctor.
+    description: visual-diff, lint (alias jev-lint), pr-brief, release or ci-doctor.
     required: true
   version:
     description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
@@ -35,9 +35,15 @@ runs:
         INPUT_COMMAND: ${{ inputs.command }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
         CHECK_ID: ${{ job.check_run_id }}
         RUN_ID: ${{ github.event.workflow_run.id }}
       run: |
+        if [[ "$INPUT_COMMAND" == release ]]; then
+          args=(release --json --summary)
+          if [[ -n "$PR_NUMBER" ]]; then args+=(--pr "$PR_NUMBER"); fi
+          exec "$CI_KIT_BIN" "${args[@]}"
+        fi
         if [[ "$INPUT_COMMAND" == ci-doctor ]]; then
           args=(ci-doctor --json --summary --repo "$GITHUB_REPOSITORY")
           if [[ -n "$RUN_ID" ]]; then

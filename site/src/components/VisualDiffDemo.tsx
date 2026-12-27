@@ -32,7 +32,6 @@ function FocusCrop() {
       </div>
       <button
         className="vd-enlarge"
-        aria-label="Enlarge crop"
         aria-haspopup="dialog"
         onClick={() => zoom.current?.showModal()}
       >

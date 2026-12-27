@@ -2,6 +2,7 @@ package visualdiff
 
 import (
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,9 +12,11 @@ import (
 
 func (r *TargetResult) compare(opt Options) error {
 	focus := strings.TrimSuffix(r.DiffPNG, ".diff.png") + ".focus.png"
+	var panels [3]image.Image
 	diffOpt := pngDiffOptions(opt)
 	diffOpt.Spatial = &r.Spatial
 	diffOpt.FocusPath = focus
+	diffOpt.Focus = &panels
 	diff, err := pngdiff.DiffFiles(r.BasePNG, r.HeadPNG, r.DiffPNG, diffOpt)
 	if err != nil {
 		return err
@@ -30,6 +33,7 @@ func (r *TargetResult) compare(opt Options) error {
 	if exceeds(diff.DiffPixels, diff.MismatchRatio, opt.MaxDiffPixels, opt.MaxDiffRatio) {
 		r.Status = "fail"
 	}
+	opt.preview.consider(*r, panels)
 	return nil
 }
 

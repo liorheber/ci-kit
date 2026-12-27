@@ -5,6 +5,12 @@ branding:
   icon: check-circle
   color: blue
 inputs:
+  report-dir:
+    description: Write Markdown and light and dark SVG previews to this directory.
+    default: ""
+  publish-assets:
+    description: Publish inline images to ci-kit-reports on trusted pull requests. Requires contents write and commenting.
+    default: "false"
   config:
     description: Path to the rules YAML file. Defaults to .ci-kit.yml or .github/jev-lint.yml.
     required: false
@@ -14,7 +20,7 @@ inputs:
     required: false
     default: ""
   provider:
-    description: typesafe, vercel, openai, anthropic or custom. Defaults to repository configuration or Jev key detection.
+    description: Use auto for named environment keys, or typesafe, vercel, openai, anthropic or custom. Defaults to repository configuration or Jev key detection.
     required: false
     default: ""
   base-url:
@@ -34,7 +40,7 @@ inputs:
     required: false
     default: ""
   head:
-    description: Head git ref or SHA. Defaults to HEAD.
+    description: Head git ref or SHA. Defaults to the pull request head SHA or HEAD.
     required: false
     default: ""
   fail-on-warning:
@@ -48,7 +54,7 @@ inputs:
     description: Trace rule coverage, skipped rules and thresholds.
     default: "false"
   comment:
-    description: Try to update the sticky pull request comment.
+    description: Post findings on changed lines and update the lint status comment.
     default: "true"
   zero-data-retention:
     description: Request zero data retention for Vercel AI Gateway.
@@ -58,10 +64,13 @@ inputs:
     required: false
     default: ""
   github-token:
-    description: Token used to post a sticky pull request comment.
+    description: Token used to post lint review comments.
     required: false
     default: ${{ github.token }}
 outputs:
+  report-images:
+    description: Published images return published. A Markdown fallback returns fallback. Empty when disabled.
+    value: ${{ steps.lint.outputs.report-images }}
   errors:
     description: Number of error findings.
     value: ${{ steps.lint.outputs.errors }}
@@ -75,7 +84,7 @@ outputs:
     description: Whether decision rules were skipped.
     value: ${{ steps.lint.outputs.decision-skipped }}
   decision-skip-reason:
-    description: One of no_rules, offline or missing_api_key, empty if evaluated.
+    description: One of no_rules, out_of_scope, offline or missing_api_key, empty if evaluated.
     value: ${{ steps.lint.outputs.decision-skip-reason }}
   decision-requests:
     description: Number of model requests.
@@ -104,6 +113,9 @@ runs:
         INPUT_EXPLAIN: ${{ inputs.explain }}
         INPUT_COMMENT: ${{ inputs.comment }}
         INPUT_ZDR: ${{ inputs.zero-data-retention }}
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
+        CI_KIT_VERSION: ${{ inputs.version }}
+        INPUT_PUBLISH_ASSETS: ${{ inputs.publish-assets }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_PROVIDER: ${{ inputs.provider }}
@@ -111,12 +123,15 @@ runs:
         INPUT_BASE_URL: ${{ inputs.base-url }}
         INPUT_MODEL: ${{ inputs.model }}
         INPUT_BASE: ${{ inputs.base }}
-        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
         INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
         args=(lint --annotate)
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
+        if [[ -n "$GITHUB_STEP_SUMMARY" && ( -z "$CI_KIT_VERSION" || "$CI_KIT_VERSION" == source ) ]]; then args+=(--summary); fi
+        if [[ "$INPUT_PUBLISH_ASSETS" == true ]]; then args+=(--publish-assets); fi
         for value in "$INPUT_OFFLINE" "$INPUT_EXPLAIN" "$INPUT_COMMENT" "$INPUT_ZDR" "$INPUT_FAIL_ON_WARNING"; do
           if [[ "$value" != true && "$value" != false ]]; then
             echo "Boolean lint inputs must be true or false." >&2
