@@ -32,6 +32,9 @@ func TestReviewBoundaries(t *testing.T) {
 				case "/v1/evaluate":
 					resp.Body = io.NopCloser(strings.NewReader(`{"answers":{"inspect":{"probability":0.81}}}`))
 				case "/v1/chat/completions":
+					if strings.Contains(string(raw), `"reasoning":{"effort":"low"}`) != (cmd == "pr-brief") {
+						t.Fatal("unexpected reasoning setting")
+					}
 					if strings.Contains(string(raw), `"target":{"type":"integer"}`) != (cmd == "pr-brief") {
 						t.Fatal("wrong response schema")
 					}
@@ -57,6 +60,9 @@ func TestReviewBoundaries(t *testing.T) {
 			opt.AI = true
 			if a := Analyze(opt, cmd, data); a.Skipped == "" {
 				t.Fatal(a)
+			}
+			if cmd == "pr-brief" {
+				opt.Model = "amazon/ergo-1.0"
 			}
 			t.Setenv("AI_GATEWAY_API_KEY", "fixture-secret")
 			for _, bad := range []string{"fixture-secret", "token=bad", "https://example.invalid", strings.Repeat("a", 24001)} {
