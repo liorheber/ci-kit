@@ -118,6 +118,31 @@ if (typed && nodeModule.registerHooks) {
 const namespace = await import(pathToFileURL(file).href);
 const functions = new Map();
 let inspected = 0;
+// An exported instance is already constructed. Keep it as the receiver,
+// including private fields and constructor arguments chosen by the module.
+// Inspect only own fields and its immediate user-defined prototype. A data
+// property or accessor on the instance shadows the corresponding method.
+function collectSingleton(receiver, name) {
+  const proto = Object.getPrototypeOf(receiver);
+  if (!proto || proto === Object.prototype) return;
+  const ctor = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value;
+  if (ctor && (typeof ctor !== 'function' ||
+      Object.getOwnPropertyDescriptor(ctor, 'prototype')?.value !== proto ||
+      Function.prototype.toString.call(ctor).includes('[native code]'))) return;
+  const prefix = name === 'default' ? '' : name + '.';
+  for (const owner of [receiver, proto]) {
+    for (const key of Object.getOwnPropertyNames(owner).slice(0, 256)) {
+      if (++inspected > 4096) return;
+      if (key === 'constructor' || !/^[\w$]+$/.test(key) ||
+          (owner === proto && Object.hasOwn(receiver, key))) continue;
+      const fn = Object.getOwnPropertyDescriptor(owner,key)?.value;
+      if (typeof fn !== 'function' || /^(?:class\b)|\[native code\]/.test(Function.prototype.toString.call(fn))) continue;
+      const target = prefix + key;
+      if (!functions.has(target)) functions.set(target, {fn, owner:receiver, singleton:true, ctor});
+    }
+  }
+}
+
 function collect(owner, key, name = key, ancestors = [], parent) {
   if (++inspected > 4096) return;
   const fn = Object.getOwnPropertyDescriptor(owner, key)?.value;
@@ -142,6 +167,7 @@ function collect(owner, key, name = key, ancestors = [], parent) {
         }
       }
     }
+    if (typeof fn === 'object' && ancestors.length < 3) collectSingleton(fn, name);
     // Libraries can attach utilities to their primary callable, or group
     // functions into nested namespaces. Do not invoke getters to find them.
     if (ancestors.length < 3 && (typeof fn === 'function' ||

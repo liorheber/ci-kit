@@ -119,7 +119,7 @@ function classHelpers(scope, parent, edited, relatedTo) {
 function prototypeHelpers(owner, js, edited, relatedTo) {
   const members = new Map();
   for (const [name, entry] of functions) {
-    if (!entry.prototypeMethod || entry.owner !== owner) continue;
+    if (!(entry.prototypeMethod || entry.singleton) || entry.owner !== owner) continue;
     const body = Function.prototype.toString.call(entry.fn);
     const pos = js.indexOf(body);
     if (pos >= 0 && js.lastIndexOf(body) === pos)
@@ -267,6 +267,25 @@ function discover() {
       targets.push({name, inputs:reExportExamples(name, entry, bindings.get(name), code)});
       continue;
     }
+    if (entry.singleton) {
+      const ctor = entry.ctor && Function.prototype.toString.call(entry.ctor);
+      const klass = ctor && /^class\b/.test(ctor);
+      const scope = klass ? ctor : js;
+      const start = js.indexOf(scope), inner = scope.indexOf(code);
+      if (start < 0 || inner < 0 || scope.lastIndexOf(code) !== inner || js.lastIndexOf(scope) !== start) continue;
+      const offset = start + inner;
+      if (!classes.has(owner)) classes.set(owner, klass
+        ? classHelpers(scope, start, edited, relatedTo)
+        : prototypeHelpers(owner, js, edited, relatedTo));
+      let related = classes.get(owner)(code, true);
+      if (ctor && !klass) {
+        const pos = js.indexOf(ctor);
+        if (pos >= 0 && js.lastIndexOf(ctor) === pos && edited(pos, pos + ctor.length)) related += '\n' + ctor;
+      }
+      if (related || edited(offset, offset + code.length))
+        targets.push({name, inputs:inputs(name, code, source.slice(offset, offset + code.length),entry,related,scope)});
+      continue;
+    }
     if (entry.prototypeMethod) {
       const ctor = Function.prototype.toString.call(owner);
       const decl = js.indexOf(ctor), offset = js.indexOf(code);
@@ -312,7 +331,7 @@ function discover() {
     const boundary = (request.lines ?? []).map(n => lines[n - 1] || '').join('\n').slice(0, 4096);
     if (!mask(boundary).trim()) return targets;
     for (const [name, entry] of functions) {
-      if (entry.prototypeMethod) continue;
+      if (entry.prototypeMethod || entry.singleton) continue;
       const code = Function.prototype.toString.call(entry.fn);
       if (code.includes('[native code]')) {
         const examples = boundExamples(name, entry, js, source, boundary);
@@ -475,8 +494,10 @@ function transformedMethods({source, js}) {
   const targets = [];
   for (const [name, entry] of functions) {
     if (entry.prototypeMethod) continue;
+    const bound = entry.singleton && typeof entry.ctor === 'function' &&
+      /^class\b/.test(Function.prototype.toString.call(entry.ctor));
     const code = Function.prototype.toString.call(entry.fn);
-    if (entry.instance === undefined) {
+    if (entry.instance === undefined && !bound) {
       const pos = js.indexOf(code);
       if (pos < 0 || js.lastIndexOf(code) !== pos) continue;
       const related = relatedTo(code);
@@ -488,11 +509,11 @@ function transformedMethods({source, js}) {
       targets.push({name, inputs:examples});
       continue;
     }
-    const scope = Function.prototype.toString.call(entry.owner);
+    const scope = Function.prototype.toString.call(bound ? entry.ctor : entry.owner);
     const parent = js.indexOf(scope), inner = scope.indexOf(code);
     if (parent < 0 || inner < 0 || js.lastIndexOf(scope) !== parent) continue;
     const pos = parent + inner;
-    const related = classHelpers(scope, parent, edited, relatedTo)(code, entry.instance);
+    const related = classHelpers(scope, parent, edited, relatedTo)(code, bound || entry.instance);
     if (!related && !edited(pos, pos + code.length)) continue;
     const params = signature(pos, code);
     const ctor = mask(scope).search(/\bconstructor\s*\(/);
