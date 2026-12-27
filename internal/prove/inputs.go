@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 func readLocal(cwd, path string) ([]byte, error) {
@@ -156,16 +158,32 @@ func mention(description string, t Target, in Input, before, after Outcome) (*bo
 	}
 	matched := false
 	values := append([]any{before.Value, after.Value}, in.Args...)
-	for _, line := range strings.Split(description, "\n") {
-		if !hasWord(line, t.Name) {
+	for key, value := range in.Kwargs {
+		if !strings.HasPrefix(key, "$") {
+			values = append(values, value)
+		}
+	}
+	terms := make([]string, 0, len(values))
+	for _, v := range values {
+		if str, ok := v.(string); ok {
+			if str != "" {
+				terms = append(terms, str)
+			}
+		} else if s := encode(v); s != "" {
+			terms = append(terms, s)
+		}
+	}
+	for description != "" {
+		var line string
+		line, description, _ = strings.Cut(description, "\n")
+		at := wordIndex(line, t.Name)
+		if at < 0 {
 			continue
 		}
-		for _, v := range values {
-			s := encode(v)
-			if str, ok := v.(string); ok {
-				s = str
-			}
-			if s != "" && hasWord(line, s) {
+		// The function name itself cannot also be the evidence for a
+		// value. Preserve the original line for inspection.
+		for _, s := range terms {
+			if wordIndex(line[:at], s) >= 0 || wordIndex(line[at+len(t.Name):], s) >= 0 {
 				matched = true
 				return &matched, strings.TrimSpace(line)
 			}
@@ -174,22 +192,41 @@ func mention(description string, t Target, in Input, before, after Outcome) (*bo
 	return &matched, ""
 }
 
-func hasWord(line, word string) bool {
-	isIdent := func(b byte) bool {
-		return b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+// Match identifiers across supported languages. In particular an ASCII
+// suffix of a Unicode identifier and the digits of a different decimal
+// should never lower the review priority of a difference.
+func wordIndex(line, word string) int {
+	ident := func(r rune) bool {
+		return r == '_' || r == '$' || unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r)
 	}
-	for word != "" {
-		i := strings.Index(line, word)
+	digit := func(b byte) bool { return b >= '0' && b <= '9' }
+	group := func(i int) bool {
+		return i > 0 && i+3 < len(line) && line[i] == ',' && digit(line[i-1]) &&
+			digit(line[i+1]) && digit(line[i+2]) && digit(line[i+3]) &&
+			(i+4 == len(line) || !digit(line[i+4]))
+	}
+	for pos := 0; word != "" && pos < len(line); {
+		i := strings.Index(line[pos:], word)
 		if i < 0 {
-			return false
+			return -1
 		}
+		i += pos
 		end := i + len(word)
-		if (i == 0 || !isIdent(line[i-1])) && (end == len(line) || !isIdent(line[end])) {
-			return true
+		left, _ := utf8.DecodeLastRuneInString(line[:i])
+		right, _ := utf8.DecodeRuneInString(line[end:])
+		pos = i + 1
+		if ident(right) || (ident(left) && !(left == '$' && digit(word[0]))) {
+			continue
 		}
-		line = line[end:]
+		if digit(word[0]) && (left == '-' || left == '+' || left == '−' || left == '.' || group(i-1)) {
+			continue
+		}
+		if digit(word[len(word)-1]) && (group(end) || right == '.' && end+1 < len(line) && digit(line[end+1])) {
+			continue
+		}
+		return i
 	}
-	return false
+	return -1
 }
 
 // Save only compared calls. The capture is deliberately opt-in and never
