@@ -74,6 +74,7 @@ export const proveDoc: Doc = {
         "When a method returns nothing, [inspect the receiver](" + proveGuide + "#observe-a-method-that-changes-state) with `observe` in Python or `$new` and `$observe` in Go.",
         "Use `then` with `invoke` to [call a returned JS or TS function](" + proveGuide + "#call-a-returned-javascript-function). In Go, use `$writer` to [compare output bytes](" + proveGuide + "#capture-go-writer-output).",
         "With `typed: true`, use `$callback` for a JavaScript callback or `$struct` for a [reflected Go struct](" + proveGuide + "#pass-a-reflected-go-struct).",
+        "Compare [Go diagnostics](" + proveGuide + "#compare-go-diagnostics) with `$diagnostics`. Use [`$iterator`](" + proveGuide + "#check-python-iterator-consumption) to see how many items a Python call consumed.",
         "Inject a fixed `$clock`, an in-memory `$sqlite` database or a canned `$http` client as a [Python argument](" + proveGuide + "#supply-a-python-clock-database-or-http-client).",
         "For Java, use JDK 17+ and a public method such as `Cart.price`. Prove compiles from source. Overloads and external jars can prevent comparison.",
         "[Stage dependencies offline](" + REPO + "/blob/main/scripts/prove-runtime/README.md#stage-from-a-preview) using a saved preview and reviewed artifacts.",

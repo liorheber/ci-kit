@@ -102,7 +102,7 @@ ci-kit prove --sandbox "$image" --base "$base" --head "$head" \
   --inputs calls.jsonl --explore --minimize --json > report.json
 ```
 
-`--explore` combines arguments from successful Python calls and tries nearby values when a call reaches a new edited line. It skips typed and stateful calls and targets with confirmed differences. It adds at most 128 generated calls in three rounds within the input and time limits. See `exploration` for attempts, comparisons and changes.
+`--explore` combines positional and keyword arguments from successful Python calls and tries nearby values. If no call reached an edited line, it starts with up to four accepted examples. Further rounds require new line hits. It skips typed and stateful calls and targets with confirmed differences. It adds at most 128 generated calls in three rounds within the input and time limits. See `exploration` for attempts, comparisons and changes.
 
 `--minimize` tries up to 24 shorter variants across the report within eight seconds or one third of the remaining time, whichever is shorter. Each successful variant reproduces both original outcomes twice. Use `reductions[].change_index` to find the original in `changes[]`. The smaller input and replay are separate from saved calls. The search may miss shorter inputs.
 
@@ -220,6 +220,8 @@ With `typed: true`, the adapter recognizes these nested descriptors in arguments
 | `$date`, `$datetime`, `$time` | ISO string, including UTC offsets where supported |
 | `$timedelta`, `$decimal`, `$bytes` | Duration keyword object, decimal string or hex string |
 | `$tuple`, `$set`, `$frozenset` | JSON array of elements |
+| `$iterator` | A JSON array of up to 512 items. Reads advance a single cursor. |
+| `$callback` | Use `"identity"` to return the sole argument and record up to 64 calls. |
 | `$type` | A common built-in type or a public class already in scope |
 | `$new` | Project class name or nested class descriptor, with optional `args` and `kwargs` |
 | `$class`, `$subclass` | New class name or project base class name, with optional public class attributes in `fields` |
@@ -238,7 +240,25 @@ If both calls return nothing, read a public field or getter after the call. Insp
 
 For Python, use `observe` with a public property or `{"function":"value","args":[]}` for a zero-argument method. This checks the receiver. Use `then` instead to inspect a returned object.
 
-The Go call runs `NewCounter(17)`, calls `Add(1)` and reads `Value()`. Use `New` or `NewT` returning `*T` or `(*T, error)`, with up to four primitive arguments. Omit variadic options. Each call constructs a fresh receiver. Discovery looks for getters of fields the method touches. Go stream inputs also support common reader, writer, seeker and closer interfaces.
+The Go call runs `NewCounter(17)`, calls `Add(1)` and reads `Value()`. Prove prefers `New` and `NewT`. It can also use a same-package factory such as `NewStore` or `newStore` returning `T` or `*T` with an optional error. Supply up to four scalar or slice arguments. Pointers to those types are supported. Omit variadic options. Each call constructs a fresh receiver. Discovery looks for getters of fields the method touches. Go stream inputs also support common reader, writer, seeker and closer interfaces.
+
+### Compare Go diagnostics
+
+A validator can return the same boolean while reporting a different error. Supply a recorder for an interface with `Errorf(string, ...any)` and an optional `Helper()` method.
+
+```jsonl
+{"path":"order.go","function":"Validate","typed":true,"args":[{"$diagnostics":true},4,6]}
+```
+
+Read the messages in `before.after.args[0].diagnostics` and `after.after.args[0].diagnostics`. More than 32 messages, more than 16 KiB of text, invalid UTF-8 or additional required methods leave the input unsupported.
+
+### Check Python iterator consumption
+
+```jsonl
+{"path":"queue.py","function":"first","typed":true,"args":[{"$iterator":[11,13,17]}]}
+```
+
+A function can return `11` on both commits but consume an extra item. Inspect `after.fixtures[0].$iterator` in each outcome for the number of items read. Use `{"$callback":"identity"}` as an argument to check which values a function passes to a callback.
 
 ### Supply a Python clock, database or HTTP client
 
@@ -324,7 +344,7 @@ ci-kit prove --trust --base HEAD^ --inputs calls.jsonl --pr-body pr.md \
 ci-kit prove --trust --base HEAD^ --recorded-only --inputs checked.jsonl
 ```
 
-By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes infer row widths from tuple unpacking and common starred calls. They also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
+By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes infer row widths from tuple unpacking and common starred calls. Explicit row-length checks also get short and long rows. For a local instance in a base test, Prove can extract a literal constructor, up to four prior public calls and the changed method. It can read a property or call a zero-argument getter in the following assertion. A branch, reassignment or nonliteral argument stops that sequence. They also use simple branch predicates, examples from short literal regular expressions, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
 
 `--save-inputs` writes compared inputs to a new private file only if calls were compared. It never replaces an existing file. Keep recordings, reports and shell history private. They contain literal input data, return values and potentially PR text. Replay uses reversible base64url encoding. The limit is 32 KiB per case, 8 MiB per input file and 2,048 distinct calls per function by default. Set `--max-inputs` between 1 and 10,000. The default `--timeout 110s` is a work budget. Git setup and cleanup can add time.
 
@@ -333,7 +353,7 @@ By default the CLI prioritizes explicit calls, including callers in unchanged fi
 For a change from `subtotal >= 50` to `subtotal > 50`, the report shows `shipping(50)` returning `0` on the base and `5` on the head. Inspect `changes[].replay` and run it from that checkout. It carries both immutable SHAs and the call. The original input file is unnecessary. Preserve the runtime, dependencies and sandbox. Never evaluate commands from untrusted reports.
 
 - Each difference must reproduce twice in fresh processes with only the call and any explicit setup. Pending confirmations rotate across functions so the first target cannot consume the entire confirmation budget. The result compares returned data, exception type or Go error, and observable argument mutations. JSON object keys are compared independent of order. JS Maps retain iteration order. Exact temporary snapshot prefixes are normalized. State left on disk may persist within one comparison.
-- Python starts the standard library’s global `random` generator with seed 0 on both sides before loading project code. Confirmations use seeds 1 and 2. A difference must keep the same results across all three runs. This can miss differences specific to one random draw. Independent generators, system entropy, clocks and explicit reseeding remain uncontrolled.
+- Python starts the standard library’s global `random` generator with seed 0 on both sides before loading project code. Confirmations use seeds 1 and 2. For JavaScript and TypeScript, V8 uses paired seeds 1, 2 and 3 for `Math.random()`. A difference must keep the same results across all three runs. This can miss differences specific to one random draw. Independent generators, system entropy, clocks and explicit reseeding remain uncontrolled.
 - The input source is `recorded`, `chosen`, `test`, `generated`, `ai` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
 - `--pr-body pr.md` sets `mentioned` to a literal match heuristic. A line must name the function and at least one argument or result. Inspect `evidence` for the matching line. False means no such match was found. Null means unknown. A match does not prove intent. Unmentioned concrete examples and new exceptions usually come first. Very small numeric differences appear later, preserving exact values.
 - Check `status`, `compared`, `sources` and `skipped` together. The `coverage` array gives the unique inputs selected, usable pairs and confirmed changes for each target. `exercised` counts targets with at least one comparison. A discovered target with no usable pairs prevents an unchanged result. A comparison does not prove that the edited line executed. `indirect_exports_only` means the tool tried a small JS module’s public surface without locating the changed function.
@@ -355,7 +375,7 @@ With `--json`, completed comparisons write a report to stdout. Setup errors writ
 | Runtime | Supported starting points | Common gaps |
 | --- | --- | --- |
 | Python 3.9+ | Functions, coroutines, finite generators and iterators up to 512 items within the 16 KiB outcome limit, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
-| JavaScript and TypeScript | CommonJS and ES module exports, nested methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. |
+| JavaScript and TypeScript | CommonJS and ES module exports, explicit re-exports, prototype methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. Prove can transform some additional syntax in local TypeScript dependencies. For class methods with constructor parameter properties, Prove uses the runtime source map to locate edits. Unmapped signatures can require explicit calls. |
 | Go 1.22.2+ | Same-package callers, unexported functions, variadic calls, multiple results, panics, errors, simple streams and methods | Generic functions without concrete callers, custom build tags, cgo and missing modules. Vendor dependencies or stage a reviewed offline Go module cache. |
 | JDK 17+ | Public static methods and zero-argument instances, primitive and boxed values, strings, one-dimensional arrays, exceptions and setup calls | Ambiguous overloads, complex objects, annotation processing, external jars and custom builds |
 
