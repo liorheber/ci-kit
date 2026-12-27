@@ -106,6 +106,16 @@ export const docs: Doc[] = [
         ],
       },
       {
+        title: "Show inline images in PR comments",
+        aliases: "publish-assets light dark SVG rich reports permissions",
+        blocks: [
+          "PR Brief, Lint, Release and Visual Diff can embed light and dark SVGs in their comments. The starter workflow uses Markdown. Its v0.4.0 actions predate image publishing.",
+          "Use a separate trusted job with pinned source actions, `version: source` and `publish-assets: \"true\"`. Enable comments and grant that job `contents: write` and `pull-requests: write`. Keep PR builds, forks and Dependabot outside the write job.",
+          "Images stay in Git history on `ci-kit-reports`. In a public repository, anyone can see file names and screenshot crops. Check the `report-images` output if a comment falls back to Markdown.",
+          `[Copy the publishing job](${REPO}/blob/main/docs/reports.md#inline-images) · [See ci-kit's workflow](${REPO}/blob/main/.github/workflows/pr-checks.yml)`,
+        ],
+      },
+      {
         title: "How providers are chosen",
         aliases: "AI provider order GitHub Actions secrets",
         blocks: [

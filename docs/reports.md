@@ -32,13 +32,67 @@ The CLI accepts `--summary` when `GITHUB_STEP_SUMMARY` is set. Existing `--comme
 
 ## Inline images
 
-Image publishing is optional. For a trusted same-repository `pull_request` job, use a reviewed revision of the action and binary that include these changes. Grant `pull-requests: write` for the comment and `contents: write` for the image branch. Keep write tokens away from untrusted PR code and builds. Leave publishing off for untrusted jobs, forks and Dependabot.
+To show a light or dark report in a sticky comment, enable image publishing on GitHub.com. Markdown comments and job summaries work without it. The starter workflows use v0.4.0, which predates this option. Pin a revision that includes the action input and use `version: source` to build the matching binary.
 
-For example, in a trusted job with both revisions fetched and the reviewed binary already installed, add this step.
+### Add a trusted publishing job
+
+The following example runs independently so a failing build cannot suppress the review. Add the `publish` job under `jobs` in a `pull_request` workflow, or save this whole example as `.github/workflows/review-images.yml`. If another job already posts PR brief comments, disable its comment writes to avoid two jobs updating the same comment. Keep its read-only checks and summaries for every PR.
+
+```yaml
+name: Review images
+on: pull_request
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: "1.22"
+          cache: false
+      - uses: liorheber/ci-kit/actions/pr-brief@358a5a95a0d3ea2667d65b036a54353508ab51bd
+        id: brief
+        with:
+          version: source
+          publish-assets: "true"
+      - name: Check image publishing
+        env:
+          RESULT: ${{ steps.brief.outputs.report-images }}
+        run: echo "PR brief images=$RESULT"
+```
+
+The built-in `GITHUB_TOKEN` covers both writes. `contents: write` allows publishing the images and `pull-requests: write` allows updating comments. [Permissions apply to the whole job](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions). Use this job only if you trust the same-repository branches it accepts. Keep builds of PR code, dependency installation from the PR, tests and Storybook scripts in read-only jobs. The publisher builds ci-kit from the pinned action and reads the PR as data. Leave forks and Dependabot out of the write job.
+
+### Choose reports
+
+| Action | Inputs alongside `publish-assets: "true"` |
+| --- | --- |
+| PR brief | The action comments by default. Keep the GitHub token enabled. |
+| Lint | Keep `comment: "true"`. Use `offline: "true"` to skip model rules. |
+| Release | Set `comment: "true"`. The `pr` input defaults to the event's PR number. This previews notes without creating a release. |
+| Visual diff | Keep comments enabled and compare builds for the event's PR head. A standalone PNG pair has no verified Git revision, so use local export for that comparison. |
+
+See [ci-kit's workflow](../.github/workflows/pr-checks.yml) for all three text reviews in one publishing job. CI Doctor keeps log evidence local or in the job summary.
+
+### Use the CLI instead
+
+In the same trusted job with a reviewed binary already installed, replace the PR brief action and its status step with this step. A CLI run requires both flags and the exact PR head.
 
 ```yaml
 - name: Review changes
-  if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'
   env:
     GITHUB_TOKEN: ${{ github.token }}
     BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -46,8 +100,16 @@ For example, in a trusted job with both revisions fetched and the reviewed binar
   run: ci-kit pr-brief --json --base "$BASE_SHA" --head "$HEAD_SHA" --summary --comment --publish-assets
 ```
 
-The equivalent action input is `publish-assets: "true"` on PR brief, lint, visual diff or release. Keep comments enabled. Release requires `comment: "true"` and a matching `pr`. CLI image publishing requires `--comment` and the exact PR head. A standalone PNG pair has no verified Git revision, so use the local export for that comparison.
+### Verify the result
 
-The first publication creates a separate `ci-kit-reports` branch. Each command writes two SVGs under `pr/<number>/` and links them by commit SHA. The branch retains past versions in Git history, including file names, rule identifiers and any embedded screenshot crops. A public repository makes these visible to everyone. Disable branch-based deployments for this branch if needed.
+Push a commit to a trusted PR and open its updated comment. The image switches with the reader's color scheme. Check the step's `report-images` output if you see a table instead.
 
-If the head does not match, publication is unavailable or the token lacks write access, the overview falls back to Markdown. The `report-images` action output is `published`, `fallback` or empty when disabled. Comment permissions are checked separately. An outdated run skips its comment when the live PR has moved on.
+| Output | What to check |
+| --- | --- |
+| `published` | Both SVGs are stored. Follow the comment's image URL to check access. Comment writes have their own permission. |
+| `fallback` | The Markdown overview remains available. Check the live PR head, token permissions and branch rules for `ci-kit-reports`. An outdated run skips the comment update. |
+| Empty | Check whether the step ran, whether the action and binary support the input, and whether publishing is enabled. |
+
+### Storage and visibility
+
+The first publication creates `ci-kit-reports` if needed. Each command writes two SVGs under `pr/<number>/` and links them by commit SHA. The branch retains past versions in Git history, including file names, rule identifiers and any embedded screenshot crops. A public repository makes these visible to everyone. Exclude the branch from automatic deployments before enabling publication. Removing `publish-assets` switches subsequent comments back to Markdown and leaves existing images in Git history.
