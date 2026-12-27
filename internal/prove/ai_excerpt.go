@@ -37,6 +37,7 @@ var (
 	// Python uses key for order functions. Mask only unambiguous neutral
 	// defaults or forwarding, leaving literal and multiline assignments blocked.
 	orderingKey    = regexp.MustCompile(`[(,][ \t]*key[ \t]*=[ \t]*(?:None|key)[ \t]*([,)])`)
+	controlLine    = regexp.MustCompile(`^\s*(if|elif|else|switch|case|for|while|match|return|raise|throw|continue|break)\b`)
 	functionHeader = regexp.MustCompile(`^\s*(export\s+)?(default\s+)?(async\s+)?(def |func |function\b|(const|let|var)\s+.*=>)`)
 )
 
@@ -257,6 +258,21 @@ func excerptSide(root, path string, edits []Edit, head bool) ([]string, bool) {
 					add(pythonEnclosingClass(lines, n), 1)
 				}
 				add(n, 1)
+				// An early return or outer loop can determine the shape of
+				// every valid call. Keep these ahead of filler, even when
+				// the guard is far from the edit. All lines pass through
+				// the same source filters and per-side byte budget below.
+				for j := n + 1; j < start; j++ {
+					line := strings.TrimSpace(lines[j-1])
+					if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") {
+						continue
+					}
+					if controlLine.MatchString(line) {
+						add(j, 3)
+					} else {
+						add(j, 6+start-j)
+					}
+				}
 				break
 			}
 		}

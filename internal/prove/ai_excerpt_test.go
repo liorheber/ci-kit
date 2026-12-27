@@ -231,3 +231,32 @@ func TestAIExcerptLongPythonDefinitions(t *testing.T) {
 		}
 	}
 }
+
+func TestAIExcerptPrioritizesDistantGuards(t *testing.T) {
+	for _, tc := range []struct{ path, header, guard string }{
+		{"f.py", "def process(job):", "    if job.get('state') != 'ready': return 0"},
+		{"f.js", "export function process(job) {", "    if (job.state !== 'ready') return 0;"},
+		{"f.ts", "export function process(job: Job) {", "    if (job.state !== 'ready') return 0;"},
+		{"f.go", "func Process(job Job) int {", "    if job.State != Ready { return 0 }"},
+	} {
+		root := t.TempDir()
+		writeExcerptFile(t, root, tc.path, tc.header+"\n"+tc.guard+"\n"+strings.Repeat("    intermediate = compute(intermediate, job)\n", 60)+"    return 2\n")
+		side, ok := excerptSide(root, tc.path, []Edit{{tc.path, 63, 1, 63, 1}}, true)
+		if !ok || len(encode(side)) > 1880 || !strings.Contains(strings.Join(side, "\n"), tc.guard) || !strings.Contains(encode(side), "63*:") {
+			t.Error(tc.path, side)
+		}
+	}
+}
+
+func TestAIRequestExcludesCallerIdentities(t *testing.T) {
+	ctx := withLineTrace(context.Background(), [2]string{}, []Edit{{"f.py", 1, 1, 1, 1}}, false)
+	caller := &CallerEvidence{"unshared.py", "private"}
+	ctx.Value(lineTraceKey{}).(*lineTrace).checked = map[string]*CallerEvidence{"f.py": caller}
+	plan := prepareAI([]aiExcerpt{{Path: "f.py", Base: []string{"def call():"}}})
+	plan.register(Target{Path: "f.py", Name: "call"}, 0)
+	run := comparison{Report: &Report{Coverage: []Coverage{{Path: "f.py", Function: "call", EnteredVia: caller}}}, ctx: ctx, options: Options{MaxInputs: 2}}
+	req, _ := run.request(plan, 1)
+	if len(req.Observed) != 1 || len(req.Targets) != 1 || strings.Contains(encode(req), "unshared") || run.Coverage[0].EnteredVia == nil || lineCoverage(ctx)[0].VerifiedCaller == nil {
+		t.Fatal(req)
+	}
+}

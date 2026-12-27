@@ -19,6 +19,9 @@ func Run(o Options) (Report, error) {
 	if (o.Explore || o.Minimize) && (o.RecordedOnly || o.DryRun || o.Replay != "" || o.Sequence) {
 		return r, errors.New("--explore and --minimize cannot be used with --recorded-only, --dry-run, --replay or --sequence")
 	}
+	if o.SaveContract != "" && (o.DryRun || o.SaveInputs != "") {
+		return r, errors.New("--save-contract cannot be combined with --dry-run or --save-inputs")
+	}
 	if err := o.validateDecision(); err != nil {
 		return r, err
 	}
@@ -61,9 +64,20 @@ func Run(o Options) (Report, error) {
 	if err := validateRecording(o); err != nil {
 		return r, err
 	}
+	required, err := r.loadGate(o)
+	if err != nil {
+		return r, err
+	}
 	cases, err := loadCases(o)
 	if err != nil {
 		return r, err
+	}
+	if len(required) > 0 {
+		all := make([]Case, 0, len(required)+len(cases))
+		for _, req := range required {
+			all = append(all, req.Case)
+		}
+		cases = append(all, cases...)
 	}
 	if o.Proposals != "" {
 		for _, c := range cases {
@@ -218,6 +232,7 @@ func Run(o Options) (Report, error) {
 	for _, t := range targets {
 		r.Coverage = append(r.Coverage, Coverage{Path: t.Path, Function: t.Name})
 	}
+	run.checkRequired(required, keys)
 	var queues [][]candidate
 	var emptyTargets []int
 	for i, t := range targets {
@@ -271,6 +286,9 @@ func Run(o Options) (Report, error) {
 		// A stateful example requires its own process on each side.
 		ordinary := make([]Input, 0, len(t.Inputs))
 		for _, input := range t.Inputs {
+			if input.Source == "contract" {
+				continue
+			}
 			if len(input.PriorArgs)+len(input.Setup) == 0 {
 				ordinary = append(ordinary, input)
 				continue
@@ -381,6 +399,13 @@ func Run(o Options) (Report, error) {
 		}
 		r.SavedInputs = len(captured)
 	}
+	if o.SaveContract != "" && len(r.Changes) > 0 {
+		if err := saveContract(o.Cwd, o.SaveContract, r.Changes); err != nil {
+			return r, err
+		}
+		r.SavedContract = len(r.Changes)
+	}
+	r.Gate.finish(&r)
 	r.OK = r.Status == "unchanged"
 	r.DurationMS = time.Since(start).Milliseconds()
 	return r, nil
@@ -662,15 +687,28 @@ func pairedSeed(ctx context.Context) int {
 }
 
 func (run *comparison) confirm(x candidate) {
-	c, in := x.coverage, x.input
-	t := Target{Path: c.Path, Name: c.Function}
+	t := Target{Path: x.coverage.Path, Name: x.coverage.Function}
+	if !run.repeatable(t, x) {
+		run.skip(t, "unstable_or_unconfirmed", 1)
+		return
+	}
+	run.addChange(t, x)
+}
+
+func (run *comparison) repeatable(t Target, x candidate) bool {
+	in := x.input
 	for n := 0; n < 2; n++ {
 		check, reason := pair(pairedContext(run.ctx, n+1), run.roots, t, []Input{in})
-		if reason != "" || encode(check[0][0]) != encode(x.before) || encode(check[1][0]) != encode(x.after) {
-			run.skip(t, "unstable_or_unconfirmed", 1)
-			return
+		if reason != "" || encode(check[0][0]) != encode(x.before) || encode(check[1][0]) != encode(x.after) ||
+			(in.Source == "contract" && (check[0][0].opaque || check[1][0].opaque)) {
+			return false
 		}
 	}
+	return true
+}
+
+func (run *comparison) addChange(t Target, x candidate) {
+	c, in := x.coverage, x.input
 	collectLineHits(run.ctx, x.before, x.after, plainJS(t.Path))
 	m, evidence := mention(run.description, t, in, x.before, x.after)
 	cmd := run.replayCommand(t, in)
@@ -703,6 +741,23 @@ func (run *comparison) replayCommand(t Target, in Input) string {
 func Human(r Report) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "prove %s  %s → %s  ·  %d calls compared  ·  %d changes  ·  %d ms\n", r.Status, r.Base[:12], r.Head[:12], r.Compared, len(r.Changes), r.DurationMS)
+	if r.SavedContract > 0 {
+		fmt.Fprintf(&b, "  saved %d calls with base expectations for review\n", r.SavedContract)
+	}
+	if g := r.Gate; g != nil {
+		fmt.Fprintf(&b, "  gate %s · %q from base · %d/%d verified · %s\n", g.Status, g.Path, g.Verified, g.Required, g.Scope)
+		for _, check := range g.Cases {
+			if check.Status == "incomplete" || check.Status == "changed" {
+				fmt.Fprintf(&b, "  line %d · %q · %q · %s %s\n", check.Line, check.Path, check.Function, check.Status, check.Reason)
+				if check.Expected != nil {
+					fmt.Fprintf(&b, "    expected %s · base %s\n", check.Expected, encode(check.Actual))
+				}
+				if check.Replay != "" {
+					fmt.Fprintf(&b, "    %s\n", check.Replay)
+				}
+			}
+		}
+	}
 	if r.BaseImage != "" && r.HeadImage != r.BaseImage {
 		fmt.Fprintf(&b, "  different runtime images · base %s · head %s\n", r.BaseImage, r.HeadImage)
 	}

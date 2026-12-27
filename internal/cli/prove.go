@@ -18,6 +18,7 @@ func newProve(global globalFlags) commandSpec {
 	fs.StringVar(&o.Cwd, "cwd", global.cwd, "working directory")
 	fs.StringVar(&o.Base, "base", "origin/main", "old commit or ref (use the PR base SHA)")
 	fs.StringVar(&o.Head, "head", "HEAD", "new commit or ref")
+	fs.Var((*gatePath)(&o.Gate), "gate", "require stable calls from a repository-relative JSONL file in the base commit")
 	fs.StringVar(&o.Inputs, "inputs", "", "local JSONL calls to prioritize (path, function, args and optional kwargs, setup or prior_args)")
 	fs.StringVar(&o.Chosen, "chosen", "", "local JSONL calls selected by a reviewer or coding agent, in the --inputs format")
 	fs.StringVar(&o.Proposals, "proposals", "", "local JSONL suggestions to probe offline, skipping calls rejected on the base")
@@ -32,6 +33,7 @@ func newProve(global globalFlags) commandSpec {
 	fs.BoolVar(&o.SharePRBody, "share-pr-body", false, "also send the --pr-body text to the selected decision provider")
 	fs.StringVar(&o.Record, "record", "", "capture calls from a committed Python or Node script, pytest:path or go:directory on the base")
 	fs.BoolVar(&o.Sequence, "sequence", false, "replay ordered calls in one module from --inputs or a recorded Python or Node script")
+	fs.StringVar(&o.SaveContract, "save-contract", "", "save confirmed changes with base expectations to a new private JSONL file for review")
 	fs.StringVar(&o.SaveInputs, "save-inputs", "", "write compared calls to a new private JSONL file (may contain sensitive data)")
 	fs.BoolVar(&o.IncludeRejected, "include-rejected", false, "include proposed and generated calls that throw on the base revision")
 	fs.BoolVar(&o.ResolveJS, "resolve-js", false, "try extensionless local JavaScript imports and package subpaths using a Node ESM loader")
@@ -72,4 +74,17 @@ func newProve(global globalFlags) commandSpec {
 		}
 		return exitcode.OK
 	}}
+}
+
+// Empty CI variables and duplicate flags must not disable a required check.
+type gatePath string
+
+func (p *gatePath) Get() any       { return string(*p) }
+func (p *gatePath) String() string { return string(*p) }
+func (p *gatePath) Set(path string) error {
+	if path == "" || *p != "" {
+		return fmt.Errorf("provide one nonempty --gate path")
+	}
+	*p = gatePath(path)
+	return nil
 }

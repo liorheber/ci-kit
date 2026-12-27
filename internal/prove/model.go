@@ -13,6 +13,8 @@ import (
 )
 
 type Options struct {
+	SaveContract                                              string
+	Gate                                                      string
 	Explore, Minimize                                         bool
 	DecisionProvider, DecisionModel                           string
 	SharePRBody                                               bool
@@ -115,6 +117,8 @@ type Coverage struct {
 }
 
 type Report struct {
+	SavedContract   int            `json:"saved_contract,omitempty"`
+	Gate            *Gate          `json:"gate,omitempty"`
 	ProposalsLoaded int            `json:"proposals_loaded,omitempty"`
 	BaseImage       string         `json:"base_image,omitempty"`
 	HeadImage       string         `json:"head_image,omitempty"`

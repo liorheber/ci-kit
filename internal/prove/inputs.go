@@ -112,7 +112,7 @@ func readCases(o Options, source string) ([]Case, error) {
 		if err != nil {
 			return nil, err
 		}
-	} else if o.RecordedOnly && o.Record == "" {
+	} else if o.RecordedOnly && o.Record == "" && o.Gate == "" {
 		return nil, errors.New("--recorded-only requires --inputs, --chosen, --proposals or --record")
 	} else {
 		return nil, nil
@@ -239,6 +239,14 @@ func wordIndex(line, word string) int {
 // Save only compared calls. The capture is deliberately opt-in and never
 // replaces a corpus, even when the requested output path is a symlink.
 func saveCases(cwd, path string, cases []Case) error {
+	return writePrivateCalls(cwd, path, len(cases), func(i int) ([]byte, error) {
+		c := cases[i]
+		c.Source = ""
+		return json.Marshal(c)
+	})
+}
+
+func writePrivateCalls(cwd, path string, n int, line func(int) ([]byte, error)) error {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(cwd, path)
 	}
@@ -254,9 +262,8 @@ func saveCases(cwd, path string, cases []Case) error {
 		}
 	}()
 	var total int
-	for _, c := range cases {
-		c.Source = ""
-		data, err := json.Marshal(c)
+	for i := range n {
+		data, err := line(i)
 		if err != nil {
 			return err
 		}

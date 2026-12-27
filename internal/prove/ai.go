@@ -146,6 +146,8 @@ func (run *comparison) request(p *aiPlan, round int) (aiRequest, map[string]int)
 			continue
 		}
 		allowed[c.Path+"\x00"+c.Function] = i
+		// Caller identities can originate outside the filtered files.
+		c.EnteredVia = nil
 		req.Targets = append(req.Targets, c)
 		if !paths[c.Path] {
 			req.Excerpts = append(req.Excerpts, p.source[c.Path])
@@ -154,6 +156,7 @@ func (run *comparison) request(p *aiPlan, round int) (aiRequest, map[string]int)
 	}
 	for _, hit := range lineCoverage(run.ctx) {
 		if paths[hit.Path] {
+			hit.VerifiedCaller = nil
 			hit.Base = hit.Base[:min(128, len(hit.Base))]
 			hit.Head = hit.Head[:min(128, len(hit.Head))]
 			req.Observed = append(req.Observed, hit)
