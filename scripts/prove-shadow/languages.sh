@@ -46,6 +46,27 @@ sed -i 's/? 5 :/? 6 :/' "$repo/cart.ts"
 head=$(commit_fixture 'Change both fees')
 compare "$node_image" 2 --resolve-js
 
+# Neither suggestion reaches the new rate. The combination must replay
+# independently without forwarding the archive or exploration flag.
+cat >"$repo/freight.mjs" <<'JS'
+export function freight(region, service) {
+  const distant = region.startsWith('far-')
+  const urgent = service.endsWith('-air')
+  return distant && urgent ? 17 : 5
+}
+JS
+base=$(commit_fixture 'Add regional rates')
+sed -i 's/? 17 :/? 19 :/' "$repo/freight.mjs"
+head=$(commit_fixture 'Raise air rate')
+mkdir -m 700 "$work/choices"
+cat >"$work/choices/$base-$head.jsonl" <<'JSON'
+{"path":"freight.mjs","function":"freight","args":["far-west","road"]}
+{"path":"freight.mjs","function":"freight","args":["central","next-air"]}
+JSON
+compare "$node_image" 1 --proposals-dir "$work/choices" --explore
+jq -e '.policy == "proposals+explore" and .proposed_compared == 2
+    and .exploration_changes == 1 and .verified_proposed_replays == 0' "$work/report"
+
 repo="$work/go"
 git init -q "$repo"
 cat >"$repo/notify.go" <<'GO'
