@@ -30,6 +30,9 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 	text := func(s string) string { return githubx.EscapeMarkdownInline(clean(s)) }
 	code := func(s string) string { return githubx.EscapeInlineCode(clean(s)) }
 	location := locationLabel(true, code)
+	if digest := b.digest(true); digest != "" {
+		out.WriteString(digest + "\n")
+	}
 	if overview := changeOverview(b); overview != "" {
 		fmt.Fprintf(&out, "%s\n\n", overview)
 	}

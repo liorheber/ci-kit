@@ -1,8 +1,9 @@
+import { ToolScene } from "./ToolScene";
 import { Picker } from "./Picker";
-import { useRef, useState } from "react";
-import { Arrow, GitHub } from "./Icons";
+import { useId, useRef, useState } from "react";
+import { Arrow, DecisionIcon, GitHub, ToolIcon } from "./Icons";
 import { Guide } from "./Guide";
-import { DoctorMemory } from "./DoctorMemory";
+import { DoctorMemory, HistoryPreview, sampleRun } from "./DoctorMemory";
 import { cases, type Case } from "./doctor-cases";
 import "./doctor-demo.css";
 
@@ -19,19 +20,35 @@ type Stage = (typeof stages)[number];
 const checks = ["Both available", "Disagreement", "Missing provider"] as const;
 type Check = (typeof checks)[number];
 
+function Lake() {
+  return (
+    <ToolScene tool="ci-doctor">
+      <path className="water-glint" d="M612 645h58v4h-58zm450 52h48v4h-48zm328-61h34v4h-34zm160 43h80v4h-80z" />
+      <path className="water-glint" d="M521 673h66v4h-66zm384-46h44v4h-44zm302 46h72v4h-72zm251-33h30v4h-30z" />
+      <path className="water-glint" d="M798 677h52v4h-52zm183-24h34v4h-34zm336 56h58v4h-58zm180-47h46v4h-46z" />
+      <g className="lake-boat">
+        <g transform="translate(760 606) scale(4)">
+          <path fill="#101d37" d="M8 0h1v12H8zM1 12h17v1h-1v1h-1v1H3v-1H2v-1H1z" />
+          <path d="M7 2v9H1v-1h1V8h1V7h1V5h1V4h1V2zM10 2h1v2h1v1h1v2h1v1h1v2h1v1h-6z" />
+          <path fill="#ff7048" d="M9 0h4v1H9zM3 13h13v1H3zM1 10h6v1H1z" />
+          <path d="M-4 15h10v1H-4zm14 0h6v1h-6z" />
+        </g>
+      </g>
+    </ToolScene>
+  );
+}
+
 function Log({ sample }: { sample: Case }) {
   return (
-    <div className="case-log">
-      <div>
-        <strong>× {sample.job}</strong> Attempt 1
-      </div>
-      <pre>
-        <span>$ {sample.command}</span>
-        {"\n"}
-        {sample.context}
-        {"\n"}
+    <div className="flow-window flow-run case-log">
+      <h3>
+        <GitHub /> Sample run #{sampleRun(sample.id)} <span>Attempt 1</span>
+      </h3>
+      <div className="mono">
+        <strong><span className="sr-only">Failed job</span>{sample.job}</strong>
+        <pre>$ {sample.command}{"\n"}{sample.context}</pre>
         <mark>{sample.evidence}</mark>
-      </pre>
+      </div>
     </div>
   );
 }
@@ -58,9 +75,46 @@ function Scores({ sample, check }: { sample: Case; check: Check }) {
   );
 }
 
-export function DoctorDemo() {
-  const [sample, choose] = useState(cases[0]);
+type DoctorDemoProps = { caseId?: string; onCaseChange?: (id: string) => void };
+
+export function DoctorDemo({ caseId, onCaseChange }: DoctorDemoProps) {
   const [ai, setAI] = useState(true);
+  const [localId, setLocalId] = useState(cases[0].id);
+  const sample = cases.find(({ id }) => id === (caseId ?? localId)) ?? cases[0];
+
+  function choose(item: Case) {
+    setLocalId(item.id);
+    onCaseChange?.(item.id);
+  }
+
+  return (
+    <div className="doctor-demo">
+      <div className="case-tools">
+        <div className="demo-options" role="group" aria-label="Sample CI failures">
+          {cases.map((item) => (
+            <button key={item.id} aria-pressed={sample === item} onClick={() => choose(item)}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div className="case-picker">
+          <Picker
+            doctor
+            label="Failure"
+            items={cases.map(({ id, label }) => ({ value: id, label }))}
+            value={sample.id}
+            onChange={(id) => choose(cases.find((item) => item.id === id)!)}
+          />
+        </div>
+      </div>
+      <Investigation key={sample.id} sample={sample} ai={ai} setAI={setAI} />
+    </div>
+  );
+}
+
+function Investigation({ sample, ai, setAI }: { sample: Case; ai: boolean; setAI: (value: boolean) => void }) {
+  const panelId = useId();
+  const [expanded, setExpanded] = useState(false);
   const [stage, setStage] = useState<Stage>("Failed job");
   const [check, setCheck] = useState<Check>("Both available");
   const panel = useRef<HTMLDivElement>(null);
@@ -85,29 +139,32 @@ export function DoctorDemo() {
   };
   const tips: Record<Stage, string> = {
     "Failed job": ai
-      ? "Follow this sample run with me. I’ll show you what the LLM noticed and how Jev checked the recommendation."
-      : "Local rules can diagnose failures and consult repository memory without sending anything to a model.",
-    "Log evidence":
-      "I start with local rules. They decide which actions are eligible, even when a model suggests something else.",
-    "Repository memory":
-      "I match the workflow, job, step, category and error identifier. Two failed retries and no passes mean manual review.",
-    "LLM diagnosis": "The LLM suggests a fix and a way to verify it. I never execute its commands or commit its code.",
-    "Jev scores":
-      "Jev scores each question independently. Try a disagreement or a missing provider to see what stops automatic recovery.",
-    Recommendation:
-      "A recommendation isn’t permission. Inline mode is always read-only. Recovery requires explicit approval on an eligible run.",
-    Outcome: "A request alone leaves the incident open. The watchdog updates history when it observes a follow-up.",
+      ? "These logs and scores are simulated. Try local rules to see the diagnosis without AI."
+      : "Local rules can check the logs and past runs without sending data to a model.",
+    "Log evidence": ai
+      ? "A model can’t override a rule that blocks a retry."
+      : "Use --log to check a saved failure log offline.",
+    "Repository memory": sample.id === "recurring"
+      ? "Two failed retries and no passes block another automatic retry."
+      : "CI Doctor matches the workflow, job, step, error category and identifier.",
+    "LLM diagnosis": "CI Doctor never executes a model’s commands or commits its code.",
+    "Jev scores": "Try a disagreement to see when CI Doctor asks for review.",
+    Recommendation: "Inline mode only reports findings. Recovery requires permission.",
+    Outcome: "The watchdog updates history when it observes a follow-up run.",
   };
-
-  function selectSample(item: Case) {
-    choose(item);
-    setCheck("Both available");
-  }
 
   function show(name: Stage) {
     setStage(name);
-    if (panel.current && panel.current.getBoundingClientRect().top < 72)
-      panel.current.scrollIntoView({ block: "start", behavior: "instant" });
+    setExpanded(true);
+    // History and outcome shortcuts jump into a panel that can start below the fold.
+    requestAnimationFrame(() => {
+      const node = panel.current;
+      if (!node) return;
+      if (!expanded) node.focus({ preventScroll: true });
+      const top = node.getBoundingClientRect().top;
+      if (top < 72 || top + Math.min(node.offsetHeight, 430) > window.innerHeight)
+        node.scrollIntoView({ block: "start", behavior: "instant" });
+    });
   }
 
   function detail() {
@@ -115,11 +172,8 @@ export function DoctorDemo() {
       case "Failed job":
         return (
           <>
-            <Log sample={sample} />
-            <div className="case-title">
-              <h3>{result}</h3>
-              <code>{decision}</code>
-            </div>
+            <h3>{sample.job}</h3>
+            <pre className="case-code">$ {sample.command}{"\n"}{sample.evidence}</pre>
             <p>{blocked ? prevented : ai ? sample.cause : sample.rule}</p>
             {ai && (
               <>
@@ -127,30 +181,13 @@ export function DoctorDemo() {
                 <Scores sample={sample} check={check} />
               </>
             )}
-            <button className="case-history" onClick={() => show("Repository memory")}>
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 16 16"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle cx="4" cy="3" r="2" />
-                <circle cx="12" cy="4" r="2" />
-                <circle cx="4" cy="13" r="2" />
-                <path d="M4 5v6m8-5c0 5-8 2-8 5" />
-              </svg>{" "}
-              {sample.history} <Arrow />
-            </button>
           </>
         );
       case "Log evidence":
         return (
           <>
             <h3>What the local rules found</h3>
-            <Log sample={sample} />
+            <pre className="case-code">{sample.context}{"\n"}{sample.evidence}</pre>
             <p>{sample.rule}</p>
             {sample.source && ai && (
               <>
@@ -241,12 +278,41 @@ export function DoctorDemo() {
   }
 
   return (
-    <div className="doctor-demo">
-      <div className="case-tools">
+    <>
+      <div className="case-overview">
+        <Lake />
+        <Log sample={sample} />
+        <div className="case-route" aria-hidden="true">
+          <ToolIcon name="ci-doctor" />
+        </div>
+        <div className="flow-window case-result" data-decision={decision}>
+          <div role="status">
+            <h3><DecisionIcon decision={decision} /> {result}</h3>
+            <p>{blocked ? prevented : ai ? sample.cause : sample.rule}</p>
+          </div>
+          <button className="case-history" onClick={() => show("Repository memory")}>
+            <HistoryPreview scenario={sample.id} />
+            {sample.history} <Arrow />
+          </button>
+        </div>
+      </div>
+      <div className="case-controls">
+        <button
+          className="case-toggle"
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          onClick={() => expanded ? setExpanded(false) : show("Failed job")}
+        >
+          {expanded ? "Hide details" : decision === "rerun" ? "Why retry?" : decision === "fix" ? "Why fix?" : "Why review?"}
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="m3 6 5 5 5-5" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <button onClick={() => show("Outcome")}>See the outcome <Arrow /></button>
+      </div>
+      <div className="case-investigation" id={panelId} hidden={!expanded} ref={panel} tabIndex={-1} role="region" aria-label="Investigation details">
         <div className="case-heading">
-          <h3>
-            <GitHub /> GitHub Actions · Sample run #412
-          </h3>
+          <h3>{sample.label}</h3>
           <div className="case-mode" role="group" aria-label="Investigation mode">
             {["Local rules", "AI-assisted"].map((label) => (
               <button
@@ -263,68 +329,56 @@ export function DoctorDemo() {
             ))}
           </div>
         </div>
-        <div className="demo-options" role="group" aria-label="Sample CI failures">
-          {cases.map((item) => (
-            <button key={item.id} aria-pressed={sample === item} onClick={() => selectSample(item)}>
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <div className="case-picker">
-          <Picker
-            doctor
-            label="Failure"
-            items={cases.map(({ id, label }) => ({ value: id, label }))}
-            value={sample.id}
-            onChange={(id) => selectSample(cases.find((item) => item.id === id)!)}
-          />
-        </div>
-      </div>
-      <div className="case-body" ref={panel}>
-        <div className="case-stages" role="group" aria-label="Investigation steps">
-          {path.map((name, i) => (
-            <button title={name} key={name} aria-pressed={stage === name} onClick={() => show(name)}>
-              <span className="mono">{i + 1}</span>
-              <span className="max-[861px]:sr-only">
+        <div className="case-body">
+          <div className="case-stages" role="group" aria-label="Investigation steps">
+            {path.map((name) => (
+              <button title={name} key={name} aria-pressed={stage === name} onClick={() => show(name)}>
                 {name}
                 <small>{notes[name]}</small>
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="case-detail">
-          <div className="case-step" aria-live="polite" aria-atomic="true">
-            {index + 1} / {path.length} · {stage} <span>{sample.label}</span>
+              </button>
+            ))}
           </div>
-          <div className="case-findings">{detail()}</div>
-          <div className="case-actions">
-            <button disabled={!index} onClick={() => show(path[index - 1])}>
-              Back
-            </button>
-            <button
-              onClick={() => {
-                if (!next) setCheck("Both available");
-                show(next ?? "Failed job");
-              }}
-            >
-              {next ? "Next · " + next : "Start over"} <Arrow />
-            </button>
+          <div className="case-picker">
+            <Picker
+              doctor
+              label="Step"
+              items={path.map((value) => ({ value, label: value }))}
+              value={stage}
+              onChange={show}
+            />
+          </div>
+          <div className="case-detail">
+            <div className="sr-only" aria-live="polite" aria-atomic="true">
+              {stage}
+            </div>
+            <div className="case-findings">{detail()}</div>
+            <div className="case-actions">
+              {index > 0 && <button onClick={() => show(path[index - 1])}>Back</button>}
+              <button
+                onClick={() => {
+                  if (!next) setCheck("Both available");
+                  show(next ?? "Failed job");
+                }}
+              >
+                {next ? "Next · " + next : "Start over"} <Arrow />
+              </button>
+            </div>
           </div>
         </div>
+        <Guide
+          topic="ci-doctor"
+          mood={
+            stage === "Outcome" && !blocked && (sample.id === "registry" || sample.id === "test")
+              ? "happy"
+              : decision === "review"
+                ? "alert"
+                : stage === "Failed job"
+                  ? "curious"
+                  : "working"
+          }
+          message={tips[stage]}
+        />
       </div>
-      <Guide
-        topic="ci-doctor"
-        mood={
-          stage === "Outcome" && !blocked && (sample.id === "registry" || sample.id === "test")
-            ? "happy"
-            : decision === "review"
-              ? "alert"
-              : stage === "Failed job"
-                ? "curious"
-                : "working"
-        }
-        message={tips[stage]}
-      />
-    </div>
+    </>
   );
 }

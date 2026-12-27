@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { defaults, localChecks, methods, tools, type Method, type WorkflowCheck } from "../workflows";
+import { useLayoutEffect, useState } from "react";
+import { defaults, localChecks, methods, tools, workflowTools, type Method, type WorkflowCheck } from "../workflows";
 import { DoctorSetup } from "./DoctorSetup";
 import { ReleaseSetup } from "./ReleaseSetup";
 import { WorkflowStart } from "./WorkflowStart";
@@ -7,23 +7,27 @@ import { AgentStart, LocalStart } from "./LocalSetup";
 import { Arrow, Terminal, ToolIcon } from "./Icons";
 import "./setup.css";
 
-const routes = ["#start", "#start/cli", "#start/agents"];
-const anchors = ["cli", "agents", "ci-doctor", "release", "jev-lint", ...tools.map(({ name }) => name)];
+const modes = ["", "cli", "agents"];
+const anchors = [
+  "cli", "agents", "jev-lint",
+  ...workflowTools.flatMap(({ name }) => [name, name + "/cli", name + "/agents"]),
+];
 
-export function Setup() {
+function route(method: Method, tool?: WorkflowCheck) {
+  return ["#start", tool, modes[methods.indexOf(method)]].filter(Boolean).join("/");
+}
+
+export function Setup({ preferredTool }: { preferredTool?: WorkflowCheck }) {
   const [method, setMethod] = useState<Method>("GitHub Actions");
-  const [initial, setInitial] = useState<WorkflowCheck[]>(defaults);
-  const [customize, setCustomize] = useState(false);
+  const [target, setTarget] = useState<WorkflowCheck>();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function fromHash() {
-      const hash = location.hash.replace(/^#start\/jev-lint$/, "#start/lint");
-      const tool = tools.find(({ name }) => hash === "#start/" + name);
-      const mode = routes.indexOf(hash);
-      if (!tool && mode < 0 && hash !== "#start/ci-doctor" && hash !== "#start/release") return;
-      setInitial(tool ? [tool.name] : defaults);
-      setCustomize(mode < 0);
-      setMethod(methods[mode] ?? methods[0]);
+      const [base, name, variant] = location.hash.replace(/^#start\/jev-lint$/, "#start/lint").split("/");
+      if (base !== "#start") return;
+      const tool = workflowTools.find((item) => item.name === name);
+      setTarget(tool?.name);
+      setMethod(methods[modes.indexOf(tool ? variant : name)] ?? methods[0]);
     }
     fromHash();
     window.addEventListener("hashchange", fromHash);
@@ -33,11 +37,12 @@ export function Setup() {
   function choose(mode: Method) {
     if (mode === method) return;
     setMethod(mode);
-    setInitial(defaults);
-    setCustomize(false);
-    history.replaceState(history.state, "", routes[methods.indexOf(mode)]);
+    history.replaceState(history.state, "", route(mode, target));
   }
 
+  const check = tools.find(({ name }) => name === (target ?? preferredTool));
+  const checks = check ? [check.name] : localChecks;
+  const actions = method === "GitHub Actions";
   return (
     <section className="setup" id="start" aria-labelledby="setup-title">
       {anchors.map((name) => (
@@ -46,7 +51,7 @@ export function Setup() {
       <div className="wrap">
         <div className="setup-header">
           <h2 id="setup-title">
-            <Terminal />
+            {target ? <ToolIcon name={target} /> : <Terminal />}
             Get started
           </h2>
           <div className="setup-methods" role="group" aria-label="Setup method">
@@ -57,27 +62,42 @@ export function Setup() {
             ))}
           </div>
         </div>
-        {method === "Coding agents" ? (
-          <AgentStart checks={localChecks} />
+        {target === "ci-doctor" ? (
+          <DoctorSetup key={method} method={method} />
+        ) : target === "release" && !actions ? (
+          <ReleaseSetup method={method} />
+        ) : method === "Coding agents" ? (
+          <AgentStart checks={checks} />
         ) : method === "Local CLI" ? (
-          <LocalStart checks={localChecks} />
+          <LocalStart checks={checks} />
         ) : (
-          <WorkflowStart key={initial.join() + customize} initial={initial} customize={customize} />
+          <WorkflowStart key={target} initial={target ? [target] : defaults} customize={!!target} />
         )}
-        <div className="advanced-setup" key={method}>
-          <details>
-            <summary>
-              <ToolIcon name="ci-doctor" />
-              {method === "GitHub Actions" ? "Diagnose other workflows" : "Investigate a failed run"}
-            </summary>
-            <DoctorSetup method={method} />
-          </details>
-          {method === "GitHub Actions" ? (
+        <div className="advanced-setup" key={route(method, target)}>
+          {target && (
+            <a href={route(method)} onClick={() => {
+              // Editing the workflow may already have reset the URL without a hashchange.
+              if (location.hash === route(method)) setTarget(undefined);
+            }}>
+              <Terminal />
+              {actions ? "Use the full workflow" : "Set up ci-kit"} <Arrow />
+            </a>
+          )}
+          {target !== "ci-doctor" && (
+            <details>
+              <summary>
+                <ToolIcon name="ci-doctor" />
+                {actions ? "Diagnose other workflows" : "Investigate a failed run"}
+              </summary>
+              <DoctorSetup method={method} />
+            </details>
+          )}
+          {actions ? (
             <a href="/docs/release#authorize-writes">
               <ToolIcon name="release" />
               Prepare a release draft <Arrow />
             </a>
-          ) : (
+          ) : target !== "release" && (
             <details>
               <summary>
                 <ToolIcon name="release" />

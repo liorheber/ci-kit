@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/liorheber/ci-kit/internal/changefacts"
 	"github.com/liorheber/ci-kit/internal/cidoctor"
 	"github.com/liorheber/ci-kit/internal/gitx"
 	"github.com/liorheber/ci-kit/internal/initcmd"
@@ -172,6 +173,36 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 		}},
 	}
 
+	sampleFact := changefacts.Fact{
+		Related: []string{"ExpireAll"},
+		Kind:    "export",
+		Change:  "added",
+		Name:    "ExpireSession",
+		Before:  "func()",
+		After:   "func(context.Context)",
+		Path:    "src/auth/session.go",
+		SHA:     "def456",
+		URL:     "https://github.com/owner/repo/blob/def456/src/auth/session.go#L42",
+		Line:    42,
+		Purpose: "Expire active user sessions",
+		Check:   "Verify callers handle expired sessions",
+	}
+	sampleDepFact := changefacts.Fact{
+		Related: []string{"golang.org/x/sys"},
+		Kind:    "dependency",
+		Change:  "changed",
+		Name:    "golang.org/x/net",
+		Before:  "v0.20.0",
+		After:   "v0.21.0",
+		Path:    "go.mod",
+		SHA:     "def456",
+		URL:     "https://github.com/owner/repo/blob/def456/go.mod#L12",
+		Line:    12,
+		Purpose: "Upgrade networking dependency",
+		Check:   "Run go test ./... after dependency upgrade",
+	}
+	namedInNote := true
+
 	populated := map[string]any{
 		"visual-diff": visualdiff.Report{
 			Analysis:       sampleReview,
@@ -283,6 +314,9 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 			Base:     "abc123",
 			Head:     "def456",
 			Brief: prbrief.Brief{
+				Changes:        []changefacts.Fact{sampleFact},
+				Dependencies:   []changefacts.Fact{sampleDepFact},
+				ChangesLimited: true,
 				ReviewPlan: []prbrief.ReviewItem{{
 					Path:   "src/auth/session.go",
 					Status: gitx.StatusModified,
@@ -292,6 +326,7 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 					Reason: "Security-sensitive path with callers",
 					Check:  "Verify session expiration edge cases",
 					Callers: []prbrief.Reference{{
+						Symbol:    "ExpireSession",
 						Assertion: "session.Expire(ctx)",
 						Path:      "src/api/handler.go",
 						Line:      18,
@@ -300,6 +335,7 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 						Status:    gitx.StatusModified,
 					}},
 					Tests: []prbrief.Reference{{
+						Symbol:    "ExpireSession",
 						Assertion: "if err != nil { t.Fatal(err) }",
 						Path:      "src/auth/session_test.go",
 						Line:      25,
@@ -307,11 +343,14 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 						Kind:      "test",
 						Status:    gitx.StatusModified,
 					}},
-					TestStatus: "updated",
-					Command:    "go test ./src/auth/...",
-					Added:      12,
-					Removed:    3,
+					TestStatus:  "updated",
+					Command:     "go test ./src/auth/...",
+					Functions:   []string{"ExpireSession"},
+					TestCommand: "go test ./src/auth/... -run '^TestExpireSession$'",
+					Added:       12,
+					Removed:     3,
 					NearbyTest: &prbrief.Reference{
+						Symbol:    "ExpireSession",
 						Assertion: "t.Fatalf(\"unexpected\")",
 						Path:      "src/auth/auth_test.go",
 						Line:      10,
@@ -407,6 +446,22 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 			PRURL:  "https://github.com/owner/repo/pull/29",
 		},
 		"release": release.Report{
+			Review: []release.ReviewStep{{
+				SuggestedCopy: "Added `ci-kit release` for evidence-linked release notes.",
+				Declaration:   &sampleFact,
+				NamedInNote:   &namedInNote,
+				Kind:          "declaration",
+				SHA:           "def456",
+				Impact:        "Export ExpireSession",
+				Check:         "Confirm release note mentions ExpireSession",
+				Source: &release.Evidence{
+					Path:   "internal/release/run.go",
+					Line:   49,
+					SHA:    "def456",
+					Detail: "Added release command entrypoint",
+				},
+				URL: "https://github.com/owner/repo/blob/def456/internal/release/run.go#L49",
+			}},
 			Comment: "created",
 			Command: "release",
 			OK:      true,

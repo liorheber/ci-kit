@@ -3,7 +3,7 @@ import "./guide.css";
 
 type Mood = "guide" | "alert" | "happy" | "curious" | "working";
 
-function Kit({ mood }: { mood: Mood }) {
+export function Kit({ mood }: { mood: Mood }) {
   const sprite = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const element = sprite.current!;

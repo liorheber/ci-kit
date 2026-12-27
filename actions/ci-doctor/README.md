@@ -81,3 +81,7 @@ Use `with: { apply: 'true' }` in the watchdog only for workflows whose failed jo
 See [history, decision rules and limits](../../docs/ci-doctor.md) for details.
 
 [Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the source action to save Markdown and both SVG themes. [CI Doctor reports](../../docs/reports.md) stay in the job summary and the selected directory.

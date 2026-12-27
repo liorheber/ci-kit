@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/liorheber/ci-kit/internal/changefacts"
 	"github.com/liorheber/ci-kit/internal/githubx"
 	"github.com/liorheber/ci-kit/internal/gitx"
 )
@@ -42,23 +43,26 @@ type BlastRadius struct {
 }
 
 type Brief struct {
-	ReviewPlan     []ReviewItem `json:"review_plan"`
-	TestGaps       int          `json:"test_gaps"`
-	ScanLimited    bool         `json:"scan_limited"`
-	Title          string       `json:"title"`
-	Classification string       `json:"classification"`
-	Intent         string       `json:"intent"`
-	Issues         []int        `json:"issues"`
-	Author         string       `json:"author"`
-	BaseRef        string       `json:"base_ref"`
-	HeadRef        string       `json:"head_ref"`
-	Labels         []string     `json:"labels"`
-	Commits        []Commit     `json:"commits"`
-	BlastRadius    BlastRadius  `json:"blast_radius"`
-	Groups         []FileGroup  `json:"groups"`
-	Risks          []string     `json:"risks"`
-	Checklist      []string     `json:"checklist"`
-	Markdown       string       `json:"markdown"`
+	Changes        []changefacts.Fact `json:"changes"`
+	Dependencies   []changefacts.Fact `json:"dependencies"`
+	ChangesLimited bool               `json:"changes_limited,omitempty"`
+	ReviewPlan     []ReviewItem       `json:"review_plan"`
+	TestGaps       int                `json:"test_gaps"`
+	ScanLimited    bool               `json:"scan_limited"`
+	Title          string             `json:"title"`
+	Classification string             `json:"classification"`
+	Intent         string             `json:"intent"`
+	Issues         []int              `json:"issues"`
+	Author         string             `json:"author"`
+	BaseRef        string             `json:"base_ref"`
+	HeadRef        string             `json:"head_ref"`
+	Labels         []string           `json:"labels"`
+	Commits        []Commit           `json:"commits"`
+	BlastRadius    BlastRadius        `json:"blast_radius"`
+	Groups         []FileGroup        `json:"groups"`
+	Risks          []string           `json:"risks"`
+	Checklist      []string           `json:"checklist"`
+	Markdown       string             `json:"markdown"`
 }
 
 var (
@@ -98,6 +102,8 @@ func analyze(in Input, snapshot *impactIndex) Brief {
 	}
 	class := classifyChange(in, radius.Tags)
 	brief := Brief{
+		Changes:        []changefacts.Fact{},
+		Dependencies:   []changefacts.Fact{},
 		ReviewPlan:     []ReviewItem{},
 		Title:          in.Title,
 		Classification: class,
@@ -298,7 +304,7 @@ func classifyChange(in Input, tags map[string]int) string {
 	if strings.Contains(blob, "refactor") {
 		return "refactor"
 	}
-	if strings.Contains(blob, "doc") {
+	if strings.Contains(blob, "doc") && tags["code"] == 0 && tags["ui"] == 0 {
 		return "docs"
 	}
 	if tags["migration"] > 0 || tags["schema"] > 0 {

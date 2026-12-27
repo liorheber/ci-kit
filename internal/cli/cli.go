@@ -183,6 +183,11 @@ Global:
   --json        Machine-readable JSON, no ANSI
   --cwd DIR     Run as if started in DIR
 
+Review reports:
+  --report-dir DIR    Save Markdown and light and dark SVGs
+  --summary           Append a GitHub Actions job summary
+  --publish-assets    Embed SVGs with --comment on trusted PRs (except ci-doctor)
+
 Exit codes:
   0  pass
   1  findings or visual diff exceeded threshold

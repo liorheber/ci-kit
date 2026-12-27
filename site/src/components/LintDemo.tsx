@@ -1,3 +1,4 @@
+import { Garden } from "./ToolScene";
 import { useState } from "react";
 import { Guide } from "./Guide";
 import "./lint-demo.css";
@@ -140,6 +141,7 @@ export function LintDemo() {
             </dl>
           </details>
         </div>
+        <Garden removed={removed} updated={updated} />
       </div>
       <Guide topic="lint" message={tip} mood={errors ? "alert" : "happy"} />
     </>

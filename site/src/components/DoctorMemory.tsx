@@ -21,7 +21,7 @@ type Incident = {
   change?: string;
 };
 
-// Fictional run histories. Ages are measured from the date of sample run #412.
+// Fictional run histories. Each history ends with the sample run shown in the demo.
 const incidents: Record<Scenario, Incident[]> = {
   registry: [
     { run: 312, age: 155, outcome: "passed" },
@@ -43,7 +43,7 @@ const incidents: Record<Scenario, Incident[]> = {
       note: "Rounding once after discounts fixed this mismatch.",
     },
     {
-      run: 412,
+      run: 413,
       age: 0,
       outcome: "later",
       change: "Round the final invoice total once",
@@ -68,19 +68,23 @@ const incidents: Record<Scenario, Incident[]> = {
       change: "Format the billing tests",
       note: "The draft is ready for review.",
     },
-    { run: 412, age: 0, outcome: "pending", pr: 106, change: "Apply gofmt to both Go files" },
+    { run: 414, age: 0, outcome: "pending", pr: 106, change: "Apply gofmt to both Go files" },
   ],
   deploy: [
     { run: 366, age: 55, outcome: "later", change: "Roll back the API release" },
     { run: 402, age: 7, outcome: "pending", note: "Two replicas updated before the timeout. Check pod health." },
-    { run: 412, age: 0, outcome: "pending", note: "The release owner is checking the live version." },
+    { run: 415, age: 0, outcome: "pending", note: "The release owner is checking the live version." },
   ],
   recurring: [
     { run: 339, age: 122, outcome: "failed" },
     { run: 405, age: 5, outcome: "failed", note: "The same image pull failed on a fresh runner." },
-    { run: 412, age: 0, outcome: "pending", note: "Inspect the registry connection before trying another runner." },
+    { run: 416, age: 0, outcome: "pending", note: "Inspect the registry connection before trying another runner." },
   ],
 };
+
+export function sampleRun(scenario: Scenario) {
+  return incidents[scenario].at(-1)!.run;
+}
 
 const steps: Record<Scenario, string> = {
   registry: "Install dependencies · E503",
@@ -114,6 +118,18 @@ function OutcomeIcon({ outcome }: { outcome: Incident["outcome"] }) {
       <path fill="white" opacity=".7" d="M3 1h8v1H3zM2 2h1v1H2zM1 3h1v3H1z" />
       <path fill="var(--color-ink)" d={glyph} />
     </svg>
+  );
+}
+
+export function HistoryPreview({ scenario }: { scenario: Scenario }) {
+  return (
+    <span aria-hidden="true" className="history-preview">
+      {incidents[scenario].slice(0, -1).map(({ run, outcome }) => (
+        <span key={run} data-outcome={outcome}>
+          <OutcomeIcon outcome={outcome} />
+        </span>
+      ))}
+    </span>
   );
 }
 

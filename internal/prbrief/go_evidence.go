@@ -6,10 +6,12 @@ import (
 	"go/token"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/liorheber/ci-kit/internal/diffparse"
 	"github.com/liorheber/ci-kit/internal/githubx"
+	"github.com/liorheber/ci-kit/internal/review"
 )
 
 // Inspect only changed, size-limited blobs from the selected commit. Match
@@ -25,7 +27,12 @@ type goExample struct {
 	Line            int
 }
 type writeHint struct{ method, collection, surface string }
+type selectorUse struct {
+	spec, name string
+	line       int
+}
 type goEvidence struct {
+	uses      map[string][]selectorUse
 	functions map[string][]functionSpan
 	writes    map[string]map[int]writeHint
 	examples  map[goFunction]goExample
@@ -36,6 +43,7 @@ var simpleTest = regexp.MustCompile(`^Test[A-Z0-9_][a-zA-Z0-9_]{0,95}$`)
 
 func (g *goEvidence) index(name, src string) {
 	if g.functions == nil {
+		g.uses = map[string][]selectorUse{}
 		g.functions = map[string][]functionSpan{}
 		g.writes = map[string]map[int]writeHint{}
 		g.examples = map[goFunction]goExample{}
@@ -47,7 +55,15 @@ func (g *goEvidence) index(name, src string) {
 		return
 	}
 	httpName := ""
+	aliases := map[string]string{}
 	for _, imp := range file.Imports {
+		if spec, err := strconv.Unquote(imp.Path.Value); err == nil {
+			alias := path.Base(spec)
+			if imp.Name != nil {
+				alias = imp.Name.Name
+			}
+			aliases[alias] = spec
+		}
 		if imp.Path.Value == `"net/http"` {
 			httpName = "http"
 			if imp.Name != nil {
@@ -104,6 +120,11 @@ func (g *goEvidence) index(name, src string) {
 					g.callers[k] = append(g.callers[k], key(fn.Name.Name))
 				}
 			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && len(g.uses[name]) < 256 {
+				if id, ok := sel.X.(*ast.Ident); ok && aliases[id.Name] != "" {
+					g.uses[name] = append(g.uses[name], selectorUse{aliases[id.Name], sel.Sel.Name, line(sel.Pos())})
+				}
+			}
 			if httpName == "" {
 				return true
 			}
@@ -152,6 +173,15 @@ func (g *goEvidence) enrich(item *ReviewItem, hunks []diffparse.Hunk, repo, head
 			if l.Kind != diffparse.KindAdd {
 				continue
 			}
+			for len(funcs) > 0 && funcs[0].end < l.NewLine {
+				funcs = funcs[1:]
+			}
+			if len(funcs) > 0 && funcs[0].start <= l.NewLine && len(item.Functions) < 12 {
+				name := funcs[0].key.name
+				if (len(item.Functions) == 0 || item.Functions[len(item.Functions)-1] != name) && review.Sanitize(name) == name {
+					item.Functions = append(item.Functions, name)
+				}
+			}
 			hint := g.writes[item.Path][l.NewLine]
 			method := hint.method
 			if method != "" && item.priority < 7 {
@@ -175,9 +205,6 @@ func (g *goEvidence) enrich(item *ReviewItem, hunks []diffparse.Hunk, repo, head
 				item.example = nil
 			}
 			if item.example == nil && (item.method == "" || l.NewLine == item.Line) {
-				for len(funcs) > 0 && funcs[0].end < l.NewLine {
-					funcs = funcs[1:]
-				}
 				if len(funcs) == 0 || funcs[0].start > l.NewLine {
 					continue
 				}
@@ -247,4 +274,22 @@ func routeShape(expr ast.Expr, vars map[string]string) string {
 		}
 	}
 	return ""
+}
+
+// A matching selector is stronger navigation evidence than a package import.
+// It is still a static reference, not proof the call executes at runtime.
+func (g *goEvidence) linkUse(ref *Reference, item ReviewItem, packages map[string][]string) {
+	for _, use := range g.uses[ref.Path] {
+		for _, name := range item.Functions {
+			if use.name != name {
+				continue
+			}
+			for _, file := range packages[use.spec] {
+				if file == item.Path {
+					ref.Symbol, ref.Line = name, use.line
+					return
+				}
+			}
+		}
+	}
 }
