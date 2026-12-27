@@ -1,6 +1,6 @@
 # ci-kit prove
 
-Run the same Python, JavaScript, TypeScript or Go call on two commits. Each confirmed change includes the input, both outcomes and a replay command. Prove runs offline unless you [enable model-selected inputs](#model-selected-inputs).
+Run the same Python, JavaScript, TypeScript, Go or Java call on two commits. Each confirmed change includes the input, both outcomes and a replay command. Prove runs offline unless you [enable model-selected inputs](#model-selected-inputs).
 
 [Try a checkout change](#replay-a-checkout-change) · [Choose flags](#choose-a-run) · [Read the report](#read-a-result) · [Evaluation and limits](prove-evaluation.md)
 
@@ -14,6 +14,10 @@ ci-kit prove --dry-run --base origin/main --head HEAD --json
 ```
 
 Use the actual PR base and head SHAs in CI. To compare against a branch's common ancestor, supply `--base "$(git merge-base origin/main HEAD)"`. The command compares the exact commits in the specified order, even when the head is an ancestor of the base. Dirty edits are excluded. Preview lists candidate source files and the old and new line ranges in `edits[]` without loading a runtime. Lines are one-based. A zero count uses Git’s preceding-line anchor for an insertion or deletion.
+
+Inspect `base_project` and `head_project` for manifests, lockfiles and source roots near the edits. Review `base_project.workloads` before passing one value to `--record`. A suggestion means a matching path exists. Prove does not run it during preview. If `truncated` is true, some paths may be missing.
+
+Use the [offline staging helper](../scripts/prove-runtime/README.md#stage-from-a-preview) with a saved preview and reviewed wheels, installed Node packages or a local Go proxy. Both commits must work with the same image. A missing dependency can leave a comparison inconclusive.
 
 ### Isolation
 
@@ -79,7 +83,22 @@ Configure Prove with flags and local files. It reads no `.ci-kit.yml` policy. Th
 | Bound the run | `--max-inputs 2048` per function and `--timeout 110s` by default. `--include-rejected` includes generated calls that throw on the base. |
 | Reuse evidence | [`--save-inputs`](#supply-or-reuse-a-corpus) writes a new private file. [`--pr-body`](#read-a-result) checks for mentions. `--replay` repeats one call. |
 | Resolve dependencies | [`--go-import` or `--resolve-js`](#opt-in-project-layouts). `--node-modules` requires trusted local execution. |
+| Reach more Python branches | `--explore` uses edited lines reached by earlier calls to choose new arguments. |
+| Find a shorter replay | `--minimize` tries fewer setup steps and smaller arguments. |
 | Request model inputs | [`--ai`, `--llm`, `--model` and `--ai-rounds`](#model-selected-inputs) require permission to share source and execute proposals. |
+
+### Explore and shorten calls
+
+```sh
+ci-kit prove --sandbox "$image" --base "$base" --head "$head" \
+  --inputs calls.jsonl --explore --minimize --json > report.json
+```
+
+`--explore` combines arguments from successful Python calls and tries nearby values when a call reaches a new edited line. It skips typed and stateful calls and targets with confirmed differences. It adds at most 128 generated calls in three rounds within the input and time limits. See `exploration` for attempts, comparisons and changes.
+
+`--minimize` tries up to 24 shorter variants across the report within eight seconds or one third of the remaining time, whichever is shorter. Each successful variant reproduces both original outcomes twice. Use `reductions[].change_index` to find the original in `changes[]`. The smaller input and replay are separate from saved calls. The search may miss shorter inputs.
+
+Both flags run offline. Omit them for previews, sequences, recorded-only runs and replay.
 
 ## Record and choose inputs
 
@@ -130,6 +149,14 @@ Set `--ai-rounds` from one to three. Each request has at most 25 seconds or half
 | `sources.ai` | Total model-assisted comparisons, including local variants. |
 
 [Run the synthetic comparison](../scripts/prove-ai-trial/README.md) to check the setup.
+
+### Rank changes with Jev
+
+With permission to share the filtered excerpts and change categories, add `--decision-provider typesafe` or `--decision-provider vercel` to an `--ai` run. TypeSafe uses `TYPESAFE_API_KEY` or `JEV_API_KEY`. Vercel uses `AI_GATEWAY_API_KEY`. Use `--decision-model` to override the ranking model. This is a separate request and may incur charges.
+
+Jev reviews the first difference for up to five eligible functions. It receives source, paths, names, outcome categories and whether a call came from a recording or base test. Arguments, outputs and replay commands stay local. Only `--share-pr-body --pr-body pr.md` sends the PR description. Review it first. Sensitive or oversized context can skip ranking.
+
+Check `decisions.status` and follow each zero-based `decisions.reviews[].change_index`. Priority averages reachability, observability and double-weighted contract risk. With PR text, the description score can reduce priority by up to half. Scores are uncalibrated. They never change findings, local mention matches or the exit code.
 
 ### Check selected calls before execution
 
@@ -191,6 +218,22 @@ With `typed: true`, the adapter recognizes these nested descriptors in arguments
 | `$enum` | Name and a `members` object mapping names to values. Optional `member` selects a value. Repeat the same ordered definition within a call to share the type. |
 
 Inspect input files as carefully as code. Constructors, class hooks, properties and methods execute project code. No descriptor evaluates a source expression. An invalid descriptor or a constructor outside the project produces a skip. When a supplied Python call resolves to a missing symbol in an imported module on one side and returns successfully on the other, the absent outcome is labeled `missing`. A failed import is a skip. An opaque object can hide a mutation even when its methods work. The report flags `opaque_argument_state`, still checks neighboring arguments and leaves a comparison with no findings partial.
+
+### Supply a Python clock, database or HTTP client
+
+Use `typed: true` when the function accepts a dependency as an argument. These examples pass a fresh object to each call. They leave global APIs alone.
+
+```jsonl
+{"path":"plan.py","function":"expires","typed":true,"args":[{"$clock":"2026-12-31T23:59:59Z"}]}
+{"path":"store.py","function":"count","typed":true,"args":[{"$sqlite":{"tables":{"items":{"columns":["id","name"],"rows":[[1,"pen"]]}}}}]}
+{"path":"cart.py","function":"load","typed":true,"args":[{"$http":[{"method":"GET","url":"https://shop.invalid/items","status":200,"json":{"price":20}}]}]}
+```
+
+- `$clock` takes an ISO timestamp with an offset. Call the clock or use `now()`, `today()` or `time()`.
+- `$sqlite` supplies an in-memory SQLite connection. Use simple identifiers and scalar cells in up to eight tables, 16 columns each and 128 rows total. Only seeded tables are observed.
+- `$http` matches the method and URL exactly. Add `request_json` to match a body. Use `get`, `post` or `request` and read `status_code`, `text` or `json()`. An unmatched request invalidates the fixture. The client never connects to the network.
+
+A call or setup sequence can use up to 16 fixtures. Each HTTP client supports 16 routes. Each client or clock records up to 64 calls. Inspect changed tables, route indexes and clock calls under `after.fixtures` in the outcome.
 
 ### Call a returned JavaScript function
 
@@ -290,6 +333,9 @@ With `--json`, completed comparisons write a report to stdout. Setup errors writ
 | Python 3.9+ | Functions, coroutines, finite generators and iterators up to 512 items within the 16 KiB outcome limit, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
 | JavaScript and TypeScript | CommonJS and ES module exports, nested methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. |
 | Go 1.22.2+ | Same-package callers, unexported functions, variadic calls, multiple results, panics, errors, simple streams and methods | Generic functions without concrete callers, custom build tags, cgo and missing modules. Vendor dependencies or stage a reviewed offline Go module cache. |
+| JDK 17+ | Public static methods and zero-argument instances, primitive and boxed values, strings, one-dimensional arrays, exceptions and setup calls | Ambiguous overloads, complex objects, annotation processing, external jars and custom builds |
+
+Use `Class.method` for the top-level Java class matching the filename. For example, supply `{"path":"src/main/java/shop/Cart.java","function":"Cart.price","args":[20]}`. Prove needs both `javac` and `java`. It compiles from source with annotation processing disabled. It can read direct literal calls in the base class’s adjacent or mirrored `CartTest.java` and `CartTests.java` without running JUnit.
 
 For Python methods with required constructor arguments, name the function `Cart().total` and supply `{"args":[10]}` as argument zero. For an explicit Python call, a short chain like `Cart().summary.total` traverses public properties before invoking the last member. For JS use `Cart.prototype.total` and `[10]` as argument zero. In named setup calls repeat the same constructor arguments to reuse an instance. For Go methods supply the receiver as argument zero on every call. Go probes accept `"background"` for a background context and a string for initial stream contents. For a `reflect.Value` argument, pass a JSON scalar, array or object. `null` creates an invalid value. Reflected results include the Go type. Inaccessible fields and cycles can prevent comparison.
 
@@ -342,6 +388,10 @@ jobs:
 ```
 
 Only the aggregate is logged. Review the full evidence in a private environment. Never grant a PR write access for this job. The example preserves exit 1 even for a deliberate change. Decide whether to make this an advisory or required job.
+
+### Measure before gating
+
+Use the [shadow runner](../scripts/prove-shadow/README.md) to compare a preselected cohort in a disposable VM. It checks each replay and emits aggregate counts, control noise and timings. Review incomplete controls alongside reports. Keep this advisory until independent tests establish detection and noise rates.
 
 ## Checks for coding agents
 

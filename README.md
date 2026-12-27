@@ -26,7 +26,7 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 
 | Start here | What to inspect | GitHub Actions |
 | --- | --- | --- |
-| [`ci-kit prove`](docs/prove.md) (source preview) | Run the same Python, JS/TS or Go call on two commits. Replay a change with its exact input and both results. | [Isolated job](docs/prove.md#github-actions) |
+| [`ci-kit prove`](docs/prove.md) (source preview) | Run the same Python, JS/TS, Go or Java call on two commits. Replay a change with its exact input and both results. | [Isolated job](docs/prove.md#github-actions) |
 | [`ci-kit pr-brief`](docs/pr-brief.md) | Review risky changes first. Follow links from a changed line to a caller and an existing test. Try the suggested check. | [PR brief](actions/pr-brief/README.md) |
 | [`ci-kit lint`](docs/lint.md) | Find policy violations on a committed diff. See the exact evidence, fix and coverage of each rule. | [Lint](actions/lint/README.md) |
 | [`ci-kit visual-diff`](docs/visual-diff.md) | Compare PNGs or affected Storybook stories. Inspect a focused crop and see which elements moved intact. | [Visual diff](actions/visual-diff/README.md) |
@@ -83,7 +83,7 @@ ci-kit prove --dry-run --base origin/main --head HEAD --json
 
 [Try the checkout example](docs/prove.md#replay-a-checkout-change). The same `price(20)` call returns `20` on the base and `18` on the head. Check whether guests should get the discount. Each confirmed difference includes a replay pinned to both commits.
 
-Execution requires [isolation](docs/prove.md#isolation) or explicit trust. Configure inputs and limits with [CLI flags](docs/prove.md#choose-a-run). The starter workflows leave Prove off.
+Execution requires [isolation](docs/prove.md#isolation) or explicit trust. Configure inputs and limits with [CLI flags](docs/prove.md#choose-a-run). The starter workflows leave Prove off. [Stage offline dependencies](scripts/prove-runtime/README.md#stage-from-a-preview) or [measure coverage and replay reliability](scripts/prove-shadow/README.md) before adding a check.
 
 ## Review reports
 
@@ -146,7 +146,7 @@ ci-kit pr-brief --base origin/main --ai --llm openai --decision-provider typesaf
 ci-kit visual-diff --base-png before.png --head-png after.png --ai --llm vercel --decision-provider vercel
 ```
 
-[Prove](docs/prove.md#model-selected-inputs) runs offline by default. Its separate `--ai` option shares edited source excerpts, paths and coverage and runs model-selected inputs. Use it only with permission for both steps. Replay works offline.
+[Prove](docs/prove.md#model-selected-inputs) runs offline by default. Its separate `--ai` option shares edited source excerpts, paths and coverage and runs model-selected inputs. Use it only with permission for both steps. Optional [Jev review](docs/prove.md#rank-changes-with-jev) scores observed changes separately. Replay works offline.
 
 ## Release notes
 

@@ -66,3 +66,12 @@ temporary checkout files and Docker daemon as sensitive.
 
 Exit zero means an aggregate was produced. Review failures, coverage,
 latency and control labels before deciding whether to expand the pilot.
+
+## Check the runner
+
+The Linux CI job pulls a digest-pinned Python image before running a
+synthetic comparison. To repeat it with a local image on a disposable
+Linux VM, run `bash scripts/prove-shadow/smoke.sh "$binary" "$image"`
+from a trusted ci-kit build. Use an absolute binary path and a local
+image ID. The test checks the guest UID, read-only snapshot, loopback-only
+network, a changed fee, its replay and an equivalent edit.

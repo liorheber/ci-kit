@@ -36,6 +36,8 @@ Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates an error
 
 Read [prove](../../docs/prove.md) and `ci-kit schema prove`. Use `ci-kit prove --dry-run --json --base <base-sha> --head <head-sha>` from the repository root. Both revisions must be committed. Keep PR Brief read-only. Only run code inside an isolated environment with no secrets. Pass `--sandbox` and a trusted local runtime image ID. Reserve `--trust` for reviewed local code or a disposable isolated guest. Never retry a sandbox failure with `--trust` on the host.
 
+Review `base_project.workloads` and both dependency plans before choosing a recording. Use `--explore` for more Python calls and `--minimize` for a shorter witness. Check `reductions[].change_index` against the original evidence. Jev ranking requires explicit permission to send filtered source and change categories. Keep PR text local unless separately authorized.
+
 The optional [model selection loop](../../docs/prove.md#model-selected-inputs) requires permission to share production excerpts, paths and coverage and execute suggested arguments. After preview, add `--ai --llm vercel` for Ergo or choose another supported provider. Keep provider access on the trusted host. A key alone does not grant permission. Check `ai.status`, `ai.eligible_targets`, `ai.exercised_targets` and `sources.ai`. Replays work offline. Use the manual steps below when selecting inputs directly.
 
 1. Read preview `edits[]` on both commits and follow callers. Look for an externally observable result. Check what types, units, state and invariants a real caller uses. Avoid passing malformed arguments just to produce a difference.

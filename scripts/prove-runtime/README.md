@@ -57,6 +57,7 @@ dependencies matching the image's Linux architecture, libc and runtime versions.
 - **Node 24** — Copy the contents of a complete, self-contained Linux
   `node_modules` tree into `node_modules/`. Both module systems can resolve
   packages from `/node_modules`. No package manager or install hooks run.
+- **JDK 17+** — Include `java` and `javac` on PATH. Prove compiles project sources directly. External jars and build plugins are unsupported.
 - **Go 1.22.2+** — Use a consistent `vendor/` tree including `modules.txt`
   in each compared commit, or stage a dedicated module cache. The sandbox
   disables downloads, workspaces and cgo.

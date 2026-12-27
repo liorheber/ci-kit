@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.22"
@@ -23,6 +24,18 @@ jobs:
       - run: go build -o ci-kit ./cmd/ci-kit
       - run: ./ci-kit version
       - run: ./ci-kit schema >/dev/null
+      - name: Test offline project staging and shadow reports
+        run: |
+          python3 -B -m unittest discover -s scripts/prove-record
+          python3 -B -m unittest discover -s scripts/prove-runtime
+          python3 -B -m unittest discover -s scripts/prove-shadow
+      - name: Check isolated comparisons and replay on synthetic commits
+        timeout-minutes: 5
+        run: |
+          runtime=python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+          docker pull "$runtime"
+          image=$(docker image inspect --format '{{.Id}}' "$runtime")
+          bash scripts/prove-shadow/smoke.sh "$PWD/ci-kit" "$image"
       - name: Cross-compile
         run: |
           GOOS=linux GOARCH=amd64 go build -o /tmp/ci-kit-linux-amd64 ./cmd/ci-kit
