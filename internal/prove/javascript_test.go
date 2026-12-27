@@ -557,3 +557,81 @@ export function opaque(a:ExternalOptions) { return a.setting }`,
 		}
 	}
 }
+
+func TestJSPromiseTimeoutResumesFreshProcess(t *testing.T) {
+	root := nodeFixture(t, map[string]string{"pricing.mjs": `
+let stale = false;
+export async function quote(x) {
+  if (x === 0) {
+    stale = true;
+    await new Promise(() => {});
+  }
+  if (x < 0) throw new RangeError();
+  return stale ? -1 : x * 2;
+}`})
+	observed, err := jsRun(context.Background(), root, Target{Path: "pricing.mjs", Name: "quote"}, []Input{
+		{Args: []any{4}, Source: "chosen"},
+		{Args: []any{0}, Source: "generated"},
+		{Args: []any{7}, Source: "generated"},
+		{Args: []any{-2}, Source: "generated"},
+	})
+	if err != nil || len(observed) != 4 || encode(observed[0].Value) != "8" || observed[1].Kind != "timeout" ||
+		encode(observed[2].Value) != "14" || observed[3].Kind != "throw" || observed[3].Value != "RangeError" {
+		t.Fatalf("stalled promise lost calls, contaminated state, or masked exceptions: %+v err %v", observed, err)
+	}
+}
+
+func TestJSAsyncGeneratorTimeoutStopsSequence(t *testing.T) {
+	root := nodeFixture(t, map[string]string{"events.cjs": `
+exports.begin = async function* () {
+  yield "ready";
+  await new Promise(() => {});
+};
+exports.finish = () => { require("fs").writeFileSync("unexpected",""); };
+`})
+	observed, err := jsRun(context.Background(), root, Target{Path: "events.cjs", Name: "finish"}, []Input{
+		{Step: "begin", Args: []any{}, Source: "generated"},
+		{Args: []any{}, Source: "chosen"},
+	})
+	if err != nil || len(observed) != 2 || observed[0].Kind != "timeout" || observed[1].Kind != "timeout" {
+		t.Fatalf("incomplete setup: %+v err %v", observed, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "unexpected")); !os.IsNotExist(err) {
+		t.Fatalf("should not execute remaining sequence after timeout: %v", err)
+	}
+}
+
+func TestJSBoundCallable(t *testing.T) {
+	for _, module := range []struct{ file, statement string }{
+		{"price.mjs", "export default discount.bind(null, 11)"},
+		{"price.cjs", "module.exports = discount.bind(null, 11)"},
+		{"price.ts", "export default discount.bind(null, 11)"},
+	} {
+		t.Run(module.file, func(t *testing.T) {
+			params := "fee, amount"
+			if module.file == "price.ts" {
+				if err := exec.Command("node", "-e", "if(!process.features.typescript)process.exit(1)").Run(); err != nil {
+					t.Skip("no TypeScript")
+				}
+				params = "fee: number, amount: number"
+			}
+			dir := nodeFixture(t, map[string]string{module.file: "function discount(" + params + ") {\n return amount >= 73 ? fee : 0;\n}\n" + module.statement})
+			ctx := context.Background()
+			targets, err := jsTargets(ctx, dir, module.file, []int{2})
+			if err != nil || len(targets) != 1 || !targets[0].Indirect {
+				t.Fatal(targets, err)
+			}
+			for _, input := range targets[0].Inputs {
+				if encode(input.Args) != "[73]" {
+					continue
+				}
+				out, err := jsRun(ctx, dir, targets[0], []Input{input})
+				if err != nil || len(out) != 1 || encode(out[0].Value) != "11" {
+					t.Fatal(out, err)
+				}
+				return
+			}
+			t.Fatal("did not recover numeric boundary")
+		})
+	}
+}

@@ -1,6 +1,7 @@
 """Embedded Python adapter. Discovery never imports the code under test."""
 import ast
 import dataclasses
+from collections.abc import Iterator
 import datetime
 import decimal
 import enum
@@ -591,11 +592,15 @@ def targets(path, functions, lines, constants):
                                     probes(fn, "." in name, lines, constants))
         if "()." in name:
             generated = with_constructor(initializer, generated, lines, constants)
-        for source, calls in (("test", examples[name]), ("generated", generated)):
+        typed = typed_examples(fn, "." in name, lines, constants)
+        if "()." in name:
+            typed = with_constructor(initializer, typed, lines, constants)
+        for source, calls, use_types in (("test", examples[name], False), ("generated", typed, True),
+                                         ("generated", generated, False)):
             for args, kwargs in calls:
-                key = encode([args, kwargs])
+                key = encode([args, kwargs, use_types])
                 if len(key) <= 4096:
-                    unique.setdefault(key, dict(args=args, kwargs=kwargs, source=source))
+                    unique.setdefault(key, dict(args=args, kwargs=kwargs, source=source, typed=use_types))
                 if len(unique) >= LIMIT:
                     break
         results.append(dict(path=path.relative_to(Path.cwd()).as_posix(), name=name, inputs=list(unique.values())))
@@ -637,8 +642,8 @@ class ConstructorFailure(Exception):
     pass
 
 
-def construct(cls, params, session):
-    key = (cls, encode(params))
+def construct(cls, params, session, descriptor=None):
+    key = (cls, json.dumps(descriptor, ensure_ascii=True)) if session is not None else None
     if session is not None and key in session:
         return session[key]
     try:
@@ -650,7 +655,7 @@ def construct(cls, params, session):
     return instance
 
 
-def resolve(module, name, args, session):
+def resolve(module, name, args, session, raw_args):
     if "." not in name:
         return getattr(module, name), args
     owner, attr = name.split(".", 1)
@@ -660,7 +665,7 @@ def resolve(module, name, args, session):
             raise TypeError
         if not isinstance(init.get("args"), list) or not isinstance(init.get("kwargs", {}), dict):
             raise TypeError
-        instance = construct(getattr(module, owner[:-2]), init, session)
+        instance = construct(getattr(module, owner[:-2]), init, session, raw_args[0])
         args = args[1:]
         if "." in attr:
             # Resolve a short public property path without evaluating an
@@ -685,7 +690,7 @@ def resolve(module, name, args, session):
         if isinstance(inspect.getattr_static(cls, attr), (staticmethod, classmethod)):
             return getattr(cls, attr), args
         instance = construct(cls, {"args": []}, session)
-    if isinstance(inspect.getattr_static(type(instance), attr), property):
+    if isinstance(inspect.getattr_static(type(instance), attr, None), property):
         return lambda: getattr(instance, attr), args
     return getattr(instance, attr), args
 
@@ -698,6 +703,8 @@ def stable(value, depth=0):
         return value
     if type(value) is float:
         return value if math.isfinite(value) else {"$float": str(value)}
+    if isinstance(value, type):
+        return {"$type": value.__module__ + "." + value.__qualname__}
     if type(value) is bytes:
         return {"$bytes": value.hex()}
     if type(value) in (datetime.date, datetime.time, datetime.datetime):
@@ -748,11 +755,34 @@ async def collect_async(generator):
 def evaluate(module, name, case, session):
     args = case.get("args") or []
     kwargs = case.get("kwargs") or {}
-    before = encode(stable([args, kwargs]))
+    steps = case.get("then") or []
+    typed = case.get("typed", False)
+    receiver = case.get("receiver")
+    if typed:
+        try:
+            args, kwargs, steps, receiver = fixture(module, [args, kwargs, steps, receiver])
+        except (Exception, SystemExit):
+            return {"kind": "invalid_fixture"}
+    before, opaque = argument_state(args, kwargs, steps, typed)
+    # A real missing API is distinct from a module that cannot be imported.
+    # Only report it for an explicit public call and a working opposite side.
+    symbol = case.get("step") or name
+    owner, _, method = symbol.partition(".")
+    owner = owner.removesuffix("()")
+    if receiver is None and owner.isidentifier() and not owner.startswith("_"):
+        if not hasattr(module, owner):
+            return {"kind": "missing", "value": symbol}
     try:
-        fn, call_args = resolve(module, case.get("step") or name, args, session)
+        if receiver is not None:
+            fn, call_args = getattr(receiver, public_name(symbol)), args
+        else:
+            fn, call_args = resolve(module, symbol, args, session, case.get("args") or [])
         if not callable(fn):
             return {"kind": "unsupported"}
+    except AttributeError:
+        if receiver is not None or method.isidentifier() and not method.startswith("_"):
+            return {"kind": "missing", "value": symbol}
+        return {"kind": "unsupported"}
     except ConstructorFailure as exc:
         return {"kind": "throw", "value": exc.args[0]}
     except Exception:
@@ -763,6 +793,7 @@ def evaluate(module, name, case, session):
         if inspect.iscoroutine(result):
             import asyncio
             result = asyncio.run(result)
+        result = follow_result(result, steps)
         if inspect.isgenerator(result):
             tag = "$generator"
             try:
@@ -770,6 +801,9 @@ def evaluate(module, name, case, session):
             finally:
                 result.close()
             result = items
+        elif isinstance(result, Iterator):
+            tag = "$generator"
+            result = list(itertools.islice(result, 129))
         elif inspect.isasyncgen(result):
             import asyncio
             tag = "$async_generator"
@@ -782,20 +816,23 @@ def evaluate(module, name, case, session):
             return {"kind": "unsupported"}
         value = stable(result)
         outcome = {"kind": "return", "value": {tag: value} if tag else value}
-    after = stable([args, kwargs])
-    if before != encode(after):
-        outcome["after"] = {"args": after[0], "kwargs": after[1]}
+    after, opaque_after = argument_state(args, kwargs, steps, typed)
+    if opaque or opaque_after:
+        outcome["opaque"] = True
+    if encode(before) != encode(after):
+        outcome["after"] = after
     return outcome
 
 
 def execute(path, name, inputs):
+    trace = ChangedLineTrace(request.get("trace"))
     module = load_module(path)
     outcomes = []
     session = {} if any(c.get("step") for c in inputs) else None
     for case in inputs:
         try:
-            outcome = evaluate(module, name, case, session)
-            if len(encode(outcome)) > 16384:
+            outcome = trace.run(evaluate, module, name, case, session)
+            if len(encode({k: v for k, v in outcome.items() if k != "lines"})) > 16384:
                 raise ValueError
         except Exception:
             outcome = {"kind": "unsupported"}

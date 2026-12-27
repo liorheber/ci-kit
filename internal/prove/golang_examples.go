@@ -91,7 +91,14 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 				return true
 			}
 			name := ""
-			if tree.Name.Name == pkg {
+			args := call.Args
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+				if recv, literal := goReceiverLiteral(sel.X, pkg, tree.Name.Name == pkg); recv != "" {
+					name = recv + "." + sel.Sel.Name
+					args = append([]ast.Expr{literal}, args...)
+				}
+			}
+			if name == "" && tree.Name.Name == pkg {
 				if fn, ok := call.Fun.(*ast.Ident); ok && fn.Obj == nil {
 					name = fn.Name
 				}
@@ -111,7 +118,7 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 				}
 				return expr
 			}
-			for _, args := range goExampleRows(call.Args, lookup, ranges, invalid) {
+			for _, args := range goExampleRows(args, lookup, ranges, invalid) {
 				key := name + encode(args)
 				if !seen[key] && len(samples[name]) < 24 {
 					samples[name] = append(samples[name], Input{Args: args, Source: "test"})
@@ -124,12 +131,71 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 	return samples
 }
 
+// Only immediate receivers have no intervening mutations to reconstruct.
+func goReceiverLiteral(expr ast.Expr, pkg string, samePackage bool) (string, *ast.CompositeLit) {
+	expr = ast.Unparen(expr)
+	if addr, ok := expr.(*ast.UnaryExpr); ok && addr.Op == token.AND {
+		expr = ast.Unparen(addr.X)
+	}
+	lit, ok := expr.(*ast.CompositeLit)
+	if !ok {
+		return "", nil
+	}
+	switch typ := lit.Type.(type) {
+	case *ast.Ident:
+		if samePackage && typ.Obj == nil {
+			return typ.Name, lit
+		}
+	case *ast.SelectorExpr:
+		if id, ok := typ.X.(*ast.Ident); ok && !samePackage && id.Name == pkg && id.Obj == nil {
+			return typ.Sel.Name, lit
+		}
+	}
+	return "", nil
+}
+
 func goLiteral(expr ast.Expr) (any, bool) {
 	if expr.End()-expr.Pos() > 8192 {
 		return nil, false
 	}
 	switch v := expr.(type) {
 	case *ast.CompositeLit:
+		switch v.Type.(type) {
+		case *ast.Ident, *ast.SelectorExpr, *ast.MapType:
+			if len(v.Elts) > 32 {
+				return nil, false
+			}
+			fields := map[string]any{}
+			for _, e := range v.Elts {
+				kv, ok := e.(*ast.KeyValueExpr)
+				if !ok {
+					return nil, false
+				}
+				var key string
+				if _, isMap := v.Type.(*ast.MapType); isMap {
+					raw, ok := goLiteral(kv.Key)
+					if !ok {
+						return nil, false
+					}
+					key, ok = raw.(string)
+					if !ok {
+						return nil, false
+					}
+				} else {
+					id, ok := kv.Key.(*ast.Ident)
+					if !ok || !id.IsExported() {
+						return nil, false
+					}
+					key = id.Name
+				}
+				value, ok := goLiteral(kv.Value)
+				if !ok {
+					return nil, false
+				}
+				fields[key] = value
+			}
+			return fields, true
+		}
 		if _, ok := v.Type.(*ast.ArrayType); !ok || len(v.Elts) > 128 {
 			return nil, false
 		}

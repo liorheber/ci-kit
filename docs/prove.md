@@ -49,6 +49,32 @@ Each setup step takes a function, args and optional Python kwargs. Every setup c
 
 With `--sequence --inputs ordered.jsonl`, list plain calls to the same file in order, one per line. Prove checks each prefix independently, preserves repeated calls and embeds prior calls in the replay. This implies `--recorded-only`. Arguments are JSON snapshots. A sequence can establish shared state in the module, but cannot pass object references or an earlier return value from one step to the next.
 
+### Python objects and follow-up calls
+
+For a public factory, put up to eight operations in `then`. Each one runs on the preceding result. This lets a test exercise the object a factory returned. The final value or exception is compared. For example, construct a calendar from a date, call its public method and read the result's property.
+
+```jsonl
+{"path":"shop.py","function":"calendar_for","typed":true,"args":[{"$date":"2024-02-29"}],"then":[{"function":"advance","args":[{"$timedelta":{"days":1}}]},{"property":"day"}]}
+{"path":"shop.py","function":"quote","typed":true,"args":[{"$new":"Order","args":[{"$decimal":"1.05"}]},{"$type":"int"}]}
+{"path":"plan.py","function":"shipping","typed":true,"receiver":{"$new":{"$subclass":"Plan","fields":{"member_fee":0}},"args":[{"$date":"2024-02-29"}]},"args":[{"$date":"2024-02-29"}]}
+```
+
+The last example calls `shipping` on an instance of a configured subclass. Put the object in `receiver` and specify a single public method in `function`. A `$class` or `$subclass` receiver calls a class-level method. Prove constructs the receiver for this observation only. To share state across setup steps, use the named constructor form described below.
+
+With `typed: true`, the adapter recognizes these nested descriptors in arguments, keyword values, setup and follow-up calls. Ordinary input files keep literal JSON semantics. Use `{"$literal": ...}` to pass an unchanged subtree in a typed call. The method name in `then` must be public and each method needs an explicit `args` array. A property takes no arguments. Use explicit setup instead of `--sequence` for these calls.
+
+| Descriptor | Meaning |
+| --- | --- |
+| `$date`, `$datetime`, `$time` | ISO string, including UTC offsets where supported |
+| `$timedelta`, `$decimal`, `$bytes` | Duration keyword object, decimal string or hex string |
+| `$tuple`, `$set`, `$frozenset` | JSON array of elements |
+| `$type` | A common built-in type or a public class already in scope |
+| `$new` | Project class name or nested class descriptor, with optional `args` and `kwargs` |
+| `$class`, `$subclass` | New class name or project base class name, with optional public class attributes in `fields` |
+| `$enum` | Name and a `members` object mapping names to values. Optional `member` selects a value. Repeat the same ordered definition within a call to share the type. |
+
+Inspect input files as carefully as code. Constructors, class hooks, properties and methods execute project code. No descriptor evaluates a source expression. An invalid descriptor or a constructor outside the project produces a skip. When a supplied Python call resolves to a missing symbol in an imported module on one side and returns successfully on the other, the absent outcome is labeled `missing`. A failed import is a skip. An opaque object can hide a mutation even when its methods work. The report flags `opaque_argument_state`, still checks neighboring arguments and leaves a comparison with no findings partial.
+
 ### Record a committed workload
 
 `--record` runs the named workload on a third, disposable copy of the **base** commit. Only inputs to changed source files are collected. The head's tests supply no recordings. Use a trusted workload with sanitized data and no credentials. Choose one command that matches the project.
@@ -76,7 +102,7 @@ ci-kit prove --trust --base HEAD^ --inputs calls.jsonl --pr-body pr.md \
 ci-kit prove --trust --base HEAD^ --recorded-only --inputs checked.jsonl
 ```
 
-By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes also use simple branch predicates, string constraints and numeric scaling boundaries. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
+By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes also use simple branch predicates, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
 
 `--save-inputs` writes compared inputs to a new private file only if calls were compared. It never replaces an existing file. Keep recordings, reports and shell history private. They contain literal input data, return values and potentially PR text. Replay uses reversible base64url encoding. The limit is 32 KiB per case, 8 MiB per input file and 2,048 distinct calls per function by default. Set `--max-inputs` between 1 and 10,000. The default `--timeout 110s` is a work budget. Git setup and cleanup can add time.
 
@@ -88,6 +114,9 @@ For a change from `subtotal >= 50` to `subtotal > 50`, the report shows `shippin
 - The input source is `recorded`, `chosen`, `test`, `generated` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
 - `--pr-body pr.md` sets `mentioned` to a literal match heuristic. A line must name the function and at least one argument or result. Inspect `evidence` for the matching line. False means no such match was found. Null means unknown. A match does not prove intent. Unmentioned concrete examples and new exceptions usually come first. Very small numeric differences appear later, preserving exact values.
 - Check `status`, `compared`, `sources` and `skipped` together. The `coverage` array gives the unique inputs selected, usable pairs and confirmed changes for each target. `exercised` counts targets with at least one comparison. A discovered target with no usable pairs prevents an unchanged result. A comparison does not prove that the edited line executed. `indirect_exports_only` means the tool tried a small JS module’s public surface without locating the changed function.
+- For Python, `line_coverage[]` lists the edited lines observed on each side during usable calls, including indirect calls and setup. Compare them with preview `edits[]`. This excludes initial module loading, background threads and rejected or unconfirmed probes. The trace records up to 65,536 hits per process. It can miss code where a debugger is active. Confirmations run without tracing. A line hit alone cannot show which branches were taken. An empty list can also mean the edits were comments or declarations.
+- `js_timeout` means a promise or asynchronous iteration exceeded its allowance, or its batch could not resume. A generated call gets 750 ms and a supplied call gets five seconds within a 12-second batch budget. After a stall, the adapter can restart independent calls in fresh processes up to three times. A stateful sequence stops. Synchronous blocking can still exhaust the whole process budget. JS and TS run supplied and generated calls in separate batches.
+- Go skip reasons starting with `go_receiver`, `go_argument`, `go_snapshot` or `go_result` identify failures to bind the receiver or argument, capture argument state or serialize the return value. For plain structs you can supply unambiguous direct exported field names or their JSON names.
 - For `runtime_unavailable`, check the interpreter on PATH. For `module_unavailable`, check the dependencies in the image or the active virtual environment. For `syntax_or_loader`, verify the language version and loader. These are hints based on a bounded portion of runtime diagnostics. The CLI does not print process logs. A change can coexist with skips or a timeout.
 
 | Exit | Interpretation |
@@ -102,13 +131,13 @@ With `--json`, completed comparisons write a report to stdout. Setup errors writ
 
 | Runtime | Supported starting points | Common gaps |
 | --- | --- | --- |
-| Python 3.9+ | Functions, coroutines, generators up to 128 items, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
+| Python 3.9+ | Functions, coroutines, finite generators and iterators up to 128 items, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
 | JavaScript and TypeScript | CommonJS and ES module exports, nested methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. |
 | Go 1.22.2+ | Same-package callers, unexported functions, variadic calls, multiple results, panics, errors, simple streams and methods | Generic functions without concrete callers, custom build tags, cgo and missing modules. Vendor dependencies for offline sandbox runs. |
 
 For Python methods with required constructor arguments, name the function `Cart().total` and supply `{"args":[10]}` as argument zero. For an explicit Python call, a short chain like `Cart().summary.total` traverses public properties before invoking the last member. For JS use `Cart.prototype.total` and `[10]` as argument zero. In named setup calls repeat the same constructor arguments to reuse an instance. For Go methods supply the receiver as argument zero on every call. Go probes accept `"background"` for a background context and a string for initial stream contents.
 
-Discovery follows some changed constants and callers, including nearby files. It can miss renames, added or removed functions, re-exports and complex call graphs. The comparison covers serialized outcomes and argument mutations. Network interactions, external databases, logs, side effects on disk and timing differences require separate checks. Rechecks reduce noise but cannot prove determinism.
+Discovery follows some changed constants and callers, including nearby files. For small JavaScript modules with bound exports, the CLI uses a matching declaration or runtime arity to try indirect calls. Discovery can miss renames, added or removed functions, re-exports and complex call graphs. The comparison covers serialized outcomes and argument mutations. Network interactions, external databases, logs, side effects on disk and timing differences require separate checks. Rechecks reduce noise but cannot prove determinism.
 
 ## GitHub Actions
 
@@ -163,6 +192,8 @@ Run both input sets with the same snapshots. The CLI attributes duplicate inputs
 ci-kit prove --sandbox "$image" --base "$BASE" --head "$HEAD_SHA" \
   --inputs old.jsonl --chosen choices.jsonl --pr-body pr.md --json
 ```
+
+If time remains, use the first report to choose a second set. Look for targets with no usable call, edited lines absent from either revision’s trace and callers whose setup never completed. Use typed inputs and a public follow-up operation when a primitive stand-in is rejected. Revisit interactions even on lines already reached. Keep the revisions fixed and count both comparison passes, input selection and setup against the latency budget.
 
 Before calling a PR done, verify the base and head, check the file preview, then compare in isolation. For each high-priority change, inspect the input and both outcomes. Replay the exact call, check the caller's contract and add a focused regression test if the behavior is unwanted. State uncovered targets explicitly. A zero count on an untested path is unknown.
 

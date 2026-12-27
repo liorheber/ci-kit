@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as nodeModule from 'node:module';
+import { setTimeout as schedule, clearTimeout as cancel } from 'node:timers';
 
 const request = JSON.parse(fs.readFileSync(0, 'utf8'));
 const file = fs.realpathSync(request.path);
@@ -510,6 +511,34 @@ function constructorChanged(scope, parent, edited) {
   return false;
 }
 
+// Bound functions have no readable Function#toString body. Recover a
+// unique declaration when possible. Only the real exported function runs.
+function boundExamples(name, entry, js, source, boundary) {
+  const fn = entry.fn;
+  const original = fn.name.replace(/^(?:bound )+/, '');
+  if (!fn.name.startsWith('bound ') || !Number.isInteger(fn.length) ||
+      fn.length < 0 || fn.length > 12) return [];
+  const parametersForCall = [];
+  if (/^[A-Za-z_]\w*$/.test(original)) {
+    const pattern = new RegExp(String.raw`\b` + original + String.raw`\s*\(`, 'g');
+    const matches = [...mask(js).matchAll(pattern)].slice(0, 2);
+    if (matches.length === 1) {
+      const offset = matches[0].index;
+      const args = parameters(js.slice(offset), source.slice(offset));
+      if (fn.length && args.length >= fn.length && !args.some(p => p.includes('=')))
+        parametersForCall.push(...args.slice(-fn.length));
+    }
+  }
+  // Keep TypeScript calls type-directed. A native signature by itself
+  // supplies no evidence that an arbitrary value satisfies the interface.
+  if (typed && parametersForCall.length < fn.length) {
+    return [...testCalls(name, false, false)].slice(0, 24).map(args=>({args,source:'test'}));
+  }
+  while (parametersForCall.length < fn.length) parametersForCall.push('arg' + parametersForCall.length);
+  const signature = '(' + parametersForCall.join(',') + ')';
+  return inputs(name, signature, signature, entry, boundary, '');
+}
+
 function discover() {
   const source = fs.readFileSync(file, 'utf8');
   if (typed) findAliases(source);
@@ -543,7 +572,12 @@ function discover() {
     if (!mask(boundary).trim()) return targets;
     for (const [name, entry] of functions) {
       const code = Function.prototype.toString.call(entry.fn);
-      if (code.includes('[native code]') || code.length > 65536) continue;
+      if (code.includes('[native code]')) {
+        const examples = boundExamples(name, entry, js, source, boundary);
+        if (examples.length) targets.push({name, indirect:true, inputs:examples});
+        continue;
+      }
+      if (code.length > 65536) continue;
       const scope = entry.instance === undefined ? js : Function.prototype.toString.call(entry.owner);
       const parent = js.indexOf(scope);
       const inner = scope.indexOf(code);
@@ -629,7 +663,19 @@ if (request.name === undefined) {
   for (const input of batch) {
     const target = functions.get(input.step || request.name);
     if (!target) throw Error('export unavailable');
-    result.push(await observe(target, input, session));
+    // Keep a live handle so an unresolvable promise cannot make Node abandon
+    // top-level await and discard the entire batch. Stop this process on a
+    // stall. The pending operation may still mutate its module or arguments.
+    const deadline = schedule(() => {
+      result.push({ kind: 'timeout' });
+      fs.writeFileSync(1, JSON.stringify(result));
+      process.exit(0);
+    }, input.source === 'generated' ? 750 : 5000);
+    try {
+      result.push(await observe(target, input, session));
+    } finally {
+      cancel(deadline);
+    }
   }
 }
 fs.writeFileSync(1, JSON.stringify(result));

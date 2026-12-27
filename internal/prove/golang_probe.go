@@ -12,6 +12,7 @@ import (
 	ciErrors "errors"
 	ciFmt "fmt"
 	ciIO "io"
+	ciMath "math"
 	ciOS "os"
 	ciReflect "reflect"
 	ciStrings "strings"
@@ -40,16 +41,17 @@ func TestCIKitProbe(t *ciTesting.T) {
 	inputs := request.Inputs
 	results := make([]ciJSON.RawMessage, len(inputs))
 	for i, input := range inputs {
-		results[i] = ciJSON.RawMessage("{\"kind\":\"unsupported\",\"value\":null}")
+		results[i] = ciKitUnsupported("go_argument")
 		if len(input.Kwargs) == 0 {
-			call := fn
+			name, call := request.Name, fn
 			if input.Step != "" {
-				call = ciReflect.ValueOf(ciKitFunctions[input.Step])
+				name = input.Step
+				call = ciReflect.ValueOf(ciKitFunctions[name])
 				if !call.IsValid() {
 					continue
 				}
 			}
-			if out := ciKitInvoke(call, input.Args); out != nil {
+			if out := ciKitInvoke(call, input.Args, ciStrings.Contains(name, ".")); out != nil {
 				results[i] = out
 			}
 		}
@@ -92,11 +94,171 @@ func ciKitStandard(typ ciReflect.Type, s string) (interface{}, func() interface{
 	return nil, nil
 }
 
-func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage) (result []byte) {
+// A keyed Go literal uses exported Go names even when a struct has
+// wire tags. Translate only unambiguous direct fields. Keep the original
+// JSON contract for custom codecs, embedded fields and unknown keys.
+func ciKitStructInput(typ ciReflect.Type, data []byte) []byte {
+	if len(data) == 0 || data[0] != '{' {
+		return data
+	}
+	if typ.Kind() == ciReflect.Ptr {
+		typ = typ.Elem()
+	}
+	if typ.Kind() != ciReflect.Struct || ciReflect.PointerTo(typ).Implements(ciReflect.TypeOf((*ciJSON.Unmarshaler)(nil)).Elem()) {
+		return data
+	}
+	var fields map[string]ciJSON.RawMessage
+	if ciJSON.Unmarshal(data, &fields) != nil {
+		return data
+	}
+	aliases := map[string]string{}
+	wire := map[string]bool{}
+	for i := 0; i < typ.NumField(); i++ {
+		f := typ.Field(i)
+		if f.Anonymous {
+			return data
+		}
+		if f.PkgPath != "" {
+			continue
+		}
+		tag, _, _ := ciStrings.Cut(f.Tag.Get("json"), ",")
+		if tag == "-" {
+			continue
+		}
+		if tag == "" {
+			tag = f.Name
+		}
+		key := ciStrings.ToLower(tag)
+		if wire[key] {
+			return data
+		}
+		wire[key] = true
+		aliases[f.Name] = tag
+	}
+	changed := false
+	for k, v := range fields {
+		dest, ok := aliases[k]
+		if !ok || wire[ciStrings.ToLower(k)] {
+			continue
+		}
+		for other := range fields {
+			if ciStrings.EqualFold(dest, other) {
+				return data
+			}
+		}
+		delete(fields, k)
+		fields[dest] = v
+		changed = true
+	}
+	if !changed {
+		return data
+	}
+	b, _ := ciJSON.Marshal(fields)
+	return b
+}
+
+// A nil callback in an otherwise plain options struct makes json.Marshal
+// reject the entire value. Preserve its nil state for comparison, but never
+// report the same state for a live callback or inspect hidden fields.
+func ciKitPlain(x interface{}) interface{} {
+	v := ciReflect.ValueOf(x)
+	if !v.IsValid() {
+		return nil
+	}
+	if v.Kind() == ciReflect.Ptr {
+		if v.IsNil() {
+			return x
+		}
+		v = v.Elem()
+	}
+	if v.Kind() != ciReflect.Struct {
+		return x
+	}
+	t := v.Type()
+	found := false
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if f.PkgPath != "" || f.Anonymous || f.Tag.Get("json") != "" {
+			return x
+		}
+		switch f.Type.Kind() {
+		case ciReflect.Func, ciReflect.Chan:
+			if !v.Field(i).IsNil() {
+				return x
+			}
+			found = true
+		}
+	}
+	if !found || ciReflect.PointerTo(t).Implements(ciReflect.TypeOf((*ciJSON.Marshaler)(nil)).Elem()) ||
+		ciReflect.PointerTo(t).Implements(ciReflect.TypeOf((*interface{ MarshalText() ([]byte, error) })(nil)).Elem()) {
+		return x
+	}
+	m := map[string]interface{}{}
+	for i := 0; i < t.NumField(); i++ {
+		f := v.Field(i)
+		k := t.Field(i).Name
+		switch f.Kind() {
+		case ciReflect.Func, ciReflect.Chan:
+			m[k] = nil
+		default:
+			m[k] = f.Interface()
+		}
+	}
+	return m
+}
+
+func ciKitSnapshot(values []interface{}) ([]byte, error) {
+	visible := make([]interface{}, len(values))
+	for i, v := range values {
+		visible[i] = ciKitPlain(v)
+	}
+	return ciJSON.Marshal(visible)
+}
+
+func ciKitFloat(x float64) interface{} {
+	if ciMath.IsInf(x, 0) || ciMath.IsNaN(x) {
+		return map[string]string{"$float": ciFmt.Sprint(x)}
+	}
+	return x
+}
+
+// Preserve a named scalar's own encoding when present. Handle IEEE values
+// and complex scalars without treating an ordinary string as a number.
+func ciKitResult(v ciReflect.Value) interface{} {
+	x := v.Interface()
+	if _, ok := x.(ciJSON.Marshaler); ok {
+		return x
+	}
+	if _, ok := x.(interface{ MarshalText() ([]byte, error) }); ok {
+		return x
+	}
+	switch v.Kind() {
+	case ciReflect.Complex64, ciReflect.Complex128:
+		c := v.Complex()
+		return map[string]interface{}{"$complex": []interface{}{ciKitFloat(real(c)), ciKitFloat(imag(c))}}
+	case ciReflect.Float32, ciReflect.Float64:
+		f := v.Float()
+		if ciMath.IsInf(f, 0) || ciMath.IsNaN(f) {
+			return ciKitFloat(f)
+		}
+	}
+	return ciKitPlain(x)
+}
+
+func ciKitUnsupported(stage string) []byte {
+	b, _ := ciJSON.Marshal(map[string]string{"kind": "unsupported", "value": stage})
+	return b
+}
+
+func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage, method bool) (result []byte) {
+	stage := "go_argument"
 	running := false
 	defer func() {
 		if p := recover(); p != nil && running {
 			result, _ = ciJSON.Marshal(map[string]interface{}{"kind": "throw", "value": map[string]string{"panic": ciFmt.Sprint(p)}})
+		}
+		if len(result) == 0 {
+			result = ciKitUnsupported(stage)
 		}
 	}()
 	ft := fn.Type()
@@ -111,6 +273,10 @@ func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage) (result []byte) {
 	values := make([]interface{}, len(raw))
 	snapshots := make([]func() interface{}, len(raw))
 	for i, data := range raw {
+		stage = "go_argument"
+		if method && i == 0 {
+			stage = "go_receiver"
+		}
 		var typ ciReflect.Type
 		if i < n {
 			typ = ft.In(i)
@@ -136,7 +302,7 @@ func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage) (result []byte) {
 			}
 		}
 		ptr := ciReflect.New(typ)
-		dec := ciJSON.NewDecoder(ciBytes.NewReader(data))
+		dec := ciJSON.NewDecoder(ciBytes.NewReader(ciKitStructInput(typ, data)))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(ptr.Interface()); err != nil {
 			return nil
@@ -144,7 +310,8 @@ func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage) (result []byte) {
 		args[i] = ptr.Elem()
 		values[i] = args[i].Interface()
 	}
-	before, err := ciJSON.Marshal(values)
+	stage = "go_snapshot"
+	before, err := ciKitSnapshot(values)
 	if err != nil {
 		return nil
 	}
@@ -156,10 +323,11 @@ func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage) (result []byte) {
 			values[i] = snapshot()
 		}
 	}
-	after, err := ciJSON.Marshal(values)
+	after, err := ciKitSnapshot(values)
 	if err != nil {
 		return nil
 	}
+	stage = "go_result"
 	resp := map[string]interface{}{"kind": "return", "value": nil}
 	if !ciBytes.Equal(before, after) {
 		resp["after"] = map[string]interface{}{"args": ciJSON.RawMessage(after)}
@@ -172,11 +340,11 @@ func ciKitInvoke(fn ciReflect.Value, raw []ciJSON.RawMessage) (result []byte) {
 	switch len(out) {
 	case 0:
 	case 1:
-		resp["value"] = out[0].Interface()
+		resp["value"] = ciKitResult(out[0])
 	default:
 		list := make([]interface{}, len(out))
 		for i, v := range out {
-			list[i] = v.Interface()
+			list[i] = ciKitResult(v)
 		}
 		resp["value"] = list
 	}

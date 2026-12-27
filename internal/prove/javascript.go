@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"runtime"
+	"time"
 )
 
 //go:embed javascript.mjs
@@ -59,12 +61,38 @@ func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 }
 
 func jsRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcome, error) {
-	var outcomes []Outcome
-	if err := jsRequest(ctx, root, map[string]any{"path": t.Path, "name": t.Name, "inputs": inputs}, &outcomes); err != nil {
-		return nil, err
+	// Keep the original per-process budget across restarts. Once a call has
+	// timed out, only independent calls can be resumed in a fresh process.
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	sequence := false
+	for _, in := range inputs {
+		if in.Step != "" || in.Source == "setup" {
+			sequence = true
+			break
+		}
 	}
-	if len(outcomes) != len(inputs) {
-		return nil, fmt.Errorf("node: received %d results for %d inputs", len(outcomes), len(inputs))
+	outcomes := make([]Outcome, 0, len(inputs))
+	for attempt := 0; len(outcomes) < len(inputs); attempt++ {
+		rest := inputs[len(outcomes):]
+		var batch []Outcome
+		err := jsRequest(ctx, root, map[string]any{"path": t.Path, "name": t.Name, "inputs": rest}, &batch)
+		if err != nil {
+			if attempt == 0 || ctx.Err() == nil {
+				return nil, err
+			}
+			break
+		}
+		if len(batch) > len(rest) || len(batch) < len(rest) && (len(batch) == 0 || batch[len(batch)-1].Kind != "timeout") {
+			return nil, fmt.Errorf("node: received %d results for %d inputs", len(batch), len(rest))
+		}
+		outcomes = append(outcomes, batch...)
+		if sequence || attempt == 3 {
+			break
+		}
+	}
+	for len(outcomes) < len(inputs) {
+		outcomes = append(outcomes, Outcome{Kind: "timeout"})
 	}
 	return outcomes, nil
 }
@@ -74,7 +102,21 @@ func jsRequest(ctx context.Context, root string, request, result any) error {
 	if err != nil {
 		return err
 	}
-	out, err := runProcess(ctx, root, payload, "node", "--no-warnings", "--input-type=module", "--eval", jsAdapter)
+	// The adapter exceeds the Windows command-line limit. Consume just
+	// the embedded source bytes, leaving the JSON request on stdin.
+	loader := jsAdapter
+	if runtime.GOOS == "windows" {
+		loader = fmt.Sprintf(`import fs from 'node:fs';
+const code = Buffer.alloc(%d);
+for (let i=0; i<code.length;) {
+  const n = fs.readSync(0, code, i, code.length-i, null);
+  if (!n) throw Error('incomplete adapter');
+  i += n;
+}
+await import('data:text/javascript;base64,' + code.toString('base64'));`, len(jsAdapter))
+		payload = append([]byte(jsAdapter), payload...)
+	}
+	out, err := runProcess(ctx, root, payload, "node", "--no-warnings", "--input-type=module", "--eval", loader)
 	if err != nil {
 		return err
 	}

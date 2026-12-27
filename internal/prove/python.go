@@ -17,7 +17,13 @@ var pythonSource string
 //go:embed branches.py
 var branchSource string
 
-var pythonAdapter = branchSource + "\n" + pythonSource
+//go:embed typed.py
+var typedSource string
+
+//go:embed pytrace.py
+var traceSource string
+
+var pythonAdapter = typedSource + "\n" + traceSource + "\n" + branchSource + "\n" + pythonSource
 
 func pythonTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
 	var functions []struct {
@@ -40,12 +46,26 @@ func pythonTargets(ctx context.Context, root, path string, lines []int) ([]Targe
 }
 
 func pythonRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcome, error) {
-	var outcomes []Outcome
-	if err := pythonRequest(ctx, root, map[string]any{"path": t.Path, "name": t.Name, "inputs": inputs}, &outcomes); err != nil {
+	request := map[string]any{"path": t.Path, "name": t.Name, "inputs": inputs}
+	if trace := lineTraceRequest(ctx, root); len(trace) > 0 {
+		request["trace"] = trace
+	}
+	var wire []struct {
+		Outcome
+		Opaque bool      `json:"opaque"`
+		Lines  []LineHit `json:"lines"`
+	}
+	if err := pythonRequest(ctx, root, request, &wire); err != nil {
 		return nil, err
 	}
-	if len(outcomes) != len(inputs) {
-		return nil, fmt.Errorf("python: received %d results for %d inputs", len(outcomes), len(inputs))
+	if len(wire) != len(inputs) {
+		return nil, fmt.Errorf("python: received %d results for %d inputs", len(wire), len(inputs))
+	}
+	outcomes := make([]Outcome, len(inputs))
+	for i, result := range wire {
+		outcomes[i] = result.Outcome
+		outcomes[i].lines = result.Lines
+		outcomes[i].opaque = result.Opaque
 	}
 	return outcomes, nil
 }
@@ -56,7 +76,10 @@ func pythonRequest(ctx context.Context, root string, request, result any) error 
 		return err
 	}
 	// Keep project modules off sys.path until the runner has loaded its dependencies.
-	out, err := runProcess(ctx, root, b, "python3", "-I", "-B", "-c", pythonAdapter)
+	// Keep the embedded adapter off the command line (in particular on
+	// Windows). Only the fixed-length embedded prefix is executable.
+	loader := fmt.Sprintf("import sys; exec(compile(sys.stdin.buffer.read(%d), '<prove>', 'exec'))", len(pythonAdapter))
+	out, err := runProcess(ctx, root, append([]byte(pythonAdapter), b...), "python3", "-I", "-B", "-c", loader)
 	if err != nil {
 		return err
 	}

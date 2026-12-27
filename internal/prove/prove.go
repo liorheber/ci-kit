@@ -63,20 +63,25 @@ func Run(o Options) (Report, error) {
 		}
 		description = string(b)
 	}
-	if o.DryRun {
-		for _, path := range r.Files {
-			if ctx.Err() != nil {
-				return r, ctx.Err()
-			}
-			edits, err := fileEdits(o.Cwd, r.Base, r.Head, path)
-			if err != nil {
-				return r, err
-			}
-			if len(r.Edits)+len(edits) > 50000 {
-				return r, errors.New("too many edit hunks for preview")
-			}
-			r.Edits = append(r.Edits, edits...)
+	byPath := map[string][]Edit{}
+	for _, path := range r.Files {
+		if !o.DryRun && (o.RecordedOnly || o.Replay != "") && !strings.HasSuffix(path, ".py") {
+			continue
 		}
+		if ctx.Err() != nil {
+			return r, ctx.Err()
+		}
+		edits, err := fileEdits(o.Cwd, r.Base, r.Head, path)
+		if err != nil {
+			return r, err
+		}
+		if len(r.Edits)+len(edits) > 50000 {
+			return r, errors.New("too many edit hunks")
+		}
+		r.Edits = append(r.Edits, edits...)
+		byPath[path] = edits
+	}
+	if o.DryRun {
 		r.OK = true
 		r.Status = "preview"
 		r.DurationMS = time.Since(start).Milliseconds()
@@ -132,6 +137,7 @@ func Run(o Options) (Report, error) {
 		}
 		defer dispose()
 	}
+	ctx = withLineTrace(ctx, roots, r.Edits)
 	var targets []Target
 	keys := map[string]int{}
 	add := func(t Target) {
@@ -151,7 +157,7 @@ func Run(o Options) (Report, error) {
 			if ctx.Err() != nil {
 				break
 			}
-			if err = r.discover(ctx, o.Cwd, roots, path, add); err != nil {
+			if err = r.discover(ctx, byPath[path], roots, path, add); err != nil {
 				return r, err
 			}
 		}
@@ -176,7 +182,7 @@ func Run(o Options) (Report, error) {
 				if in.Source != "recorded" && in.Source != "chosen" && in.Source != "test" {
 					continue
 				}
-				if len(in.PriorArgs)+len(in.Setup) > 0 {
+				if in.Typed || len(in.Then)+len(in.PriorArgs)+len(in.Setup) > 0 {
 					continue
 				}
 				extra = append(extra, neighbors(in)...)
@@ -205,9 +211,28 @@ func Run(o Options) (Report, error) {
 			run.batch(Target{Path: t.Path, Name: t.Name, Inputs: []Input{input}}, coverage)
 		}
 		if len(ordinary) > 0 && ctx.Err() == nil {
-			t.Inputs = ordinary
-			if rest := run.batch(t, coverage); len(rest) > 0 {
-				queues = append(queues, rest)
+			// Never let a hanging generated JS input discard a successful
+			// recording in the same process. Run supplied inputs first.
+			groups := [][]Input{ordinary}
+			if ext != ".py" && ext != ".go" {
+				var explicit, generated []Input
+				for _, input := range ordinary {
+					if input.Source == "generated" {
+						generated = append(generated, input)
+					} else {
+						explicit = append(explicit, input)
+					}
+				}
+				groups = [][]Input{explicit, generated}
+			}
+			for _, batch := range groups {
+				if len(batch) == 0 || ctx.Err() != nil {
+					continue
+				}
+				t.Inputs = batch
+				if rest := run.batch(t, coverage); len(rest) > 0 {
+					queues = append(queues, rest)
+				}
 			}
 		}
 	}
@@ -231,6 +256,7 @@ func Run(o Options) (Report, error) {
 			r.Exercised++
 		}
 	}
+	r.LineCoverage = lineCoverage(ctx)
 	sort.SliceStable(r.Changes, func(i, j int) bool { return reviewPriority(r.Changes[i]) < reviewPriority(r.Changes[j]) })
 	switch {
 	case ctx.Err() != nil:
@@ -270,7 +296,7 @@ func (r Report) incomplete() bool {
 	return false
 }
 
-func (r *Report) discover(ctx context.Context, cwd string, roots [2]string, path string, add func(Target)) error {
+func (r *Report) discover(ctx context.Context, edits []Edit, roots [2]string, path string, add func(Target)) error {
 	empty := Target{Path: path}
 	a, _ := language(path)
 	for _, root := range roots {
@@ -280,7 +306,7 @@ func (r *Report) discover(ctx context.Context, cwd string, roots [2]string, path
 			return nil
 		}
 	}
-	lines, anchors, err := editedLines(cwd, r.Base, r.Head, path)
+	lines, anchors, err := editedLines(edits)
 	if err != nil {
 		return err
 	}
@@ -350,7 +376,7 @@ func (r *Report) unique(t Target, limit int) []Input {
 		if len(in.Kwargs) == 0 {
 			in.Kwargs = nil
 		}
-		key := encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup})
+		key := encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup, in.Typed, in.Then, in.Receiver})
 		if seen[key] {
 			continue
 		}
@@ -375,10 +401,10 @@ func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]
 		prior = len(last.PriorArgs) + len(last.Setup)
 		inputs = make([]Input, 0, prior+1)
 		for _, args := range last.PriorArgs {
-			inputs = append(inputs, Input{Args: args})
+			inputs = append(inputs, Input{Args: args, Source: "setup", Typed: last.Typed})
 		}
 		for _, step := range last.Setup {
-			inputs = append(inputs, Input{Step: step.Function, Args: step.Args, Kwargs: step.Kwargs, rawKeywords: step.rawKeywords})
+			inputs = append(inputs, Input{Source: "setup", Typed: last.Typed, Step: step.Function, Args: step.Args, Kwargs: step.Kwargs, rawKeywords: step.rawKeywords})
 		}
 		last.Setup = nil
 		last.PriorArgs = nil
@@ -397,6 +423,8 @@ func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]
 			return results, failureReason(i, err, "execution_failed")
 		}
 		for _, outcome := range results[i][:prior] {
+			results[i][prior].opaque = results[i][prior].opaque || outcome.opaque
+			results[i][prior].lines = append(results[i][prior].lines, outcome.lines...)
 			if outcome.Kind != "return" {
 				return results, sideName(i) + "_prior_call_failed"
 			}
@@ -447,8 +475,28 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			break
 		}
 		before, after := results[0][i], results[1][i]
-		if !supported(before) || !supported(after) {
+		if before.Kind == "timeout" || after.Kind == "timeout" {
+			run.skip(t, "js_timeout", 1)
+			continue
+		}
+		if before.opaque || after.opaque {
+			run.skip(t, "opaque_argument_state", 1)
+		}
+		if before.Kind == "invalid_fixture" || after.Kind == "invalid_fixture" {
+			run.skip(t, "invalid_fixture", 1)
+			continue
+		}
+		missing := in.Source != "generated" && ((before.Kind == "missing" && after.Kind == "return") || (after.Kind == "missing" && before.Kind == "return"))
+		if !missing && (!supported(before) || !supported(after)) {
 			reason := "unsupported_" + in.Source
+			if in.Source != "generated" && before.Kind == "unsupported" && after.Kind == "unsupported" {
+				if stage, ok := before.Value.(string); ok && stage == after.Value {
+					switch stage {
+					case "go_receiver", "go_argument", "go_snapshot", "go_result":
+						reason = stage + "_" + in.Source
+					}
+				}
+			}
 			if supported(before) != supported(after) {
 				reason = "asymmetric_unsupported"
 			}
@@ -460,6 +508,7 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			continue
 		}
 		if encode(before) == encode(after) {
+			collectLineHits(run.ctx, before, after)
 			run.count(c, in)
 			continue
 		}
@@ -476,12 +525,13 @@ func (run *comparison) confirm(x candidate) {
 	c, in := x.coverage, x.input
 	t := Target{Path: c.Path, Name: c.Function}
 	for n := 0; n < 2; n++ {
-		check, reason := pair(run.ctx, run.roots, t, []Input{in})
+		check, reason := pair(withoutLineTrace(run.ctx), run.roots, t, []Input{in})
 		if reason != "" || encode(check[0][0]) != encode(x.before) || encode(check[1][0]) != encode(x.after) {
 			run.skip(t, "unstable_or_unconfirmed", 1)
 			return
 		}
 	}
+	collectLineHits(run.ctx, x.before, x.after)
 	m, evidence := mention(run.description, t, in, x.before, x.after)
 	cmd := replay(run.Base, run.Head, t, in)
 	if run.options.Sandbox != "" {
@@ -505,6 +555,9 @@ func Human(r Report) string {
 				fmt.Fprintf(&b, "  untested %q · %q\n", c.Path, c.Function)
 			}
 		}
+	}
+	for _, hit := range r.LineCoverage {
+		fmt.Fprintf(&b, "  %q · edited Python lines observed on base %v · head %v\n", hit.Path, hit.Base, hit.Head)
 	}
 	if r.SavedInputs > 0 {
 		fmt.Fprintf(&b, "  saved %d calls\n", r.SavedInputs)

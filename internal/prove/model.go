@@ -34,7 +34,19 @@ type SetupCall struct {
 	Kwargs      map[string]any `json:"kwargs,omitempty"`
 }
 
+// Operation observes the result of a previous Python call. Keep argument
+// bytes intact so dict order survives the report and exact replay.
+type Operation struct {
+	Property string          `json:"property,omitempty"`
+	Function string          `json:"function,omitempty"`
+	Args     json.RawMessage `json:"args,omitempty"`
+	Kwargs   json.RawMessage `json:"kwargs,omitempty"`
+}
+
 type Input struct {
+	Receiver    json.RawMessage `json:"receiver,omitempty"`
+	Typed       bool            `json:"typed,omitempty"`
+	Then        []Operation     `json:"then,omitempty"`
 	rawKeywords json.RawMessage
 	Setup       []SetupCall `json:"setup,omitempty"`
 	// Step is reserved for the internal adapter wire format.
@@ -52,9 +64,11 @@ type Case struct {
 }
 
 type Outcome struct {
-	Kind  string `json:"kind"`
-	Value any    `json:"value"`
-	After any    `json:"after,omitempty"`
+	opaque bool
+	lines  []LineHit
+	Kind   string `json:"kind"`
+	Value  any    `json:"value"`
+	After  any    `json:"after,omitempty"`
 }
 
 type Change struct {
@@ -85,22 +99,23 @@ type Coverage struct {
 }
 
 type Report struct {
-	Edits       []Edit         `json:"edits,omitempty"`
-	Coverage    []Coverage     `json:"coverage"`
-	Exercised   int            `json:"exercised"`
-	Command     string         `json:"command"`
-	OK          bool           `json:"ok"`
-	Status      string         `json:"status"`
-	Base        string         `json:"base"`
-	Head        string         `json:"head"`
-	Files       []string       `json:"files"`
-	Targets     int            `json:"targets"`
-	Compared    int            `json:"compared"`
-	Sources     map[string]int `json:"sources"`
-	Changes     []Change       `json:"changes"`
-	Skipped     []Skip         `json:"skipped"`
-	SavedInputs int            `json:"saved_inputs,omitempty"`
-	DurationMS  int64          `json:"duration_ms"`
+	LineCoverage []LineCoverage `json:"line_coverage,omitempty"`
+	Edits        []Edit         `json:"edits,omitempty"`
+	Coverage     []Coverage     `json:"coverage"`
+	Exercised    int            `json:"exercised"`
+	Command      string         `json:"command"`
+	OK           bool           `json:"ok"`
+	Status       string         `json:"status"`
+	Base         string         `json:"base"`
+	Head         string         `json:"head"`
+	Files        []string       `json:"files"`
+	Targets      int            `json:"targets"`
+	Compared     int            `json:"compared"`
+	Sources      map[string]int `json:"sources"`
+	Changes      []Change       `json:"changes"`
+	Skipped      []Skip         `json:"skipped"`
+	SavedInputs  int            `json:"saved_inputs,omitempty"`
+	DurationMS   int64          `json:"duration_ms"`
 }
 
 func (r *Report) skip(t Target, reason string, n int) {
@@ -138,6 +153,26 @@ func (c Case) validate() error {
 	}
 	if _, ok := language(c.Path); !ok {
 		return fmt.Errorf("unsupported file %q", c.Path)
+	}
+	if len(c.Receiver) > 0 {
+		var fields map[string]json.RawMessage
+		if !c.Typed || json.Unmarshal(c.Receiver, &fields) != nil || (fields["$new"] == nil && fields["$subclass"] == nil && fields["$class"] == nil) || strings.HasPrefix(c.Function, "_") || strings.ContainsAny(c.Function, ".() ") {
+			return errors.New("receiver needs typed:true, a $new, $class or $subclass descriptor, and one public method")
+		}
+	}
+	if (c.Typed || len(c.Then) > 0) && filepath.Ext(c.Path) != ".py" {
+		return errors.New("typed and then require Python")
+	}
+	if len(c.Then) > 8 {
+		return errors.New("at most 8 follow-up operations per call")
+	}
+	for _, op := range c.Then {
+		property := op.Property != "" && op.Function == "" && len(op.Args)+len(op.Kwargs) == 0
+		method := op.Property == "" && op.Function != "" && len(op.Args) > 0 && op.Args[0] == '[' && (len(op.Kwargs) == 0 || op.Kwargs[0] == '{')
+		name := op.Function + op.Property
+		if (!property && !method) || strings.HasPrefix(name, "_") || strings.ContainsAny(name, ".() \x00\r\n") {
+			return errors.New("then requires a public property or function with args")
+		}
 	}
 	if c.Step != "" || (len(c.Setup) > 0 && len(c.PriorArgs) > 0) {
 		return errors.New("use setup or prior_args, not both or a raw step")

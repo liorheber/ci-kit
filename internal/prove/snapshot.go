@@ -134,13 +134,9 @@ func fileEdits(cwd, base, head, path string) ([]Edit, error) {
 	return edits, nil
 }
 
-func editedLines(cwd, base, head, path string) ([2][]int, []int, error) {
+func editedLines(edits []Edit) ([2][]int, []int, error) {
 	var anchors []int
 	var lines [2][]int
-	edits, err := fileEdits(cwd, base, head, path)
-	if err != nil {
-		return lines, nil, err
-	}
 	for _, edit := range edits {
 		for side := range lines {
 			start, count := edit.BaseStart, edit.BaseCount

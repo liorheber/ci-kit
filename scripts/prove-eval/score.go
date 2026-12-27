@@ -41,10 +41,13 @@ type setupCall struct {
 }
 
 type call struct {
-	Setup     []setupCall    `json:"setup,omitempty"`
-	PriorArgs [][]any        `json:"prior_args,omitempty"`
-	Args      []any          `json:"args"`
-	Kwargs    map[string]any `json:"kwargs,omitempty"`
+	Receiver  map[string]any   `json:"receiver,omitempty"`
+	Typed     bool             `json:"typed,omitempty"`
+	Then      []map[string]any `json:"then,omitempty"`
+	Setup     []setupCall      `json:"setup,omitempty"`
+	PriorArgs [][]any          `json:"prior_args,omitempty"`
+	Args      []any            `json:"args"`
+	Kwargs    map[string]any   `json:"kwargs,omitempty"`
 }
 type change struct {
 	Path     string         `json:"path"`
@@ -205,7 +208,7 @@ func checkedReplay(argv []string, c change) (string, bool) {
 		}
 	}
 	for _, o := range []map[string]any{c.Before, c.After} {
-		if _, ok := o["value"]; !ok || (o["kind"] != "return" && o["kind"] != "throw") {
+		if _, ok := o["value"]; !ok || (o["kind"] != "return" && o["kind"] != "throw" && o["kind"] != "missing") {
 			return "", false
 		}
 	}
