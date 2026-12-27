@@ -2,6 +2,16 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## R65 replay on merged pull requests
+
+On the [same ten PRs](#r61-timing-on-merged-pull-requests), a wider check of `ca1b186` reproduced only 84 of 87 sampled changes. Files written during one probe affected later calls. A new process alone did not clear them.
+
+Build `74c0a16` restored the trusted snapshots after writes and repeated affected calls independently. All 88 sampled commands reproduced their inputs and both outcomes in fresh processes. The sample takes the first change per PR, file and function. It includes a change on #45 that the earlier run missed. Of 716 targets, 321 ran. Prove compared 17,635 inputs and reported 1,969 differences. The other 1,881 commands were outside the sample. Median wall time was 10.49 seconds and maximum time was 26.67 seconds with two offline workers and a warm Go cache. Replay time was separate. No bug labels were assigned.
+
+### Rejected inputs
+
+On `ca1b186`, 59 of 71 unreached targets had at least one suggestion rejected by the base. Rejection was the only obstacle recorded on 38. A separate diagnostic using `--include-rejected` on the 33 partial or inconclusive controls exercised another 59 targets. Thirteen controls finished unchanged under that policy. They remain unresolved under the primary policy.
+
 ## R62 development rerun
 
 The default offline CLI on `0d5fa97` reproduced all 14 previously studied fixes. Each input passed an independent outcome check and a fresh replay. No new model requests or sealed examples entered these runs. The Python evaluator used four prior validated witness mappings and two additional assertions. All six Python fixes and all three Go fixes passed their original tests on the fixed revision and failed on the buggy revision.

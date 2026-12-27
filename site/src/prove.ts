@@ -149,7 +149,8 @@ export const proveDoc: Doc = {
         { title: "Try up to three rounds", code: `ci-kit prove --base "$BASE" --head "$HEAD_SHA" --sandbox "$image" \\
   --ai --agent fx --llm vercel --ai-rounds 3 --timeout 110s --json > report.json` },
         "Prove starts fx with a temporary home and a loopback HTTP connection. It keeps provider keys out of fx and the project runtime. The agent requests probes. Prove validates and runs them.",
-        "Set `--ai-rounds` from one to six (default two). Check `ai.status`, `ai.stop_reason` and each round’s `strategy`, `feedback` and `compared`. Caller matches alone cannot verify behavior. [Review the limits](" + proveGuide + "#investigate-with-fx).",
+        "Use `coverage[].rejections` to see why the base rejected suggestions. For example, `bounds` can prompt fx to try a longer list. Rejected calls provide no comparison.",
+        "Set `--ai-rounds` from one to six (default two). A correction uses one round. Check `ai.status`, `ai.stop_reason` and each round’s `issue`, `feedback` and `compared`. Caller matches alone cannot verify behavior. [Review the limits](" + proveGuide + "#investigate-with-fx).",
       ],
     },
   ],
