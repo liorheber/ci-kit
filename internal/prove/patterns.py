@@ -2,6 +2,38 @@
 # evaluates a project regex. Only actual replay can confirm a candidate.
 
 
+def _outside_class(body):
+    # A small alphabet suffices for common delimiters and excluded ranges.
+    # Give up on unsupported escapes instead of running a project expression.
+    alphabet = "a1A0- /_!é"
+    remaining = set(alphabet)
+    classes = {"s": str.isspace, "d": str.isdecimal, "w": lambda c: c == "_" or c.isalnum()}
+    i = 0
+    while i < len(body):
+        char = body[i]
+        i += 1
+        if char == "\\":
+            if i == len(body):
+                return
+            char = body[i]
+            i += 1
+            if char.lower() in classes:
+                test = classes[char.lower()]
+                remaining.difference_update(c for c in alphabet if test(c) == char.islower())
+                continue
+            if char.isalnum() and char not in "nrt":
+                return
+        elif i + 1 < len(body) and body[i] == "-":
+            end = body[i + 1]
+            if end == "\\" or char > end:
+                return
+            remaining.difference_update(c for c in alphabet if char <= c <= end)
+            i += 2
+            continue
+        remaining.discard(char)
+    return next((c for c in alphabet if c in remaining), None)
+
+
 def _pattern_sample(pattern, longer):
     """Read a small regex subset once, choosing one path without backtracking."""
     if not isinstance(pattern, str) or len(pattern) > 128:
@@ -20,7 +52,17 @@ def _pattern_sample(pattern, longer):
             text = ""
             continue
         if token == "(":
-            if pattern.startswith("?:", i):
+            if pattern.startswith("?", i) and i + 1 < len(pattern) and pattern[i + 1] in "aiLmsux":
+                i += 1
+                while i < len(pattern) and pattern[i] in "aiLmsux":
+                    i += 1
+                if pattern.startswith(")", i):
+                    i += 1
+                    continue
+                if not pattern.startswith(":", i):
+                    return None
+                i += 1
+            elif pattern.startswith("?:", i):
                 i += 2
             elif pattern.startswith("?P<", i):
                 end = pattern.find(">", i)
@@ -39,11 +81,14 @@ def _pattern_sample(pattern, longer):
             token = "a"
         elif token == "[":
             end = pattern.find("]", i)
-            if end <= i or pattern[i] == "^" or pattern[end - 1] == "\\":
+            if end <= i or pattern[end - 1] == "\\":
                 return None
             token = pattern[i]
-            if token == "\\":
-                token = escapes.get(pattern[i + 1])
+            if token == "^":
+                token = _outside_class(pattern[i + 1:end])
+            elif token == "\\":
+                char = pattern[i + 1]
+                token = escapes.get(char) if char.isalnum() else char
             i = end + 1
         elif token == "\\":
             if i == len(pattern):
@@ -77,6 +122,8 @@ def _pattern_sample(pattern, longer):
             if longer and comma:
                 repeat = min(repeat + 2, int(high) if high else 64)
             i = end + 1
+        if op in ("*", "+", "?", "{") and pattern.startswith("?", i):
+            i += 1
         if len(text) + len(token) * repeat > 64:
             return None
         text += token * repeat
@@ -105,6 +152,7 @@ def _compiled_patterns(tree, fn, constants):
         if isinstance(cls, ast.ClassDef) and fn in cls.body[:512]:
             scopes.append((cls, ["self.", "cls.", cls.name + "."]))
             break
+    scopes.append((fn, [""]))
     for scope, prefixes in scopes:
         for stmt in scope.body[:512]:
             if not isinstance(stmt, (ast.Assign, ast.AnnAssign)):
@@ -126,6 +174,12 @@ def pattern_examples(tree, fn, constants):
     characters = {"isdigit": "1", "isdecimal": "1", "isnumeric": "1", "isupper": "A",
                   "islower": "a", "isalpha": "a", "isalnum": "a"}
     compiled = None
+    constants = constants.copy()
+    for stmt in fn.body[:128]:
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            for target in stmt.targets[:8] if isinstance(stmt, ast.Assign) else [stmt.target]:
+                if isinstance(target, ast.Name):
+                    constants[target.id] = _pattern_value(stmt.value, constants)
     for node in itertools.islice(ast.walk(fn), 1500):
         if isinstance(node, ast.Compare):
             parts = [node.left, *node.comparators[:6]]
@@ -141,20 +195,34 @@ def pattern_examples(tree, fn, constants):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
         obj, method = node.func.value, node.func.attr
-        if method in ("match", "search", "fullmatch") and node.args:
-            if getattr(obj, "id", "") == "re" and len(node.args) >= 2:
-                pattern, subject = _pattern_value(node.args[0], constants), node.args[1]
+        if method in ("match", "search", "fullmatch", "findall", "finditer", "split", "sub", "subn"):
+            # sub and subn take a replacement before the subject. The module
+            # API also takes the pattern before the other arguments.
+            index = int(method in ("sub", "subn"))
+            keywords = {kw.arg: kw.value for kw in node.keywords[:8]}
+            if getattr(obj, "id", "") == "re":
+                pattern = _pattern_value(node.args[0] if node.args else keywords.get("pattern"), constants)
+                index += 1
+            elif isinstance(obj, ast.Call) and _pattern_ref(obj.func) == "re.compile" and obj.args:
+                pattern = _pattern_value(obj.args[0], constants)
             else:
                 if compiled is None:
                     compiled = _compiled_patterns(tree, fn, constants)
-                pattern, subject = compiled.get(_pattern_ref(obj)), node.args[0]
+                pattern = compiled.get(_pattern_ref(obj))
+            subject = node.args[index] if index < len(node.args) else keywords.get("string")
             name = _string_param(subject)
-            if name in params and pattern:
+            if name in params and isinstance(pattern, str) and pattern:
                 choices = result.setdefault(name, [])
                 for longer in (False, True):
                     value = _pattern_sample(pattern, longer)
-                    if value is not None and value not in choices and len(choices) < 6:
-                        choices.append(value)
+                    if value is None:
+                        continue
+                    candidates = [value]
+                    if method in ("split", "sub", "subn", "findall", "finditer", "search") and value:
+                        candidates.append("a" + value + "b" + value)
+                    for candidate in candidates:
+                        if len(candidate) <= 64 and candidate not in choices and len(choices) < 6:
+                            choices.append(candidate)
         name = _string_param(obj.value if isinstance(obj, ast.Subscript) else obj)
         if name not in params:
             continue
