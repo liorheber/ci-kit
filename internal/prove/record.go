@@ -64,11 +64,11 @@ func (r *Report) record(ctx context.Context, o Options, root string) ([]Case, er
 		return nil, err
 	}
 	if goTests {
-		calls, skipped, err := recordGo(ctx, o, root, path, r.Files)
+		calls, skipped, limited, err := recordGo(ctx, o, root, path, r.Files)
 		if err != nil {
 			return nil, err
 		}
-		r.recordStats(path, len(calls), skipped, false)
+		r.recordStats(path, len(calls), skipped, limited)
 		return calls, nil
 	}
 	info, err := os.Stat(filepath.Join(root, path))

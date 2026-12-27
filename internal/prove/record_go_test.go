@@ -60,8 +60,8 @@ func TestCart(t *testing.T){
     concat("none")
 }
 `)
-			got, skipped, err := recordGo(context.Background(), Options{Trust: true, MaxInputs: 50}, root, dir, []string{changed})
-			if err != nil || len(got) != 6 || skipped != 3 {
+			got, skipped, limited, err := recordGo(context.Background(), Options{Trust: true, MaxInputs: 50}, root, dir, []string{changed})
+			if err != nil || limited || len(got) != 6 || skipped != 3 {
 				t.Fatalf("got %+v, skipped %d, err %v", got, skipped, err)
 			}
 			for i, want := range []struct{ fn, args string }{
@@ -83,8 +83,51 @@ func TestCart(t *testing.T){
 
 func TestRecordGoInvalidPackage(t *testing.T) {
 	for _, path := range []string{"../outside", "-run", "/absolute", "x/../bad", "foo\nbar"} {
-		if _, _, err := recordGo(context.Background(), Options{}, t.TempDir(), path, nil); err == nil {
+		if _, _, _, err := recordGo(context.Background(), Options{}, t.TempDir(), path, nil); err == nil {
 			t.Fatal(path)
+		}
+	}
+}
+
+func TestGoRecordingReachesCallsAfterOpaqueInputs(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go unavailable")
+	}
+	root := t.TempDir()
+	writeExcerptFile(t, root, "ledger.go", `package ledger
+func debug(x interface{}) {}
+func charge(units int) int { return units * 2 }
+`)
+	writeExcerptFile(t, root, "ledger_test.go", `package ledger
+import "testing"
+func TestWorkload(t *testing.T) {
+ for i:=0;i<1500;i++ {debug(i)}
+ if charge(17)!=34 {t.Fatal()}
+}
+`)
+	calls, skipped, limited, err := recordGo(context.Background(), Options{Trust: true, MaxInputs: 2048}, root, ".", []string{"ledger.go"})
+	if err != nil || limited || len(calls) != 1 || calls[0].Function != "charge" || encode(calls[0].Args) != "[17]" || skipped != 1500 {
+		t.Fatalf("got %v calls, %d skipped, err %v", len(calls), skipped, err)
+	}
+}
+
+func TestGoRecordingLimits(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go unavailable")
+	}
+	for _, tc := range []struct {
+		work           string
+		calls, skipped int
+	}{
+		{"for i:=0;i<1025;i++ { charge(i) }", 1024, 0},
+		{"for i:=0;i<8193;i++ { debug(i) }", 0, 8192},
+	} {
+		root := t.TempDir()
+		writeExcerptFile(t, root, "ledger.go", "package ledger\nfunc debug(x interface{}) {}\nfunc charge(v int) {}\n")
+		writeExcerptFile(t, root, "ledger_test.go", "package ledger\nimport \"testing\"\nfunc TestWorkload(t *testing.T) {"+tc.work+"}\n")
+		calls, skipped, limited, err := recordGo(context.Background(), Options{Trust: true, MaxInputs: 2048}, root, ".", []string{"ledger.go"})
+		if err != nil || !limited || len(calls) != tc.calls || skipped != tc.skipped {
+			t.Fatalf("got %d calls, %d skipped, limit %t, err %v", len(calls), skipped, limited, err)
 		}
 	}
 }

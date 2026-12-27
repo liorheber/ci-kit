@@ -14,10 +14,10 @@ import (
 
 // recordGo instruments a separate disposable base snapshot. Neither comparison
 // checkout ever contains the probes or any writes made by the base tests.
-func recordGo(ctx context.Context, o Options, root, path string, files []string) ([]Case, int, error) {
+func recordGo(ctx context.Context, o Options, root, path string, files []string) ([]Case, int, bool, error) {
 	if !filepath.IsLocal(path) || filepath.ToSlash(filepath.Clean(path)) != path ||
 		strings.HasPrefix(path, "-") || strings.ContainsAny(path, "\\:\r\n\x00") {
-		return nil, 0, errors.New("expected a repository-relative Go package directory")
+		return nil, 0, false, errors.New("expected a repository-relative Go package directory")
 	}
 	dir := filepath.Join(root, path)
 	// Choose build constraints before mounting the instrumented snapshot.
@@ -27,7 +27,7 @@ func recordGo(ctx context.Context, o Options, root, path string, files []string)
 	}
 	pkg, err := readGoPackage(indexCtx, dir)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	wanted := map[string]bool{}
 	for _, p := range files {
@@ -36,11 +36,11 @@ func recordGo(ctx context.Context, o Options, root, path string, files []string)
 		}
 	}
 	if len(wanted) == 0 || pkg.name == "" {
-		return nil, 0, errors.New("no changed Go sources in recording package")
+		return nil, 0, false, errors.New("no changed Go sources in recording package")
 	}
 	helper, err := os.CreateTemp(dir, "zz_cikit_record_*.go")
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	filename := filepath.Base(helper.Name())
 	marker := strings.TrimSuffix(filename, ".go")
@@ -49,12 +49,12 @@ func recordGo(ctx context.Context, o Options, root, path string, files []string)
 		err = closeErr
 	}
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 
 	allowed, err := instrumentGo(pkg, dir, path, marker, wanted)
 	if err != nil || len(allowed) == 0 {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	args := []string{"test", "-v", "-vet=off", "-count=1"}
 	if goWorkspace(ctx, dir) != "" || hasGoModule(root, dir) {
@@ -70,23 +70,28 @@ func recordGo(ctx context.Context, o Options, root, path string, files []string)
 		var dispose func()
 		ctx, dispose, err = startSandboxes(ctx, []string{root}, []string{o.Sandbox}, o.Timeout)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, false, err
 		}
 		defer dispose()
 	}
 	output, err := runProcess(ctx, dir, nil, "go", args...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("base Go tests failed (check package, dependencies and timeout): %w", err)
+		return nil, 0, false, fmt.Errorf("base Go tests failed (check package, dependencies and timeout): %w", err)
 	}
 	var calls []Case
 	skipped := 0
+	limited := false
 	counts := map[string]int{}
 	for _, line := range bytes.Split(output, []byte("\n")) {
 		data, ok := bytes.CutPrefix(line, []byte(marker+":"))
 		if !ok {
 			continue
 		}
-		if len(data) == 0 || len(data) > 4096 || len(calls) >= 1024 {
+		if string(data) == "limit" || len(calls) >= 1024 {
+			limited = true
+			continue
+		}
+		if len(data) == 0 || len(data) > 4096 {
 			skipped++
 			continue
 		}
@@ -103,7 +108,7 @@ func recordGo(ctx context.Context, o Options, root, path string, files []string)
 		calls = append(calls, c)
 		counts[c.Function]++
 	}
-	return calls, skipped, nil
+	return calls, skipped, limited, nil
 }
 
 func instrumentGo(pkg *goPackage, dir, path, marker string, wanted map[string]bool) (map[string]string, error) {
@@ -193,21 +198,23 @@ import (
 
 var %[2]sMu ciSync.Mutex
 var %[2]sSeen = make(map[string]bool)
-var %[2]sCount int
+var %[2]sCount, %[2]sSkipped int
+var %[2]sLimited bool
 
 func %[2]s(file, name string, mode int, refs ...interface{}) {
 	%[2]sMu.Lock()
 	defer %[2]sMu.Unlock()
-	if %[2]sCount >= 1024 {
-		if %[2]sCount == 1024 {
-			ciFmt.Fprintln(ciOS.Stderr, "\n%[2]s:")
-			%[2]sCount++
-		}
+	// Unrepresentable arguments must not spend a slot reserved for
+	// a valid call. Bound failed encodings and diagnostic traffic too.
+	if %[2]sLimited { return }
+	if %[2]sCount >= 1024 || %[2]sSkipped >= 8192 {
+		ciFmt.Fprintln(ciOS.Stderr, "\n%[2]s:limit")
+		%[2]sLimited=true
 		return
 	}
 	skip := func() {
 		ciFmt.Fprintln(ciOS.Stderr, "\n%[2]s:")
-		%[2]sCount++
+		%[2]sSkipped++
 	}
 	if mode < 0 {
 		skip()
@@ -297,7 +304,8 @@ func %[2]s(file, name string, mode int, refs ...interface{}) {
 	}
 	data, err := ciJSON.Marshal(map[string]interface{}{"path": file, "function": name, "args": args})
 	if err != nil || len(data) > 4096 {
-		data = nil
+		skip()
+		return
 	}
 	if %[2]sSeen[string(data)] {
 		return
