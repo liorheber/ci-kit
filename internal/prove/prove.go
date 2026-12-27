@@ -82,6 +82,10 @@ func Run(o Options) (Report, error) {
 		byPath[path] = edits
 	}
 	if o.DryRun {
+		r.InputChecks, err = previewCalls(ctx, o.Cwd, r.Base, r.Head, cases)
+		if err != nil {
+			return r, err
+		}
 		r.OK = true
 		r.Status = "preview"
 		r.DurationMS = time.Since(start).Milliseconds()
@@ -563,6 +567,9 @@ func Human(r Report) string {
 		fmt.Fprintf(&b, "  saved %d calls\n", r.SavedInputs)
 	}
 	if r.Status == "preview" {
+		for _, check := range r.InputChecks {
+			fmt.Fprintf(&b, "  %q · %q · %d calls · base %s · head %s\n", check.Path, check.Function, check.Calls, check.Base, check.Head)
+		}
 		for _, p := range r.Files {
 			fmt.Fprintf(&b, "  %q\n", p)
 		}

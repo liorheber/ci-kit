@@ -99,6 +99,7 @@ type Coverage struct {
 }
 
 type Report struct {
+	InputChecks  []InputCheck   `json:"input_checks,omitempty"`
 	LineCoverage []LineCoverage `json:"line_coverage,omitempty"`
 	Edits        []Edit         `json:"edits,omitempty"`
 	Coverage     []Coverage     `json:"coverage"`

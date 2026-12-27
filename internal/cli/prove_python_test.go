@@ -164,3 +164,17 @@ func TestProveConfiguredReceiver(t *testing.T) {
 		t.Fatal(again)
 	}
 }
+
+func TestProvePreflightInputs(t *testing.T) {
+	dir := proveRepo(t, "service.py", "raise AssertionError()\ndef fee(n): return 3\n", "raise AssertionError()\ndef fee(n): return 4\ndef add(n): return n\n")
+	write(t, dir, "choice.jsonl", `{"path":"service.py","function":"fe","args":["private"]}
+{"path":"service.py","function":"fee","args":[1],"setup":[{"function":"add","args":[3]}]}
+{"path":"service.py","function":"fee","args":[2]}
+{"path":"missing.py","function":"fee","args":[3]}
+`)
+	r := proveResult(t, dir, exitcode.OK, "--dry-run", "--base", "HEAD^", "--chosen", "choice.jsonl")
+	checks := r.InputChecks
+	if len(checks) != 4 || checks[0].Head != "name_unseen" || checks[1].Base != "name_seen" || checks[1].Calls != 2 || checks[2].Base != "name_unseen" || checks[2].Head != "name_seen" || checks[3].Head != "missing_path" || r.Compared != 0 {
+		t.Fatal(checks)
+	}
+}

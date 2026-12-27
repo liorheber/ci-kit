@@ -81,6 +81,7 @@ func All() map[string]CommandSchema {
 				{"files", "string[]", "candidate changed files"}, {"targets", "integer", "function count"},
 				{"exercised", "integer", "targets with at least one usable comparison"},
 				{"coverage", "object[]", "per-target path, function, unique inputs, compared pairs and confirmed changes"},
+				{"input_checks", "object[]", "advisory dry-run checks of supplied paths and identifier spellings on both commits"},
 				{"line_coverage", "object[]", "Python path and edited line numbers observed on base and head during usable comparisons"},
 				{"changes[].input", "object", "args, source and optional kwargs, prior_args, setup calls, Python typed fixtures, receiver and then operations"},
 				{"compared", "integer", "usable input pairs"}, {"sources", "object", "comparisons by source (recorded, chosen, test, generated, replay)"},

@@ -37,6 +37,21 @@ Use sanitized calls captured by a test harness, literal examples or inputs chose
 {"path":"discount.go","function":"Discount","args":[10]}
 ```
 
+### Check selected calls before execution
+
+```sh
+ci-kit prove --dry-run --base "$BASE" --head "$HEAD_SHA" --chosen choices.jsonl --json
+```
+
+Review `input_checks[]` before spending time on a comparison. Each row gives the file, function, number of supplied calls and separate base and head statuses. The preview reads committed blobs without importing modules or running workloads. It includes named setup calls. No argument values are printed.
+
+- `missing_path` means the path did not resolve to a regular file.
+- `name_unseen` means the last component of the function name did not occur as an identifier. Check the spelling, receiver and defining module. Re-exports and generated names can be legitimate.
+- `name_seen` confirms only the spelling. A comment or unrelated scope can contain the same name.
+- `unknown` includes implicit default exports and files outside the scan budget of 128 paths, 1 MiB per blob and 16 MiB total.
+
+These are advisory. A one-sided match may be an API change. The preview never discards calls or certifies that a signature is valid.
+
 ### Stateful calls
 
 Use `setup` for a sequence of functions in one Python or JS module or Go package. This example adds two items before observing the total.
