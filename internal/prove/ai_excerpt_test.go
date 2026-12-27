@@ -185,3 +185,27 @@ func TestAIExcerptLocalKeyBindings(t *testing.T) {
 		}
 	}
 }
+
+func TestAIKeySubscripts(t *testing.T) {
+	for _, s := range []string{"items[index]", "data['name'])", "obj[keys[i]];", "fn('[')"} {
+		if !singleLineKeyBinding(s) {
+			t.Fatal(s)
+		}
+	}
+	for _, s := range []string{"'value'", "items[", "items['x]'", "lookup( # )", "map[key // ]", "items[fn(])", "f\"\"\"continued", "x\\"} {
+		if singleLineKeyBinding(s) {
+			t.Fatal(s)
+		}
+	}
+	root := t.TempDir()
+	writeExcerptFile(t, root, "sort.js", "function compare(obj){\n const key = obj['name'];\n return key;\n}")
+	writeExcerptFile(t, root, "example.js", "// \x60key: field\x60\nfunction compare(obj) { return obj.name }\n")
+	example, ok := excerptSource(root, "example.js")
+	if !ok || example[0] != "" || example[1] == "" {
+		t.Fatal(example)
+	}
+	lines, ok := excerptSource(root, "sort.js")
+	if !ok || lines[1] != "" {
+		t.Fatal(lines)
+	}
+}

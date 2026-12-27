@@ -161,7 +161,12 @@ func excerptSource(root, path string) ([]string, bool) {
 			}
 			for _, m := range genericKey.FindAllStringIndex(line, -1) {
 				rest := strings.TrimSpace(line[m[1]:])
-				if rest == "" || strings.HasSuffix(rest, "\\") || !identifierStart.MatchString(rest) || strings.Count(rest, "(") > strings.Count(rest, ")") || strings.ContainsAny(rest, "[{") {
+				// Delimiters may surround the whole example, as in a
+				// Markdown code span in a production comment.
+				if strings.Count(line, "`")%2 == 0 {
+					rest = strings.ReplaceAll(rest, "`", "")
+				}
+				if !singleLineKeyBinding(rest) {
 					return nil, false
 				}
 				lines[i] = ""
@@ -169,6 +174,53 @@ func excerptSource(root, path string) ([]string, bool) {
 		}
 	}
 	return lines, true
+}
+
+// Accept a computed binding for line removal only if the right-hand
+// side starts with an identifier and its subscripts close on this line.
+// Quoted text cannot close a delimiter. Reject multiline literals.
+func singleLineKeyBinding(s string) bool {
+	if !identifierStart.MatchString(s) || strings.HasSuffix(s, "\\") || strings.ContainsAny(s, "{`") || strings.Contains(s, "\"\"\"") || strings.Contains(s, "'''") {
+		return false
+	}
+	var quote rune
+	var escaped bool
+	var stack []rune
+	for _, c := range s {
+		if quote != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if c == '\\' {
+				escaped = true
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			quote = c
+		case '[':
+			stack = append(stack, ']')
+		case '(':
+			stack = append(stack, ')')
+		case ']', ')':
+			if len(stack) > 0 {
+				if stack[len(stack)-1] != c {
+					return false
+				}
+				stack = stack[:len(stack)-1]
+			}
+		case '#', '/':
+			return len(stack) == 0
+		}
+	}
+	// A trailing single quote can also end prose or a quoted
+	// example beginning before the assignment. A quoted RHS,
+	// continuation or unclosed subscript was already excluded.
+	return len(stack) == 0
 }
 
 func excerptSide(root, path string, edits []Edit, head bool) ([]string, bool) {
