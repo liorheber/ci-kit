@@ -167,7 +167,8 @@ func evaluate(rows []entry, run runner) summary {
 		// All public images in an assisted run contain only their own
 		// precommitted calls. Charge selection time even on controls and misses.
 		var selection time.Duration
-		initial := append([]string{}, argv...)
+		layout := row.layout()
+		initial := append(argv, layout...)
 		if row.SelectionMS != nil {
 			selection = time.Duration(min(*row.SelectionMS, budget.Milliseconds())) * time.Millisecond
 			if row.ProposalCount != nil {
@@ -246,7 +247,7 @@ func evaluate(rows []entry, run runner) summary {
 		if !valid || *got.Exit != 1 || (r.Status != "changed" && r.Status != "timeout") {
 			continue
 		}
-		if s.hit(run, row.ID, argv, r) {
+		if s.hit(run, row.ID, argv, layout, r) {
 			s.Hits++
 		}
 	}
@@ -256,7 +257,7 @@ func evaluate(rows []entry, run runner) summary {
 
 // A hit requires the exact same call and both outcomes in a fresh replay,
 // plus an independent match to the hidden assertion. A generic diff is insufficient.
-func (s *summary) hit(run runner, id string, argv []string, r report) bool {
+func (s *summary) hit(run runner, id string, argv, layout []string, r report) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	for _, c := range r.Changes {
@@ -264,12 +265,14 @@ func (s *summary) hit(run runner, id string, argv []string, r report) bool {
 			s.Timeouts++
 			break
 		}
-		token, ok := checkedReplay(argv, c)
+		token, ok := checkedReplay(argv, c, layout...)
 		if !ok {
 			s.InvalidReplays++
 			continue
 		}
-		a, err := run(ctx, request{Task: "run", ID: id, Argv: append(argv, "--replay", token, "--json")})
+		args := append(argv, "--replay", token)
+		args = append(args, layout...)
+		a, err := run(ctx, request{Task: "run", ID: id, Argv: append(args, "--json")})
 		re := a.Report
 		if err != nil || a.Exit == nil || *a.Exit != 1 || re.Command != "prove" || re.Base != r.Base || re.Head != r.Head || re.Status != "changed" || re.Compared != 1 || len(re.Changes) != 1 || !reflect.DeepEqual(c, re.Changes[0]) {
 			s.InvalidReplays++
@@ -287,9 +290,18 @@ func (s *summary) hit(run runner, id string, argv []string, r report) bool {
 	return false
 }
 
-func checkedReplay(argv []string, c change) (string, bool) {
+func checkedReplay(argv []string, c change, layout ...string) (string, bool) {
 	prefix := strings.Join(argv, " ") + " --replay "
-	token, ok := strings.CutPrefix(c.Replay, prefix)
+	// Trust only the frozen index. Never add flags found in candidate output.
+	command := c.Replay
+	if len(layout) > 0 {
+		stripped, ok := strings.CutSuffix(command, " "+strings.Join(layout, " "))
+		if !ok {
+			return "", false
+		}
+		command = stripped
+	}
+	token, ok := strings.CutPrefix(command, prefix)
 	if !ok || len(token) > 44000 || strings.ContainsAny(token, "\r\n") || c.Path == "" || c.Function == "" || c.Input.Args == nil || reflect.DeepEqual(c.Before, c.After) {
 		return "", false
 	}

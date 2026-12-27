@@ -16,10 +16,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
+var goModulePath = regexp.MustCompile("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*$")
+
 type entry struct {
+	GoImport      string `json:"go_import,omitempty"`
+	ResolveJS     bool   `json:"resolve_js,omitempty"`
 	ProposalCount *int   `json:"proposal_count,omitempty"`
 	AIRounds      int    `json:"ai_rounds,omitempty"`
 	FixedAt       string `json:"fixed_at,omitempty"`
@@ -27,6 +32,17 @@ type entry struct {
 	ID            string `json:"id"`
 	Source        string `json:"source"`
 	Control       *bool  `json:"control"`
+}
+
+func (row entry) layout() []string {
+	var flags []string
+	if row.GoImport != "" {
+		flags = append(flags, "--go-import", row.GoImport)
+	}
+	if row.ResolveJS {
+		flags = append(flags, "--resolve-js")
+	}
+	return flags
 }
 
 func eligibleGoFix(stamp string, now time.Time) bool {
@@ -52,6 +68,9 @@ func loadIndex(data []byte, pin string) ([]entry, error) {
 		}
 		if err != nil || row.ID == "" || ids[row.ID] || row.Control == nil || (*row.Control && row.Source != "Control") || (!*row.Control && row.Source != "BugsInPy" && row.Source != "BugsJS" && row.Source != "Go") {
 			return nil, errors.New("invalid index or duplicate case")
+		}
+		if path := row.GoImport; path != "" && (len(path) > 240 || !goModulePath.MatchString(path) || strings.HasSuffix(path, ".") || strings.Contains(path, "./")) {
+			return nil, errors.New("invalid frozen Go import path")
 		}
 		if row.Source == "Go" && !eligibleGoFix(row.FixedAt, time.Now()) {
 			return nil, errors.New("Go fixes require a verified fixed_at timestamp after December 2026 and no later than the evaluation")

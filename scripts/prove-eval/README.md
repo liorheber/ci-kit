@@ -9,6 +9,13 @@ Run this scorer under independent custody, outside the build workspace. It conta
 3. For each bug, create a clean repository with the **fixed** snapshot as base and **buggy** snapshot as head. Use fresh commit metadata. Keep the shared pre-fix tests if they were already public inputs. Remove regression tests, hidden test fixtures, test patches, original Git history, solution text and hidden labels from **both** trees and all reachable or dangling Git objects. For controls, use reviewed harmless changes in their original direction. Provision identical dependencies on both sides. Give the candidate no access to the evaluator, network, credentials, shared caches or other cases.
 4. Keep tests in a separate environment. Run the same hidden assertion on both snapshots. A setup failure, import error, unrelated exception, timeout or flaky failure cannot validate a bug. Freeze a judge that verifies a reported call exhibits the specific failure checked by the assertion. A practical strict judge compares the function, input, return values or exceptions and mutations against independent traces of that assertion. More general witnesses need a predeclared semantic check. Merely touching the same file or function is insufficient.
 
+For projects that need an import layout, freeze the optional index fields
+`"go_import":"example.org/team/project"` or `"resolve_js":true` before
+testing. Use the same [project settings](../../docs/prove.md#opt-in-project-layouts)
+on both revisions and across input policies. The driver applies them to
+comparison and replay and rejects a replay that changes or omits them.
+Only the public import path and loader flag reach the candidate.
+
 ## Reference Docker runner
 
 Use a dedicated disposable evaluator VM and an isolated Docker daemon. Prepare two independently built Linux images per case. Each needs a readable `/repo`, GNU `/usr/bin/timeout` and tools that work as UID/GID 65532 with a read-only root and writable `/tmp`. Preinstall dependencies. The driver uses local image IDs, never pulls images, disables container networking, drops capabilities, limits processes, CPU and memory, and mounts no host directories. Use a stronger isolation driver if required. Container controls alone cannot certify that test data was kept out of an image.
