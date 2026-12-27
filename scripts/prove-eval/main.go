@@ -23,6 +23,7 @@ import (
 var goModulePath = regexp.MustCompile("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*$")
 
 type entry struct {
+	Explore       bool   `json:"explore,omitempty"`
 	GoImport      string `json:"go_import,omitempty"`
 	ResolveJS     bool   `json:"resolve_js,omitempty"`
 	ProposalCount *int   `json:"proposal_count,omitempty"`
@@ -84,7 +85,7 @@ func loadIndex(data []byte, pin string) ([]entry, error) {
 		if row.ProposalCount != nil && (*row.ProposalCount < 0 || row.SelectionMS == nil || row.AIRounds != 0) {
 			return nil, errors.New("proposal_count requires a nonnegative count, positive selection_ms and no model replay")
 		}
-		if len(rows) > 0 && ((row.ProposalCount == nil) != (rows[0].ProposalCount == nil) || (row.SelectionMS == nil) != (rows[0].SelectionMS == nil) || row.AIRounds != rows[0].AIRounds) {
+		if len(rows) > 0 && (row.Explore != rows[0].Explore || (row.ProposalCount == nil) != (rows[0].ProposalCount == nil) || (row.SelectionMS == nil) != (rows[0].SelectionMS == nil) || row.AIRounds != rows[0].AIRounds) {
 			return nil, errors.New("use a single input policy for all cases")
 		}
 		ids[row.ID] = true

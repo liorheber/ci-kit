@@ -13,6 +13,7 @@ import (
 )
 
 type summary struct {
+	Exploration       *exploration   `json:"exploration,omitempty"`
 	ProposalsLoaded   int            `json:"proposals_loaded,omitempty"`
 	ProposalsCompared int            `json:"proposals_compared,omitempty"`
 	AIRounds          int            `json:"ai_rounds,omitempty"`
@@ -102,7 +103,29 @@ type selectionReport struct {
 		Compared int `json:"compared"`
 	} `json:"rounds"`
 }
+type exploration struct {
+	Attempts int `json:"attempts"`
+	Compared int `json:"compared"`
+	Changes  int `json:"changes"`
+}
+
+func (r report) validExploration(enabled bool) bool {
+	e := r.Exploration
+	if !enabled || r.Status == "no_targets" {
+		return e == nil
+	}
+	if e == nil || e.Attempts < 0 || e.Attempts > 128 || e.Changes < 0 || e.Changes > e.Compared || e.Compared > e.Attempts {
+		return false
+	}
+	// Extra calls are charged as generated. A proposal cannot also be
+	// counted as a comparison from exploration.
+	generated, proposed := r.Sources["generated"], r.Sources["proposed"]
+	return e.Compared <= generated && proposed >= 0 && proposed <= r.Compared && generated <= r.Compared-proposed &&
+		e.Changes <= len(r.Changes) && len(r.Changes)-e.Changes <= r.Compared-e.Compared
+}
+
 type report struct {
+	Exploration     *exploration     `json:"exploration,omitempty"`
 	ProposalsLoaded int              `json:"proposals_loaded,omitempty"`
 	Sources         map[string]int   `json:"sources,omitempty"`
 	AI              *selectionReport `json:"ai,omitempty"`
@@ -139,6 +162,10 @@ func evaluate(rows []entry, run runner) summary {
 			s.AIRounds = rows[0].AIRounds
 		}
 	}
+	if len(rows) > 0 && rows[0].Explore {
+		s.InputPolicy += "+explore"
+		s.Exploration = &exploration{}
+	}
 	var durations []int64
 	seen := map[string]bool{}
 	for _, row := range rows {
@@ -169,6 +196,9 @@ func evaluate(rows []entry, run runner) summary {
 		var selection time.Duration
 		layout := row.layout()
 		initial := append(argv, layout...)
+		if row.Explore {
+			initial = append(initial, "--explore")
+		}
 		if row.SelectionMS != nil {
 			selection = time.Duration(min(*row.SelectionMS, budget.Milliseconds())) * time.Millisecond
 			if row.ProposalCount != nil {
@@ -201,6 +231,16 @@ func evaluate(rows []entry, run runner) summary {
 		// An error or lack of coverage cannot improve the measured latency.
 		valid := err == nil && got.Exit != nil && r.Command == "prove" && r.Base == p.Base &&
 			r.Head == p.Head && r.Compared > 0 && r.Changes != nil && len(r.Changes) <= r.Compared
+		if err == nil && r.Command == "prove" {
+			if !r.validExploration(row.Explore) {
+				s.InfraErrors++
+				valid = false
+			} else if e := r.Exploration; e != nil {
+				s.Exploration.Attempts += e.Attempts
+				s.Exploration.Compared += e.Compared
+				s.Exploration.Changes += e.Changes
+			}
+		}
 		if row.ProposalCount != nil && err == nil && r.Command == "prove" {
 			// An explicit abstention costs selection time too. Only the initial
 			// comparison sees the suggestions. Some may duplicate base calls.
@@ -284,7 +324,7 @@ func (s *summary) hit(run runner, id string, argv, layout []string, r report) bo
 		args = append(args, layout...)
 		a, err := run(ctx, request{Task: "run", ID: id, Argv: append(args, "--json")})
 		re := a.Report
-		if err != nil || a.Exit == nil || *a.Exit != 1 || re.Command != "prove" || re.Base != r.Base || re.Head != r.Head || re.Status != "changed" || re.Compared != 1 || len(re.Changes) != 1 || !reflect.DeepEqual(c, re.Changes[0]) {
+		if err != nil || a.Exit == nil || *a.Exit != 1 || re.Command != "prove" || re.Base != r.Base || re.Head != r.Head || re.Status != "changed" || re.Compared != 1 || re.Exploration != nil || re.ProposalsLoaded != 0 || re.AI != nil || len(re.Changes) != 1 || !reflect.DeepEqual(c, re.Changes[0]) {
 			s.InvalidReplays++
 			continue
 		}

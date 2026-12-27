@@ -40,6 +40,15 @@ Timing covers the initial comparison including runner startup. Oracle qualificat
 
 Exit 0 requires at least 300 confirmed bugs across all three sources, at least 90% recall, at least 100 eligible harmless controls, at most 5% noisy or unresolved controls combined, an upper median below 120 seconds and no runner errors. The 100-control minimum and upper median are evaluation choices. Exit 1 means the gate was unmet. Exit 2 means invalid setup. A failed gate calls for a new independent holdout before any further final claim. Share only the aggregate with builders.
 
+## Compare exploration
+
+For a separate run, freeze `"explore":true` on every row. Prove uses
+`--explore` only on the initial comparison. The report appends `+explore`
+to the input policy and totals attempts, comparisons and changes. These
+counts measure additional work. An extra difference can occur on a bug
+that the default run also exposed. Compare independently verified hits
+on the same cohort. Keep the original time budget and evidence requirements.
+
 ## Compare agent-selected inputs
 
 Keep the original index and run the default arm first. For a separate assisted run, freeze the same cases with a positive integer `selection_ms` on every row, including controls. Mixed policies are rejected. Record the actual elapsed time to prepare that case's calls, including source preparation and agent inference. Do not allocate a shared batch time across individual PRs. Keep timeouts in the cohort. Freeze the prompts, chooser, per-case timing records and new image map before scoring.
