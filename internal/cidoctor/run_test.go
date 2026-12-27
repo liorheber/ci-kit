@@ -213,3 +213,49 @@ func TestSignedLogRedirect(t *testing.T) {
 		t.Fatal(err, string(data))
 	}
 }
+
+func TestReviewEvalFailedAttemptDuringRetry(t *testing.T) {
+	for _, tc := range []struct{ name, log, category string }{
+		{"old report", "Error: Visual comparison failed for Storybook", "visual"},
+		{"capture deadline", "Chrome screenshot timed out after one retry (4 captures).", "timeout"},
+		{"temporary", "npm error code E503", "transient"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" {
+					t.Errorf("unexpected write %s", r.Method)
+				}
+				switch r.URL.Path {
+				case "/actions/runs/42/attempts/1":
+					fmt.Fprint(w, `{"id":42,"run_attempt":1,"status":"completed","conclusion":"failure","name":"Visual review"}`)
+				case "/actions/runs/42/attempts/1/jobs":
+					fmt.Fprint(w, `{"total_count":1,"jobs":[{"id":17,"name":"screenshots","conclusion":"failure","steps":[{"name":"Capture","number":4,"conclusion":"failure"}]}]}`)
+				case "/actions/jobs/17/steps/4/logs":
+					fmt.Fprintln(w, tc.log)
+				case "/actions/runs/42":
+					fmt.Fprint(w, `{"id":42,"run_attempt":2,"status":"queued"}`)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			client := &client{base: server.URL, http: server.Client()}
+			r, err := client.investigate("team/repo", 42, Options{Attempt: 1})
+			if err != nil || r.Attempt != 1 || r.Conclusion != "failure" || r.Action != "none" || r.Next != "" || r.Decision != "review" || len(r.Findings) != 1 || r.Findings[0].Category != tc.category || !strings.HasSuffix(r.URL, "/attempts/1") {
+				t.Fatalf("%+v %v", r, err)
+			}
+			latest, err := client.investigate("team/repo", 42, Options{})
+			if err != nil || latest.Attempt != 2 || latest.Conclusion != "queued" {
+				t.Fatal(latest, err)
+			}
+		})
+	}
+}
+
+func TestReviewEvalAttemptReadOnly(t *testing.T) {
+	for _, opt := range []Options{{Run: "42", Attempt: 1, Apply: true}, {Run: "42", Attempt: 1, Remember: true}, {Run: "42", Attempt: 1, Inline: 1}, {Attempt: 1}, {Run: "42", Attempt: -1}} {
+		if _, err := Run(opt); err == nil || !strings.Contains(err.Error(), "--attempt") {
+			t.Fatal(opt, err)
+		}
+	}
+}

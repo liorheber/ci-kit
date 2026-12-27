@@ -34,7 +34,7 @@ inputs:
     required: false
     default: ""
   head:
-    description: Head git ref or SHA. Defaults to HEAD.
+    description: Head git ref or SHA. Defaults to the pull request head SHA or HEAD.
     required: false
     default: ""
   fail-on-warning:
@@ -48,7 +48,7 @@ inputs:
     description: Trace rule coverage, skipped rules and thresholds.
     default: "false"
   comment:
-    description: Try to update the sticky pull request comment.
+    description: Post findings on changed lines and update the lint status comment.
     default: "true"
   zero-data-retention:
     description: Request zero data retention for Vercel AI Gateway.
@@ -58,7 +58,7 @@ inputs:
     required: false
     default: ""
   github-token:
-    description: Token used to post a sticky pull request comment.
+    description: Token used to post lint review comments.
     required: false
     default: ${{ github.token }}
 outputs:
@@ -111,7 +111,7 @@ runs:
         INPUT_BASE_URL: ${{ inputs.base-url }}
         INPUT_MODEL: ${{ inputs.model }}
         INPUT_BASE: ${{ inputs.base }}
-        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
         INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}

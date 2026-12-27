@@ -25,6 +25,12 @@ type ReviewItem struct {
 	TestStatus string          `json:"test_status,omitempty"`
 	Command    string          `json:"command,omitempty"`
 	priority   int
+	example    *goExample
+	method     string
+	surface    string
+	prOutput   bool
+	indirect   bool
+	question   string
 	Added      int        `json:"lines_added"`
 	Removed    int        `json:"lines_removed"`
 	NearbyTest *Reference `json:"nearby_test,omitempty"`
@@ -42,6 +48,7 @@ var (
 	safePath   = regexp.MustCompile(`^[a-zA-Z0-9_./-]+$`)
 	arithmetic = regexp.MustCompile(`^\s*return\s+(?:` + operand + operator + number + `|` + number + operator + operand + `)\s*;?\s*$`)
 	dropSQL    = regexp.MustCompile(`(?i)\b(drop\s+(table|column|database|schema)|truncate\s+table)\b`)
+	commentCI  = regexp.MustCompile(`(^|\s)--comment(?:\s|$|=(?:true|1|["']?\$))|^\s*comment:\s*(?:true|\$\{\{)`)
 	writeCI    = regexp.MustCompile(`^\s*[a-zA-Z-]+:\s+write(-all)?\s*(?:#.*)?$`)
 )
 
@@ -86,6 +93,7 @@ func buildPlan(cwd, repo, base, head string, files []gitx.ChangedFile, index *im
 			}
 		}
 		item.focus(diffs[f.Path])
+		index.goFacts.enrich(&item, diffs[f.Path], repo, head)
 		sha, name := head, f.Path
 		if item.Side == "base" {
 			sha = base
@@ -186,6 +194,17 @@ func (item *ReviewItem) focus(hunks []diffparse.Hunk) {
 	if item.Status == gitx.StatusDeleted {
 		item.Side = "base"
 	}
+	// Look only at added trigger declarations. Never quote workflow expressions.
+	commentEdit := false
+	if workflow {
+		for _, h := range hunks {
+			for _, l := range h.Lines {
+				if l.Kind == diffparse.KindAdd && strings.TrimSpace(l.Text) == "issue_comment:" {
+					commentEdit = true
+				}
+			}
+		}
+	}
 	calcLine := 0
 	for _, hunk := range hunks {
 		for _, l := range hunk.Lines {
@@ -204,8 +223,14 @@ func (item *ReviewItem) focus(hunks []diffparse.Hunk) {
 			case schema && dropSQL.MatchString(l.Text):
 				item.priority, item.Line, item.Reason, item.Check = 10, l.NewLine, "Possible data loss", "Rehearse on a populated copy. Verify the old app still reads it and restore the dropped data."
 				return
+			case workflow && commentCI.MatchString(l.Text) && !strings.HasPrefix(strings.TrimSpace(l.Text), "#") && !writeCI.MatchString(l.Text):
+				item.prOutput = true
+				item.Line = l.NewLine
 			case workflow && writeCI.MatchString(l.Text):
 				item.priority, item.Line, item.Reason, item.Check = 10, l.NewLine, "Write permission added", "Trace who can trigger this job. Check out only trusted code before exposing a write token."
+				if commentEdit {
+					item.Check = "Test a comment from a fork PR. Verify the job uses trusted code and treats the comment body only as data."
+				}
 				return
 			}
 		}
@@ -215,6 +240,8 @@ func (item *ReviewItem) focus(hunks []diffparse.Hunk) {
 		item.priority, item.Reason, item.Check = 8, "Schema change", "Apply to existing rows. Run the previous app against the new schema before rollout."
 	case contains(tags, "security"):
 		item.priority, item.Reason, item.Check = 8, "Access control", "Try an expired session and a user without permission. Both should be denied."
+	case item.prOutput:
+		item.priority, item.Reason, item.Check = 6, "Workflow change", "Run the job on a fork PR. Confirm checks still run without writing comments or receiving model keys."
 	case workflow:
 		item.priority, item.Reason, item.Check = 6, "Workflow change", "Check the fork pull request path with a read-only token and no secrets."
 	case item.Status == gitx.StatusDeleted:
