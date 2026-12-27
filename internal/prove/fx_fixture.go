@@ -3,7 +3,9 @@ package prove
 import (
 	"encoding/hex"
 	"encoding/json"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,6 +35,14 @@ func fxCall(raw string, allowed map[string]int) (Case, bool) {
 		return Case{}, false
 	}
 	v := fxValidation{python: strings.HasSuffix(c.Path, ".py"), typed: c.Typed}
+	if c.Typed && !v.python {
+		// Native descriptors are only valid on direct calls. Never let
+		// them construct a receiver or change the meaning of setup calls.
+		if strings.ContainsAny(c.Function, ".()") || len(c.Setup)+len(c.PriorArgs) != 0 {
+			return Case{}, false
+		}
+		v.native = filepath.Ext(c.Path)
+	}
 	listed := func(name string) bool {
 		_, ok := allowed[c.Path+"\x00"+name]
 		return ok && targetName.MatchString(name)
@@ -48,7 +58,7 @@ func fxCall(raw string, allowed map[string]int) (Case, bool) {
 				return Case{}, false
 			}
 		case "typed":
-			if !v.python || value != true {
+			if value != true {
 				return Case{}, false
 			}
 		case "setup":
@@ -90,6 +100,7 @@ func fxCall(raw string, allowed map[string]int) (Case, bool) {
 }
 
 type fxValidation struct {
+	native        string
 	python, typed bool
 	fixtures      int
 }
@@ -98,6 +109,19 @@ func (v *fxValidation) arguments(name string, raw any) bool {
 	args, ok := raw.([]any)
 	if !ok {
 		return false
+	}
+	if v.native != "" {
+		for _, arg := range args {
+			if obj, ok := arg.(map[string]any); ok && v.nativeFixture(obj) {
+				v.fixtures++
+				if v.fixtures > 16 {
+					return false
+				}
+			} else if !v.value(arg) {
+				return false
+			}
+		}
+		return true
 	}
 	if v.python && strings.Contains(name, "().") {
 		// Do not let a receiver argument select a context-manager method.
@@ -150,7 +174,7 @@ func (v *fxValidation) value(data any) bool {
 		for k, arg := range x {
 			if strings.HasPrefix(k, "$") {
 				v.fixtures++
-				return v.typed && len(x) == 1 && v.fixtures <= 16 && v.fixture(k, arg)
+				return v.python && v.typed && len(x) == 1 && v.fixtures <= 16 && v.fixture(k, arg)
 			}
 			if excerptCredential(k+"=") || !v.value(arg) {
 				return false
@@ -184,6 +208,74 @@ func (v *fxValidation) fixture(tag string, value any) bool {
 		return err == nil && len(raw) <= 512 && !review.Sensitive(string(raw))
 	case "$decimal":
 		return len(s) <= 128 && fxDecimal.MatchString(s)
+	}
+	return false
+}
+
+// Only the positional argument itself can introduce a native fixture.
+// Reject collections, null values, multiple tags and nested instructions.
+func (v *fxValidation) nativeFixture(obj map[string]any) bool {
+	switch v.native {
+	case ".js", ".cjs", ".mjs", ".ts", ".cts", ".mts":
+		return len(obj) == 1 && obj["$callback"] == "trace"
+	case ".go":
+		if len(obj) == 2 {
+			typ, ok := obj["$as"].(string)
+			typ = strings.TrimPrefix(typ, "*")
+			return ok && typ != "" && fxGoScalar(typ, obj["value"])
+		}
+		if len(obj) == 1 {
+			for tag, arg := range obj {
+				if tag == "$settable" || tag == "$pointer" {
+					return fxGoScalar("", arg)
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Match the adapter's scalar conversion before offering an action to fx.
+// Parse numbers from their original tokens, including large unsigned values.
+func fxGoScalar(typ string, value any) bool {
+	switch n := value.(type) {
+	case bool:
+		return typ == "bool" || typ == ""
+	case string:
+		return typ == "string" || typ == ""
+	case json.Number:
+		s := n.String()
+		switch typ {
+		case "":
+			if strings.ContainsAny(s, ".eE") {
+				_, err := strconv.ParseFloat(s, 64)
+				return err == nil
+			}
+			if strings.HasPrefix(s, "-") {
+				_, err := strconv.ParseInt(s, 10, 64)
+				return err == nil
+			}
+			_, err := strconv.ParseUint(s, 10, 64)
+			return err == nil
+		case "float32", "float64":
+			bits, _ := strconv.Atoi(typ[5:])
+			_, err := strconv.ParseFloat(s, bits)
+			return err == nil
+		case "byte":
+			typ = "uint8"
+		case "rune":
+			typ = "int32"
+		}
+		switch typ {
+		case "int", "int8", "int16", "int32", "int64":
+			bits, _ := strconv.Atoi(typ[3:])
+			_, err := strconv.ParseInt(s, 10, bits)
+			return err == nil
+		case "uint", "uint8", "uint16", "uint32", "uint64":
+			bits, _ := strconv.Atoi(typ[4:])
+			_, err := strconv.ParseUint(s, 10, bits)
+			return err == nil
+		}
 	}
 	return false
 }

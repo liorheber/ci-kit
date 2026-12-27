@@ -521,6 +521,9 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 			typ = ft.In(n).Elem()
 		}
 		if typed && len(data) > 0 && data[0] == '{' {
+			if !ciKitDescriptorFits(typ, data) {
+				return nil
+			}
 			if typ.Kind() == ciReflect.Interface && typ.NumMethod() == 0 {
 				var spec map[string]ciJSON.RawMessage
 				if ciJSON.Unmarshal(data, &spec) != nil { return nil }

@@ -122,6 +122,25 @@ func (s *goSeeds) dynamicType(typ ast.Expr) string {
 }
 
 const goProbeDynamic = `
+// Reject a descriptor on an incompatible parameter before ordinary JSON
+// decoding could silently turn it into a map or a zero-value struct.
+func ciKitDescriptorFits(t ciReflect.Type, data []byte) bool {
+	var fields map[string]ciJSON.RawMessage
+	if ciJSON.Unmarshal(data, &fields) != nil {
+		return false
+	}
+	if fields["$as"] != nil && (t.Kind() != ciReflect.Interface || t.NumMethod() != 0) {
+		return false
+	}
+	if fields["$settable"] != nil && t != ciReflect.TypeOf(ciReflect.Value{}) {
+		return false
+	}
+	if fields["$pointer"] != nil && t != ciReflect.TypeOf(ciReflect.Value{}) && t != ciReflect.TypeOf((*ciReflect.Type)(nil)).Elem() {
+		return false
+	}
+	return true
+}
+
 func ciKitDynamic(spec map[string]ciJSON.RawMessage) ciReflect.Value {
 	var key string
 	raw := spec["value"]
