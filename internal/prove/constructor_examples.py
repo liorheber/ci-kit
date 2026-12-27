@@ -106,17 +106,47 @@ def _receiver_inputs(owners, owner, init, lines, constants):
                 yield dict(args=[{"$class": "Example"}, *map(wrap, tail)], kwargs=keywords)
 
 
+def _method_syntax(method):
+    # Identify node shapes by their public fields or a direct annotation.
+    # Keep guesses local to classes with a confirmed syntax dispatch table.
+    pos = (method.args.posonlyargs + method.args.args)[1:]
+    if not pos or len(pos) > 4 or any(d is None for d in method.args.kw_defaults):
+        return
+    nodes = list(syntax_nodes())
+    fields = {type(n).__name__: set(n._fields) for n in nodes}
+    body = list(itertools.islice(ast.walk(method), 512))
+    def choices(p):
+        if (isinstance(p.annotation, ast.Attribute) and getattr(p.annotation.value, "id", None) == "ast"
+                and p.annotation.attr in fields):
+            return [p.annotation.attr]
+        reads = {n.attr for n in body if isinstance(n, ast.Attribute)
+                 and getattr(n.value, "id", None) == p.arg and not n.attr.startswith("_")}
+        if reads:
+            ranked = sorted(fields, key=lambda k: (-len(fields[k] & reads), len(fields[k]), k))
+            return [k for k in ranked if fields[k] & reads][:4]
+        return []
+    domains = [choices(p) for p in pos]
+    if not any(domains):
+        return
+    for i in range(max(map(len, domains))):
+        yield [{"$ast": options[i % len(options)]} if options else None for options in domains]
+
+
 def receiver_examples(owners, owner, init, method, lines, constants):
     if owner not in owners:
         return
     receivers = list(_receiver_inputs(owners, owner, init, lines, constants))
     if not receivers:
         return
-    calls = list(itertools.islice(probes(method, True, lines, constants), 4))
-    for args, kw in calls:
-        for receiver in receivers:
-            call = dict(args=[receiver, *[{"$literal": v} for v in args]],
-                        kwargs={k: {"$literal": v} for k, v in kw.items()},
-                        source="generated", typed=True)
+    calls = []
+    if "$ast" in receivers[0]["args"][0]:
+        calls.extend((args, {}) for args in _method_syntax(method))
+    for args, kw in itertools.islice(probes(method, True, lines, constants), 6):
+        calls.append(([{"$literal": v} for v in args], {k: {"$literal": v} for k, v in kw.items()}))
+    # Rotate argument choices across receivers before repeating a pair.
+    for offset in range(len(calls)):
+        for i, receiver in enumerate(receivers):
+            args, kw = calls[(i + offset) % len(calls)]
+            call = dict(args=[receiver, *args], kwargs=kw, source="generated", typed=True)
             if len(encode(call)) <= 4096:
                 yield call

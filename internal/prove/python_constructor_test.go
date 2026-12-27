@@ -63,3 +63,28 @@ class Transform:
 		t.Fatal(err, got)
 	}
 }
+
+func TestPythonDispatchMethodShapes(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{"handlers.py": `import ast
+class Visitor:
+    table = {ast.Module: 1, ast.ClassDef: 2}
+    def __init__(self, node):
+        self.key = Visitor.table[type(node)]
+    def inspect(self, other):
+        return (other.name, len(other.decorator_list))
+`})
+	ts, err := pythonTargets(ctx, root, "handlers.py", []int{7})
+	if err != nil || len(ts) != 1 {
+		t.Fatal(err, ts)
+	}
+	got, err := pythonRun(ctx, root, ts[0], ts[0].Inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range got {
+		if r.Kind == "return" && !r.opaque && strings.Contains(encode(r.Value), "Entry") {
+			return
+		}
+	}
+	t.Fatal(encode(got))
+}
