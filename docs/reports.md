@@ -63,7 +63,7 @@ jobs:
         with:
           go-version: "1.22"
           cache: false
-      - uses: liorheber/ci-kit/actions/pr-brief@3a7ff43fdaf0644f4c5a7b5c895c2a712b4711b5
+      - uses: liorheber/ci-kit/actions/pr-brief@401d4a8c9f039c0d9a67bc1491f50589b144ec80
         id: brief
         with:
           version: source
