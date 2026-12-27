@@ -4,9 +4,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
+
+from test_prepare import STAGER, preview
 
 STAGE = Path(__file__).resolve().with_name("stage-go.sh")
 
@@ -42,6 +45,12 @@ class TestOfflineStage(unittest.TestCase):
                 subprocess.run(command, check=True, env=env)
                 env.update(GOPROXY="off", GOMODCACHE=str(inputs / "gomodcache"))
                 subprocess.run(["go", "build", "-mod=readonly", "."], cwd=repo, env=env, check=True)
+                report = root / "plan.json"
+                preview(repo, report, ["go.mod"], ["go.sum"])
+                automated = root / "automated"
+                subprocess.run([sys.executable, "-I", STAGER, report, automated, "--repo", repo,
+                                "--go-proxy", proxy], env=env, check=True)
+                self.assertTrue((automated / "gomodcache" / (name + "@v1.0.0") / "units.go").is_file())
                 (repo / "go.sum").write_text("")
                 self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
                 self.assertEqual((repo / "go.sum").read_text(), "")

@@ -111,7 +111,7 @@ func (ids containers) commandAt(dir, program string, args []string, mount string
 			workdir += "/" + filepath.ToSlash(rel)
 		}
 		switch program {
-		case "node", "python3":
+		case "node", "python3", "java", "javac":
 		case "go":
 			args = append([]string(nil), args...)
 			for i, arg := range args {

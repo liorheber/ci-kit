@@ -87,7 +87,7 @@ func lineTraceRequest(ctx context.Context, root string) []traceFile {
 
 // Only the comparison loop updates the sets, after a pair is accepted. Do
 // not count rejected probes, unsupported outcomes or unconfirmed differences.
-func collectLineHits(ctx context.Context, before, after Outcome) {
+func collectLineHits(ctx context.Context, before, after Outcome) (fresh bool) {
 	trace, ok := ctx.Value(lineTraceKey{}).(*lineTrace)
 	if !ok {
 		return
@@ -103,10 +103,12 @@ func collectLineHits(ctx context.Context, before, after Outcome) {
 			ranges := trace.files[side][index].Ranges
 			i := sort.Search(len(ranges), func(i int) bool { return ranges[i][1] > line })
 			if i < len(ranges) && ranges[i][0] <= line {
+				fresh = true
 				trace.seen[side][hit] = true
 			}
 		}
 	}
+	return fresh
 }
 
 func lineCoverage(ctx context.Context) []LineCoverage {

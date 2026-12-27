@@ -87,7 +87,7 @@ func previewCalls(ctx context.Context, cwd, base, head string, calls []Case) ([]
 				result := state
 				if seen[name] {
 					result = "name_seen"
-				} else if seen != nil && name == "default" && filepath.Ext(path) != ".py" && filepath.Ext(path) != ".go" {
+				} else if seen != nil && name == "default" && filepath.Ext(path) != ".py" && filepath.Ext(path) != ".go" && filepath.Ext(path) != ".java" {
 					// CommonJS default exports need not contain this word.
 					result = "unknown"
 				}

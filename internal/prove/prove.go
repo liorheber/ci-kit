@@ -16,6 +16,12 @@ import (
 func Run(o Options) (Report, error) {
 	start := time.Now()
 	r := Report{Command: "prove", Coverage: []Coverage{}, Files: []string{}, Changes: []Change{}, Skipped: []Skip{}, Sources: map[string]int{}}
+	if (o.Explore || o.Minimize) && (o.RecordedOnly || o.DryRun || o.Replay != "" || o.Sequence) {
+		return r, errors.New("--explore and --minimize cannot be used with --recorded-only, --dry-run, --replay or --sequence")
+	}
+	if err := o.validateDecision(); err != nil {
+		return r, err
+	}
 	if err := configureChooser(&o); err != nil {
 		return r, err
 	}
@@ -88,6 +94,8 @@ func Run(o Options) (Report, error) {
 		byPath[path] = edits
 	}
 	if o.DryRun {
+		r.BaseProject = discoverProject(ctx, o.Cwd, r.Base, r.Files)
+		r.HeadProject = discoverProject(ctx, o.Cwd, r.Head, r.Files)
 		r.InputChecks, err = previewCalls(ctx, o.Cwd, r.Base, r.Head, cases)
 		if err != nil {
 			return r, err
@@ -128,6 +136,8 @@ func Run(o Options) (Report, error) {
 		ctx = context.WithValue(ctx, jsResolveKey{}, true)
 	}
 	roots := [2]string{dirs[0], dirs[1]}
+	ctx, cleanupJava := withJavaCache(ctx, roots[0])
+	defer cleanupJava()
 	for side, sha := range []string{r.Base, r.Head} {
 		if err = snapshot(ctx, o.Cwd, sha, roots[side]); err != nil {
 			return r, err
@@ -189,7 +199,7 @@ func Run(o Options) (Report, error) {
 			}
 		}
 	}
-	run := comparison{Report: &r, ctx: ctx, roots: roots, options: o, description: description}
+	run := comparison{frontiers: map[*Coverage]*frontier{}, Report: &r, ctx: ctx, roots: roots, options: o, description: description}
 	r.Targets = len(targets)
 	for _, t := range targets {
 		r.Coverage = append(r.Coverage, Coverage{Path: t.Path, Function: t.Name})
@@ -204,7 +214,7 @@ func Run(o Options) (Report, error) {
 		// A generic neighbor can violate a TypeScript interface. Use the
 		// language adapter's typed generator and keep explicit calls as given.
 		ext := filepath.Ext(t.Path)
-		if !o.RecordedOnly && o.Replay == "" && ext != ".ts" && ext != ".mts" && ext != ".cts" {
+		if !o.RecordedOnly && o.Replay == "" && ext != ".java" && ext != ".ts" && ext != ".mts" && ext != ".cts" {
 			var extra []Input
 			for _, in := range t.Inputs {
 				if in.Source != "recorded" && in.Source != "chosen" && in.Source != "test" {
@@ -245,7 +255,7 @@ func Run(o Options) (Report, error) {
 			// Never let a hanging generated JS input discard a successful
 			// recording in the same process. Run supplied inputs first.
 			groups := [][]Input{ordinary}
-			if ext != ".py" && ext != ".go" {
+			if ext != ".py" && ext != ".go" && ext != ".java" {
 				var explicit, generated []Input
 				for _, input := range ordinary {
 					if input.Source == "generated" {
@@ -285,6 +295,9 @@ func Run(o Options) (Report, error) {
 	if plan != nil {
 		run.assist(plan)
 	}
+	if o.Explore {
+		run.explore()
+	}
 	for _, i := range emptyTargets {
 		if r.Coverage[i].Inputs == 0 {
 			r.skip(targets[i], "no_inputs", 1)
@@ -297,6 +310,12 @@ func Run(o Options) (Report, error) {
 	}
 	r.LineCoverage = lineCoverage(ctx)
 	sort.SliceStable(r.Changes, func(i, j int) bool { return reviewPriority(r.Changes[i]) < reviewPriority(r.Changes[j]) })
+	if plan != nil {
+		run.prioritize(plan, nil)
+	}
+	if o.Minimize {
+		run.minimize()
+	}
 	switch {
 	case ctx.Err() != nil:
 		r.Status = "timeout"
@@ -477,6 +496,7 @@ func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]
 func supported(o Outcome) bool { return o.Kind == "return" || o.Kind == "throw" }
 
 type comparison struct {
+	frontiers map[*Coverage]*frontier
 	*Report
 	ctx         context.Context
 	roots       [2]string
@@ -506,6 +526,7 @@ func (run *comparison) count(c *Coverage, in Input) {
 // Confirm one witness immediately. Return remaining differences to the
 // round-robin queue. No candidate is counted until it reproduces twice.
 func (run *comparison) batch(t Target, c *Coverage) []candidate {
+	run.track(c, t.Inputs)
 	results, reason := pair(run.ctx, run.roots, t, t.Inputs)
 	if reason != "" {
 		run.skip(t, reason, len(t.Inputs))
@@ -550,7 +571,10 @@ func (run *comparison) batch(t Target, c *Coverage) []candidate {
 			continue
 		}
 		if encode(before) == encode(after) {
-			collectLineHits(run.ctx, before, after)
+			fresh := collectLineHits(run.ctx, before, after)
+			if before.Kind == "return" {
+				run.frontiers[c].observe(in, fresh)
+			}
 			run.count(c, in)
 			continue
 		}
@@ -575,6 +599,13 @@ func (run *comparison) confirm(x candidate) {
 	}
 	collectLineHits(run.ctx, x.before, x.after)
 	m, evidence := mention(run.description, t, in, x.before, x.after)
+	cmd := run.replayCommand(t, in)
+	run.Changes = append(run.Changes, Change{t.Path, t.Name, in, x.before, x.after, cmd, m, evidence})
+	c.Changes++
+	run.count(c, in)
+}
+
+func (run *comparison) replayCommand(t Target, in Input) string {
 	cmd := replay(run.Base, run.Head, t, in)
 	if run.options.Sandbox != "" {
 		cmd = strings.Replace(cmd, "--trust", "--sandbox "+run.options.Sandbox, 1)
@@ -588,9 +619,7 @@ func (run *comparison) confirm(x candidate) {
 	if run.options.ResolveJS {
 		cmd += " --resolve-js"
 	}
-	run.Changes = append(run.Changes, Change{t.Path, t.Name, in, x.before, x.after, cmd, m, evidence})
-	c.Changes++
-	run.count(c, in)
+	return cmd
 }
 
 func Human(r Report) string {
@@ -610,10 +639,25 @@ func Human(r Report) string {
 	if a := r.AI; a != nil {
 		fmt.Fprintf(&b, "  AI inputs · %s / %s · %s · %d rounds · %d calls compared\n", a.Provider, a.Model, a.Status, len(a.Rounds), r.Sources["ai"])
 	}
+	if e := r.Exploration; e != nil {
+		fmt.Fprintf(&b, "  exploration · %d of %d calls compared · %d changes\n", e.Compared, e.Attempts, e.Changes)
+	}
+	if d := r.Decisions; d != nil {
+		fmt.Fprintf(&b, "  advisory review · %s · %s\n", d.Provider, d.Status)
+		for _, a := range d.Reviews {
+			c := r.Changes[a.ChangeIndex]
+			fmt.Fprintf(&b, "  review %.2f · %q · %q · %s\n", a.ReviewScore, c.Path, c.Function, effect(c))
+		}
+	}
 	if r.SavedInputs > 0 {
 		fmt.Fprintf(&b, "  saved %d calls\n", r.SavedInputs)
 	}
 	if r.Status == "preview" {
+		if plan := r.BaseProject; plan != nil {
+			for _, w := range plan.Workloads {
+				fmt.Fprintf(&b, "  base workload to review · --record %q\n", w)
+			}
+		}
 		for _, check := range r.InputChecks {
 			fmt.Fprintf(&b, "  %q · %q · %d calls · base %s · head %s\n", check.Path, check.Function, check.Calls, check.Base, check.Head)
 		}
@@ -630,6 +674,9 @@ func Human(r Report) string {
 			}
 		}
 		fmt.Fprintf(&b, "\n%q · %q · %s\n  input   %s\n  base    %s\n  head    %s\n  %s\n", c.Path, c.Function, label, encode(c.Input), encode(c.Before), encode(c.After), c.Replay)
+	}
+	for _, short := range r.Reductions {
+		fmt.Fprintf(&b, "  shorter input for changes[%d]  %s\n  %s\n", short.ChangeIndex, encode(short.Input), short.Replay)
 	}
 	for _, s := range r.Skipped {
 		fmt.Fprintf(&b, "  skipped %d · %q %q · %s\n", s.Count, s.Path, s.Function, s.Reason)

@@ -12,6 +12,9 @@ import (
 )
 
 type Options struct {
+	Explore, Minimize                                         bool
+	DecisionProvider, DecisionModel                           string
+	SharePRBody                                               bool
 	AI                                                        bool
 	LLM, Model                                                string
 	AIRounds                                                  int
@@ -108,6 +111,11 @@ type Coverage struct {
 }
 
 type Report struct {
+	Reductions   []Reduction    `json:"reductions,omitempty"`
+	Exploration  *Exploration   `json:"exploration,omitempty"`
+	Decisions    *Decisions     `json:"decisions,omitempty"`
+	BaseProject  *ProjectPlan   `json:"base_project,omitempty"`
+	HeadProject  *ProjectPlan   `json:"head_project,omitempty"`
 	AI           *AIReport      `json:"ai,omitempty"`
 	InputChecks  []InputCheck   `json:"input_checks,omitempty"`
 	LineCoverage []LineCoverage `json:"line_coverage,omitempty"`
@@ -146,6 +154,8 @@ type adapter struct {
 
 func language(path string) (adapter, bool) {
 	switch filepath.Ext(path) {
+	case ".java":
+		return adapter{javaTargets, javaRun}, true
 	case ".py":
 		return adapter{pythonTargets, pythonRun}, true
 	case ".go":
@@ -175,7 +185,10 @@ func (c Case) validate() error {
 		}
 	}
 	ext := filepath.Ext(c.Path)
-	js := ext != ".py" && ext != ".go"
+	js := ext != ".py" && ext != ".go" && ext != ".java"
+	if ext == ".java" && (c.Typed || len(c.Kwargs) > 0) {
+		return errors.New("Java requires plain positional arguments")
+	}
 	if len(c.Prepare) > 0 && ext != ".py" {
 		return errors.New("prepare requires Python")
 	}

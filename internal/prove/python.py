@@ -830,7 +830,7 @@ async def collect_async(generator):
     return items
 
 
-def evaluate(module, name, case, session):
+def evaluate(module, name, case, session, scope):
     args = case.get("args") or []
     kwargs = case.get("kwargs") or {}
     steps = case.get("then") or []
@@ -839,10 +839,10 @@ def evaluate(module, name, case, session):
     receiver = case.get("receiver")
     if typed:
         try:
-            args, kwargs, steps, receiver, prepare = fixture(module, [args, kwargs, steps, receiver, prepare])
+            args, kwargs, steps, receiver, prepare = fixture(module, [args, kwargs, steps, receiver, prepare], scope)
         except (Exception, SystemExit):
             return {"kind": "invalid_fixture"}
-    before, opaque = argument_state(args, kwargs, steps, typed, prepare)
+    before, opaque = argument_state(args, kwargs, steps, typed, prepare, scope)
     # A real missing API is distinct from a module that cannot be imported.
     # Only report it for an explicit public call and a working opposite side.
     symbol = case.get("step") or name
@@ -887,6 +887,8 @@ def evaluate(module, name, case, session):
             import asyncio
             tag = "$async_generator"
             result = asyncio.run(collect_async(result))
+    except InvalidFixture:
+        return {"kind": "invalid_fixture"}
     except (Exception, SystemExit) as exc:
         # Messages frequently contain incidental file locations or input data.
         outcome = {"kind": "throw", "value": type(exc).__qualname__}
@@ -895,7 +897,7 @@ def evaluate(module, name, case, session):
             return {"kind": "unsupported"}
         value = stable(result)
         outcome = {"kind": "return", "value": {tag: value} if tag else value}
-    after, opaque_after = argument_state(args, kwargs, steps, typed, prepare)
+    after, opaque_after = argument_state(args, kwargs, steps, typed, prepare, scope)
     if opaque or opaque_after:
         outcome["opaque"] = True
     if encode(before) != encode(after):
@@ -908,14 +910,19 @@ def execute(path, name, inputs):
     module = load_module(path)
     outcomes = []
     session = {} if any(c.get("step") for c in inputs) else None
-    for case in inputs:
-        try:
-            outcome = trace.run(evaluate, module, name, case, session)
-            if len(encode({k: v for k, v in outcome.items() if k != "lines"})) > 16384:
-                raise ValueError
-        except Exception:
-            outcome = {"kind": "unsupported"}
-        outcomes.append(outcome)
+    with FixtureScope() as sequence:
+        for case in inputs:
+            try:
+                with FixtureScope() as local:
+                    scope = sequence if session is not None else local
+                    outcome = trace.run(evaluate, module, name, case, session, scope)
+                    if len(encode({k: v for k, v in outcome.items() if k != "lines"})) > 16384:
+                        raise ValueError
+            except InvalidFixture:
+                outcome = {"kind": "invalid_fixture"}
+            except Exception:
+                outcome = {"kind": "unsupported"}
+            outcomes.append(outcome)
     return outcomes
 
 

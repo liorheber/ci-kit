@@ -5,7 +5,42 @@ builder. Start with a **reviewed, credential-free local image** containing
 `/bin/sh`, `chmod`, `sleep` and the runtimes you need. Use a trusted copy of
 this recipe outside the project under review.
 
-From this directory, replace the example tag with your local one.
+## Stage from a preview
+
+Run the trusted helper from this directory with Python 3.9+ and Git. Set
+`repo`, `base` and `head` to the target checkout and reviewed revisions. Use
+dedicated, reviewed directories of credential-free Linux artifacts that
+match the runtime image. Omit flags for languages that need no staging.
+The output directory must be new.
+
+```sh
+work=$(mktemp -d)
+inputs="$work/inputs"
+ci-kit prove --cwd "$repo" --dry-run --base "$base" --head "$head" --json > "$work/preview.json" &&
+  python3 -I stage.py "$work/preview.json" "$inputs" --repo "$repo" \
+    --wheels "$wheelhouse" --node-modules "$reviewed_node_modules" \
+    --go-proxy "$local_file_proxy"
+```
+
+Inspect `base_project` and `head_project` in the preview. The helper reads
+regular Git blobs from the indicated commits, ignoring dirty edits. It
+rejects truncated plans and limits reads to 4 MiB per manifest and 16 MiB
+in total. It never invokes npm, pip, project scripts or a remote proxy.
+
+| Input | Selection |
+| --- | --- |
+| `--wheels` | All listed `requirements*.txt` files with one exact `name==version` per line. Pin transitive packages too. Provide exactly one matching wheel filename per pin. |
+| `--node-modules` | npm v2/v3 `package-lock.json` or `npm-shrinkwrap.json`. Copies only the listed package directories, including scoped and nested dependencies. Checks installed versions, skips absent optional packages and rejects linked packages. |
+| `--go-proxy` | Each listed `go.mod` with its sibling `go.sum`, using `stage-go.sh` below. Replacements require manual review. |
+
+Both commits use the same image. Conflicting Python pins or Node versions
+at the same path stop staging. Verify artifact provenance separately.
+Filename and installed version checks cannot authenticate the bytes or
+prove that dependencies are complete. Workspaces, other lock formats and
+project-specific build steps may need manual preparation. Review the
+staged directory before continuing to [build](#build-the-image).
+
+## Stage manually
 
 ```sh
 inputs=$(mktemp -d)
@@ -25,6 +60,9 @@ dependencies matching the image's Linux architecture, libc and runtime versions.
 - **Go 1.22.2+** — Use a consistent `vendor/` tree including `modules.txt`
   in each compared commit, or stage a dedicated module cache. The sandbox
   disables downloads, workspaces and cgo.
+- **JDK 17+** — Include both `java` and `javac` on PATH in the image.
+  Maven and Gradle manifests are layout hints. Staging does not resolve
+  Java dependencies or run project build tools.
 
 For non-vendored Go modules, the optional staging helper copies pinned dependencies
 from an approved local file proxy. It uses copies of `go.mod` and `go.sum`.
@@ -46,7 +84,9 @@ staged `gomodcache/` at `/opt/prove-gomodcache`. The test command
 `python3 -B -m unittest discover -s scripts/prove-runtime` exercises this
 path with a synthetic file proxy, without Docker or network access.
 
-Build from the staged dependencies.
+## Build the image
+
+Replace the example tag with your local one.
 
 ```sh
 ./build.sh my-linux-tools:local "$inputs" ci-kit-runtime:local
@@ -71,6 +111,8 @@ docker run --rm --pull=never --network=none --read-only --user=65532:65532 \
     python3 -I -B -c "import pytest; print(pytest.__version__)"
     node --version
     go version
+    javac -version
+    java -version
   '
 ```
 

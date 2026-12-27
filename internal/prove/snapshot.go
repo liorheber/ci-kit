@@ -90,6 +90,9 @@ func changed(cwd, base, head string) ([]string, error) {
 			continue
 		}
 		name := filepath.Base(path)
+		if strings.HasSuffix(name, ".java") && (strings.Contains("/"+path, "/src/test/") || strings.HasSuffix(name, "Test.java") || strings.HasSuffix(name, "Tests.java") || name == "package-info.java" || name == "module-info.java") {
+			continue
+		}
 		if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test.py") || strings.Contains(name, ".test.") || strings.Contains(name, ".spec.") || strings.Contains("/"+path, "/vendor/") || strings.Contains("/"+path, "/node_modules/") {
 			continue
 		}
