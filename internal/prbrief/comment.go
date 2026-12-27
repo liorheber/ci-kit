@@ -61,23 +61,23 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 	} else if first.question != "" {
 		fmt.Fprintf(&out, "**%s**\n\n%s\n\n", text(first.question), text(first.Check))
 	} else {
-		fmt.Fprintf(&out, "**%s** · %s\n\n", label, text(first.Check))
+		fmt.Fprintf(&out, "**%s**  \n%s\n\n", label, text(first.Check))
 	}
 	summary := "Review plan and evidence"
-	fmt.Fprint(&out, "**Source** · ", where(first, true))
+	fmt.Fprint(&out, "Source · ", where(first, true))
 	if example := first.example; example != nil {
 		kind := "Related test"
 		if first.indirect {
 			kind = "Test via caller"
 		}
-		fmt.Fprint(&out, "  \n**"+kind+"** · ", location(path.Base(example.Path), example.Line, example.URL))
+		fmt.Fprint(&out, "  \n"+kind+" · ", location(path.Base(example.Path), example.Line, example.URL))
 	} else if len(first.Tests) > 0 {
 		ref := first.Tests[0]
 		kind := "Related test"
 		if ref.testStatus() == "removed" {
 			kind = "Removed test"
 		}
-		fmt.Fprint(&out, "  \n**"+kind+"** · ", location(path.Base(ref.Path), ref.Line, ref.URL))
+		fmt.Fprint(&out, "  \n"+kind+" · ", location(path.Base(ref.Path), ref.Line, ref.URL))
 		if ai && ref.Assertion != "" {
 			fmt.Fprint(&out, " expects ", code(ref.Assertion))
 		}
@@ -120,20 +120,20 @@ func CommentMarkdown(b Brief, analysis *review.Analysis) string {
 			fmt.Fprintf(&out, "**%s** · %s\n\n", text(first.surface), text(first.Check))
 			continue
 		}
-		fmt.Fprintf(&out, "**%s** · %s  \n%s", text(item.question), text(item.Check), where(item, true))
+		fmt.Fprintf(&out, "**%s**  \n%s  \nSource · %s", text(item.question), text(item.Check), where(item, true))
 		if test := item.example; test != nil {
 			kind := "Related test"
 			if item.indirect {
 				kind = "Test via caller"
 			}
-			fmt.Fprintf(&out, " · %s %s", kind, location(path.Base(test.Path), test.Line, test.URL))
+			fmt.Fprintf(&out, "  \n%s · %s", kind, location(path.Base(test.Path), test.Line, test.URL))
 		}
 		out.WriteString("\n\n")
 	}
 	if len(seen) > 0 {
 		for _, workflow := range b.ReviewPlan {
 			if workflow.prOutput {
-				fmt.Fprintf(&out, "**Stale results** · Let the older of two %s runs finish last. Check that the PR still shows the newer commit’s results.\n\n", where(workflow, true))
+				fmt.Fprintf(&out, "**Stale results**  \nFinish the older run last. Only the latest commit’s results should appear.  \nSource · %s\n\n", where(workflow, true))
 				break
 			}
 		}
@@ -220,7 +220,7 @@ func changeOverview(b Brief) string {
 	}
 	s := "This changes how " + strings.Join(surfaces, " and ") + " are published."
 	if len(surfaces) == 2 {
-		s = "This PR changes how artifacts and review comments reach GitHub."
+		s = "This PR changes how GitHub artifacts and inline reviews are published."
 	}
 	for _, group := range b.Groups {
 		for _, f := range group.Files {

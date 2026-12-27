@@ -45,7 +45,7 @@ func TestLostReceipt(t *testing.T) { submit() }`,
 	model := &review.Analysis{LLM: &review.Provider{Name: "test", Error: "invalid or incomplete response"}}
 	got := CommentMarkdown(r.Brief, model)
 	lead, _, _ := strings.Cut(got, "<details>")
-	for _, want := range []string{"Storybook", "artifact upload fails", "403", "Test via caller", "send_test.go#L2", "duplicate inline comments", "next_test.go#L2", "Stale results", "check.yml#L2"} {
+	for _, want := range []string{"Storybook", "Artifact upload failure", "403", "Test via caller", "send_test.go#L2", "Duplicate inline comments", "next_test.go#L2", "Stale results", "check.yml#L2"} {
 		if !strings.Contains(lead, want) {
 			t.Errorf("missing %q in %s", want, lead)
 		}

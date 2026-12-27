@@ -166,10 +166,10 @@ func (g *goEvidence) enrich(item *ReviewItem, hunks []diffparse.Hunk, repo, head
 				item.surface = hint.surface
 				switch hint.surface {
 				case "PR artifacts":
-					item.question = "What can reviewers see if the artifact upload fails?"
-					item.Check = "Return 403 for the upload. Check that the PR still shows the result without a broken link."
+					item.question = "Artifact upload failure"
+					item.Check = "Simulate a 403. The comment should still show the result without a broken link."
 				case "PR reviews":
-					item.question = "Can retrying a review duplicate inline comments?"
+					item.question = "Duplicate inline comments"
 					item.Check = "Accept a review, drop the response and retry. Each finding should appear only once."
 				}
 				item.example = nil
