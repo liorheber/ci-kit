@@ -25,10 +25,10 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
 <text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">go-unsafe-concurrency</text>
 <text x="25" y="44" font-size="13" fill="#486078">decision</text></svg>
-<svg x="310" y="130" width="261" height="59"><title>129 files · Score 0.566</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<svg x="310" y="130" width="261" height="59"><title>131 files · Score 0.550</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
-<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">129 files</text>
-<text x="25" y="44" font-size="13" fill="#486078">Score 0.566</text></svg>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">131 files</text>
+<text x="25" y="44" font-size="13" fill="#486078">Score 0.550</text></svg>
 <svg x="596" y="130" width="261" height="59"><title>warning · Warn 0.550 / fail 0.800</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#995300"/>
 <text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">warning</text>
@@ -37,10 +37,10 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
 <text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">go-swallowed-errors</text>
 <text x="25" y="44" font-size="13" fill="#486078">decision</text></svg>
-<svg x="310" y="198" width="261" height="59"><title>129 files · Score 0.290</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<svg x="310" y="198" width="261" height="59"><title>131 files · Score 0.240</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
-<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">129 files</text>
-<text x="25" y="44" font-size="13" fill="#486078">Score 0.290</text></svg>
+<text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">131 files</text>
+<text x="25" y="44" font-size="13" fill="#486078">Score 0.240</text></svg>
 <svg x="596" y="198" width="261" height="59"><title>Passed · Warn 0.650 / fail 0.850</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#087651"/>
 <text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">Passed</text>
