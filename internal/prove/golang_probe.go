@@ -166,7 +166,7 @@ func ciKitStandard(typ ciReflect.Type, s string) (interface{}, func() interface{
 	return nil, nil
 }
 
-` + goProbeReflect + goProbeVisibility + `// A nil callback in an otherwise plain options struct makes json.Marshal
+` + goProbeReflect + goProbeVisibility + goProbeRead + `// A nil callback in an otherwise plain options struct makes json.Marshal
 // reject the entire value. Preserve its nil state for comparison, but never
 // report the same state for a live callback or inspect hidden fields.
 func ciKitPlain(x interface{}) interface{} {
@@ -395,19 +395,13 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 		delete(kwargs, "$drain")
 	}
-	var read string
+	var read func(ciReflect.Value) ciReflect.Value
 	if data, ok := kwargs["$read"]; ok {
-		withError := ft.NumOut() == 2 && ft.Out(1) == ciReflect.TypeOf((*error)(nil)).Elem()
-		if !typed || drain || kwargs["$serve"] != nil || (ft.NumOut() != 1 && !withError) ||
-			ciJSON.Unmarshal(data, &read) != nil || read == "" || len(read) > 128 {
+		if !typed || drain || kwargs["$serve"] != nil {
 			return nil
 		}
-		t := ft.Out(0)
-		if t.Kind() != ciReflect.Struct && (t.Kind() != ciReflect.Ptr || t.Elem().Kind() != ciReflect.Struct) {
-			return nil
-		}
-		method, ok := t.MethodByName(read)
-		if !ok || method.PkgPath != "" || method.Type.NumIn() != 1 || method.Type.NumOut() != 1 {
+		read = ciKitReadResult(ft, data)
+		if read == nil {
 			return nil
 		}
 		delete(kwargs, "$read")
@@ -723,14 +717,13 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 	}
 	stage = "go_result"
-	if read != "" && (len(out) == 1 || out[1].IsNil()) {
+	if read != nil && (len(out) == 1 || out[1].IsNil()) {
 		// A missing receiver or a failed observation is never a result
 		// of the target call. Keep running false through the getter.
-		if out[0].Kind() == ciReflect.Ptr && out[0].IsNil() {
+		out[0] = read(out[0])
+		if !out[0].IsValid() {
 			return nil
 		}
-		v := ciKitResult(out[0].MethodByName(read).Call(nil)[0])
-		out[0] = ciReflect.ValueOf(map[string]interface{}{"method": read, "value": v})
 	}
 	if getter.IsValid() {
 		changes["observed"] = ciKitResult(getter.Call(nil)[0])

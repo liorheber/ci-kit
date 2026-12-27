@@ -228,19 +228,10 @@ func (p *goPackage) goObserver(fn *ast.FuncDecl, receiver string) string {
 	})
 	for _, d := range p.decls {
 		get := d.fn
-		if get == nil || get == fn || !get.Name.IsExported() || !strings.HasPrefix(goName(get), receiver+".") ||
-			get.Type.Params.NumFields() != 0 || get.Type.Results.NumFields() != 1 || len(get.Body.List) != 1 || len(get.Recv.List[0].Names) == 0 {
+		if get == nil || get == fn || !get.Name.IsExported() || !strings.HasPrefix(goName(get), receiver+".") {
 			continue
 		}
-		stmt, ok := get.Body.List[0].(*ast.ReturnStmt)
-		if !ok || len(stmt.Results) != 1 {
-			continue
-		}
-		sel, ok := stmt.Results[0].(*ast.SelectorExpr)
-		if !ok || !fields[sel.Sel.Name] {
-			continue
-		}
-		if id, ok := sel.X.(*ast.Ident); ok && id.Obj == get.Recv.List[0].Names[0].Obj {
+		if p.getterField(get, fields) {
 			return get.Name.Name
 		}
 	}
