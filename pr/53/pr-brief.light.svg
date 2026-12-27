@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="502" viewBox="0 0 880 502" role="img" aria-labelledby="title">
+<title id="title">PR brief · Review changes · 7 added · 24 modified · 54 potential importers · 10 without test edits</title>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+@media(prefers-reduced-motion:no-preference){
+.flow{animation:travel 1.8s linear 3}
+@keyframes travel{to{stroke-dashoffset:-24}}
+.frames{animation:show 4s ease-in-out 2}
+@keyframes show{0%,80%{opacity:1}90%,100%{opacity:0}}
+.wipe{animation:compare 4s ease-in-out 2}
+@keyframes compare{0%,100%{transform:translateX(-270px)}35%,85%{transform:translateX(0)}}
+}
+</style>
+<rect x=".5" y=".5" width="879" height="501" rx="16" fill="#f6f8fc" stroke="#d6dfeb"/>
+<g transform="translate(22 15) scale(1.3)" fill="#101d37" shape-rendering="crispEdges"><path d="M5 2h15v1h1v1h1v5h-5v11h-1v1h-1v1H2v-1H1v-5h3V4h1z"/>
+      <path fill="#ff994c" d="M17 4h1V3h2v1h1v4h-4zM2 17h10v3h1v1H3v-1H2z"/>
+      <path fill="#ffd283" d="M5 4h1V3h11v1h-1v16h-1v1h-1v-1h-1v-4H5z"/>
+      <path fill="#fff2b7" d="M6 4h9v12H6z"/>
+      <path fill="#a34b33" d="M7 6h7v1H7zm0 3h7v1H7zm0 3h5v1H7z"/>
+      <path fill="#ffe196" d="M2 17h10v1H2z"/></g>
+<text x="62" y="38" fill="#102238" font-weight="700" font-size="21">PR brief</text>
+<text x="856" y="37" text-anchor="end" font-weight="650" fill="#285cc4" font-size="17">Review changes</text>
+<path d="M24 56H856" stroke="#d6dfeb"/>
+<text x="24" y="86" fill="#102238" font-weight="600" font-size="16">7 added · 24 modified</text><text x="310" y="86" fill="#102238" font-weight="600" font-size="16">54 potential importers</text><path d="M296 70v18" stroke="#d6dfeb"/><text x="596" y="86" fill="#102238" font-weight="600" font-size="16">10 without test edits</text><path d="M582 70v18" stroke="#d6dfeb"/><svg x="22" y="100" width="836" height="78"><title>CLI option --validate-config · default false · validate the YAML policy against the embedded schema and exit without Git or network access</title>
+<rect x="1" y="1" width="834" height="76" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<rect x="13" y="14" width="4" height="30" rx="2" fill="#285cc4"/>
+<text x="28" y="35" fill="#285cc4" font-size="15" font-weight="650">Added</text>
+<text x="151" y="24" fill="#102238" font-size="17" font-weight="650">CLI option --validate-config · default false</text>
+<text x="151" y="45" fill="#486078" font-size="15">validate the YAML policy against the embedded schema and exit without Git or</text><text x="151" y="64" fill="#486078" font-size="15">network access</text></svg><svg x="22" y="183" width="836" height="78"><title>JSON field ignored_files · int · jevlint/run.go · Decode a new payload with the previous client and check unknown-field handling.</title>
+<rect x="1" y="1" width="834" height="76" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<rect x="13" y="14" width="4" height="30" rx="2" fill="#285cc4"/>
+<text x="28" y="35" fill="#285cc4" font-size="15" font-weight="650">Added</text>
+<text x="151" y="24" fill="#102238" font-size="17" font-weight="650">JSON field ignored_files · int</text>
+<text x="151" y="45" fill="#486078" font-size="15">jevlint/run.go · Decode a new payload with the previous client and check</text><text x="151" y="64" fill="#486078" font-size="15">unknown-field handling.</text></svg><svg x="22" y="266" width="836" height="78"><title>JSON field selected_files · int · jevlint/trace.go · Decode a new payload with the previous client and check unknown-field handling.</title>
+<rect x="1" y="1" width="834" height="76" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<rect x="13" y="14" width="4" height="30" rx="2" fill="#285cc4"/>
+<text x="28" y="35" fill="#285cc4" font-size="15" font-weight="650">Added</text>
+<text x="151" y="24" fill="#102238" font-size="17" font-weight="650">JSON field selected_files · int</text>
+<text x="151" y="45" fill="#486078" font-size="15">jevlint/trace.go · Decode a new payload with the previous client and check</text><text x="151" y="64" fill="#486078" font-size="15">unknown-field handling.</text></svg><svg x="22" y="349" width="836" height="78"><title>Added github.com/santhosh-tekuri/jsonschema/v5 v5.3.1 · Install from a clean checkout and test consumers of github.com/santhosh-tekuri/jsonschema/v5.</title>
+<rect x="1" y="1" width="834" height="76" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<rect x="13" y="14" width="4" height="30" rx="2" fill="#285cc4"/>
+<text x="28" y="35" fill="#285cc4" font-size="15" font-weight="650">Dependency</text>
+<text x="151" y="24" fill="#102238" font-size="17" font-weight="650">Added github.com/santhosh-tekuri/jsonschema/v5 v5.3.1</text>
+<text x="151" y="45" fill="#486078" font-size="15">Install from a clean checkout and test consumers of</text><text x="151" y="64" fill="#486078" font-size="15">github.com/santhosh-tekuri/jsonschema/v5.</text></svg><svg x="22" y="432" width="836" height="59"><title>cli/lint.go references ValidateFile in config/validate.go · go test ./internal/config -run &#39;^TestPolicySchema$&#39;</title>
+<rect x="1" y="1" width="834" height="57" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<rect x="13" y="14" width="4" height="30" rx="2" fill="#285cc4"/>
+<text x="28" y="35" fill="#285cc4" font-size="15" font-weight="650">Consumer</text>
+<text x="151" y="24" fill="#102238" font-size="17" font-weight="650">cli/lint.go references ValidateFile in config/validate.go</text>
+<text x="151" y="45" fill="#486078" font-size="15">go test ./internal/config -run &#39;^TestPolicySchema$&#39;</text></svg></svg>
