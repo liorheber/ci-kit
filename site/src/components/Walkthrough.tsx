@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Guide } from "./Guide";
 import { HistoryPreview, sampleRun } from "./DoctorMemory";
 import { cases } from "./doctor-cases";
-import { Arrow, GitHub, ToolIcon } from "./Icons";
+import { Arrow, DecisionIcon, GitHub, ToolIcon } from "./Icons";
 import "./walkthrough.css";
 
 const checks = [
@@ -66,7 +66,7 @@ function Scenery() {
 
 function Diff() {
   return (
-    <div className="walk-window walk-diff">
+    <div className="flow-window walk-diff">
       <h3>
         <svg
           width="19"
@@ -97,7 +97,7 @@ function Diff() {
 
 function Review({ step }: { step: number }) {
   return (
-    <div className="walk-window walk-review">
+    <div className="flow-window walk-review">
       <h3>
         <svg
           aria-hidden="true"
@@ -184,7 +184,7 @@ function Failure({
 }) {
   return (
     <>
-      <div className="walk-window walk-run">
+      <div className="flow-window flow-run walk-run">
         <h3>
           <GitHub /> Sample run <span>#{sampleRun(recurring.id)}</span>
         </h3>
@@ -210,27 +210,10 @@ function Failure({
         </div>
       </div>
       <Routes key={`${history}-${ai}`} step={lastStep} returning />
-      <div className="walk-window walk-retry" data-review={history}>
+      <div className="flow-window walk-retry" data-decision={history ? "review" : "rerun"}>
         <div aria-live="polite" aria-atomic="true">
           <h3>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              {history ? (
-                <>
-                  <circle cx="8" cy="8" r="6" />
-                  <path d="M12 12l6 6" />
-                </>
-              ) : (
-                <path d="M2 3v6h6M2 9a8 8 0 1 1 1 6" />
-              )}
-            </svg>
+            <DecisionIcon decision={history ? "review" : "rerun"} />
             {history ? "Ask for review" : "Retry failed jobs"}
           </h3>
           <div className="walk-memory">
