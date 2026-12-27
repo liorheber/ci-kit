@@ -9,8 +9,6 @@ permissions:
 
 jobs:
   screenshots:
-    outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -49,8 +47,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/visual-review.mjs "$BASE_SHA" "$RUNNER_TEMP/base/site" site
-      - id: upload
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: visual-review
@@ -70,7 +67,7 @@ jobs:
       group: visual-comment-${{ github.event.pull_request.number }}
     permissions:
       actions: read
-      contents: read
+      contents: write
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -84,7 +81,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/contents/scripts/visual-comment.mjs?ref=$HEAD_SHA" \
             -H 'Accept: application/vnd.github.raw+json' > publisher.mjs
-          echo '8d2a99fa716d1688e272ca8c910ff8c55aabcbb107384e4ce2594c748bca1be4  publisher.mjs' | sha256sum --check
+          echo '71060552261d983d908e7f48df802eaadd8e6b271e9f0b8dfa68a465218ecbd6  publisher.mjs' | sha256sum --check
       - name: Fetch screenshot reports
         id: reports
         if: needs.screenshots.result == 'success'
@@ -92,7 +89,5 @@ jobs:
       - name: Update visual review
         if: always() && !cancelled() && steps.reports.outcome != 'cancelled' && steps.verify.outcome == 'success'
         env:
-          ARTIFACT_ID: ${{ needs.screenshots.outputs.artifact }}
           CAPTURE_RESULT: ${{ steps.reports.outcome }}
-          INLINE_IMAGES: "false"
         run: node publisher.mjs

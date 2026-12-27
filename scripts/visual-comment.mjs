@@ -24,11 +24,14 @@ export function collect(head) {
       const row = { label, name, status, pixels, files: [] };
       rows.push(row);
       if (status === "pass" && !pixels) continue;
-      const kinds = status === "new" ? ["head"] : ["base", "head", "diff"];
+      const kinds = status === "new" ? ["head"] : ["base", "head"];
       for (const kind of kinds) {
-        const png = result[`${kind}_png`];
+        const original = result[`${kind}_png`];
         const expected = `visual-review/${label}/${id.replace(":/", "__")}.${kind}.png`;
-        if (png !== expected || !lstatSync(png).isFile() || lstatSync(png).size > 5000000) {
+        if (original !== expected) throw Error("Unexpected screenshot path");
+        const png = pixels ? expected.replace(/\.png$/, ".marked.png") : expected;
+        const stat = lstatSync(png);
+        if (!stat.isFile() || stat.size > 5000000) {
           throw Error("Unexpected screenshot path or size");
         }
         const data = readFileSync(png);
@@ -42,7 +45,7 @@ export function collect(head) {
   return { rows, images };
 }
 
-export function comment({ head, run, rows, root, previous = "", digest, artifact }) {
+export function comment({ head, run, rows, root, previous = "", digest }) {
   const changed = rows.filter(row => row.files.length);
   const lines = [marker, `## Visual review · ${head.slice(0, 7)}`, ""];
   if (!changed.length) {
@@ -56,24 +59,33 @@ export function comment({ head, run, rows, root, previous = "", digest, artifact
       const checked = previous.includes(stamp) && previous.includes(`- [x] ${choice}`);
       lines.push(`- [${checked ? "x" : " "}] ${choice}`);
     }
-    if (!root) {
-      for (const row of changed) {
-        const desc = row.status === "new" ? "New baseline" : `${row.pixels.toLocaleString("en-US")} changed pixels`;
-        lines.push("", `- ${row.label} · ${row.name} · ${desc}`);
+    const title = row => {
+      const labels = { "ci-doctor": "CI Doctor", "pr-brief": "PR Brief", "setup-form": "Setup", "visual-diff": "Visual Diff" };
+      const key = row.name.replace(/^tools--/, "");
+      const name = labels[key] ?? key[0].toUpperCase() + key.slice(1);
+      return row.label === "Storybook" ? name : name + (row.label === "Site-390" ? " · Mobile" : " · Desktop");
+    };
+    const picture = (file, alt) => `[![${alt}](${root}/${file})](${root}/${file})`;
+    if (changed.length > fresh) {
+      lines.push("", "Pink outlines mark the largest changed regions on both images. Select an image for full size.");
+      for (const row of changed.filter(row => row.status !== "new")) {
+        const name = title(row);
+        lines.push("", `### ${name} · ${row.pixels.toLocaleString("en-US")} changed pixels`, "",
+          "| Before | After |", "| --- | --- |",
+          `| ${picture(row.files[0], name + " before")} | ${picture(row.files[1], name + " after")} |`);
       }
-    } else {
-      for (const row of changed) {
-        const fresh = row.status === "new";
-        const desc = fresh ? "New baseline" : `${row.pixels.toLocaleString("en-US")} changed pixels`;
-        const titles = fresh ? ["First capture"] : ["Before", "After", "Difference"];
-        const images = row.files.map((file, i) => `[![${titles[i]}](${root}/${file})](${root}/${file})`);
-        lines.push("", `### ${row.label} · ${row.name} · ${desc}`, "",
-          "| " + titles.join(" | ") + " |", "|" + " --- |".repeat(titles.length), "| " + images.join(" | ") + " |");
+    }
+    if (fresh) {
+      const added = changed.filter(row => row.status === "new");
+      lines.push("", "### New views", "", "These are the first captures. Select an image for full size.");
+      for (let i = 0; i < added.length; i += 2) {
+        const pair = added.slice(i, i + 2);
+        lines.push("", "| " + pair.map(title).join(" | ") + " |", "|" + " --- |".repeat(pair.length),
+          "| " + pair.map(row => picture(row.files[0], title(row))).join(" | ") + " |");
       }
     }
   }
-  if (artifact) lines.push("", `[Download screenshots and JSON](${artifact}) · [Workflow run](${run})`);
-  else lines.push("", `[Run and full screenshot artifact](${run})`);
+  lines.push("", `[Workflow run](${run})`);
   return lines.join("\n");
 }
 
@@ -130,9 +142,8 @@ function main() {
     const { rows, images } = collect(head);
     const hash = createHash("sha256").update(JSON.stringify(rows));
     for (const data of images.values()) hash.update(data);
-    const root = images.size && process.env.INLINE_IMAGES === "true" ? publish(images, pr, head) : "";
-    const artifact = /^\d+$/.test(process.env.ARTIFACT_ID) ? `${run}/artifacts/${process.env.ARTIFACT_ID}` : "";
-    body = comment({ head, run, rows, root, digest: hash.digest("hex"), previous: prior?.body, artifact });
+    const root = images.size ? publish(images, pr, head) : "";
+    body = comment({ head, run, rows, root, digest: hash.digest("hex"), previous: prior?.body });
   } finally {
     if (current()) {
       if (prior) api("issues/comments/" + prior.id, { body }, "PATCH");
