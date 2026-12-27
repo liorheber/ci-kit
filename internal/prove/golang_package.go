@@ -1,0 +1,291 @@
+package prove
+
+import (
+	"context"
+	"fmt"
+	"go/ast"
+	"go/build"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Index one package per snapshot. Discovery and probe compilation must use
+// the same source set, including build constraints and excluding TestMain.
+type goPackage struct {
+	name      string
+	fs        *token.FileSet
+	files     []string
+	testFiles []string
+	decls     []*goDecl
+	funcs     map[string]*goDecl
+	types     map[string]ast.Expr
+	constants map[string]ast.Expr
+	objects   map[*ast.Object]bool
+	callers   map[string][]*goDecl
+	tests     map[string][]Input
+}
+
+type goDecl struct {
+	path  string
+	node  ast.Node
+	names []string
+	fn    *ast.FuncDecl
+}
+
+func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
+	c, _ := ctx.Value(goCacheKey{}).(*goCache)
+	if c != nil {
+		c.mu.Lock()
+		p := c.packages[dir]
+		c.mu.Unlock()
+		if p != nil {
+			return p, nil
+		}
+	}
+	platform := build.Default
+	if _, ok := ctx.Value(sandboxKey{}).(containers); ok {
+		platform.GOOS = "linux"
+		platform.CgoEnabled = false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	p := &goPackage{
+		fs:        token.NewFileSet(),
+		funcs:     map[string]*goDecl{},
+		types:     map[string]ast.Expr{},
+		constants: map[string]ast.Expr{},
+		objects:   map[*ast.Object]bool{},
+		callers:   map[string][]*goDecl{},
+	}
+	budget := int64(16 << 20)
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := entry.Name()
+		if strings.HasSuffix(name, "_test.go") {
+			p.testFiles = append(p.testFiles, name)
+			continue
+		}
+		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		ok, err := platform.MatchFile(dir, name)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+		budget -= info.Size()
+		if budget < 0 {
+			return nil, fmt.Errorf("go: package too large for discovery")
+		}
+		tree, err := parser.ParseFile(p.fs, filepath.Join(dir, name), nil, 0)
+		if err != nil {
+			return nil, err
+		}
+		if !platform.CgoEnabled && importsC(tree) {
+			continue
+		}
+		if p.name != "" && tree.Name.Name != p.name {
+			return nil, fmt.Errorf("go: mixed packages")
+		}
+		p.name = tree.Name.Name
+		for _, obj := range tree.Scope.Objects {
+			p.objects[obj] = true
+		}
+		p.files = append(p.files, "./"+name)
+		for _, decl := range tree.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				n := goName(d)
+				key := d.Name.Name
+				if d.Recv != nil {
+					key = "." + key
+				}
+				entry := &goDecl{name, d, []string{key}, d}
+				p.decls = append(p.decls, entry)
+				if n != "" {
+					p.funcs[n] = entry
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					var names []string
+					switch s := spec.(type) {
+					case *ast.ValueSpec:
+						for i, id := range s.Names {
+							if d.Tok == token.CONST && i < len(s.Values) {
+								p.constants[id.Name] = s.Values[i]
+							}
+							names = append(names, id.Name)
+						}
+					case *ast.TypeSpec:
+						p.types[s.Name.Name] = s.Type
+						names = []string{s.Name.Name}
+					default:
+						continue
+					}
+					p.decls = append(p.decls, &goDecl{name, spec, names, nil})
+				}
+			}
+		}
+	}
+	for _, d := range p.decls {
+		p.indexUses(d)
+	}
+	if c != nil {
+		c.mu.Lock()
+		c.packages[dir] = p
+		c.mu.Unlock()
+	}
+	return p, nil
+}
+
+func importsC(f *ast.File) bool {
+	for _, spec := range f.Imports {
+		if spec.Path.Value == `"C"` {
+			return true
+		}
+	}
+	return false
+}
+
+// Only follow same-package names. Local variables shadow package declarations.
+// A selector call is a candidate method edge, not proof of its receiver type.
+func (p *goPackage) indexUses(d *goDecl) {
+	seen := map[string]bool{}
+	add := func(name string) {
+		if !seen[name] && name != "_" {
+			p.callers[name] = append(p.callers[name], d)
+			seen[name] = true
+		}
+	}
+	var visit func(ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Obj != nil {
+				add("." + x.Sel.Name)
+			}
+			// cfg.limit depends on cfg. Visiting the whole selector would
+			// also falsely connect an unrelated package-level limit.
+			ast.Inspect(x.X, visit)
+			return false
+		case *ast.Ident:
+			if x.Obj == nil || p.objects[x.Obj] {
+				add(x.Name)
+			}
+		}
+		return true
+	}
+	ast.Inspect(d.node, visit)
+}
+
+func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
+	if strings.HasSuffix(path, "_test.go") {
+		return nil, nil
+	}
+	dir := filepath.Dir(filepath.Join(root, path))
+	p, err := readGoPackage(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	// Physical lines ignore //line directives. Start with the direct edits and
+	// prefer their nearest callers, even across files.
+	var frontier []*goDecl
+	seen := map[*goDecl]bool{}
+	for _, d := range p.decls {
+		if d.path != filepath.Base(path) {
+			continue
+		}
+		start, end := p.fs.PositionFor(d.node.Pos(), false).Line, p.fs.PositionFor(d.node.End(), false).Line
+		if i := sort.SearchInts(lines, start); i < len(lines) && lines[i] <= end {
+			frontier = append(frontier, d)
+			seen[d] = true
+		}
+	}
+	if len(frontier) == 0 {
+		return nil, nil
+	}
+	if p.tests == nil {
+		p.tests = goTestInputs(dir, p.name)
+	}
+	var targets []Target
+	var seeds goSeeds
+	seeds.types = p.types
+	seeds.constants = p.constants
+	for _, d := range frontier {
+		// Prioritize changed literals over incidental strings elsewhere in
+		// a large initializer. Pass them through to public parser callers.
+		ast.Inspect(d.node, func(n ast.Node) bool {
+			if len(seeds.editedStrings) >= 8 {
+				return false
+			}
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || (lit.Kind != token.STRING && lit.Kind != token.CHAR) || len(lit.Value) > 64 {
+				return true
+			}
+			line := p.fs.PositionFor(lit.Pos(), false).Line
+			if i := sort.SearchInts(lines, line); i < len(lines) && lines[i] == line {
+				if v, e := strconv.Unquote(lit.Value); e == nil && len(v) > 0 {
+					seeds.editedStrings = append(seeds.editedStrings, v)
+				}
+			}
+			return true
+		})
+		if d.fn == nil {
+			ast.Inspect(d.node, seeds.collect)
+		}
+	}
+	indirect := 0
+	for depth := 0; depth <= 3 && len(frontier) > 0; depth++ {
+		var next []*goDecl
+		for _, d := range frontier {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if d.fn != nil && goName(d.fn) != "" {
+				name := goName(d.fn)
+				targetPath := filepath.ToSlash(filepath.Join(filepath.Dir(path), d.path))
+				targets = append(targets, Target{Path: targetPath, Name: name, Inputs: goInputs(seeds, d.fn, p.tests[name])})
+				if depth > 0 {
+					indirect++
+					if indirect == 24 {
+						return targets, nil
+					}
+				}
+			}
+			for _, name := range d.names {
+				for _, caller := range p.callers[name] {
+					if !seen[caller] {
+						next = append(next, caller)
+						seen[caller] = true
+					}
+				}
+			}
+		}
+		if depth == 0 {
+			// Propagate the edited helper's branch boundaries to callers
+			// whose parameters flow into that helper.
+			for _, d := range frontier {
+				if d.fn != nil && d.fn.Body != nil {
+					ast.Inspect(d.fn.Body, seeds.collect)
+				}
+			}
+		}
+		frontier = next
+	}
+	return targets, nil
+}

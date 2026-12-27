@@ -33,7 +33,14 @@ type summary struct {
 	Pass           bool           `json:"pass"`
 }
 
+type setupCall struct {
+	Function string         `json:"function"`
+	Args     []any          `json:"args"`
+	Kwargs   map[string]any `json:"kwargs,omitempty"`
+}
+
 type call struct {
+	Setup     []setupCall    `json:"setup,omitempty"`
 	PriorArgs [][]any        `json:"prior_args,omitempty"`
 	Args      []any          `json:"args"`
 	Kwargs    map[string]any `json:"kwargs,omitempty"`
@@ -171,6 +178,14 @@ func checkedReplay(argv []string, c change) (string, bool) {
 	token, ok := strings.CutPrefix(c.Replay, prefix)
 	if !ok || len(token) > 44000 || strings.ContainsAny(token, "\r\n") || c.Path == "" || c.Function == "" || c.Input.Args == nil || reflect.DeepEqual(c.Before, c.After) {
 		return "", false
+	}
+	if len(c.Input.Setup)+len(c.Input.PriorArgs) > 32 || len(c.Input.Setup) > 0 && len(c.Input.PriorArgs) > 0 {
+		return "", false
+	}
+	for _, step := range c.Input.Setup {
+		if step.Function == "" || step.Args == nil {
+			return "", false
+		}
 	}
 	for _, o := range []map[string]any{c.Before, c.After} {
 		if _, ok := o["value"]; !ok || (o["kind"] != "return" && o["kind"] != "throw") {

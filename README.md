@@ -26,7 +26,7 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 
 | Start here | What to inspect | GitHub Action |
 | --- | --- | --- |
-| [`ci-kit prove`](docs/prove.md) (source preview) | Compare calls against two commits. Inspect each input, both results and a pinned replay. Execution is opt-in. | [Isolated job](docs/prove.md#github-actions) |
+| [`ci-kit prove`](docs/prove.md) (source preview) | Record calls from base tests or provide inputs. Compare Python, JS/TS and Go commits with a pinned replay for each change. Execution is opt-in. | [Isolated job](docs/prove.md#github-actions) |
 | [`ci-kit pr-brief`](docs/pr-brief.md) | Review risky changes first. Follow links from a changed line to a caller and an existing test. Try the suggested check. | [PR brief](actions/pr-brief/README.md) |
 | [`ci-kit lint`](docs/lint.md) | Find policy violations on a committed diff. See the exact evidence, fix and coverage of each rule. | [Lint](actions/lint/README.md) |
 | [`ci-kit visual-diff`](docs/visual-diff.md) | Compare PNGs or affected Storybook stories. Inspect a focused crop and see which elements moved intact. | [Visual diff](actions/visual-diff/README.md) |

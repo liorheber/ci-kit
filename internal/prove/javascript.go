@@ -6,21 +6,56 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 )
 
 //go:embed javascript.mjs
-var jsAdapter string
+var jsMain string
 
-// Discovery imports the module in its own process. Only use with trusted code.
+//go:embed javascript_types.mjs
+var jsTypes string
+
+var jsAdapter = jsTypes + "\n" + jsMain
+
+type jsDiscovery struct {
+	Targets []Target
+	Callers []struct {
+		Path     string
+		Lines    []int
+		Boundary string
+	}
+}
+
+// Discovery imports the module in its own process. Use with trusted or isolated code.
 func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
-	var targets []Target
-	if err := jsRequest(ctx, root, map[string]any{"path": path, "lines": lines}, &targets); err != nil {
+	var found jsDiscovery
+	if err := jsRequest(ctx, root, map[string]any{"path": path, "lines": lines}, &found); err != nil {
 		return nil, err
 	}
-	for i := range targets {
-		targets[i].Path = path
+	for i := range found.Targets {
+		found.Targets[i].Path = path
 	}
-	return targets, nil
+	// Keep untrusted module output from selecting a different language or
+	// escaping the snapshot. Do not recurse beyond the first caller.
+	for _, c := range found.Callers[:min(4, len(found.Callers))] {
+		switch filepath.Ext(c.Path) {
+		case ".js", ".cjs", ".mjs", ".ts", ".mts", ".cts":
+		default:
+			continue
+		}
+		if !filepath.IsLocal(c.Path) || filepath.ToSlash(filepath.Clean(c.Path)) != c.Path {
+			continue
+		}
+		var caller jsDiscovery
+		if err := jsRequest(ctx, root, map[string]any{"path": c.Path, "lines": c.Lines, "boundary": c.Boundary}, &caller); err != nil {
+			continue
+		}
+		for _, t := range caller.Targets {
+			t.Path = c.Path
+			found.Targets = append(found.Targets, t)
+		}
+	}
+	return found.Targets, nil
 }
 
 func jsRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcome, error) {

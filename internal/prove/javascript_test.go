@@ -129,10 +129,10 @@ new Charges('unexpected').next(79);`,
 	})
 	ctx := context.Background()
 	targets, err := jsTargets(ctx, root, "fees.mjs", []int{2, 3, 4, 7, 9, 10})
-	if err != nil || len(targets) != 2 {
-		t.Fatalf("expected one static and one instance method: %v %v", targets, err)
+	if err != nil || len(targets) != 3 {
+		t.Fatalf("expected one static and two instance methods: %d %v", len(targets), err)
 	}
-	want := map[string]string{"default.next": "8", "Rates.lookup": "12"}
+	want := map[string]string{"default.next": "8", "Rates.lookup": "12", "Rates.prototype.calculate": "21"}
 	for _, target := range targets {
 		if target.Name == "default.next" {
 			tests := []string{}
@@ -146,6 +146,9 @@ new Charges('unexpected').next(79);`,
 			}
 		}
 		call := Input{Args: []any{7}}
+		if target.Name == "Rates.prototype.calculate" {
+			call.Args = []any{[]any{3}, 7}
+		}
 		got, err := jsRun(ctx, root, target, []Input{call, call})
 		if err != nil || encode(got[0].Value) != want[target.Name] || encode(got[1].Value) != want[target.Name] {
 			t.Fatalf("%s receiver not preserved: %v %v", target.Name, got, err)
@@ -153,7 +156,7 @@ new Charges('unexpected').next(79);`,
 	}
 }
 
-func TestJSClassConstructionFailureIsUnsupported(t *testing.T) {
+func TestJSClassConstructionFailureIsObserved(t *testing.T) {
 	root := nodeFixture(t, map[string]string{
 		"tools.cjs": `module.exports = class {
   constructor() { throw new Error("not configured") }
@@ -166,7 +169,7 @@ func TestJSClassConstructionFailureIsUnsupported(t *testing.T) {
 		t.Fatalf("discovery: %v %v", targets, err)
 	}
 	got, err := jsRun(ctx, root, targets[0], []Input{{Args: []any{7}}})
-	if err != nil || got[0].Kind != "unsupported" {
+	if err != nil || got[0].Kind != "throw" || got[0].Value != "Error" {
 		t.Fatalf("unexpected constructor result: %v %v", got, err)
 	}
 }
@@ -228,4 +231,329 @@ exports.example = () => "calculate(23)";`,
 		}
 	}
 	t.Fatal("missing helper boundary")
+}
+
+func TestJSTransitiveConstantThroughCallableNamespace(t *testing.T) {
+	root := nodeFixture(t, map[string]string{
+		"pricing.cjs": `const threshold = 741;
+const allowed = n => n >= threshold;
+function charge(amount) { return allowed(amount) ? 0 : 1; }
+module.exports = () => 'threshold';
+module.exports.cart = {
+  quote(amount) { return charge(amount) },
+  unaffected() { return this.threshold }
+};`,
+	})
+	ctx := context.Background()
+	targets, err := jsTargets(ctx, root, "pricing.cjs", []int{1})
+	if err != nil || len(targets) != 1 || targets[0].Name != "cart.quote" {
+		t.Fatalf("expected only cart.quote, got %d targets, err %v", len(targets), err)
+	}
+	for _, in := range targets[0].Inputs {
+		if encode(in.Args) == "[741]" {
+			out, err := jsRun(ctx, root, targets[0], []Input{in})
+			if err != nil || encode(out[0].Value) != "0" {
+				t.Fatalf("bad boundary result: %v %v", out, err)
+			}
+			return
+		}
+	}
+	t.Fatal("transitive boundary absent")
+}
+
+func TestJSReadTestObjectsAtPackageEntryPoint(t *testing.T) {
+	root := nodeFixture(t, map[string]string{
+		"package.json":  `{"name":"sample","main":"lib/tools.cjs"}`,
+		"lib/tools.cjs": `exports.read = o => o.item.id;`,
+		"tests/unit/tools.js": `const tools = require('../..');
+tools.read({ item: { id: 782, label: 'hello, world', }, flags: [true, false,], },);
+tools.read({ item: { id: calculated }, flags: [false] });
+tools.read({[key]: 1});
+throw Error('Tests should not execute');`,
+		"tests/more.js": `const {read} = require('sample');
+read({item: {id: 1957}});`,
+	})
+	ctx := context.Background()
+	targets, err := jsTargets(ctx, root, "lib/tools.cjs", []int{1})
+	if err != nil || len(targets) != 1 {
+		t.Fatalf("expected read, got %d targets, err %v", len(targets), err)
+	}
+	var inputs []Input
+	for _, in := range targets[0].Inputs {
+		if in.Source == "test" {
+			inputs = append(inputs, in)
+		}
+	}
+	if len(inputs) != 2 {
+		t.Fatalf("unexpected test literals: %+v", inputs)
+	}
+	out, err := jsRun(ctx, root, targets[0], inputs)
+	if err != nil || encode(out[0].Value) != "1957" || encode(out[1].Value) != "782" {
+		t.Fatalf("unexpected test output: %v %v", out, err)
+	}
+}
+
+func TestJSConstructorEditAndSetupSequence(t *testing.T) {
+	root := nodeFixture(t, map[string]string{
+		"cart.mjs": `export class Cart {
+  constructor(initial) { this.items = initial }
+  add(n) { this.items += n }
+  count() { return this.items }
+}`,
+		"cart.test.mjs": `import {Cart} from './cart.mjs';
+new Cart(815).count();`,
+	})
+	ctx := context.Background()
+	targets, err := jsTargets(ctx, root, "cart.mjs", []int{2})
+	if err != nil || len(targets) != 2 {
+		t.Fatalf("expected 2 methods, got %d: %v", len(targets), err)
+	}
+	for _, target := range targets {
+		if target.Name != "Cart.prototype.count" {
+			continue
+		}
+		count := target.Inputs[0]
+		if count.Source != "test" || encode(count.Args) != "[[815]]" {
+			t.Fatalf("constructor call missing: %+v", count)
+		}
+		add := Input{Step: "Cart.prototype.add", Args: []any{[]any{815}, 3}}
+		out, err := jsRun(ctx, root, target, []Input{add, count})
+		if err != nil || encode(out[1].Value) != "818" {
+			t.Fatalf("bad sequence: %v %v", out, err)
+		}
+		out, err = jsRun(ctx, root, target, []Input{{Args: add.Args, Step: add.Step}, {Args: []any{[]any{100}}}})
+		if err != nil || encode(out[1].Value) != "100" {
+			t.Fatalf("reused different constructor: %v %v", out, err)
+		}
+		return
+	}
+	t.Fatal("count missing")
+}
+
+func TestJSTypeScriptSiblingImports(t *testing.T) {
+	root := nodeFixture(t, map[string]string{
+		"price.ts": `import { tax } from './tax.js';
+import { fee } from './fee';
+export const total = (n: number) => n + tax + fee;`,
+		"fee.ts": "export const fee: number = 2;",
+		"tax.ts": "export const tax: number = 3;",
+	})
+	if err := exec.Command("node", "-e", "if (!process.features.typescript || !require('node:module').registerHooks) process.exit(1)").Run(); err != nil {
+		t.Skip("Node with built-in TS stripping and synchronous hooks required")
+	}
+	ctx := context.Background()
+	targets, err := jsTargets(ctx, root, "price.ts", []int{3})
+	if err != nil || len(targets) != 1 {
+		t.Fatalf("expected total, got %d targets, err %v", len(targets), err)
+	}
+	out, err := jsRun(ctx, root, targets[0], []Input{{Args: []any{7}}})
+	if err != nil || encode(out[0].Value) != "12" {
+		t.Fatalf("bad imported value: %v %v", out, err)
+	}
+}
+
+func TestJSSiblingCallerOfChangedConstant(t *testing.T) {
+	root := nodeFixture(t, map[string]string{
+		"limits.cjs": "exports.price = 513;\nexports.tax = 2;",
+		"purchase.cjs": `const {price: fee} = require('./limits.cjs')
+exports.pay = n => n >= fee;
+exports.other = n => n + 1;`,
+		"irrelevant.cjs": `const {tax} = require('./limits.cjs');
+exports.compute = n => tax * n;`,
+		"limits.test.cjs": `const {price} = require('./limits.cjs');
+exports.test = () => price;`,
+	})
+	ctx := context.Background()
+	targets, err := jsTargets(ctx, root, "limits.cjs", []int{1})
+	if err != nil || len(targets) != 1 || targets[0].Path != "purchase.cjs" || targets[0].Name != "pay" {
+		t.Fatalf("bad sibling discovery: %d %v", len(targets), err)
+	}
+	for _, in := range targets[0].Inputs {
+		if encode(in.Args) == "[513]" {
+			out, err := jsRun(ctx, root, targets[0], []Input{in})
+			if err != nil || encode(out[0].Value) != "true" {
+				t.Fatalf("bad boundary result: %v %v", out, err)
+			}
+			return
+		}
+	}
+	t.Fatal("missing constant boundary")
+}
+
+func TestJSObjectBoundaryAndIterables(t *testing.T) {
+	root := nodeFixture(t, map[string]string{
+		"groups.mjs": `export function* inspect(input) { yield new Set([input.details.score >= 734]) }
+export function view({items}) { return new Uint8Array([items]) }`,
+	})
+	ctx := context.Background()
+	targets, err := jsTargets(ctx, root, "groups.mjs", []int{1, 2})
+	if err != nil || len(targets) != 2 {
+		t.Fatalf("expected two targets: %d %v", len(targets), err)
+	}
+	for _, target := range targets {
+		want, result := `[{"details":{"score":734}}]`, `{"$js":"iterable","value":[{"$js":"set","value":[true]}]}`
+		if target.Name == "view" {
+			want, result = `[{"items":1}]`, `{"$js":"Uint8Array","value":[1]}`
+		}
+		found := false
+		for _, in := range target.Inputs {
+			if encode(in.Args) != want {
+				continue
+			}
+			out, err := jsRun(ctx, root, target, []Input{in})
+			if err != nil || encode(out[0].Value) != result {
+				t.Fatalf("bad output %s: %v %v", target.Name, out, err)
+			}
+			found = true
+		}
+		if !found {
+			t.Fatalf("missing object input %s", want)
+		}
+	}
+}
+
+// A named CommonJS export may also be visible via the default namespace.
+// It is one instance method, not a second method requiring constructor args.
+func TestJSCommonJSClassAlias(t *testing.T) {
+	root := nodeFixture(t, map[string]string{
+		"tools.cjs": `exports.Tool = class Tool { read() { return 3 } };`,
+	})
+	targets, err := jsTargets(context.Background(), root, "tools.cjs", []int{1})
+	if err != nil || len(targets) != 1 || targets[0].Name != "Tool.read" {
+		t.Fatalf("expected Tool.read once, got %v, err %v", targets, err)
+	}
+}
+
+func TestJSTypeScriptBooleanRefactor(t *testing.T) {
+	if err := exec.Command("node", "-e", "if (!process.features.typescript) process.exit(1)").Run(); err != nil {
+		t.Skip("Node with built-in TS stripping required")
+	}
+	ctx := context.Background()
+	var roots [2]string
+	for i, expr := range []string{"!!opts.enabled", "opts.enabled"} {
+		roots[i] = nodeFixture(t, map[string]string{
+			"active.ts": "export function active(opts:{enabled:boolean}) {return " + expr + "}",
+		})
+	}
+	targets, err := jsTargets(ctx, roots[0], "active.ts", []int{1})
+	if err != nil || len(targets) != 1 {
+		t.Fatalf("expected active: %v %v", targets, err)
+	}
+	target := targets[0]
+	if len(target.Inputs) != 2 || encode(target.Inputs[0].Args) != `[{"enabled":true}]` || encode(target.Inputs[1].Args) != `[{"enabled":false}]` {
+		t.Fatalf("invalid generated arguments: %v", target.Inputs)
+	}
+	out, reason := pair(ctx, roots, target, target.Inputs)
+	if reason != "" || encode(out[0]) != encode(out[1]) || out[0][0].Kind != "return" {
+		t.Fatalf("unexpected refactor result: %v %s", out, reason)
+	}
+}
+
+func TestJSTypeScriptNestedFieldsAndAliases(t *testing.T) {
+	if err := exec.Command("node", "-e", "if (!process.features.typescript) process.exit(1)").Run(); err != nil {
+		t.Skip("Node with built-in TS stripping required")
+	}
+	root := nodeFixture(t, map[string]string{
+		"active.ts": `type Mode = 'normal' | 'fast';
+interface Options {
+  readonly flags: boolean[];
+  profile: {name: string; score: number};
+  mode?: Mode;
+}
+export function active(opts:Options) {
+  return opts.profile.score > 755 && opts.flags.includes(true)
+}
+export class Profile {
+  constructor(opts:{enabled:boolean}) { this.enabled=opts.enabled }
+  check(enabled?:boolean) { return enabled ?? this.enabled }
+}`,
+	})
+	targets, err := jsTargets(context.Background(), root, "active.ts", []int{8, 11})
+	if err != nil || len(targets) != 2 {
+		t.Fatalf("targets: %v %v", targets, err)
+	}
+	seen := map[string]bool{}
+	for _, target := range targets {
+		for _, in := range target.Inputs {
+			switch target.Name {
+			case "Profile.prototype.check":
+				switch encode(in.Args) {
+				case `[[{"enabled":true}]]`, `[[{"enabled":false}]]`:
+					seen["omitted"] = true
+				case `[[{"enabled":true}],true]`, `[[{"enabled":true}],false]`, `[[{"enabled":false}],true]`, `[[{"enabled":false}],false]`:
+					seen["present"] = true
+				default:
+					t.Fatalf("invalid constructor input: %v", in)
+				}
+			case "active":
+				obj := in.Args[0].(map[string]any)
+				flags := obj["flags"].([]any)
+				for _, v := range flags {
+					if _, ok := v.(bool); !ok {
+						t.Fatalf("expected boolean array: %v", in)
+					}
+				}
+				if len(flags) > 0 {
+					seen["array"] = true
+				}
+				profile := obj["profile"].(map[string]any)
+				if _, ok := profile["name"].(string); !ok {
+					t.Fatalf("expected string: %v", in)
+				}
+				if profile["score"].(json.Number).String() == "755" {
+					seen["boundary"] = true
+				}
+				switch obj["mode"] {
+				case nil:
+					seen["optional"] = true
+				case "normal", "fast":
+					seen["literal"] = true
+				default:
+					t.Fatalf("invalid mode: %v", in)
+				}
+			}
+		}
+	}
+	if len(seen) != 6 {
+		t.Fatalf("missing typed examples: %v", seen)
+	}
+}
+
+func TestJSTypeScriptRequiredAfterDefault(t *testing.T) {
+	if err := exec.Command("node", "-e", "if (!process.features.typescript) process.exit(1)").Run(); err != nil {
+		t.Skip("Node with built-in TS stripping required")
+	}
+	root := nodeFixture(t, map[string]string{
+		"required.ts": `export function required(a:boolean = false, b:ReadonlyArray<string>) { return b.length }
+export function opaque(a:ExternalOptions) { return a.setting }`,
+		"required.test.ts": `import {opaque} from './required.ts'; opaque({setting: true});`,
+	})
+	targets, err := jsTargets(context.Background(), root, "required.ts", []int{1, 2})
+	if err != nil || len(targets) != 2 {
+		t.Fatalf("targets %v, err %v", targets, err)
+	}
+	for _, target := range targets {
+		if target.Name == "opaque" {
+			if len(target.Inputs) != 1 || target.Inputs[0].Source != "test" {
+				t.Fatalf("opaque type should use tests only: %v", target)
+			}
+			continue
+		}
+		if len(target.Inputs) == 0 {
+			t.Fatal("missing generated typed arguments")
+		}
+		for _, in := range target.Inputs {
+			if len(in.Args) != 2 {
+				t.Fatalf("missing required parameter: %v", in)
+			}
+			if _, ok := in.Args[0].(bool); !ok {
+				t.Fatalf("invalid boolean: %v", in)
+			}
+			for _, v := range in.Args[1].([]any) {
+				if _, ok := v.(string); !ok {
+					t.Fatalf("invalid string array: %v", in)
+				}
+			}
+		}
+	}
 }

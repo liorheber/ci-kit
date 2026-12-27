@@ -12,6 +12,8 @@ import (
 )
 
 type Options struct {
+	Sequence                                                  bool
+	Record                                                    string
 	Sandbox                                                   string
 	Cwd, Base, Head, Inputs, Replay, Description, SaveInputs  string
 	Trust, DryRun, RecordedOnly, IncludeRejected, NodeModules bool
@@ -20,11 +22,23 @@ type Options struct {
 }
 
 type Target struct {
+	Indirect   bool
 	Path, Name string
 	Inputs     []Input
 }
 
+type SetupCall struct {
+	rawKeywords json.RawMessage
+	Function    string         `json:"function"`
+	Args        []any          `json:"args"`
+	Kwargs      map[string]any `json:"kwargs,omitempty"`
+}
+
 type Input struct {
+	rawKeywords json.RawMessage
+	Setup       []SetupCall `json:"setup,omitempty"`
+	// Step is reserved for the internal adapter wire format.
+	Step      string         `json:"step,omitempty"`
 	PriorArgs [][]any        `json:"prior_args,omitempty"`
 	Args      []any          `json:"args"`
 	Kwargs    map[string]any `json:"kwargs,omitempty"`
@@ -61,7 +75,19 @@ type Skip struct {
 	Count    int    `json:"count"`
 }
 
+// Coverage counts pairs actually compared, not merely generated inputs.
+type Coverage struct {
+	Path     string `json:"path"`
+	Function string `json:"function"`
+	Inputs   int    `json:"inputs"`
+	Compared int    `json:"compared"`
+	Changes  int    `json:"changes"`
+}
+
 type Report struct {
+	Edits       []Edit         `json:"edits,omitempty"`
+	Coverage    []Coverage     `json:"coverage"`
+	Exercised   int            `json:"exercised"`
 	Command     string         `json:"command"`
 	OK          bool           `json:"ok"`
 	Status      string         `json:"status"`
@@ -112,6 +138,17 @@ func (c Case) validate() error {
 	}
 	if _, ok := language(c.Path); !ok {
 		return fmt.Errorf("unsupported file %q", c.Path)
+	}
+	if c.Step != "" || (len(c.Setup) > 0 && len(c.PriorArgs) > 0) {
+		return errors.New("use setup or prior_args, not both or a raw step")
+	}
+	if len(c.Setup) > 32 {
+		return errors.New("at most 32 setup calls per case")
+	}
+	for _, step := range c.Setup {
+		if step.Args == nil || step.Function == "" || strings.ContainsAny(step.Function, "\x00\r\n") {
+			return errors.New("setup requires function and args for each call")
+		}
 	}
 	if len(c.PriorArgs) > 32 {
 		return errors.New("at most 32 prior calls per case")

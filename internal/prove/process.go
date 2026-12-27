@@ -69,6 +69,8 @@ func runProcess(ctx context.Context, root string, stdin []byte, program string, 
 	cmd.Stdin = bytes.NewReader(stdin)
 	var output = limitedBuffer{limit: 8 << 20}
 	cmd.Stdout = &output
+	var tail diagnosticTail
+	cmd.Stderr = &tail
 	cmd.WaitDelay = time.Second
 	stopChildren(cmd)
 	if err := cmd.Run(); err != nil {
@@ -79,9 +81,64 @@ func runProcess(ctx context.Context, root string, stdin []byte, program string, 
 			return nil, ctx.Err()
 		}
 		if errors.Is(err, exec.ErrNotFound) {
-			return nil, fmt.Errorf("%s not installed", filepath.Base(program))
+			return nil, fmt.Errorf("%s: %w", filepath.Base(program), errRuntimeMissing)
+		}
+		if why := tail.classify(); why != nil {
+			return nil, fmt.Errorf("%s: %w", filepath.Base(program), why)
 		}
 		return nil, fmt.Errorf("%s execution failed: %w", filepath.Base(program), err)
 	}
 	return output.buf.Bytes(), nil
+}
+
+// Classify a bounded stderr tail locally. Never echo project logs, paths or
+// exception text into reports. The runtime can still misidentify failures.
+type diagnosticTail []byte
+
+func (d *diagnosticTail) Write(p []byte) (int, error) {
+	const limit = 8192
+	n := len(p)
+	if n >= limit {
+		*d = append((*d)[:0], p[n-limit:]...)
+	} else {
+		if extra := len(*d) + n - limit; extra > 0 {
+			copy(*d, (*d)[extra:])
+			*d = (*d)[:len(*d)-extra]
+		}
+		*d = append(*d, p...)
+	}
+	return n, nil
+}
+
+var (
+	errRuntimeMissing = errors.New("runtime unavailable")
+	errModuleMissing  = errors.New("module unavailable")
+	errSourceSyntax   = errors.New("source or runtime syntax mismatch")
+)
+
+func (d diagnosticTail) classify() error {
+	for _, marker := range []string{"ModuleNotFoundError:", "ERR_MODULE_NOT_FOUND", "Cannot find module", "no required module provides package", "module lookup disabled", "cannot find package", "inconsistent vendoring", "missing go.sum entry"} {
+		if bytes.Contains(d, []byte(marker)) {
+			return errModuleMissing
+		}
+	}
+	if bytes.Contains(d, []byte("SyntaxError:")) || bytes.Contains(d, []byte("ERR_UNKNOWN_FILE_EXTENSION")) || bytes.Contains(d, []byte("ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX")) {
+		return errSourceSyntax
+	}
+	return nil
+}
+
+func failureReason(side int, err error, fallback string) string {
+	prefix := sideName(side) + "_"
+	switch {
+	case errors.Is(err, errRuntimeMissing):
+		return prefix + "runtime_unavailable"
+	case errors.Is(err, errModuleMissing):
+		return prefix + "module_unavailable"
+	case errors.Is(err, errSourceSyntax):
+		return prefix + "syntax_or_loader"
+	case errors.Is(err, context.DeadlineExceeded):
+		return prefix + "timeout"
+	}
+	return prefix + fallback
 }

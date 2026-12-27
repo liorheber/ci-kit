@@ -131,7 +131,8 @@ func TestGoBoundaryChange(t *testing.T) {
 		t.Fatalf("targets %v: %+v", err, targets)
 	}
 	report := Report{Sources: map[string]int{}}
-	report.compare(ctx, roots, targets[0], "", Options{}, nil)
+	run := comparison{Report: &report, ctx: ctx, roots: roots}
+	run.batch(targets[0], &Coverage{Path: targets[0].Path, Function: targets[0].Name})
 	if len(report.Changes) != 1 || encode(report.Changes[0].Input.Args) != "[42]" ||
 		report.Changes[0].Before.Value != true || report.Changes[0].After.Value != false {
 		t.Fatal(encode(report))

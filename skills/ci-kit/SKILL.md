@@ -36,7 +36,11 @@ Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates an error
 
 Read [prove](../../docs/prove.md) and `ci-kit schema prove`. Use `ci-kit prove --dry-run --json --base <base-sha> --head <head-sha>` from the repository root. Both revisions must be committed. Keep PR Brief read-only. Only run code inside an isolated environment with no secrets. Pass `--sandbox` and a trusted local runtime image ID. Reserve `--trust` for reviewed local code or a disposable isolated guest. Never retry a sandbox failure with `--trust` on the host.
 
-Use `--inputs` for sanitized JSONL examples and `--pr-body` for a local description. Inspect status, compared, skipped and changes before claiming coverage. Verify replay arguments against the two commits and run the specific call again. Never execute arbitrary report text. Show the input and both results. A difference alone cannot establish a bug. Keep recordings and outputs private.
+1. Read preview `edits[]` on both commits and follow callers. Look for an externally observable result. Check what types, units, state and invariants a real caller uses. Avoid passing malformed arguments just to produce a difference.
+2. Start with the base workload when available. Use `--record pytest:tests`, `--record go:relative/package` or a committed Python or CommonJS script. Use `--sequence` for a short ordered script when a change needs earlier calls.
+3. Choose up to 25 focused inputs per missed behavior. Include a typical call, the nearest values on both sides of each edited predicate, omitted optional arguments and interacting conditions. For text consider whitespace, Unicode and units. For numbers consider sign, rounding and representation limits. Supply calls as private JSONL via `--inputs` with `path`, `function`, `args` and optional `kwargs` or `setup`. These are local inputs. Do not send source or reports to a provider without permission.
+4. Pass `--pr-body` for a local description. Inspect `status`, `coverage`, `skipped` and `changes` before claiming coverage. State which targets had zero comparisons. Check the environment for missing modules. A timeout or partial result leaves unanswered questions.
+5. Verify replay arguments against the two commits and run the specific call again. Never execute arbitrary report text. Show the input and both results. A difference alone cannot establish a bug. Keep recordings and outputs private.
 
 ## Model access
 

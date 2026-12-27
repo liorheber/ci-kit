@@ -3,6 +3,7 @@ package prove
 import (
 	"encoding/json"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -14,11 +15,14 @@ func neighbors(in Input) []Input {
 		for _, v := range perturb(x) {
 			args := append([]any{}, in.Args...)
 			args[i] = v
-			result = append(result, Input{Args: args, Kwargs: in.Kwargs, Source: "generated"})
+			result = append(result, Input{Args: args, Kwargs: in.Kwargs, rawKeywords: in.rawKeywords, Source: "generated"})
 			if len(result) >= 12 {
 				return result
 			}
 		}
+	}
+	if len(in.rawKeywords) > 0 {
+		return result
 	}
 	var keys []string
 	for k := range in.Kwargs {
@@ -41,12 +45,39 @@ func neighbors(in Input) []Input {
 	return result
 }
 
+var quantity = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?(?: ?[[:alpha:]%]+)?$`)
+
+// Keep unit suffixes, separators and word boundaries from actual inputs.
+func textVariants(s string) []any {
+	if len(s) == 0 || len(s) >= 2048 {
+		return nil
+	}
+	var values []any
+	if quantity.MatchString(s) {
+		magnitude := strings.TrimLeft(s, "+-")
+		values = append(values, "-"+magnitude, "+"+magnitude, magnitude)
+	}
+	upper := strings.ToUpper(s)
+	lower := strings.ToLower(s)
+	if upper != lower {
+		values = append(values, s+"2", upper+"2", s+"2D", upper+"Word")
+	}
+	values = append(values, strings.TrimSpace(s), s+" ", upper, lower, string([]rune(s)[1:]), "")
+	out := values[:0]
+	seen := map[any]bool{s: true}
+	for _, v := range values {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 func perturb(v any) []any {
 	switch x := v.(type) {
 	case string:
-		if len(x) > 0 && len(x) < 2048 {
-			return []any{strings.TrimSpace(x), x + " ", strings.ToUpper(x), string([]rune(x)[1:]), ""}
-		}
+		return textVariants(x)
 	case bool:
 		return []any{!x}
 	case json.Number:

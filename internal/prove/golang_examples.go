@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Use literal calls in existing same-package tests as examples. Don't run
+// Use literal arguments in sibling tests as examples. Don't run
 // the tests, inspect assertions, or try to evaluate arbitrary expressions.
 func goTestInputs(dir, pkg string) map[string][]Input {
 	samples := make(map[string][]Input)
@@ -32,15 +32,22 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 		count++
 		budget -= info.Size()
 		tree, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, file.Name()), nil, 0)
-		if err != nil || tree.Name.Name != pkg {
+		if err != nil || (tree.Name.Name != pkg && tree.Name.Name != pkg+"_test") {
 			continue
 		}
 		// Include a local scalar bound once before use. Avoid stale values
 		// after reassignment, address-taking or mutation.
 		bindings := map[*ast.Object]ast.Expr{}
 		invalid := map[*ast.Object]bool{}
+		ranges := map[*ast.Object]ast.Expr{}
 		ast.Inspect(tree, func(node ast.Node) bool {
 			mark := func(x ast.Expr) {
+				switch v := x.(type) {
+				case *ast.SelectorExpr:
+					x = v.X
+				case *ast.IndexExpr:
+					x = v.X
+				}
 				if id, ok := x.(*ast.Ident); ok {
 					invalid[id.Obj] = true
 				}
@@ -70,7 +77,11 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 				}
 			case *ast.RangeStmt:
 				mark(n.Key)
-				mark(n.Value)
+				if id, ok := n.Value.(*ast.Ident); ok && id.Obj != nil && n.Tok == token.DEFINE {
+					ranges[id.Obj] = n.X
+				} else {
+					mark(n.Value)
+				}
 			}
 			return true
 		})
@@ -79,27 +90,33 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 			if !ok || call.Ellipsis.IsValid() || call.End()-call.Pos() > 8192 {
 				return true
 			}
-			fn, ok := call.Fun.(*ast.Ident)
-			if !ok || fn.Obj != nil || len(samples[fn.Name]) >= 24 {
+			name := ""
+			if tree.Name.Name == pkg {
+				if fn, ok := call.Fun.(*ast.Ident); ok && fn.Obj == nil {
+					name = fn.Name
+				}
+			} else if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+				if id, ok := sel.X.(*ast.Ident); ok && id.Obj == nil && id.Name == pkg {
+					name = sel.Sel.Name
+				}
+			}
+			if name == "" || len(samples[name]) >= 24 {
 				return true
 			}
-			args := make([]any, len(call.Args))
-			for i, expr := range call.Args {
+			lookup := func(expr ast.Expr) ast.Expr {
 				if id, ok := expr.(*ast.Ident); ok && id.Obj != nil && !invalid[id.Obj] {
-					if init := bindings[id.Obj]; init != nil && init.End() < call.Pos() && init.End()-init.Pos() <= 8192 {
-						expr = init
+					if init := bindings[id.Obj]; init != nil && init.End() < call.Pos() {
+						return init
 					}
 				}
-				arg, ok := goLiteral(expr)
-				if !ok {
-					return true
-				}
-				args[i] = arg
+				return expr
 			}
-			key := fn.Name + encode(args)
-			if !seen[key] {
-				samples[fn.Name] = append(samples[fn.Name], Input{Args: args, Source: "test"})
-				seen[key] = true
+			for _, args := range goExampleRows(call.Args, lookup, ranges, invalid) {
+				key := name + encode(args)
+				if !seen[key] && len(samples[name]) < 24 {
+					samples[name] = append(samples[name], Input{Args: args, Source: "test"})
+					seen[key] = true
+				}
 			}
 			return true
 		})
@@ -108,6 +125,34 @@ func goTestInputs(dir, pkg string) map[string][]Input {
 }
 
 func goLiteral(expr ast.Expr) (any, bool) {
+	if expr.End()-expr.Pos() > 8192 {
+		return nil, false
+	}
+	switch v := expr.(type) {
+	case *ast.CompositeLit:
+		if _, ok := v.Type.(*ast.ArrayType); !ok || len(v.Elts) > 128 {
+			return nil, false
+		}
+		values := make([]any, 0, len(v.Elts))
+		for _, x := range v.Elts {
+			item, ok := goLiteral(x)
+			if !ok {
+				return nil, false
+			}
+			values = append(values, item)
+		}
+		return values, true
+	case *ast.CallExpr:
+		if typ, ok := v.Fun.(*ast.ArrayType); ok && typ.Len == nil && len(v.Args) == 1 {
+			if id, ok := typ.Elt.(*ast.Ident); ok && id.Name == "byte" {
+				val, ok := goLiteral(v.Args[0])
+				if str, isString := val.(string); ok && isString {
+					return []byte(str), true
+				}
+			}
+		}
+	}
+
 	if ident, ok := expr.(*ast.Ident); ok && ident.Obj == nil {
 		switch ident.Name {
 		case "true", "false":
@@ -126,6 +171,9 @@ func goLiteral(expr ast.Expr) (any, bool) {
 		case token.STRING:
 			s, err := strconv.Unquote(lit.Value)
 			return s, err == nil && sign == ""
+		case token.CHAR:
+			r, _, _, err := strconv.UnquoteChar(strings.TrimPrefix(lit.Value, "'"), '\'')
+			return int64(r), err == nil && sign == ""
 		case token.INT:
 			i, err := strconv.ParseInt(sign+lit.Value, 0, 64)
 			return i, err == nil
@@ -135,4 +183,94 @@ func goLiteral(expr ast.Expr) (any, bool) {
 		}
 	}
 	return nil, false
+}
+
+// Resolve direct literal calls or calls using one table's range variable.
+// Project only the fields passed to the call. Other columns, including
+// expected outputs, never become example arguments.
+func goExampleRows(expressions []ast.Expr, lookup func(ast.Expr) ast.Expr, ranges map[*ast.Object]ast.Expr, invalid map[*ast.Object]bool) [][]any {
+	args := make([]any, len(expressions))
+	var table *ast.CompositeLit
+	var row *ast.Object
+	columns := map[int]string{}
+	for i, expr := range expressions {
+		expr = lookup(expr)
+		if v, ok := goLiteral(expr); ok {
+			args[i] = v
+			continue
+		}
+		col := ""
+		if sel, ok := expr.(*ast.SelectorExpr); ok {
+			expr = sel.X
+			col = sel.Sel.Name
+		}
+		id, ok := expr.(*ast.Ident)
+		if !ok || id.Obj == nil || invalid[id.Obj] || ranges[id.Obj] == nil || row != nil && row != id.Obj {
+			return nil
+		}
+		row = id.Obj
+		table, ok = lookup(ranges[row]).(*ast.CompositeLit)
+		if !ok || table.End()-table.Pos() > 65536 {
+			return nil
+		}
+		columns[i] = col
+	}
+	if table == nil {
+		return [][]any{args}
+	}
+	array, ok := table.Type.(*ast.ArrayType)
+	if !ok {
+		return nil
+	}
+	indexes := map[string]int{}
+	if st, ok := array.Elt.(*ast.StructType); ok {
+		i := 0
+		for _, field := range st.Fields.List {
+			for _, name := range field.Names {
+				indexes[name.Name] = i
+				i++
+			}
+		}
+	}
+	var result [][]any
+rows:
+	for _, entry := range table.Elts[:min(len(table.Elts), 24)] {
+		values := append([]any{}, args...)
+		for i, col := range columns {
+			expr := entry
+			if col != "" {
+				literal, ok := entry.(*ast.CompositeLit)
+				if !ok || len(literal.Elts) == 0 {
+					continue rows
+				}
+				if _, keyed := literal.Elts[0].(*ast.KeyValueExpr); keyed {
+					expr = nil
+					for _, field := range literal.Elts {
+						if kv, ok := field.(*ast.KeyValueExpr); ok {
+							if key, ok := kv.Key.(*ast.Ident); ok && key.Name == col {
+								expr = kv.Value
+								break
+							}
+						}
+					}
+					if expr == nil {
+						continue rows
+					}
+				} else {
+					j, ok := indexes[col]
+					if !ok || j >= len(literal.Elts) {
+						continue rows
+					}
+					expr = literal.Elts[j]
+				}
+			}
+			v, ok := goLiteral(expr)
+			if !ok {
+				continue rows
+			}
+			values[i] = v
+		}
+		result = append(result, values)
+	}
+	return result
 }

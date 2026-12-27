@@ -1,43 +1,81 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as nodeModule from 'node:module';
 
 const request = JSON.parse(fs.readFileSync(0, 'utf8'));
 const file = fs.realpathSync(request.path);
+const typed = /\.[cm]?ts$/i.test(file);
 const here = process.cwd();
 const relative = path.relative(here, file);
 if (relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw Error('invalid module path');
 
 // Keep module logging out of the JSON response, including import-time output.
 process.stdout.write = process.stderr.write.bind(process.stderr);
+
+// TypeScript often targets a build directory, referring to local siblings
+// by their emitted extension. Prefer Node's resolution, then look for a real
+// source file inside this snapshot. Never synthesize missing dependencies.
+if (/\.[cm]?ts$/.test(file) && nodeModule.registerHooks) {
+  nodeModule.registerHooks({
+    resolve(specifier, context, next) {
+      try { return next(specifier, context); }
+      catch (err) {
+        if (!['ERR_MODULE_NOT_FOUND', 'ERR_UNSUPPORTED_DIR_IMPORT', 'MODULE_NOT_FOUND'].includes(err.code) ||
+            !context.parentURL?.startsWith('file:') || !/^\.{1,2}\//.test(specifier) ||
+            !/\.[cm]?ts$/.test(context.parentURL)) throw err;
+        const base = fileURLToPath(new URL(specifier, context.parentURL));
+        if (!base.startsWith(here + path.sep)) throw err;
+        const candidates = /\.[cm]?js$/.test(base)
+          ? [base.replace(/js$/, 'ts')]
+          : [base + '.ts', path.join(base, 'index.ts')];
+        for (const sibling of candidates) {
+          if (fs.statSync(sibling, { throwIfNoEntry: false })?.isFile())
+            return next(pathToFileURL(sibling).href, context);
+        }
+        throw err;
+      }
+    }
+  });
+}
 const namespace = await import(pathToFileURL(file).href);
 const functions = new Map();
-function collect(owner, name) {
-  const fn = Object.getOwnPropertyDescriptor(owner, name)?.value;
-  if (typeof fn !== 'function' || name === 'module.exports') return;
-  if (!/^class\b/.test(Function.prototype.toString.call(fn))) {
-    functions.set(name, { fn, owner });
+let inspected = 0;
+function collect(owner, key, name = key, ancestors = []) {
+  if (++inspected > 4096) return;
+  const fn = Object.getOwnPropertyDescriptor(owner, key)?.value;
+  if (!fn || key === 'module.exports' || ancestors.includes(fn)) return;
+  if (typeof fn !== 'function' || !/^class\b/.test(Function.prototype.toString.call(fn))) {
+    if (typeof fn === 'function') functions.set(name, { fn, owner });
+    // Libraries can attach utilities to their primary callable, or group
+    // functions into nested namespaces. Do not invoke getters to find them.
+    if (ancestors.length < 3 && (typeof fn === 'function' ||
+        (typeof fn === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(fn))))) {
+      for (const member of Object.keys(fn).slice(0, 256)) {
+        if (!/^[\w$]+$/.test(member)) continue;
+        const prefix = name === 'default' ? '' : name + '.';
+        collect(fn, member, prefix + member, [...ancestors, fn]);
+      }
+    }
     return;
   }
-  // Inspect descriptors instead of invoking getters. Never construct an
-  // instance during discovery or guess arguments to a required constructor.
-  for (const receiver of fn.length ? [fn] : [fn, fn.prototype]) {
+  for (const receiver of [fn, fn.prototype]) {
     for (const key of Object.getOwnPropertyNames(receiver)) {
       if (key === 'constructor' || !/^[\w$]+$/.test(key)) continue;
       const method = Object.getOwnPropertyDescriptor(receiver, key).value;
       if (typeof method !== 'function') continue;
       const instance = receiver !== fn;
-      const prefix = instance && functions.has(name + '.' + key) ? name + '.prototype' : name;
-      functions.set(prefix + '.' + key, { fn: method, owner: fn, instance });
+      const staticMethod = Object.getOwnPropertyDescriptor(fn, key)?.value;
+      const construct = instance && (fn.length > 0 || typeof staticMethod === 'function');
+      const prefix = construct ? name + '.prototype' : name;
+      functions.set(prefix + '.' + key, { fn: method, owner: fn, instance, construct });
     }
   }
 }
-for (const name of Object.keys(namespace)) collect(namespace, name);
-// Dynamic import of CommonJS sometimes exposes only a default object.
-if (namespace.default && typeof namespace.default === 'object') {
-  for (const name of Object.keys(namespace.default)) collect(namespace.default, name);
-}
+for (const name of Object.keys(namespace)) if (name !== 'default') collect(namespace, name);
+// CommonJS named bindings are snapshots. Use the actual exports object as
+// the receiver when possible, including non-exported properties on "this".
+collect(namespace, 'default');
 
 // Preserve JS values that JSON would silently turn into null or elide.
 // Escape the reserved tag even when an application returns it verbatim.
@@ -52,9 +90,16 @@ function normalize(value, seen = new Set()) {
   if (value instanceof Date) return tag('date', value.toISOString());
   if (value instanceof RegExp) return tag('regexp', String(value));
   if (Buffer.isBuffer(value)) return tag('buffer', value.toString('base64'));
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
+    if (value.length > 16_384) throw Error();
+    return tag(value.constructor.name, Array.from(value, n => normalize(n, seen)));
+  }
   seen.add(value);
   let result;
-  if (Array.isArray(value)) {
+  if (value instanceof Map || value instanceof Set) {
+    if (value.size > 4096) throw Error();
+    result = tag(value instanceof Map ? 'map' : 'set', normalize([...value], seen));
+  } else if (Array.isArray(value)) {
     if (value.length > 16_384) throw Error();
     result = Array.from(value, (v, i) => i in value ? normalize(v, seen) : tag('hole'));
   } else {
@@ -67,18 +112,37 @@ function normalize(value, seen = new Set()) {
   return result;
 }
 
-async function observe({ fn, owner, instance }, input) {
+async function observe({ fn, owner, instance, construct }, input, session) {
   if (Object.keys(input.kwargs ?? {}).length) return { kind: 'unsupported' };
   const args = input.args ?? [];
   let before;
   try {
     before = JSON.stringify(normalize(args));
-    if (instance) owner = new owner();
-  }
-  catch { return { kind: 'unsupported' }; }
-  let kind = 'return', value;
+    if (construct && !Array.isArray(args[0])) return { kind: 'unsupported' };
+  } catch { return { kind: 'unsupported' }; }
+  let kind = 'return', value, iterable = false;
   try {
-    value = await Reflect.apply(fn, owner, args);
+    if (instance) {
+      const init = construct ? args[0] : [];
+      const key = JSON.stringify(init);
+      const ctor = owner;
+      const prior = session?.get(ctor);
+      if (prior?.key === key) owner = prior.instance;
+      else {
+        owner = new ctor(...init);
+        session?.set(ctor, { key, instance: owner });
+      }
+    }
+    value = await Reflect.apply(fn, owner, construct ? args.slice(1) : args);
+    if (['GeneratorFunction', 'AsyncGeneratorFunction'].includes(Object.getPrototypeOf(fn)?.constructor?.name)) {
+      const items = [];
+      for await (const item of value) {
+        if (items.length >= 128) return { kind: 'unsupported' };
+        items.push(item);
+      }
+      value = items;
+      iterable = true;
+    }
   } catch (err) {
     kind = 'throw';
     // As in Python, only compare exception types. Message wording and stack
@@ -87,7 +151,7 @@ async function observe({ fn, owner, instance }, input) {
   }
   try {
     const after = normalize(args);
-    const result = { kind, value: normalize(value) };
+    const result = { kind, value: iterable ? tag('iterable', normalize(value)) : normalize(value) };
     if (JSON.stringify(after) !== before) result.after = { args: after };
     if (JSON.stringify(result).length <= 16_384) return result;
   } catch {
@@ -121,34 +185,80 @@ function parameters(js, source) {
   return params;
 }
 
+// Derive nested JSON shapes from property access and object patterns. Build
+// each object from its leaves to avoid assigning through a prototype chain.
+function objectChoices(name, param, code, literals) {
+  const fields = new Set();
+  if (param.startsWith('{')) {
+    for (const m of param.matchAll(/(?:^\{|,)\s*([\w$]+)/g)) {
+      fields.add(m[1]);
+      if (fields.size >= 8) break;
+    }
+  } else if (name) {
+    for (const m of mask(code).matchAll(/\b([\w$]+)((?:\??\.[\w$]+){1,5})\b(?!\s*\()/g)) {
+      if (m[1] !== name || m[2].endsWith('.length')) continue;
+      fields.add(m[2].replaceAll('?', '').slice(1));
+      if (fields.size >= 8) break;
+    }
+  }
+  const generic = [{}, { a: 1 }, { value: 0 }, { id: 1, name: 'a' }];
+  if (!fields.size) return generic;
+  const result = [];
+  for (const value of new Set([1, '', true, false, ...literals, 0, null, [], ['a']])) {
+    const sample = Object.create(null);
+    for (const field of fields) {
+      const keys = field.split('.');
+      let target = sample;
+      for (const key of keys.slice(0, -1)) {
+        if (!target[key] || Object.getPrototypeOf(target[key]) !== null) target[key] = Object.create(null);
+        target = target[key];
+      }
+      target[keys.at(-1)] = value;
+    }
+    result.push(sample);
+    if (result.length >= 24) break;
+  }
+  return [...result, ...generic];
+}
+
 function choices(param, js) {
   const name = param.match(/^[\w$]+/)?.[0] ?? '';
-  const type = param.split(':')[1]?.split('=')[0].trim() ?? '';
+
   const nums = [1, 0, -1, 2, 10];
-  const strings = ['abc', '', ' ', 'a', '0', ' A ', 'é', 'a/b', 'a.b', 'a-b', 'a,b', '😀'];
-  for (const m of js.matchAll(/(?<![\w$])(-?\d+(?:\.\d+)?)(?![\w$])|(["'])([^"'\n\\]{1,64})\2/g)) {
+  const strings = ['abc', '', ' ', 'a', '0', ' A ', 'é', 'a/b', 'a.b', 'a-b', 'a,b', '😀', 'A1', 'HTTP2Server', 'camelCase2', 'FOO42', '-1', '+1.5', '0.01'];
+  const literals = [];
+  for (const m of js.matchAll(/(?<![\w$])(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w$])|(["'])([^"'\n\\]{1,64})\2/g)) {
     if (m[1]) {
       const n = Number(m[1]);
-      if (Number.isSafeInteger(n)) nums.push(n, n - 1, n + 1);
-    } else strings.push(m[3]);
+      if (Number.isSafeInteger(n)) {
+        nums.push(n, n - 1, n + 1);
+        literals.push(n, n - 1, n + 1);
+      } else if (Number.isFinite(n)) {
+        nums.push(n);
+        literals.push(n);
+      }
+    } else {
+      strings.push(m[3]);
+      literals.push(m[3]);
+    }
     if (nums.length + strings.length >= 96) break;
   }
   nums.push(0.5, -0.5, 100, 255, 256, 1024);
   const arrays = [[], [1], [1, 2], [2, 1], [0, 1, 0], [-1, 0, 1], ['a', 'b'], ['']];
-  const objects = [{}, { a: 1 }, { value: 0 }, { id: 1, name: 'a' }];
-  for (const m of js.matchAll(/\b(\w+)\.(\w+)\b(?!\s*\()/g)) {
-    if (m[1] === name && m[2] !== 'length') objects.push({ [m[2]]: 1 }, { [m[2]]: '' });
-    if (objects.length > 16) break;
+  if (/email/i.test(name)) strings.push('name@example.org', 'first.last+tag@example.org');
+  if (/url|uri/i.test(name)) strings.push('https://example.org/', 'https://example.org/a?b=1#c');
+  if (/date|time/i.test(name)) strings.push('2000-02-29', '1970-01-01T00:00:00Z');
+  if (typed) {
+    const annotation = /^(?:[\w$]+|\{[^{}]*\}|\[[^\]]*\])\s*\??\s*:\s*([\s\S]+)$/.exec(param);
+    if (annotation) {
+      const [type] = splitType(annotation[1], '=', true);
+      if (!['any', 'unknown'].includes(type)) return typedChoices(type, nums, strings);
+    } else if (param.startsWith('...')) return [];
   }
-  if (/\[\]|Array</.test(type) || param.startsWith('[')) {
-    if (/number/.test(type)) return arrays.slice(0, 6);
-    if (/string/.test(type)) return [[], ['a'], ['a', 'b'], [''], ['a', 'a']];
-    return arrays;
-  }
-  if (param.startsWith('{') || type.startsWith('{') || type === 'object') return objects;
-  if (type === 'boolean') return [true, false];
-  if (/(?:^|\W)(?:number|Number)\b/.test(type)) return nums;
-  if (/(?:^|\W)(?:string|String)\b/.test(type)) return strings;
+  const objects = objectChoices(name, param, js, literals);
+  if (param.startsWith('[')) return arrays;
+  if (param.startsWith('{')) return objects;
+  if (objects.length > 4) return objects;
   // Relational comparisons with numeric literals are stronger evidence
   // than a parameter name. Avoid JS coercions such as [1] >= 1.
   if (/^\w+$/.test(name) && new RegExp(String.raw`\b${name}\s*(?:>=?|<=?)\s*-?\d`).test(js)) return nums;
@@ -160,7 +270,14 @@ function choices(param, js) {
     return strings;
   }
   if (/^(?:is|has|allow|use)[A-Z]/.test(name)) return [true, false];
-  return [...nums, ...strings, true, false, null, ...arrays, ...objects];
+  // Interleave domains. A long list of constants in one helper must not
+  // exhaust the entire call budget before the first non-numeric input.
+  const domains = [nums, strings, [true, false, null], arrays, objects];
+  const mixed = [];
+  for (let i = 0; i < Math.max(...domains.map(d => d.length)); i++) {
+    for (const domain of domains) if (i < domain.length) mixed.push(domain[i]);
+  }
+  return mixed;
 }
 
 // Mask comments and strings while preserving source offsets. Use this only
@@ -171,8 +288,15 @@ function mask(source) {
 }
 
 function literalArgs(source) {
-  const json = source.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, s => {
+  // Quote bare object keys and accept trailing commas. Keep strings opaque
+  // during both transformations. Dynamic values are rejected by JSON.parse.
+  const json = source.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[,{]\s*[\w$]+(?=\s*:)|,\s*(?=[}\]]|$)/g, s => {
     if (s[0] === '"') return s;
+    if (s[0] !== "'") {
+      const key = s.slice(1).trim();
+      if (key === '__proto__') throw Error();
+      return key ? s[0] + JSON.stringify(key) : '';
+    }
     return '"' + s.slice(1, -1).replace(/\\.|"/g, c => {
       if (c === "\\'") return "'";
       return c === '"' ? '\\"' : c;
@@ -181,25 +305,38 @@ function literalArgs(source) {
   return JSON.parse('[' + json + ']');
 }
 
+const imports = /\b(?:import\s+(\w+|\*\s+as\s+\w+|\{[^}]{1,1024}\})\s+from\s+|(?<![\w$.])(?:(?:const|let|var)\s+)?(\w+|\{[^}]{1,1024}\})\s*=\s*require\s*\(\s*)(["'])([^'"\n]+)\3/g;
+
 // Only consider test files that explicitly import this exact module. Never
 // execute tests. Bound the walk to colocated files and nearby test folders.
 function nearbyTests() {
   const files = [];
   const dir = path.dirname(file);
-  function scan(folder, inTests) {
+  function scan(folder, depth) {
+    if (depth > 5 || files.length >= 2048) return;
     const entries = fs.readdirSync(folder, { withFileTypes: true });
     for (const entry of entries) {
       const p = path.join(folder, entry.name);
-      if (!inTests && entry.isDirectory() && /^(?:__tests__|tests?|specs?)$/.test(entry.name)) {
-        scan(p, true);
+      if (entry.isDirectory() && entry.name !== 'node_modules' &&
+          (depth || /^(?:__tests__|tests?|specs?)$/.test(entry.name))) {
+        scan(p, depth + 1);
       } else if (p !== file && entry.isFile() && /\.[cm]?[jt]s$/.test(entry.name) &&
-                 (inTests || (folder === dir && /(?:^|\.)(?:test|spec)\./.test(entry.name)))) {
+                 (depth || (folder === dir && /(?:^|\.)(?:tests?|specs?)\./.test(entry.name)))) {
         files.push(p);
       }
     }
   }
+  const packageDirs = new Map();
+  const withoutExt = file.slice(0, -path.extname(file).length);
   for (let folder = dir; ; folder = path.dirname(folder)) {
-    scan(folder, false);
+    scan(folder, 0);
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+      const entry = path.resolve(folder, manifest.main || 'index');
+      if (!manifest.exports && (entry === file || entry === withoutExt || path.join(entry, 'index') === withoutExt)) {
+        packageDirs.set(folder, manifest.name);
+      }
+    } catch { /* A package manifest is optional. */ }
     if (folder === here || path.dirname(folder) === folder) break;
   }
   let budget = 4 << 20;
@@ -210,12 +347,13 @@ function nearbyTests() {
     if ((budget -= size) < 0) break;
     const source = fs.readFileSync(p, 'utf8');
     const code = mask(source);
-    const imports = /\b(?:import\s+(\w+|\*\s+as\s+\w+|\{[^}]{1,1024}\})\s+from\s+|(?:const|let|var)\s+(\w+|\{[^}]{1,1024}\})\s*=\s*require\s*\(\s*)(["'])(\.[^'"\n]+)\3/g;
     for (const m of source.matchAll(imports)) {
       if (code[m.index] !== source[m.index]) continue;
       const target = path.resolve(path.dirname(p), m[4]);
-      const withoutExt = file.slice(0, -path.extname(file).length);
-      if (target !== file && target !== withoutExt && path.join(target, 'index') !== withoutExt) continue;
+      if (m[4].startsWith('.')) {
+        if (target !== file && target !== withoutExt && path.join(target, 'index') !== withoutExt &&
+            !packageDirs.has(target) && target.replace(/\.([cm]?)js$/, '.$1ts') !== file) continue;
+      } else if (![...packageDirs.values()].includes(m[4])) continue;
       found.push({ source, code, binding: m[1] || m[2] });
     }
   }
@@ -223,9 +361,10 @@ function nearbyTests() {
 }
 
 let tests;
-function* testCalls(name, instance) {
+function* testCalls(name, instance, construct) {
   if (!/^[\w$]+(?:\.[\w$]+)*$/.test(name)) return;
   const [base, ...rest] = name.split('.');
+  if (construct) rest.splice(-2, 1);
   for (const { source, code, binding } of tests ??= nearbyTests()) {
     let local;
     if (binding.startsWith('{')) {
@@ -240,18 +379,30 @@ function* testCalls(name, instance) {
     if (!local || !/^[\w$.]+$/.test(local)) continue;
     const escape = s => s.replaceAll('$', '\\$').replaceAll('.', '\\.');
     let callee = escape(local);
-    if (instance) callee = 'new\\s+' + callee + '\\s*\\(\\s*\\)';
-    if (rest.length) callee += '\\.' + escape(rest.at(-1));
+    if (instance) {
+      const method = rest.at(-1);
+      if (rest.length > 1) callee += '\\.' + escape(rest.slice(0, -1).join('.'));
+      const init = construct ? '\\(([^()]{0,512})\\)' : '\\(\\s*\\)';
+      callee = 'new\\s+' + callee + '\\s*' + init + '\\s*\\.\\s*' + escape(method);
+    } else if (rest.length) callee += '\\.' + escape(rest.join('.'));
     const call = new RegExp('(?<![\\w$.])' + callee + '\\s*\\(([^()]{0,512})\\)', 'g');
     for (const m of code.matchAll(call)) {
       const end = m.index + m[0].length - 1;
-      try { yield literalArgs(source.slice(end - m[1].length, end)); }
+      try {
+        const args = literalArgs(source.slice(end - m.at(-1).length, end));
+        if (construct) {
+          const start = m.index + m[0].indexOf('(') + 1;
+          args.unshift(literalArgs(source.slice(start, start + m[1].length)));
+        }
+        yield args;
+      }
       catch { /* Dynamic expressions are not recorded calls. */ }
     }
   }
 }
 
-function inputs(name, js, source, arity, instance, helpers) {
+function inputs(name, js, source, {fn, owner, instance, construct}, helpers, klassSource) {
+  let arity = fn.length;
   const params = parameters(js, source);
   if (params.length > 12) return [];
   const cases = new Map();
@@ -259,20 +410,38 @@ function inputs(name, js, source, arity, instance, helpers) {
     const key = JSON.stringify(args);
     if (!cases.has(key) && cases.size < 96) cases.set(key, { args, source });
   }
-  for (const args of testCalls(name, instance)) {
+  for (const args of testCalls(name, instance, construct)) {
     add(args, 'test');
     if (cases.size === 32) break;
   }
   const sets = params.map(p => choices(p, js + '\n' + helpers));
+  if (sets.some(s => !s.length)) return [...cases.values()];
+  if (typed) {
+    // Function.length ends at the first default, which can precede a
+    // required parameter. Only omit a trailing run of optional arguments.
+    const stripped = parameters(js, js);
+    arity = params.length;
+    while (arity > 0 && (/^[\w$]+\s*\?/.test(params[arity - 1]) ||
+        splitType(stripped[arity - 1] ?? '', '=').length > 1)) arity--;
+  }
+  if (construct) {
+    const klass = Function.prototype.toString.call(owner);
+    const start = mask(klass).search(/\bconstructor\s*\(/);
+    const ctor = klass.slice(start);
+    const candidates = parameters(ctor, klassSource.slice(start)).map(p => choices(p, ctor));
+    if (candidates.length > 12 || candidates.some(s => !s.length)) return [...cases.values()];
+    sets.unshift(Array.from({length: 24}, (_, i) => candidates.map(s => s[i % s.length])));
+    arity++;
+  }
   const seed = sets.map(s => s[0]);
   add(seed);
-  if (arity < params.length) add(seed.slice(0, arity));
+  if (arity < sets.length) add(seed.slice(0, arity));
   // Exercise boundaries in each argument, equal arguments, then pairs.
   for (let i = 0; i < Math.max(0, ...sets.map(s => s.length)); i++) {
     if (cases.size >= 96) break;
     const row = sets.map(s => s[i % s.length]);
     add(row);
-    if (arity < params.length) add(row.slice(0, arity));
+    if (arity < sets.length) add(row.slice(0, arity));
     sets.forEach((s, j) => {
       if (i < s.length) add(seed.map((v, k) => j === k ? s[i] : v));
     });
@@ -283,61 +452,185 @@ function inputs(name, js, source, arity, instance, helpers) {
   return [...cases.values()];
 }
 
-// Keep private helpers private. If a changed top-level function is called
-// directly by an export, probe the real public caller with those boundaries.
-function changedHelpers(js) {
-  const masked = mask(js);
-  const declarations = /^(?:async\s+)?function\s+([\w$]+)\s*\([^(){}]{0,512}\)\s*\{/gm;
-  const helpers = [];
-  for (const m of masked.matchAll(declarations)) {
-    if (functions.has(m[1])) continue;
-    let end = m.index + m[0].length;
-    for (let depth = 1; depth && end < masked.length; end++) {
-      if (masked[end] === '{') depth++;
-      if (masked[end] === '}') depth--;
+// Walk local declarations without exporting or evaluating private code. The
+// lexical approximation only chooses probes. Evidence comes from public APIs.
+function changedHelpers(js, edited) {
+  const text = mask(js);
+  const headers = /(?:^|(?<=[;{}]))[ \t]*(?:export\s+)?(?:async\s+)?(function\s*\*?|const|let|var)\s+([\w$]+)\s*(?=[=(])/gm;
+  const helpers = new Map();
+  let m;
+  while ((m = headers.exec(text)) && helpers.size < 2048) {
+    const start = m.index;
+    let end = headers.lastIndex;
+    const declaration = m[1].startsWith('function');
+    for (let depth = 0; end < text.length; end++) {
+      const c = text[end];
+      if ('({['.includes(c)) depth++;
+      if (')}]'.includes(c)) {
+        if (--depth < 0) break;
+        if (depth === 0 && declaration && c === '}') { end++; break; }
+      }
+      if (depth === 0 && c === ';') break;
+      if (depth === 0 && !declaration && c === '\n' &&
+          !/[=+*?:>]\s*$/.test(text.slice(start, end))) break;
     }
-    const start = masked.slice(0, m.index).split('\n').length;
-    const body = js.slice(m.index, end);
-    const last = start + body.split('\n').length - 1;
-    if (request.lines?.some(n => start <= n && n <= last)) {
-      const call = new RegExp('(?<![\\w$.])' + m[1].replaceAll('$', '\\$') + '\\s*\\(');
-      helpers.push({ call, body });
+    headers.lastIndex = end;
+    helpers.set(m[2], { body: js.slice(start, end), clean: text.slice(start, end), changed: edited(start, end) });
+  }
+  return code => {
+    const queue = [mask(code)];
+    const seen = new Set();
+    const related = [];
+    for (const body of queue) {
+      for (const m of body.matchAll(/(?<![\w$.])[\w$]+/g)) {
+        const name = m[0];
+        if (seen.has(name) || !helpers.has(name) || seen.size >= 64) continue;
+        seen.add(name);
+        const helper = helpers.get(name);
+        if (helper.changed) related.push(helper.body);
+        queue.push(helper.clean);
+      }
+    }
+    return related.join('\n');
+  };
+}
+
+function constructorChanged(scope, parent, edited) {
+  const clean = mask(scope);
+  const ctor = /\bconstructor\s*\(/.exec(clean);
+  if (!ctor) return false;
+  let depth = 0;
+  for (let i = ctor.index; i < clean.length; i++) {
+    if ('({['.includes(clean[i])) depth++;
+    if (')}]'.includes(clean[i])) {
+      depth--;
+      if (!depth && clean[i] === '}') return edited(parent + ctor.index, parent + i + 1);
     }
   }
-  return helpers;
+  return false;
 }
 
 function discover() {
   const source = fs.readFileSync(file, 'utf8');
-  const js = /\.[cm]?ts$/i.test(file) ? nodeModule.stripTypeScriptTypes(source) : source;
-  const helpers = changedHelpers(js);
+  if (typed) findAliases(source);
+  const js = typed ? nodeModule.stripTypeScriptTypes(source) : source;
+  const starts = [0];
+  for (let i = 0; i < js.length; i++) if (js[i] === '\n') starts.push(i + 1);
+  const edited = (start, end) => request.lines?.some(n =>
+    starts[n-1] < end && (starts[n] ?? js.length) > start);
+  const relatedTo = changedHelpers(js, edited);
   const targets = [];
-  for (const [name, { fn, owner, instance }] of functions) {
+  for (const [name, entry] of functions) {
+    const {fn, owner, instance} = entry;
     const code = Function.prototype.toString.call(fn);
     const scope = instance === undefined ? js : Function.prototype.toString.call(owner);
     const parent = js.indexOf(scope);
     const inner = scope.indexOf(code);
     if (parent < 0 || inner < 0) continue; // re-export or generated function
     const offset = parent + inner;
-    const start = js.slice(0, offset).split('\n').length;
-    const end = start + code.split('\n').length - 1;
-    const clean = mask(code);
-    const related = helpers.filter(h => h.call.test(clean)).map(h => h.body).join('\n');
-    if (!related && !request.lines?.some(n => start <= n && n <= end)) continue;
+    const related = relatedTo(code);
+    if (!related && !edited(offset, offset + code.length) &&
+        !(instance && constructorChanged(scope, parent, edited))) continue;
     const original = source.slice(offset, offset + code.length);
-    targets.push({ name, inputs: inputs(name, code, original, fn.length, instance, related) });
+    targets.push({ name, inputs: inputs(name, code, original, entry, related + '\n' + (request.boundary ?? ''), source.slice(parent, parent + scope.length)) });
+  }
+  if (!targets.length && request.boundary === undefined && functions.size <= 8) {
+    // A factory can close over an edited value without naming it in the
+    // returned function. Probe the actual small public surface, but flag
+    // the missing link so an equal result cannot certify a clean change.
+    const lines = js.split('\n');
+    const boundary = (request.lines ?? []).map(n => lines[n - 1] || '').join('\n').slice(0, 4096);
+    if (!mask(boundary).trim()) return targets;
+    for (const [name, entry] of functions) {
+      const code = Function.prototype.toString.call(entry.fn);
+      if (code.includes('[native code]') || code.length > 65536) continue;
+      const scope = entry.instance === undefined ? js : Function.prototype.toString.call(entry.owner);
+      const parent = js.indexOf(scope);
+      const inner = scope.indexOf(code);
+      if (typed && (parent < 0 || inner < 0)) continue;
+      const original = parent >= 0 && inner >= 0 ? source.slice(parent+inner,parent+inner+code.length) : code;
+      const examples = inputs(name, code, original, entry, boundary, parent >= 0 ? source.slice(parent, parent+scope.length) : scope);
+      if (examples.length) targets.push({name, indirect:true, inputs:examples.slice(0,48)});
+    }
   }
   return targets;
 }
 
+// A module containing only configuration often has no callable exports.
+// Resolve direct imports from siblings, then ask a fresh process to discover
+// exports at the lines that actually use a changed binding.
+function callers() {
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const boundary = (request.lines ?? []).map(n => lines[n-1]).join('\n').slice(0, 4096);
+  const names = new Set();
+  for (const m of mask(boundary).matchAll(/\b(?:const\s+|let\s+|var\s+|exports\.)([\w$]+)\s*[:=]/g)) names.add(m[1]);
+  const whole = /\bmodule\.exports\s*=|\bexport\s+default\b/.test(mask(boundary));
+  if (!names.size && !whole) return [];
+  const dir = path.dirname(file);
+  const results = [];
+  let budget = 4 << 20;
+  for (const folder of dir === here ? [dir] : [dir, path.dirname(dir)]) {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      const p = path.join(folder, entry.name);
+      if (p === file || !entry.isFile() || !/\.[cm]?[jt]s$/.test(p) ||
+          /(?:^|\.)(?:test|spec|d)\.|^test_/.test(entry.name)) continue;
+      const size = fs.statSync(p).size;
+      if (size > 256_000) continue;
+      if ((budget -= size) < 0 || results.length >= 4) return results;
+      const source = fs.readFileSync(p, 'utf8');
+      const code = mask(source);
+      const bindings = new Set();
+      const importOffsets = [];
+      for (const m of source.matchAll(imports)) {
+        if (source[m.index] !== code[m.index] || !m[4].startsWith('.')) continue;
+        const resolved = path.resolve(folder, m[4]);
+        if (resolved !== file && resolved !== file.slice(0, -path.extname(file).length) &&
+            resolved.replace(/\.([cm]?)js$/, '.$1ts') !== file) continue;
+        importOffsets.push([m.index, m.index + m[0].length]);
+        const binding = m[1] || m[2];
+        if (binding.startsWith('{')) {
+          for (const part of binding.slice(1, -1).split(',')) {
+            const [key, alias] = part.trim().split(/\s+as\s+|\s*:\s*/);
+            if (whole || names.has(key)) bindings.add(alias || key);
+          }
+        } else {
+          const local = binding.split(/\s+as\s+/).at(-1);
+          if (whole) bindings.add(local);
+          for (const key of names) bindings.add(local + '.' + key);
+        }
+      }
+      if (!bindings.size) continue;
+      const uses = [];
+      let start = 0;
+      code.split('\n').forEach((line, i) => {
+        for (const m of line.matchAll(/(?<![\w$.])[\w$]+(?:\.[\w$]+)?/g)) {
+          if (!bindings.has(m[0]) && !bindings.has(m[0].split('.')[0])) continue;
+          const offset = start + m.index;
+          if (importOffsets.some(([a,b]) => a <= offset && offset < b)) continue;
+          uses.push(i+1);
+          break;
+        }
+        start += line.length + 1;
+      });
+      if (uses.length) results.push({path: path.relative(here, p).split(path.sep).join('/'), lines: uses, boundary});
+    }
+  }
+  return results;
+}
+
 let result;
 if (request.name === undefined) {
-  result = discover();
+  const targets = discover();
+  result = {targets, callers: request.boundary === undefined && targets.every(t=>t.indirect) ? callers() : []};
 } else {
-  const target = functions.get(request.name);
-  if (!target) throw Error('export unavailable');
+  const batch = request.inputs ?? [];
+  const session = batch.some(input => input.step) ? new Map() : null;
   result = [];
-  for (const input of request.inputs ?? []) result.push(await observe(target, input));
+  for (const input of batch) {
+    const target = functions.get(input.step || request.name);
+    if (!target) throw Error('export unavailable');
+    result.push(await observe(target, input, session));
+  }
 }
 fs.writeFileSync(1, JSON.stringify(result));
 process.exit(0);

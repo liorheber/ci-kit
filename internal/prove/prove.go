@@ -15,7 +15,7 @@ import (
 
 func Run(o Options) (Report, error) {
 	start := time.Now()
-	r := Report{Command: "prove", Files: []string{}, Changes: []Change{}, Skipped: []Skip{}, Sources: map[string]int{}}
+	r := Report{Command: "prove", Coverage: []Coverage{}, Files: []string{}, Changes: []Change{}, Skipped: []Skip{}, Sources: map[string]int{}}
 	if o.Sandbox != "" && (!imageID.MatchString(o.Sandbox) || o.Trust || o.NodeModules) {
 		return r, errors.New("use --sandbox with a local sha256 image ID, without --trust or --node-modules")
 	}
@@ -39,9 +39,21 @@ func Run(o Options) (Report, error) {
 	if r.Files, err = changed(o.Cwd, r.Base, r.Head); err != nil {
 		return r, err
 	}
+	if err := validateRecording(o); err != nil {
+		return r, err
+	}
 	cases, err := loadCases(o)
 	if err != nil {
 		return r, err
+	}
+	if o.Sequence {
+		o.RecordedOnly = true
+		if o.Inputs != "" {
+			cases, err = sequenceCases(cases)
+			if err != nil {
+				return r, err
+			}
+		}
 	}
 	description := ""
 	if o.Description != "" {
@@ -52,12 +64,25 @@ func Run(o Options) (Report, error) {
 		description = string(b)
 	}
 	if o.DryRun {
+		for _, path := range r.Files {
+			if ctx.Err() != nil {
+				return r, ctx.Err()
+			}
+			edits, err := fileEdits(o.Cwd, r.Base, r.Head, path)
+			if err != nil {
+				return r, err
+			}
+			if len(r.Edits)+len(edits) > 50000 {
+				return r, errors.New("too many edit hunks for preview")
+			}
+			r.Edits = append(r.Edits, edits...)
+		}
 		r.OK = true
 		r.Status = "preview"
 		r.DurationMS = time.Since(start).Milliseconds()
 		return r, nil
 	}
-	if len(r.Files) == 0 && len(cases) == 0 {
+	if len(r.Files) == 0 && len(cases) == 0 && o.Record == "" {
 		r.OK = true
 		r.Status = "no_targets"
 		r.DurationMS = time.Since(start).Milliseconds()
@@ -86,6 +111,19 @@ func Run(o Options) (Report, error) {
 			return r, err
 		}
 	}
+	if o.Record != "" {
+		recorded, err := r.record(ctx, o, filepath.Join(tmp, "recorder"))
+		if err != nil {
+			return r, err
+		}
+		if o.Sequence {
+			recorded, err = sequenceCases(recorded)
+			if err != nil {
+				return r, err
+			}
+		}
+		cases = append(cases, recorded...)
+	}
 	if o.Sandbox != "" {
 		var dispose func()
 		ctx, dispose, err = sandbox(ctx, roots, o.Sandbox, o.Timeout)
@@ -106,7 +144,7 @@ func Run(o Options) (Report, error) {
 		targets = append(targets, t)
 	}
 	for _, c := range cases {
-		add(Target{c.Path, c.Function, []Input{c.Input}})
+		add(Target{Path: c.Path, Name: c.Function, Inputs: []Input{c.Input}})
 	}
 	if o.Replay == "" && !o.RecordedOnly {
 		for _, path := range r.Files {
@@ -118,19 +156,27 @@ func Run(o Options) (Report, error) {
 			}
 		}
 	}
-	var captured []Case
+	run := comparison{Report: &r, ctx: ctx, roots: roots, options: o, description: description}
 	r.Targets = len(targets)
 	for _, t := range targets {
+		r.Coverage = append(r.Coverage, Coverage{Path: t.Path, Function: t.Name})
+	}
+	var queues [][]candidate
+	for i, t := range targets {
+		coverage := &r.Coverage[i]
 		if ctx.Err() != nil {
 			break
 		}
-		if !o.RecordedOnly && o.Replay == "" {
+		// A generic neighbor can violate a TypeScript interface. Use the
+		// language adapter's typed generator and keep explicit calls as given.
+		ext := filepath.Ext(t.Path)
+		if !o.RecordedOnly && o.Replay == "" && ext != ".ts" && ext != ".mts" && ext != ".cts" {
 			var extra []Input
 			for _, in := range t.Inputs {
 				if in.Source != "recorded" && in.Source != "test" {
 					continue
 				}
-				if len(in.PriorArgs) > 0 {
+				if len(in.PriorArgs)+len(in.Setup) > 0 {
 					continue
 				}
 				extra = append(extra, neighbors(in)...)
@@ -141,6 +187,7 @@ func Run(o Options) (Report, error) {
 			t.Inputs = append(t.Inputs, extra...)
 		}
 		t.Inputs = r.unique(t, o.MaxInputs)
+		coverage.Inputs = len(t.Inputs)
 		if len(t.Inputs) == 0 {
 			r.skip(t, "no_inputs", 1)
 			continue
@@ -148,18 +195,40 @@ func Run(o Options) (Report, error) {
 		// A stateful example requires its own process on each side.
 		ordinary := make([]Input, 0, len(t.Inputs))
 		for _, input := range t.Inputs {
-			if len(input.PriorArgs) == 0 {
+			if len(input.PriorArgs)+len(input.Setup) == 0 {
 				ordinary = append(ordinary, input)
 				continue
 			}
 			if ctx.Err() != nil {
 				break
 			}
-			r.compare(ctx, roots, Target{t.Path, t.Name, []Input{input}}, description, o, &captured)
+			run.batch(Target{Path: t.Path, Name: t.Name, Inputs: []Input{input}}, coverage)
 		}
 		if len(ordinary) > 0 && ctx.Err() == nil {
 			t.Inputs = ordinary
-			r.compare(ctx, roots, t, description, o, &captured)
+			if rest := run.batch(t, coverage); len(rest) > 0 {
+				queues = append(queues, rest)
+			}
+		}
+	}
+	// Rotate pending confirmations. One function with many changed inputs
+	// should not consume the budget before other functions get a turn.
+	for len(queues) > 0 && ctx.Err() == nil {
+		next := queues[:0]
+		for _, q := range queues {
+			if ctx.Err() != nil {
+				break
+			}
+			run.confirm(q[0])
+			if len(q) > 1 {
+				next = append(next, q[1:])
+			}
+		}
+		queues = next
+	}
+	for _, coverage := range r.Coverage {
+		if coverage.Compared > 0 {
+			r.Exercised++
 		}
 	}
 	sort.SliceStable(r.Changes, func(i, j int) bool { return reviewPriority(r.Changes[i]) < reviewPriority(r.Changes[j]) })
@@ -176,7 +245,7 @@ func Run(o Options) (Report, error) {
 	default:
 		r.Status = "unchanged"
 	}
-	if len(captured) > 0 {
+	if captured := run.captured; len(captured) > 0 {
 		if err = saveCases(o.Cwd, o.SaveInputs, captured); err != nil {
 			return r, err
 		}
@@ -188,6 +257,9 @@ func Run(o Options) (Report, error) {
 }
 
 func (r Report) incomplete() bool {
+	if r.Exercised < r.Targets {
+		return true
+	}
 	for _, s := range r.Skipped {
 		switch s.Reason {
 		case "base_rejected", "unsupported_generated":
@@ -208,23 +280,39 @@ func (r *Report) discover(ctx context.Context, cwd string, roots [2]string, path
 			return nil
 		}
 	}
-	lines, err := editedLines(cwd, r.Base, r.Head, path)
+	lines, anchors, err := editedLines(cwd, r.Base, r.Head, path)
 	if err != nil {
 		return err
 	}
-	found := false
+	found, direct := false, false
+	type key struct{ path, name string }
+	adjacent := map[key][]Input{}
+	if len(anchors) > 0 {
+		ts, err := a.find(ctx, roots[0], path, anchors)
+		if err != nil {
+			r.skip(empty, "base_examples_failed", 1)
+		}
+		for _, t := range ts {
+			for _, in := range t.Inputs {
+				if in.Source == "test" {
+					k := key{t.Path, t.Name}
+					adjacent[k] = append(adjacent[k], in)
+				}
+			}
+		}
+	}
 	for side, root := range roots {
 		if len(lines[side]) == 0 {
 			continue
 		}
 		ts, err := a.find(ctx, root, path, lines[side])
 		if err != nil {
-			r.skip(empty, sideName(side)+"_discovery_failed", 1)
+			r.skip(empty, failureReason(side, err, "discovery_failed"), 1)
 			continue
 		}
 		for _, t := range ts {
 			if side == 1 {
-				inputs := []Input{}
+				inputs := adjacent[key{t.Path, t.Name}]
 				for _, in := range t.Inputs {
 					if in.Source != "test" {
 						inputs = append(inputs, in)
@@ -233,11 +321,14 @@ func (r *Report) discover(ctx context.Context, cwd string, roots [2]string, path
 				t.Inputs = inputs
 			}
 			found = true
+			direct = direct || !t.Indirect
 			add(t)
 		}
 	}
 	if !found {
 		r.skip(empty, "no_changed_function", 1)
+	} else if !direct {
+		r.skip(empty, "indirect_exports_only", 1)
 	}
 	return nil
 }
@@ -259,7 +350,7 @@ func (r *Report) unique(t Target, limit int) []Input {
 		if len(in.Kwargs) == 0 {
 			in.Kwargs = nil
 		}
-		key := encode([]any{in.Args, in.Kwargs, in.PriorArgs})
+		key := encode([]any{in.Args, in.keywords(), in.PriorArgs, in.Setup})
 		if seen[key] {
 			continue
 		}
@@ -279,13 +370,17 @@ func sideName(i int) string { return [2]string{"base", "head"}[i] }
 func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]Outcome, string) {
 	a, _ := language(t.Path)
 	prior := 0
-	if len(inputs) == 1 && len(inputs[0].PriorArgs) > 0 {
+	if len(inputs) == 1 && len(inputs[0].PriorArgs)+len(inputs[0].Setup) > 0 {
 		last := inputs[0]
-		prior = len(last.PriorArgs)
+		prior = len(last.PriorArgs) + len(last.Setup)
 		inputs = make([]Input, 0, prior+1)
 		for _, args := range last.PriorArgs {
 			inputs = append(inputs, Input{Args: args})
 		}
+		for _, step := range last.Setup {
+			inputs = append(inputs, Input{Step: step.Function, Args: step.Args, Kwargs: step.Kwargs, rawKeywords: step.rawKeywords})
+		}
+		last.Setup = nil
 		last.PriorArgs = nil
 		inputs = append(inputs, last)
 	}
@@ -298,11 +393,8 @@ func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]
 	<-done
 	<-done
 	for i, err := range errs {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return results, sideName(i) + "_timeout"
-		}
 		if err != nil || len(results[i]) != len(inputs) {
-			return results, sideName(i) + "_execution_failed"
+			return results, failureReason(i, err, "execution_failed")
 		}
 		for _, outcome := range results[i][:prior] {
 			if outcome.Kind != "return" {
@@ -317,60 +409,103 @@ func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]
 
 func supported(o Outcome) bool { return o.Kind == "return" || o.Kind == "throw" }
 
-func (r *Report) compare(ctx context.Context, roots [2]string, t Target, description string, o Options, captured *[]Case) {
-	results, reason := pair(ctx, roots, t, t.Inputs)
-	if reason != "" {
-		r.skip(t, reason, len(t.Inputs))
-		return
+type comparison struct {
+	*Report
+	ctx         context.Context
+	roots       [2]string
+	options     Options
+	description string
+	captured    []Case
+}
+
+type candidate struct {
+	coverage      *Coverage
+	input         Input
+	before, after Outcome
+}
+
+func (run *comparison) count(c *Coverage, in Input) {
+	if run.options.SaveInputs != "" {
+		run.captured = append(run.captured, Case{c.Path, c.Function, in})
 	}
+	run.Compared++
+	c.Compared++
+	run.Sources[in.Source]++
+}
+
+// Confirm one witness immediately. Return remaining differences to the
+// round-robin queue. No candidate is counted until it reproduces twice.
+func (run *comparison) batch(t Target, c *Coverage) []candidate {
+	results, reason := pair(run.ctx, run.roots, t, t.Inputs)
+	if reason != "" {
+		run.skip(t, reason, len(t.Inputs))
+		return nil
+	}
+	var pending []candidate
 	for i, in := range t.Inputs {
-		if ctx.Err() != nil {
-			return
+		if run.ctx.Err() != nil {
+			break
 		}
 		before, after := results[0][i], results[1][i]
 		if !supported(before) || !supported(after) {
-			r.skip(t, "unsupported_"+in.Source, 1)
+			reason := "unsupported_" + in.Source
+			if supported(before) != supported(after) {
+				reason = "asymmetric_unsupported"
+			}
+			run.skip(t, reason, 1)
 			continue
 		}
-		if !o.IncludeRejected && in.Source == "generated" && before.Kind == "throw" {
-			r.skip(t, "base_rejected", 1)
+		if !run.options.IncludeRejected && in.Source == "generated" && before.Kind == "throw" {
+			run.skip(t, "base_rejected", 1)
 			continue
 		}
-		if encode(before) != encode(after) {
-			// Recheck alone in fresh processes. A batch's earlier calls may affect state.
-			stable := true
-			for n := 0; n < 2; n++ {
-				check, reason := pair(ctx, roots, t, []Input{in})
-				if reason != "" || encode(check[0][0]) != encode(before) || encode(check[1][0]) != encode(after) {
-					stable = false
-					break
-				}
-			}
-			if !stable {
-				r.skip(t, "unstable_or_unconfirmed", 1)
-				continue
-			}
-			m, evidence := mention(description, t, in, before, after)
-			cmd := replay(r.Base, r.Head, t, in)
-			if o.Sandbox != "" {
-				cmd = strings.Replace(cmd, "--trust", "--sandbox "+o.Sandbox, 1)
-			}
-			if o.NodeModules {
-				cmd += " --node-modules"
-			}
-			r.Changes = append(r.Changes, Change{t.Path, t.Name, in, before, after, cmd, m, evidence})
+		if encode(before) == encode(after) {
+			run.count(c, in)
+			continue
 		}
-		if o.SaveInputs != "" {
-			*captured = append(*captured, Case{t.Path, t.Name, in})
-		}
-		r.Compared++
-		r.Sources[in.Source]++
+		pending = append(pending, candidate{c, in, before, after})
 	}
+	if len(pending) == 0 {
+		return nil
+	}
+	run.confirm(pending[0])
+	return pending[1:]
+}
+
+func (run *comparison) confirm(x candidate) {
+	c, in := x.coverage, x.input
+	t := Target{Path: c.Path, Name: c.Function}
+	for n := 0; n < 2; n++ {
+		check, reason := pair(run.ctx, run.roots, t, []Input{in})
+		if reason != "" || encode(check[0][0]) != encode(x.before) || encode(check[1][0]) != encode(x.after) {
+			run.skip(t, "unstable_or_unconfirmed", 1)
+			return
+		}
+	}
+	m, evidence := mention(run.description, t, in, x.before, x.after)
+	cmd := replay(run.Base, run.Head, t, in)
+	if run.options.Sandbox != "" {
+		cmd = strings.Replace(cmd, "--trust", "--sandbox "+run.options.Sandbox, 1)
+	}
+	if run.options.NodeModules {
+		cmd += " --node-modules"
+	}
+	run.Changes = append(run.Changes, Change{t.Path, t.Name, in, x.before, x.after, cmd, m, evidence})
+	c.Changes++
+	run.count(c, in)
 }
 
 func Human(r Report) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "prove %s  %s → %s  ·  %d calls compared  ·  %d changes  ·  %d ms\n", r.Status, r.Base[:12], r.Head[:12], r.Compared, len(r.Changes), r.DurationMS)
+	if r.Targets > 0 {
+		fmt.Fprintf(&b, "  %d/%d targets exercised\n", r.Exercised, r.Targets)
+		for _, c := range r.Coverage {
+			if c.Compared == 0 {
+				fmt.Fprintf(&b, "  untested %q · %q\n", c.Path, c.Function)
+			}
+		}
+	}
 	if r.SavedInputs > 0 {
 		fmt.Fprintf(&b, "  saved %d calls\n", r.SavedInputs)
 	}

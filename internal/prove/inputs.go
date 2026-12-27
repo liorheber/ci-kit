@@ -45,8 +45,8 @@ func loadCases(o Options) ([]Case, error) {
 		if err != nil {
 			return nil, err
 		}
-	} else if o.RecordedOnly {
-		return nil, errors.New("--recorded-only requires --inputs")
+	} else if o.RecordedOnly && o.Record == "" {
+		return nil, errors.New("--recorded-only requires --inputs or --record")
 	} else {
 		return nil, nil
 	}

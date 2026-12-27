@@ -11,11 +11,11 @@ ci-kit schema prove
 ci-kit prove --dry-run --base origin/main --head HEAD --json
 ```
 
-Use the actual PR base and head SHAs in CI. To compare against a branch's common ancestor, supply `--base "$(git merge-base origin/main HEAD)"`. The command compares the exact commits in the specified order, even when the head is an ancestor of the base. Dirty edits are excluded. Preview lists candidate source files without loading a runtime.
+Use the actual PR base and head SHAs in CI. To compare against a branch's common ancestor, supply `--base "$(git merge-base origin/main HEAD)"`. The command compares the exact commits in the specified order, even when the head is an ancestor of the base. Dirty edits are excluded. Preview lists candidate source files and the old and new line ranges in `edits[]` without loading a runtime. Lines are one-based. A zero count uses Git’s preceding-line anchor for an insertion or deletion.
 
 ### Isolation
 
-Importing a module or compiling a package can run arbitrary code. For other people's projects, use a disposable runner without credentials, with a reviewed local Docker runtime image. Preinstall the relevant runtimes and dependencies. The image must include `sleep` and must contain no credentials. Inspect the image ID before running.
+Importing a module or compiling a package can run arbitrary code. For other people's projects, use a disposable runner without credentials, with a reviewed local Docker runtime image. Preinstall the relevant runtimes and dependencies. The [offline runtime recipe](../scripts/prove-runtime/README.md) stages local wheels and Node packages from reviewed inputs. The image must include `sleep` and must contain no credentials. Inspect the image ID before running.
 
 ```sh
 image=$(docker image inspect --format '{{.Id}}' ci-kit-runtime:local) &&
@@ -37,7 +37,36 @@ Use sanitized calls captured by a test harness, literal examples or inputs chose
 {"path":"discount.go","function":"Discount","args":[10]}
 ```
 
-For stateful code, add `"prior_args":[[5],[6]]` to a case. Each array is a positional call to the same function, in order, before the observed call. Prove runs the sequence in a fresh process on each side. A failed setup is reported as a skip. Only the last call supplies the compared result. Up to 32 prior calls can establish module or package state. Instance methods may create a fresh receiver for each call.
+### Stateful calls
+
+Use `setup` for a sequence of functions in one Python or JS module or Go package. This example adds two items before observing the total.
+
+```jsonl
+{"path":"cart.py","function":"total","args":[],"setup":[{"function":"add","args":[4]},{"function":"add","args":[7]}]}
+```
+
+Each setup step takes a function, args and optional Python kwargs. Every setup call must return successfully. A failed setup is a skip. Only the last result is compared. Prove starts a fresh process per sequence on each side. For repeating one function with positional arguments, `"prior_args":[[5],[6]]` is shorthand. Choose one form. Up to 32 setup steps are allowed.
+
+With `--sequence --inputs ordered.jsonl`, list plain calls to the same file in order, one per line. Prove checks each prefix independently, preserves repeated calls and embeds prior calls in the replay. This implies `--recorded-only`. Arguments are JSON snapshots. A sequence can establish shared state in the module, but cannot pass object references or an earlier return value from one step to the next.
+
+### Record a committed workload
+
+`--record` runs the named workload on a third, disposable copy of the **base** commit. Only inputs to changed source files are collected. The head's tests supply no recordings. Use a trusted workload with sanitized data and no credentials. Choose one command that matches the project.
+
+```sh
+ci-kit prove --sandbox "$image" --base origin/main --record pytest:tests --save-inputs old.jsonl
+ci-kit prove --sandbox "$image" --base origin/main --record examples/cart.py --sequence
+ci-kit prove --sandbox "$image" --base origin/main --record examples/cart.cjs --sequence
+ci-kit prove --sandbox "$image" --base origin/main --record go:internal/cart --recorded-only
+```
+
+- Python accepts a committed script or `pytest:path` with pytest available in the isolated interpreter. It wraps synchronous module functions as imports finish to preserve omitted defaults. Methods, decorators, resumable frames, aliases and non-JSON arguments can be missed.
+- CommonJS accepts a committed script and tracks calls through `require` exports. The wrappers can affect identity. ES module imports, frozen properties, getters and class construction can be missed. Use explicit calls for these.
+- Go accepts `go:.` or `go:relative/directory`. It instruments a temporary copy of the selected package, then runs its base tests offline. Use named JSON-compatible arguments. Interfaces, custom encodings and hidden state can prevent capture.
+- By default each distinct recorded input is tried independently. For a short, sequential Python or CommonJS script, add `--sequence` to preserve repeated calls and their order. This mode expects up to 33 top-level calls into one changed file. Avoid concurrency, nested workloads and test suites in this mode.
+- A recording is a source of examples. Instrumentation can change behavior. Prove runs both comparison snapshots without recording instrumentation. Capture is bounded to 1,024 calls and 4 KiB per call. A failing workload stops the command. Check skips for incomplete capture. Short Python and Node workloads have a 12-second process budget. Go tests have 60 seconds within the overall deadline.
+
+### Supply or reuse a corpus
 
 For the reviewed four-function example, the following saves the checked calls for reuse.
 
@@ -47,7 +76,7 @@ ci-kit prove --trust --base HEAD^ --inputs calls.jsonl --pr-body pr.md \
 ci-kit prove --trust --base HEAD^ --recorded-only --inputs checked.jsonl
 ```
 
-By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. `--recorded-only` restricts execution to exactly the supplied unique calls. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
+By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes also use simple branch predicates, string constraints and numeric scaling boundaries. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
 
 `--save-inputs` writes compared inputs to a new private file only if calls were compared. It never replaces an existing file. Keep recordings, reports and shell history private. They contain literal input data, return values and potentially PR text. Replay uses reversible base64url encoding. The limit is 32 KiB per case, 8 MiB per input file and 2,048 distinct calls per function by default. Set `--max-inputs` between 1 and 10,000. The default `--timeout 110s` is a work budget. Git setup and cleanup can add time.
 
@@ -55,10 +84,11 @@ By default the CLI prioritizes explicit calls, including callers in unchanged fi
 
 For a change from `subtotal >= 50` to `subtotal > 50`, the report shows `shipping(50)` returning `0` on the base and `5` on the head. Inspect `changes[].replay` and run it from that checkout. It carries both immutable SHAs and the call. The original input file is unnecessary. Preserve the runtime, dependencies and sandbox. Never evaluate commands from untrusted reports.
 
-- Each difference must reproduce twice in fresh processes with the call alone. The result compares returned data, exception type or Go error, and observable argument mutations. Maps are compared independent of key order. Exact temporary snapshot prefixes are normalized. State left on disk may persist within one comparison.
+- Each difference must reproduce twice in fresh processes with only the call and any explicit setup. Pending confirmations rotate across functions so the first target cannot consume the entire confirmation budget. The result compares returned data, exception type or Go error, and observable argument mutations. JSON object keys are compared independent of order. JS Maps retain iteration order. Exact temporary snapshot prefixes are normalized. State left on disk may persist within one comparison.
 - The input source is `recorded`, `test`, `generated` or `replay`. An automatically generated call rejected by the base is skipped unless you pass `--include-rejected`. Explicit examples and base test calls also check error-to-success transitions. Exception message wording is ignored in Python and JavaScript.
 - `--pr-body pr.md` sets `mentioned` to a literal match heuristic. A line must name the function and at least one argument or result. Inspect `evidence` for the matching line. False means no such match was found. Null means unknown. A match does not prove intent. Unmentioned concrete examples and new exceptions usually come first. Very small numeric differences appear later, preserving exact values.
-- Check `status`, `compared`, `sources` and `skipped` together. Coverage is limited to those calls. A change can coexist with skips or a timeout.
+- Check `status`, `compared`, `sources` and `skipped` together. The `coverage` array gives the unique inputs selected, usable pairs and confirmed changes for each target. `exercised` counts targets with at least one comparison. A discovered target with no usable pairs prevents an unchanged result. A comparison does not prove that the edited line executed. `indirect_exports_only` means the tool tried a small JS module’s public surface without locating the changed function.
+- For `runtime_unavailable`, check the interpreter on PATH. For `module_unavailable`, check the dependencies in the image or the active virtual environment. For `syntax_or_loader`, verify the language version and loader. These are hints based on a bounded portion of runtime diagnostics. The CLI does not print process logs. A change can coexist with skips or a timeout.
 
 | Exit | Interpretation |
 | --- | --- |
@@ -72,11 +102,13 @@ With `--json`, completed comparisons write a report to stdout. Setup errors writ
 
 | Runtime | Supported starting points | Common gaps |
 | --- | --- | --- |
-| Python 3.9+ | Top-level functions, coroutines, static and class methods, methods on zero-argument instances, JSON arguments and kwargs | Native dependencies, generators, required constructors, decorated functions and complex objects |
-| JavaScript and TypeScript | CommonJS and ES module exports, exported methods, async calls, some direct callers of changed helpers | Bundler aliases, JSX, custom loaders, required constructors. Use Node 24 for erasable TypeScript with native module resolution. |
-| Go 1.22.2+ | Buildable packages, unexported functions, variadic calls, multiple results, panics, errors and methods with the receiver as argument zero | Generic functions, custom build tags, cgo, missing modules and non-JSON values. Use vendored dependencies for offline sandbox runs. |
+| Python 3.9+ | Functions, coroutines, generators up to 128 items, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
+| JavaScript and TypeScript | CommonJS and ES module exports, nested methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. |
+| Go 1.22.2+ | Same-package callers, unexported functions, variadic calls, multiple results, panics, errors, simple streams and methods | Generic functions without concrete callers, custom build tags, cgo and missing modules. Vendor dependencies for offline sandbox runs. |
 
-Automatic discovery is bounded to edited function bodies and selected nearby test examples. It can miss constant changes, renames, added or removed functions and code reached through complex callers. Replays execute one observed call with any explicit prior calls. Multi-function sessions, network interactions, database writes, logging and timing effects are outside the comparison contract. Rechecks reduce noise but cannot prove determinism.
+For Python methods with required constructor arguments, name the function `Cart().total` and supply `{"args":[10]}` as argument zero. For an explicit Python call, a short chain like `Cart().summary.total` traverses public properties before invoking the last member. For JS use `Cart.prototype.total` and `[10]` as argument zero. In named setup calls repeat the same constructor arguments to reuse an instance. For Go methods supply the receiver as argument zero on every call. Go probes accept `"background"` for a background context and a string for initial stream contents.
+
+Discovery follows some changed constants and callers, including nearby files. It can miss renames, added or removed functions, re-exports and complex call graphs. The comparison covers serialized outcomes and argument mutations. Network interactions, external databases, logs, side effects on disk and timing differences require separate checks. Rechecks reduce noise but cannot prove determinism.
 
 ## GitHub Actions
 
@@ -112,7 +144,7 @@ jobs:
           ci-kit prove --sandbox "$IMAGE" --base "$BASE" --head "$HEAD_SHA" \
             --pr-body "$body" --json > "$report" || code=$?
           if [[ -s "$report" ]]; then
-            jq '{status, compared, changes: (.changes | length), skipped: (.skipped | length)}' "$report"
+            jq '{status, targets, exercised, compared, changes: (.changes | length), skipped: (.skipped | length)}' "$report"
           fi
           exit "$code"
 ```

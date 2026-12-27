@@ -22,6 +22,10 @@ type containers map[string]string
 // Use one container per snapshot. Only the disposable regular files are
 // visible to the guest. Build products never leave its private tmpfs.
 func sandbox(ctx context.Context, roots [2]string, image string, budget time.Duration) (context.Context, func(), error) {
+	return sandboxRoots(ctx, roots[:], image, budget)
+}
+
+func sandboxRoots(ctx context.Context, roots []string, image string, budget time.Duration) (context.Context, func(), error) {
 	ids := containers{}
 	cleanup := func() {
 		for _, id := range ids {

@@ -6,49 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
-	"go/build"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 )
-
-func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
-	if strings.HasSuffix(path, "_test.go") {
-		return nil, nil
-	}
-	fs := token.NewFileSet()
-	file, err := parser.ParseFile(fs, filepath.Join(root, path), nil, parser.SkipObjectResolution)
-	if err != nil {
-		return nil, err
-	}
-	var targets []Target
-	var tests map[string][]Input
-	for _, decl := range file.Decls {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || goName(fn) == "" {
-			continue
-		}
-		// Ignore //line directives, since git reports physical line numbers.
-		start, end := fs.PositionFor(fn.Pos(), false).Line, fs.PositionFor(fn.End(), false).Line
-		for _, line := range lines {
-			if line >= start && line <= end {
-				if tests == nil {
-					tests = goTestInputs(filepath.Dir(filepath.Join(root, path)), file.Name.Name)
-				}
-				name := goName(fn)
-				targets = append(targets, Target{Path: path, Name: name, Inputs: goInputs(file, fn, tests[name])})
-				break
-			}
-		}
-	}
-	return targets, nil
-}
 
 func goName(fn *ast.FuncDecl) string {
 	if fn.Type.TypeParams != nil || fn.Body == nil || fn.Name.Name == "_" {
@@ -77,10 +39,16 @@ type goProbeKey struct{ root, path string }
 type goCache struct {
 	mu       sync.Mutex
 	binaries map[goProbeKey]string
+	failures map[goProbeKey]error
+	packages map[string]*goPackage
 }
 
 func withGoCache(ctx context.Context) (context.Context, func()) {
-	c := &goCache{binaries: make(map[goProbeKey]string)}
+	c := &goCache{
+		binaries: make(map[goProbeKey]string),
+		failures: make(map[goProbeKey]error),
+		packages: make(map[string]*goPackage),
+	}
 	return context.WithValue(ctx, goCacheKey{}, c), func() {
 		for _, binary := range c.binaries {
 			os.RemoveAll(filepath.Dir(binary))
@@ -96,20 +64,35 @@ func goRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 		defer cleanup()
 		c = ctx.Value(goCacheKey{}).(*goCache)
 	}
-	key := goProbeKey{root, t.Path}
-	c.mu.Lock()
-	binary := c.binaries[key]
-	c.mu.Unlock()
+	if !filepath.IsLocal(t.Path) || !strings.HasSuffix(t.Path, ".go") || strings.HasSuffix(t.Path, "_test.go") {
+		return nil, fmt.Errorf("go: expected a local Go source file")
+	}
 	dir := filepath.Dir(filepath.Join(root, t.Path))
-	if binary == "" {
-		var err error
-		binary, err = buildGoProbe(ctx, dir, t)
-		if err != nil {
-			return nil, err
-		}
+	pkg, err := readGoPackage(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	if d := pkg.funcs[t.Name]; d == nil || d.path != filepath.Base(t.Path) {
+		return nil, fmt.Errorf("go: declaration not found")
+	}
+	key := goProbeKey{root, dir}
+	c.mu.Lock()
+	binary, err := c.binaries[key], c.failures[key]
+	c.mu.Unlock()
+	if binary == "" && err == nil {
+		binary, err = buildGoProbe(ctx, root, dir, pkg)
 		c.mu.Lock()
-		c.binaries[key] = binary
+		if err != nil {
+			// Missing offline dependencies affect every caller. Avoid paying
+			// for the same unsuccessful build once per target.
+			c.failures[key] = err
+		} else {
+			c.binaries[key] = binary
+		}
 		c.mu.Unlock()
+	}
+	if err != nil {
+		return nil, err
 	}
 	request, err := json.Marshal(map[string]any{"name": t.Name, "inputs": inputs})
 	if err != nil {
@@ -133,26 +116,15 @@ func goRun(ctx context.Context, root string, t Target, inputs []Input) ([]Outcom
 	return outcomes, nil
 }
 
-func buildGoProbe(ctx context.Context, dir string, t Target) (string, error) {
-	if !filepath.IsLocal(t.Path) || !strings.HasSuffix(t.Path, ".go") || strings.HasSuffix(t.Path, "_test.go") {
-		return "", fmt.Errorf("go: expected a local Go source file")
-	}
-	name := filepath.Base(t.Path)
-	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, parser.SkipObjectResolution)
-	if err != nil {
-		return "", err
-	}
-	// Compile all callable declarations in this file once. Never interpolate
-	// an untrusted replay name directly into generated Go.
+func buildGoProbe(ctx context.Context, root, dir string, pkg *goPackage) (string, error) {
+	// Compile all package declarations once. Never interpolate a replay name.
 	var functions strings.Builder
-	foundTarget := false
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || goName(fn) == "" {
+	for _, d := range pkg.decls {
+		fn := d.fn
+		if fn == nil || goName(fn) == "" {
 			continue
 		}
 		key := goName(fn)
-		foundTarget = foundTarget || key == t.Name
 		expr := key
 		if fn.Recv != nil {
 			if ptr, ok := fn.Recv.List[0].Type.(*ast.StarExpr); ok {
@@ -160,34 +132,6 @@ func buildGoProbe(ctx context.Context, dir string, t Target) (string, error) {
 			}
 		}
 		fmt.Fprintf(&functions, "%q: %s,\n", key, expr)
-	}
-	if !foundTarget {
-		return "", fmt.Errorf("go: declaration not found")
-	}
-	// Named files exclude repository tests (including TestMain). Preserve
-	// build constraints when selecting source files for this platform.
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
-	}
-	var files []string
-	found := false
-	for _, entry := range entries {
-		n := entry.Name()
-		if !entry.Type().IsRegular() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {
-			continue
-		}
-		match, err := build.Default.MatchFile(dir, n)
-		if err != nil {
-			return "", err
-		}
-		if match {
-			files = append(files, "./"+n)
-			found = found || n == name
-		}
-	}
-	if !found {
-		return "", fmt.Errorf("go: excluded by build constraints")
 	}
 	probe, err := os.CreateTemp(dir, "zz_cikit_*_test.go")
 	if err != nil {
@@ -200,7 +144,7 @@ func buildGoProbe(ctx context.Context, dir string, t Target) (string, error) {
 			return "", err
 		}
 	}
-	_, err = fmt.Fprintf(probe, goProbeSource, file.Name.Name, functions.String())
+	_, err = fmt.Fprintf(probe, goProbeSource, pkg.name, functions.String())
 	closeErr := probe.Close()
 	if err != nil {
 		return "", err
@@ -214,11 +158,61 @@ func buildGoProbe(ctx context.Context, dir string, t Target) (string, error) {
 	}
 	binary := filepath.Join(out, "probe.test")
 	args := []string{"test", "-c", "-vet=off", "-o", binary}
-	args = append(args, files...)
-	args = append(args, "./"+filepath.Base(probe.Name()))
+	if hasGoModule(root, dir) {
+		// Compile the actual package (including assembly and embedded files)
+		// while excluding existing tests, test-only imports and TestMain.
+		overlay, err := goTestOverlay(ctx, dir, pkg.testFiles)
+		if err != nil {
+			os.RemoveAll(out)
+			return "", err
+		}
+		defer os.Remove(overlay)
+		args = append(args, "-overlay="+filepath.Base(overlay), ".")
+	} else {
+		// Standalone Go sources need no go.mod.
+		args = append(args, pkg.files...)
+		args = append(args, "./"+filepath.Base(probe.Name()))
+	}
 	if _, err := runProcess(ctx, dir, nil, "go", args...); err != nil {
 		os.RemoveAll(out)
 		return "", fmt.Errorf("go: compile probe: %w", err)
 	}
 	return binary, nil
+}
+
+func hasGoModule(root, dir string) bool {
+	for {
+		if info, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+		if dir == root || filepath.Dir(dir) == dir {
+			return false
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+func goTestOverlay(ctx context.Context, dir string, tests []string) (string, error) {
+	f, err := os.CreateTemp(dir, ".ci-kit-overlay-*.json")
+	if err != nil {
+		return "", err
+	}
+	if _, ok := ctx.Value(sandboxKey{}).(containers); ok {
+		err = f.Chmod(0644)
+	}
+	if err == nil {
+		replace := map[string]string{}
+		for _, name := range tests {
+			replace[name] = ""
+		}
+		err = json.NewEncoder(f).Encode(map[string]any{"Replace": replace})
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
 }

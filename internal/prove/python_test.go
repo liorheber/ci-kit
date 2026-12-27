@@ -151,3 +151,153 @@ def check(names: list[str], mode: Literal["strict", "loose"], *, validate=True):
 		t.Fatal("did not exercise true branch")
 	}
 }
+
+func TestPythonCallerAcrossNamespace(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{
+		"src/our/store/limits.py": "LIMIT = 10\n",
+		"src/our/store/pricing.py": `from .limits import LIMIT as maximum
+
+def _within(n):
+    return n <= maximum
+
+def quote(n: int):
+    return 0 if _within(n) else 10
+
+def unrelated(n):
+    return 2 * n
+`,
+		"src/other.py":        "from another.limits import LIMIT\ndef budget(): return LIMIT\n",
+		"tests/test_price.py": "from our.store.pricing import quote\nassert quote(11) == 10\n",
+	})
+	targets, err := pythonTargets(ctx, root, "src/our/store/limits.py", []int{1})
+	if err != nil || len(targets) != 2 || targets[0].Name != "_within" || targets[1].Name != "quote" {
+		t.Fatalf("targets: %v, %v", targets, err)
+	}
+	quote := targets[1]
+	if quote.Path != "src/our/store/pricing.py" || quote.Inputs[0].Source != "test" {
+		t.Fatalf("expected a test call for the unchanged caller: %v", quote)
+	}
+	got, err := pythonRun(ctx, root, quote, quote.Inputs[:1])
+	if err != nil || encode(got) != `[{"kind":"return","value":10}]` {
+		t.Fatalf("namespace package call: %v, %v", got, err)
+	}
+}
+
+func TestPythonRequiredConstructor(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{
+		"cart.py": `class Cart:
+    def __init__(self, price: int, *, fee: int):
+        self.unit = price + fee
+    def total(self, amount: int):
+        return self.unit * amount
+`,
+		"test_cart.py": "from cart import Cart\nassert Cart(8, fee=2).total(3) == 30\n",
+	})
+	targets, err := pythonTargets(ctx, root, "cart.py", []int{3})
+	if err != nil || len(targets) != 1 || targets[0].Name != "Cart().total" {
+		t.Fatalf("targets: %v, %v", targets, err)
+	}
+	cart := targets[0]
+	if len(cart.Inputs) < 2 || cart.Inputs[0].Source != "test" {
+		t.Fatalf("missing constructor example: %v", cart)
+	}
+	got, err := pythonRun(ctx, root, cart, cart.Inputs[:2])
+	if err != nil || got[0].Kind != "return" || encode(got[0].Value) != "30" || got[1].Kind != "return" {
+		t.Fatalf("constructor: %v, %v", got, err)
+	}
+}
+
+func TestPythonGeneratorAndSetup(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{
+		"stream.py": `from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+@dataclass
+class Entry:
+    amount: Decimal
+    due: date
+
+state = 0
+def configure(amount):
+    global state
+    state = amount
+
+def stream(n):
+    for i in range(n):
+        yield Entry(Decimal(state), date(2000, 12, 31))
+
+async def asynchronous():
+    yield state
+
+def failed():
+    yield 1
+    raise ValueError("not serializable")
+`,
+	})
+	var got []Outcome
+	request := map[string]any{"path": "stream.py", "name": "stream", "inputs": []any{
+		map[string]any{"step": "configure", "args": []int{12}},
+		map[string]any{"args": []int{1}},
+		map[string]any{"args": []int{129}},
+		map[string]any{"step": "asynchronous"},
+		map[string]any{"step": "failed"},
+	}}
+	if err := pythonRequest(ctx, root, request, &got); err != nil {
+		t.Fatal(err)
+	}
+	const want = `[{"kind":"return","value":null},{"kind":"return","value":{"$generator":[{"$dataclass":"Entry","fields":{"amount":{"$decimal":"12"},"due":{"$date":"2000-12-31"}}}]}},{"kind":"unsupported","value":null},{"kind":"return","value":{"$async_generator":[12]}},{"kind":"throw","value":"ValueError"}]`
+	if encode(got) != want {
+		t.Fatalf("got %s, want %s", encode(got), want)
+	}
+}
+
+func TestPythonCompoundBoundary(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{
+		"checks.py": `LIMIT = (1 << 53) + 1
+def check(record: dict):
+    return record["plan"] in ("pro", "team") and record["user"].get("id") == LIMIT
+
+def large(n: int):
+    return n == LIMIT
+`,
+	})
+	targets, err := pythonTargets(ctx, root, "checks.py", []int{1})
+	if err != nil || len(targets) != 2 {
+		t.Fatalf("expected a target for each caller, got %v, %v", targets, err)
+	}
+	for _, target := range targets {
+		got, err := pythonRun(ctx, root, target, target.Inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, outcome := range got {
+			found = found || outcome.Value == true
+		}
+		if !found {
+			t.Errorf("did not reach branch in %s", target.Name)
+		}
+	}
+}
+
+func TestPythonDataclassProperty(t *testing.T) {
+	ctx, root := pythonFixture(t, map[string]string{
+		"cart.py": `from dataclasses import dataclass
+@dataclass
+class Item:
+    price: int
+    @property
+    def gross(self):
+        return self.price + 7
+`,
+	})
+	ts, err := pythonTargets(ctx, root, "cart.py", []int{7})
+	if err != nil || len(ts) != 1 || len(ts[0].Inputs) == 0 {
+		t.Fatalf("targets: %v, %v", ts, err)
+	}
+	got, err := pythonRun(ctx, root, ts[0], ts[0].Inputs[:1])
+	if err != nil || encode(got) != `[{"kind":"return","value":7}]` {
+		t.Fatalf("property: %v, %v", got, err)
+	}
+}

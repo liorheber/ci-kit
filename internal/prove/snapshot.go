@@ -100,27 +100,65 @@ func changed(cwd, base, head string) ([]string, error) {
 
 var header = regexp.MustCompile(`(?m)^@@ -([0-9]+)(,[0-9]+)? \+([0-9]+)(,[0-9]+)? @@`)
 
-func editedLines(cwd, base, head, path string) ([2][]int, error) {
-	var lines [2][]int
+// Edit locates a single zero-context Git hunk. With a zero count,
+// start is the line before the insertion point, as in a unified diff.
+type Edit struct {
+	Path      string `json:"path"`
+	BaseStart int    `json:"base_start"`
+	BaseCount int    `json:"base_count"`
+	HeadStart int    `json:"head_start"`
+	HeadCount int    `json:"head_count"`
+}
+
+func fileEdits(cwd, base, head, path string) ([]Edit, error) {
 	diff, err := gitx.Run(cwd, "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=0", base, head, "--", path)
 	if err != nil {
-		return lines, err
+		return nil, err
 	}
-	for _, h := range header.FindAllStringSubmatch(diff, -1) {
-		for side := range lines {
-			i := 1 + 2*side
-			start, _ := strconv.Atoi(h[i])
-			count := 1
-			if h[i+1] != "" {
-				count, _ = strconv.Atoi(h[i+1][1:])
+	var edits []Edit
+	for _, h := range header.FindAllStringSubmatch(diff, 50001) {
+		if len(edits) >= 50000 {
+			return nil, fmt.Errorf("too many edit hunks")
+		}
+		count := func(s string) int {
+			if s == "" {
+				return 1
 			}
-			if len(lines[side])+count > 50000 {
-				return lines, fmt.Errorf("too many changed lines")
+			n, _ := strconv.Atoi(s[1:])
+			return n
+		}
+		before, _ := strconv.Atoi(h[1])
+		after, _ := strconv.Atoi(h[3])
+		edits = append(edits, Edit{path, before, count(h[2]), after, count(h[4])})
+	}
+	return edits, nil
+}
+
+func editedLines(cwd, base, head, path string) ([2][]int, []int, error) {
+	var anchors []int
+	var lines [2][]int
+	edits, err := fileEdits(cwd, base, head, path)
+	if err != nil {
+		return lines, nil, err
+	}
+	for _, edit := range edits {
+		for side := range lines {
+			start, count := edit.BaseStart, edit.BaseCount
+			if side == 1 {
+				start, count = edit.HeadStart, edit.HeadCount
+			}
+			if side == 0 && count == 0 && start > 0 {
+				// A pure insertion has no edited base lines. The adjacent old lines
+				// can still identify an existing function with visible test examples.
+				anchors = append(anchors, start, start+1)
+			}
+			if len(lines[side])+count > 50000 || len(anchors) > 100000 {
+				return lines, nil, fmt.Errorf("too many changed lines")
 			}
 			for j := 0; j < count; j++ {
 				lines[side] = append(lines[side], start+j)
 			}
 		}
 	}
-	return lines, nil
+	return lines, anchors, nil
 }

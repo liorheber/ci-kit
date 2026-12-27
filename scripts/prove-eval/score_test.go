@@ -208,3 +208,20 @@ esac
 		t.Fatalf("%+v", s)
 	}
 }
+
+func TestCheckedReplayIncludesSetup(t *testing.T) {
+	argv := []string{"ci-kit", "prove", "--trust"}
+	token := base64.RawURLEncoding.EncodeToString([]byte(`{"path":"cart.py","function":"total","args":[],"setup":[{"function":"add","args":[10]}]}`))
+	c := change{Path: "cart.py", Function: "total", Replay: strings.Join(argv, " ") + " --replay " + token, Before: map[string]any{"kind": "return", "value": 10}, After: map[string]any{"kind": "return", "value": 20}, Input: call{Args: []any{}}}
+	if _, ok := checkedReplay(argv, c); ok {
+		t.Fatal("accepted undisclosed setup")
+	}
+	c.Input.Setup = []setupCall{{Function: "add", Args: []any{json.Number("10")}}}
+	if _, ok := checkedReplay(argv, c); !ok {
+		t.Fatal("rejected identical setup")
+	}
+	c.Input.Setup[0].Function = "remove"
+	if _, ok := checkedReplay(argv, c); ok {
+		t.Fatal("accepted a different setup")
+	}
+}

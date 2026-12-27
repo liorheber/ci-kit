@@ -11,16 +11,7 @@ import (
 
 // Prefer literals used in the function and their immediate neighbors. The
 // same input is always supplied to both revisions, including method receivers.
-func goInputs(file *ast.File, fn *ast.FuncDecl, tests []Input) []Input {
-	seeds := goSeeds{types: map[string]ast.Expr{}}
-	for _, decl := range file.Decls {
-		if group, ok := decl.(*ast.GenDecl); ok && group.Tok == token.TYPE {
-			for _, spec := range group.Specs {
-				typ := spec.(*ast.TypeSpec)
-				seeds.types[typ.Name.Name] = typ.Type
-			}
-		}
-	}
+func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 	ast.Inspect(fn.Body, seeds.collect)
 	var choices [][]any
 	variadic := false
@@ -41,7 +32,7 @@ func goInputs(file *ast.File, fn *ast.FuncDecl, tests []Input) []Input {
 		}
 	}
 	seen := map[string]bool{}
-	inputs := tests
+	inputs := append([]Input(nil), tests...)
 	for _, test := range tests {
 		seen[encode(test.Args)] = true
 	}
@@ -96,13 +87,24 @@ func goInputs(file *ast.File, fn *ast.FuncDecl, tests []Input) []Input {
 }
 
 type goSeeds struct {
-	types   map[string]ast.Expr
-	numbers []int
-	strings []string
-	floats  []float64
+	editedStrings []string
+	types         map[string]ast.Expr
+	constants     map[string]ast.Expr
+	numbers       []int
+	strings       []string
+	floats        []float64
 }
 
 func (s *goSeeds) collect(node ast.Node) bool {
+	if id, ok := node.(*ast.Ident); ok && (id.Obj == nil || id.Obj.Kind == ast.Con) {
+		if v := s.constants[id.Name]; v != nil && v.End()-v.Pos() <= 1024 {
+			// Follow at most one constant reference per expression.
+			constants := s.constants
+			s.constants = nil
+			ast.Inspect(v, s.collect)
+			s.constants = constants
+		}
+	}
 	sign := 1
 	if unary, ok := node.(*ast.UnaryExpr); ok && unary.Op == token.SUB {
 		if _, ok := unary.X.(*ast.BasicLit); ok {
@@ -142,15 +144,42 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 	switch t := typ.(type) {
 	case *ast.StarExpr:
 		return append(s.values(t.X, depth+1), nil)
+	case *ast.SelectorExpr:
+		// Include useful nonzero inputs for types whose zero JSON value
+		// cannot exercise the function. The probe checks exact Go types.
+		switch t.Sel.Name {
+		case "Context":
+			return []any{"background", nil}
+		case "Reader", "ReadSeeker", "ReadWriter", "Buffer":
+			return append(s.values(ast.NewIdent("string"), depth+1), nil)
+		case "Writer":
+			return []any{"", "a", nil}
+		case "Time":
+			return []any{"1970-01-01T00:00:00Z", "2000-02-29T23:59:59Z", "2024-01-01T01:00:00+01:00", "0001-01-01T00:00:00Z"}
+		case "Duration":
+			return []any{0, 1, -1, 1000000, 1000000000}
+		case "URL":
+			return []any{map[string]any{"Scheme": "https", "Host": "example.org", "Path": "/p", "RawQuery": "x=1"}, map[string]any{"Path": "a/b"}, map[string]any{}}
+		case "Int":
+			return []any{0, 1, -1, json.Number("18446744073709551616")}
+		}
 	case *ast.Ident:
 		if decl := s.types[t.Name]; decl != nil {
 			return s.values(decl, depth+1)
 		}
 		switch t.Name {
+		case "error":
+			return []any{nil, "example"}
 		case "bool":
 			return []any{true, false}
 		case "string":
 			values := []any{"a", "", " ", "0", "abc", "é", "\n", "a/b", " A ", "a\x00b"}
+			// Numeric parsers often switch to floating point before a
+			// conversion. Exercise integer precision and width boundaries as text.
+			values = append(values, "-1", "+1", "0.5", "1e3", "9007199254740991", "9007199254740993", "9223372036854775807", "9223372036854775808", "18446744073709551615", "18446744073709551616")
+			for _, v := range s.editedStrings {
+				values = append(values, v, "1"+v, "1"+v+"m", "1 "+v, "0.5"+v)
+			}
 			for _, v := range s.strings {
 				values = append(values, v)
 			}
@@ -214,6 +243,9 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 		return values
 	case *ast.StructType:
 		obj := map[string]any{}
+		var fields []string
+		var choices [][]any
+
 		for _, field := range t.Fields.List {
 			for _, name := range field.Names {
 				if !name.IsExported() || len(obj) >= 12 {
@@ -229,12 +261,31 @@ func (s *goSeeds) values(typ ast.Expr, depth int) []any {
 					}
 				}
 				if key != "-" {
-					obj[key] = s.values(field.Type, depth+1)[0]
+					values := s.values(field.Type, depth+1)
+					obj[key] = values[0]
+					// Vary individual exported fields, including literal
+					// thresholds from the changed code. Bound recursive
+					// expansion of nested structs.
+					if depth <= 2 {
+						fields = append(fields, key)
+						choices = append(choices, values)
+					}
 				}
 			}
 		}
-		return []any{obj, map[string]any{}}
+		values := []any{obj, map[string]any{}}
+		for i := 0; i < 16; i++ {
+			for j, key := range fields {
+				if i < len(choices[j]) {
+					values = append(values, map[string]any{key: choices[j][i]})
+				}
+				if len(values) >= 64 {
+					return values
+				}
+			}
+		}
+		return values
 	}
-	// Cross-file aliases and interface{} have no local type information.
+	// Unknown imported types and interface{} have no local type information.
 	return []any{map[string]any{}, 1, 0, "a", "", false, []any{}, nil}
 }

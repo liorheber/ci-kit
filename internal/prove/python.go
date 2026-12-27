@@ -6,15 +6,22 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 )
 
 // Discovery uses only the AST. Importing the module is reserved for execution.
 //
 //go:embed python.py
-var pythonAdapter string
+var pythonSource string
+
+//go:embed branches.py
+var branchSource string
+
+var pythonAdapter = branchSource + "\n" + pythonSource
 
 func pythonTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
 	var functions []struct {
+		Path   string  `json:"path"`
 		Name   string  `json:"name"`
 		Inputs []Input `json:"inputs"`
 	}
@@ -23,7 +30,11 @@ func pythonTargets(ctx context.Context, root, path string, lines []int) ([]Targe
 	}
 	var targets []Target
 	for _, fn := range functions {
-		targets = append(targets, Target{Path: path, Name: fn.Name, Inputs: fn.Inputs})
+		// A changed helper or module constant can affect another module.
+		if filepath.Ext(fn.Path) != ".py" || !filepath.IsLocal(fn.Path) || filepath.ToSlash(filepath.Clean(fn.Path)) != fn.Path {
+			return nil, fmt.Errorf("python: invalid discovered caller path")
+		}
+		targets = append(targets, Target{Path: fn.Path, Name: fn.Name, Inputs: fn.Inputs})
 	}
 	return targets, nil
 }
