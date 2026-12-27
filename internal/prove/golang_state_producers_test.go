@@ -110,3 +110,49 @@ func WrongReceiver() chan string {s:=&extra{};go s.drive();return s.events}
 		}
 	}
 }
+
+func TestGoProducerBehindIndirectHelper(t *testing.T) {
+	const src = `package batch
+type phase func() phase
+type stream struct { out chan int }
+func (s *stream) scale(x int) int {return 3*x}
+func (s *stream) step(x int) int {return s.scale(x)}
+func (s *stream) value() int {return s.step(1)}
+func (s *stream) finish() phase {s.out<-s.value();return nil}
+func (s *stream) run() {
+ for f:=s.finish;f!=nil;f=f(){}
+ close(s.out)
+}
+func Collect() <-chan int {
+ s:=&stream{out:make(chan int)}
+ go s.run()
+ return s.out
+}
+`
+	// Even if many states share the edited helper, schedule the producer once.
+	for _, crowded := range []bool{false, true} {
+		root := t.TempDir()
+		source := src
+		if crowded {
+			for c := 'A'; c <= 'Z'; c++ {
+				source += "func (s *stream) phase" + string(c) + "() phase {s.out<-s.value();return nil}\n"
+			}
+		}
+		if err := os.WriteFile(filepath.Join(root, "batch.go"), []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+		targets, err := goTargets(context.Background(), root, "batch.go", []int{4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, tt := range targets {
+			if tt.Name == "Collect" && len(tt.Inputs) > 0 && tt.Inputs[0].Kwargs["$drain"] == true {
+				n++
+			}
+		}
+		if n != 1 || len(targets) > 25 || targets[0].Name != "stream.scale" {
+			t.Fatalf("crowded=%v, producer count=%d across %d targets", crowded, n, len(targets))
+		}
+	}
+}

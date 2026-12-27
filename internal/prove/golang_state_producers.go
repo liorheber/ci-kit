@@ -103,7 +103,7 @@ func namedGoResult(fn *ast.FuncType) string {
 }
 
 func (p *goPackage) stateReceiver(fn *ast.FuncDecl) (string, bool) {
-	if fn == nil || fn.Recv == nil || fn.Type.Params.NumFields() != 0 || len(fn.Recv.List[0].Names) != 1 {
+	if fn == nil || fn.Body == nil || fn.Recv == nil || fn.Type.Params.NumFields() != 0 || len(fn.Recv.List[0].Names) != 1 {
 		return "", false
 	}
 	name := namedGoResult(fn.Type)

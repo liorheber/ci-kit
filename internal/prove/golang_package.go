@@ -341,13 +341,20 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 	indirect := 0
 	for depth := 0; depth <= 3 && len(frontier) > 0; depth++ {
 		var next []*goDecl
-		if depth == 0 {
-			for _, producer := range p.stateProducers(frontier) {
-				if !seen[producer] {
-					seen[producer] = true
-					next = append(next, producer)
-				}
+		// The edit may be in a helper called by a state, including at
+		// the last search depth. Try the producer before spending all
+		// caller slots on individual transitions. Keep direct edits first.
+		var producers []*goDecl
+		for _, producer := range p.stateProducers(frontier) {
+			if !seen[producer] {
+				seen[producer] = true
+				producers = append(producers, producer)
 			}
+		}
+		if depth == 0 {
+			next = producers
+		} else {
+			frontier = append(producers, frontier...)
 		}
 		for _, d := range frontier {
 			if err := ctx.Err(); err != nil {
