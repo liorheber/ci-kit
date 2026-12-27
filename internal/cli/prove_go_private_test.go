@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os/exec"
 	"strings"
 	"testing"
@@ -44,5 +45,31 @@ func Lookup(k int) int { c:=cache{current:&k}; return c.read() }
 		if replay.Exercised != 1 || len(replay.Changes) != 1 || replay.Changes[0].Replay != r.Changes[0].Replay {
 			t.Fatal("caller did not replay independently")
 		}
+	}
+}
+
+func TestProveGoNestedPointerReplay(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip(err)
+	}
+	const src = `package store
+type Stats struct { Count *int ` + "`json:\"count\"`" + ` }
+type Detail struct { Flags *Stats ` + "`json:\"flags\"`" + ` }
+type Request struct{ *Stats; Meta *Detail; Next *Request; hidden *int }
+func (r *Request) Total() int {return *r.Count + *r.Meta.Flags.Count + 1}
+`
+	dir := proveRepo(t, "store/amount.go", src, strings.Replace(src, "+ 1}", "+ 2}", 1))
+	r := proveResult(t, dir, exitcode.Findings, "--base", "HEAD^", "--trust", "--max-inputs", "2")
+	if len(r.Changes) != 1 || r.Changes[0].Function != "Request.Total" {
+		t.Fatalf("missing comparison %+v", r)
+	}
+	change := r.Changes[0]
+	data, _ := json.Marshal(change.Input.Args)
+	if string(data) != `[{"Meta":{"flags":{"count":1}},"count":1}]` {
+		t.Fatalf("unexpected arguments %s", data)
+	}
+	replay := proveResult(t, dir, exitcode.Findings, strings.Fields(change.Replay)[2:]...)
+	if replay.Compared != 1 || len(replay.Changes) != 1 || replay.Changes[0].Replay != change.Replay {
+		t.Fatal("nested values did not replay")
 	}
 }

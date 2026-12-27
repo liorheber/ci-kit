@@ -62,6 +62,9 @@ func goInputs(seeds goSeeds, fn *ast.FuncDecl, tests []Input) []Input {
 				typ = ellipsis.Elt
 			}
 			values := seeds.values(typ, 0)
+			if records := seeds.pointerRecords(typ); len(records) > 0 {
+				values = append(append(values[:1:1], records...), values[1:]...)
+			}
 			if fixtures := seeds.callbackArgs(typ); fixtures != nil {
 				values = fixtures
 			} else if seeds.diagnostics(typ) {
