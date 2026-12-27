@@ -1,6 +1,8 @@
 """Embedded Python adapter. Discovery never imports the code under test."""
 import ast
 import dataclasses
+import collections
+import types
 from collections.abc import Iterator
 import datetime
 import decimal
@@ -887,6 +889,17 @@ def stable(value, depth=0, remaining=None):
         return {"$generator": items}
     if isinstance(value, type):
         return {"$type": value.__module__ + "." + value.__qualname__}
+    if type(value) is range:
+        return {"$range": [value.start, value.stop, value.step]}
+    if type(value) is bytearray:
+        return {"$bytearray": value.hex()}
+    if type(value) in (collections.deque, type({}.items()), type({}.values()), type({}.keys())):
+        if len(value) > ITERATOR_LIMIT:
+            raise ValueError
+        items = [stable(item, depth + 1, remaining) for item in value]
+        if type(value) is collections.deque:
+            return {"$deque": items, "maxlen": value.maxlen}
+        return {"$" + type(value).__name__: items}
     if type(value) is bytes:
         return {"$bytes": value.hex()}
     if type(value) in (datetime.date, datetime.time, datetime.datetime):
@@ -921,7 +934,7 @@ def stable(value, depth=0, remaining=None):
             return {"$dict": sorted(pairs, key=encode)}
         items = {k: stable(v, depth + 1, remaining) for k, v in value.items()}
         return {"$dict": sorted(items.items())} if any(k.startswith("$") for k in items) else items
-    raise TypeError
+    return stable_record(value, depth, remaining)
 
 
 async def collect_async(generator):

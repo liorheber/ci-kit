@@ -83,3 +83,48 @@ def object_examples(fn, method, lines, constants, owners):
                 return options[i % len(options)] if options else wrap(value)
             yield ([pick(p.arg, v) for p, v in zip(positional, args)],
                    {key: pick(key, v) for key, v in kw.items()})
+
+
+def stable_record(value, depth, remaining):
+    """Only direct, public data slots. No iteration or attribute hooks."""
+    cls = type(value)
+    if type(cls) is not type:
+        raise TypeError
+    mro = cls.__mro__
+    fields = {}
+    unset = []
+    for base in reversed(mro[:-1]):
+        namespace = vars(base)
+        slots = namespace.get("__slots__")
+        if type(slots) is str:
+            slots = (slots,)
+        if (type(slots) not in (list, tuple) or len(slots) > 64 or "__dict__" in namespace
+                or "__attrs_attrs__" in namespace or "__getattribute__" in namespace):
+            raise TypeError
+        declared = {k for k, item in namespace.items() if type(item) is types.MemberDescriptorType}
+        for key in slots:
+            if type(key) is not str:
+                raise TypeError
+            if key == "__weakref__":
+                continue
+            if (not key.isidentifier() or key.startswith("_") or key not in declared
+                    or key in fields or key in unset or len(fields) + len(unset) >= 64):
+                raise TypeError
+            declared.remove(key)
+            descriptor = namespace[key]
+            if inspect.getattr_static(cls, key) is not descriptor:
+                raise TypeError
+            try:
+                item = descriptor.__get__(value, cls)
+            except AttributeError:
+                unset.append(key)
+            else:
+                fields[key] = stable(item, depth + 1, remaining)
+        if declared:
+            raise TypeError
+    if not fields:
+        raise TypeError
+    result = {"$slots": cls.__qualname__, "fields": fields}
+    if unset:
+        result["unset"] = sorted(unset)
+    return result
