@@ -75,6 +75,7 @@ type JevQuestion struct {
 }
 
 type JevRule struct {
+	WhenChanged   []string      `yaml:"when_changed" json:"when_changed,omitempty"`
 	ID            string        `yaml:"id" json:"id"`
 	Type          string        `yaml:"type" json:"type,omitempty"`
 	Instructions  string        `yaml:"instructions" json:"instructions,omitempty"`

@@ -106,3 +106,14 @@ func TestInspectChecksAcrossWorkflows(t *testing.T) {
 		t.Fatal(pr, suggestions)
 	}
 }
+
+func TestDetectStandaloneSources(t *testing.T) {
+	root := t.TempDir()
+	repoFile(t, root, "scripts/check.mjs", "")
+	repoFile(t, root, "tools/codegen.go", "")
+	presets, evidence, _, _ := inspectRepo(root)
+	if !slices.Equal(presets, []string{"go", "typescript", "ci-workflows", "security"}) ||
+		!slices.Contains(evidence, "scripts/check.mjs") || !slices.Contains(evidence, "tools/codegen.go") {
+		t.Fatal(presets, evidence)
+	}
+}

@@ -75,7 +75,7 @@ outputs:
     description: Whether decision rules were skipped.
     value: ${{ steps.lint.outputs.decision-skipped }}
   decision-skip-reason:
-    description: One of no_rules, offline or missing_api_key, empty if evaluated.
+    description: One of no_rules, out_of_scope, offline or missing_api_key, empty if evaluated.
     value: ${{ steps.lint.outputs.decision-skip-reason }}
   decision-requests:
     description: Number of model requests.

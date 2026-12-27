@@ -56,7 +56,12 @@ func inspectRepo(cwd string) (presets, detected []string, suggestions []Suggesti
 		switch strings.ToLower(path.Ext(name)) {
 		case ".sql", ".ddl":
 			mark("migrations", file)
-		case ".js", ".jsx", ".ts", ".tsx", ".mdx":
+		case ".go":
+			mark("go-source", file)
+		case ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".mjs", ".cjs", ".mdx":
+			if !strings.EqualFold(path.Ext(name), ".mdx") {
+				mark("typescript-source", file)
+			}
 			if strings.Contains(name, ".stories.") {
 				mark("storybook", file)
 			}
@@ -72,6 +77,12 @@ func inspectRepo(cwd string) (presets, detected []string, suggestions []Suggesti
 		return nil
 	})
 
+	// Prefer a manifest as evidence, but support standalone source trees.
+	for _, language := range []string{"go", "typescript"} {
+		if markers[language] == "" {
+			markers[language] = markers[language+"-source"]
+		}
+	}
 	if markers["ci-workflows"] == "" {
 		markers["ci-workflows"] = "planned GitHub Actions workflow"
 	}

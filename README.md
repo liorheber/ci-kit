@@ -177,6 +177,12 @@ Measured on Linux amd64 with Go 1.22.2. Commands: `go build -trimpath -ldflags '
 | `go test -race -count=1 ./...` | 31567 ms, 66 tests, exit 0 |
 | statement coverage | 74.8% |
 
+## How this repository uses ci-kit
+
+The [PR checks workflow](.github/workflows/pr-checks.yml) builds ci-kit from source for release impact, a PR brief and [repository lint](.ci-kit.yml). Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Fork and Dependabot reviews run without model keys or comment writes.
+
+[Visual review](.github/workflows/visual-review.yml) compares the homepage, setup and docs on site or visual configuration changes. Review the desktop and mobile summaries and download the `visual-review` artifact for images and JSON. Pixel changes are advisory. Build and capture errors fail the job. [CI Doctor](.github/workflows/ci-doctor.yml) diagnoses failed or timed-out workflows in a read-only job summary.
+
 ## Develop
 
 ```bash

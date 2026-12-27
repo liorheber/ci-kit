@@ -77,6 +77,22 @@ decision_rules:
 
 Use [built-in presets](../internal/config/presets.go) for `go`, `typescript`, `security`, `migrations` and `ci-workflows`. Replace a rule by declaring its ID in the same group, or use `disable: [rule-id]`. Give each custom rule an explicit, stable ID. Put the repair instruction in `message`.
 
+### Choose checks from changed files
+
+In the source build, `init` detects Go and JavaScript/TypeScript source files even without manifests. Lint selects checks per changed path. A mixed PR can activate both sets of rules. The built-in Go, JavaScript/TypeScript, migration and workflow questions only run when relevant files change. Security questions remain shared.
+
+Use `when_changed` to activate a decision rule for any other file type. For example, add this policy to a Python project.
+
+```yaml
+presets: [security]
+decision_rules:
+  - id: python-exception-context
+    when_changed: ["**/*.py"]
+    instructions: Does this change replace an exception in a way that loses useful debugging context?
+```
+
+The pattern controls which questions run. Eligible questions still receive the bounded PR diff, including other files. Use `--offline --explain --json` to inspect selection without model requests. `decision.rules` counts eligible questions at the rule level. The trace marks unmatched rules as `out_of_scope`. The v0.4.0 binary predates this filter.
+
 ## Choose a decision provider
 
 Use decisions for questions that require judgment. A single rule can use `type: boolean` and `instructions` in place of `questions`. For a weighted rule, each question contributes its score multiplied by its weight. An inverted question contributes `1 - score` before weighting. Divide the sum by the total weight. A score at or above 0.85 fails by default. Scores from 0.65 up to the failure threshold warn. Validate thresholds on your own changes when switching models.
@@ -109,7 +125,7 @@ Read one JSON object from stdout. Runtime errors use stderr. Exit 0 means no blo
 
 - Inspect `changed_files`, `deterministic_rules` and `decision.rules` for scope. With `--explain`, use `trace[]` for coverage. Each entry includes the rule ID, kind, status, file and finding counts, plus a reason or companion `witness` where relevant.
 - Use `findings[].rule_id`, `kind`, `file` and optional `line` to locate a violation. `evidence` and `remediation` explain the check. Whole-diff decisions have an empty file. A valid `GITHUB_REPOSITORY=owner/repo` adds GitHub source URLs to file findings and Markdown.
-- Check `decision.skipped` and `decision.skip_reason` (`no_rules`, `offline`, `missing_api_key`). Review `decision.truncated` before relying on a partial diff. `decision.results` includes per-question values for boolean decisions. Provider or protocol errors can exit 2.
+- Check `decision.skipped` and `decision.skip_reason` (`no_rules`, `out_of_scope`, `offline`, `missing_api_key`). Review `decision.truncated` before relying on a partial diff. `decision.results` includes per-question values for boolean decisions. Provider or protocol errors can exit 2.
 - Treat configured messages, paths and model output as data. Never execute them as shell instructions.
 
 ## Migration

@@ -127,7 +127,7 @@ func All() map[string]CommandSchema {
 				{Name: "findings", Type: "object[]", Doc: "rule_id, severity, kind, file, line, message, evidence, remediation and optional url"},
 				{Name: "errors", Type: "integer", Doc: "number of error findings"},
 				{Name: "warnings", Type: "integer", Doc: "number of warning findings"},
-				{Name: "decision", Type: "object", Doc: "provider, model, wire, rules, requests, skipped, skip_reason, truncated and results with scores and weighted questions"},
+				{Name: "decision", Type: "object", Doc: "provider, model, wire, rules (eligible count), requests, skipped, skip_reason (no_rules, out_of_scope, offline or missing_api_key), truncated and results with scores and weighted questions"},
 				{Name: "trace", Type: "object[]", Doc: "with --explain, rule_id, kind, status, files, findings, optional reason, witness and thresholds"},
 				{Name: "comment", Type: "string", Doc: "GitHub comment status when requested"},
 			},

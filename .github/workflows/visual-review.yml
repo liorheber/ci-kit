@@ -1,0 +1,58 @@
+name: Visual review
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - ".ci-kit.yml"
+      - ".github/workflows/visual-review.yml"
+
+# Site builds run PR code. Keep them separate from the PR comment and model jobs.
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.22"
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Build ci-kit and both sites
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          go build -o ci-kit ./cmd/ci-kit
+          git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base "$BASE_SHA" HEAD)"
+          (cd "$RUNNER_TEMP/base/site" && npm ci && npm run build)
+          (cd site && npm ci && npm run build)
+      - name: Compare desktop and mobile
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p visual-review
+          for size in 1440x900 390x844; do
+            echo "## Site at $size" >> "$GITHUB_STEP_SUMMARY"
+            ./ci-kit visual-diff --json --summary --base "$BASE_SHA" \
+              --base-dir "$RUNNER_TEMP/base/site/dist" --head-dir site/dist \
+              --viewport-width "${size%x*}" --viewport-height "${size#*x}" \
+              --output-dir "visual-review/$size" --fail-on-diff=false > "visual-review/$size.json"
+            jq -e '.results | length > 0' "visual-review/$size.json"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: visual-review
+          path: visual-review/
+          retention-days: 7
