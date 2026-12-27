@@ -17,16 +17,18 @@ function declarationEnd(text, start, end, block) {
 
 // Walk local declarations without exporting or evaluating private code. The
 // lexical approximation only chooses probes. Evidence comes from public APIs.
-function changedHelpers(js, edited) {
+function changedHelpers(js, edited, nested = false) {
   const text = mask(js);
   const headers = /(?:^|(?<=[;{}]))[ \t]*(?:export\s+(?:default\s+)?)?(?:async\s+)?(function\s*\*?|const|let|var)\s+([\w$]+)\s*(?=[=(])/gm;
   const helpers = new Map();
+  let budget = 2 << 20;
   let m;
   while ((m = headers.exec(text)) && helpers.size < 2048) {
     const start = m.index;
     const declaration = m[1].startsWith('function');
     const end = declarationEnd(text, start, headers.lastIndex, declaration);
-    headers.lastIndex = end;
+    if (!nested) headers.lastIndex = end;
+    else if ((budget -= end-start) < 0) break;
     helpers.set(m[2], { start, body: js.slice(start, end), clean: text.slice(start, end),
       changed: edited(start, end), ambiguous: helpers.has(m[2]) });
   }
@@ -38,7 +40,8 @@ function changedHelpers(js, edited) {
     if (m[1].startsWith('this.')) continue;
     const start = assignments.lastIndex;
     const end = declarationEnd(text, start, start, false);
-    assignments.lastIndex = end;
+    if (!nested) assignments.lastIndex = end;
+    else if ((budget -= end-start) < 0) break;
     helpers.set(m[1], { start, body: js.slice(start, end), clean: text.slice(start, end),
       changed: edited(m.index, end), ambiguous: helpers.has(m[1]) });
   }
@@ -391,9 +394,29 @@ function callers() {
   return results;
 }
 
+// A scalar-only factory descriptor cannot install another callback.
+// observe() verifies the real receiver and method before entering the
+// traced call. Factory setup itself never contributes hits.
+function traceableInput(input) {
+  if (input.then?.length) return false;
+  if (!input.typed) return true;
+  const [descriptor, ...args] = input.args ?? [];
+  const init = descriptor?.$factory;
+  const scalar = v => v === null || ['boolean','number','string'].includes(typeof v);
+  return Array.isArray(init) && init.length <= 12 && init.every(scalar) &&
+    args.length <= 12 && args.every(scalar);
+}
+
 if (request.name === undefined) {
-  const targets = discover();
-  const result = {targets, callers: request.boundary === undefined && targets.every(t=>t.indirect) ? callers() : []};
+  const targets = request.route ? linkedTargets(request.route) : discover();
+  const search = !request.route && request.boundary === undefined && targets.every(t=>t.indirect);
+  const result = {targets, callers:search ? callers() : []};
+  if (search && request.explore && !typed) {
+    try {
+      if (!targets.length) targets.push(...linkedTargets([request.path]));
+      if (!result.callers.length) result.routes = publicRoutes();
+    } catch { /* Optional package hints must not hide ordinary targets. */ }
+  }
   writeProtocol(JSON.stringify(result));
   process.exit(0);
 } else {
@@ -405,7 +428,7 @@ if (request.name === undefined) {
     const input = batch[index];
     const target = functions.get(input.step || request.name);
     if (!target) throw Error('export unavailable');
-    const trace = prepare && !input.typed && !input.then?.length ? await prepare() : null;
+    const trace = prepare && traceableInput(input) ? await prepare() : null;
     const result = await observe(target, input, session, trace);
     if (trace && result.kind === 'return') result.lines = trace.lines();
     port.postMessage(result);

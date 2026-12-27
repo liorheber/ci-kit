@@ -15,6 +15,9 @@ import (
 //go:embed javascript.mjs
 var jsMain string
 
+//go:embed javascript_package.mjs
+var jsPackageSource string
+
 //go:embed javascript_inputs.mjs
 var jsInputs string
 
@@ -33,12 +36,13 @@ var jsTraceSource string
 //go:embed javascript_runner.mjs
 var jsRunner string
 
-var jsAdapter = jsTypes + "\n" + jsMain + "\n" + jsInputs + "\n" + jsTraceSource + "\n" + jsDiscoverySource + "\n" + jsPipe
+var jsAdapter = jsTypes + "\n" + jsMain + "\n" + jsInputs + "\n" + jsTraceSource + "\n" + jsPackageSource + "\n" + jsDiscoverySource + "\n" + jsPipe
 var jsWatchdog = "const adapterURL = new URL('data:text/javascript;base64," +
 	base64.StdEncoding.EncodeToString([]byte(jsAdapter)) + "');\n" + jsRunner + "\n" + jsPipe
 
 type jsDiscovery struct {
 	Targets []Target
+	Routes  [][]string
 	Callers []struct {
 		Path     string
 		Lines    []int
@@ -49,7 +53,16 @@ type jsDiscovery struct {
 // Discovery imports the module in its own process. Use with trusted or isolated code.
 func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, error) {
 	var found jsDiscovery
-	if err := jsRequest(ctx, root, map[string]any{"path": path, "lines": lines}, &found); err != nil {
+	explore := false
+	if plainJS(path) {
+		for _, file := range jsLineTraceRequest(ctx, root) {
+			if file.Path == path {
+				explore = true
+				break
+			}
+		}
+	}
+	if err := jsRequest(ctx, root, map[string]any{"path": path, "lines": lines, "explore": explore}, &found); err != nil {
 		return nil, err
 	}
 	for i := range found.Targets {
@@ -73,6 +86,29 @@ func jsTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 		for _, t := range caller.Targets {
 			t.Path = c.Path
 			found.Targets = append(found.Targets, t)
+		}
+	}
+	// Public import paths are candidate hints, never proof. A successful
+	// comparison must still verify the edited file with tracing enabled.
+	if explore {
+	routes:
+		for _, route := range found.Routes[:min(len(found.Routes), 3)] {
+			if len(route) < 2 || len(route) > 7 || route[len(route)-1] != path {
+				continue
+			}
+			for _, part := range route {
+				if !plainJS(part) || !filepath.IsLocal(part) || filepath.ToSlash(filepath.Clean(part)) != part {
+					continue routes
+				}
+			}
+			var api jsDiscovery
+			if err := jsRequest(ctx, root, map[string]any{"path": route[0], "route": route, "lines": lines}, &api); err != nil {
+				continue
+			}
+			for _, t := range api.Targets[:min(len(api.Targets), 4)] {
+				t.Path, t.Indirect = route[0], true
+				found.Targets = append(found.Targets, t)
+			}
 		}
 	}
 	return found.Targets, nil
