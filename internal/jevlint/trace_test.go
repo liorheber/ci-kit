@@ -145,3 +145,44 @@ func TestNeutralRenderingEscapesRuleData(t *testing.T) {
 		t.Fatal(md)
 	}
 }
+
+func TestAutomaticProviderSkips(t *testing.T) {
+	clearProviderKeys(t)
+	t.Setenv("OPENAI_API_KEY", "   ")
+	opt := Options{Command: "lint", Cwd: traceFixture(t), Base: "HEAD^", Explain: true, Provider: "auto"}
+	opt.Client = decisionClient(func(*http.Request) (*http.Response, error) {
+		t.Fatal("sent a request while skipping model rules")
+		return nil, nil
+	})
+	for _, reason := range []string{"missing_api_key", "offline"} {
+		if reason == "offline" {
+			t.Setenv("OPENAI_API_KEY", "fixture")
+			opt.Offline = true
+		}
+		r, err := Run(opt)
+		if err != nil || r.SkipReason != reason || !r.JevSkipped || r.JevProvider != "" || r.JevRequests != 0 || r.Errors != 2 || r.Trace[len(r.Trace)-1].Reason != reason {
+			t.Fatalf("expected deterministic findings and skip %q, got %+v %v", reason, r, err)
+		}
+		if reason == "missing_api_key" && !strings.Contains(Markdown(r), "no supported API key detected") {
+			t.Fatal(Markdown(r))
+		}
+	}
+}
+
+func TestAutomaticProviderNeverRetriesAnotherKey(t *testing.T) {
+	clearProviderKeys(t)
+	t.Setenv("OPENAI_API_KEY", "openai-fixture")
+	t.Setenv("ANTHROPIC_API_KEY", "anthropic-fixture")
+	calls := 0
+	opt := Options{Command: "lint", Cwd: traceFixture(t), Base: "HEAD^", Provider: "auto"}
+	opt.Client = decisionClient(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.URL.Host != "api.openai.com" || req.Header.Get("Authorization") != "Bearer openai-fixture" {
+			t.Fatal("request routed to wrong provider")
+		}
+		return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
+	})
+	if _, err := Run(opt); err == nil || calls != 1 || strings.Contains(err.Error(), "fixture") {
+		t.Fatalf("unexpected provider error or retry, calls=%d error=%v", calls, err)
+	}
+}

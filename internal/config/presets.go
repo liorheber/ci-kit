@@ -163,6 +163,8 @@ func indexJev(rules []JevRule) map[string]struct{} {
 	return out
 }
 
+const jsAndTS = "**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"
+
 var builtinPresets = map[string]Preset{
 	"go": {
 		Name: "go",
@@ -204,6 +206,7 @@ var builtinPresets = map[string]Preset{
 		Jev: []JevRule{
 			{
 				ID:            "go-swallowed-errors",
+				WhenChanged:   []string{"**/*.go"},
 				Type:          "noul",
 				Instructions:  "Does this Go change ignore, swallow, or blank-assign an error that should be handled or returned?",
 				Message:       "This Go change appears to swallow errors.",
@@ -212,6 +215,7 @@ var builtinPresets = map[string]Preset{
 			},
 			{
 				ID:            "go-unsafe-concurrency",
+				WhenChanged:   []string{"**/*.go"},
 				Description:   "Flag concurrent Go changes that share memory without a clear ownership story.",
 				FailThreshold: floatPtr(0.80),
 				WarnThreshold: floatPtr(0.55),
@@ -230,13 +234,13 @@ var builtinPresets = map[string]Preset{
 				ID:      "ts-no-moment",
 				Pattern: `from ['"]moment['"]`,
 				Message: "Use a maintained date library instead of moment.",
-				Paths:   []string{"**/*.{ts,tsx,js,jsx}"},
+				Paths:   []string{jsAndTS},
 			},
 			{
 				ID:       "ts-no-debugger",
 				Pattern:  `\bdebugger\b`,
 				Message:  "Remove debugger statements before merging.",
-				Paths:    []string{"**/*.{ts,tsx,js,jsx}"},
+				Paths:    []string{jsAndTS},
 				Severity: SeverityError,
 			},
 		},
@@ -244,7 +248,7 @@ var builtinPresets = map[string]Preset{
 			{
 				ID:       "ts-max-file-lines",
 				MaxLines: 800,
-				Paths:    []string{"**/*.{ts,tsx,js,jsx}"},
+				Paths:    []string{jsAndTS},
 				Severity: SeverityWarning,
 				Message:  "Changed TypeScript or JavaScript file exceeds the line-count guard.",
 			},
@@ -252,6 +256,7 @@ var builtinPresets = map[string]Preset{
 		Jev: []JevRule{
 			{
 				ID:            "ts-untyped-escape",
+				WhenChanged:   []string{jsAndTS},
 				Type:          "noul",
 				Instructions:  "Does this change introduce an any, ts-ignore, or other type-system escape that hides a real contract?",
 				Message:       "This change appears to bypass TypeScript's type checker.",
@@ -316,6 +321,7 @@ var builtinPresets = map[string]Preset{
 		Jev: []JevRule{
 			{
 				ID:            "risky-migration",
+				WhenChanged:   []string{"**/*.{sql,ddl}", "**/migrations/**", "**/migrate/**"},
 				Description:   "Flag unsafe schema changes without a safe rollout path",
 				FailThreshold: floatPtr(0.75),
 				WarnThreshold: floatPtr(0.50),
@@ -347,6 +353,7 @@ var builtinPresets = map[string]Preset{
 		Jev: []JevRule{
 			{
 				ID:            "ci-untrusted-write",
+				WhenChanged:   []string{".github/workflows/**"},
 				Type:          "noul",
 				Instructions:  "Does this workflow grant write permissions or secrets to untrusted pull request code?",
 				Message:       "This workflow appears to expose write tokens or secrets to untrusted pull request code.",

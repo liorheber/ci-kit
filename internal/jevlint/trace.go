@@ -51,7 +51,7 @@ func (t *RuleTrace) finding(f Finding, evidence, fix string, detailed bool) Find
 	return f
 }
 
-func (r *Report) traceDecisions(rules []config.JevRule, findings []Finding) {
+func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]int, findings []Finding) {
 	byRule := make(map[string]*Finding, len(findings))
 	for i := range findings {
 		byRule[findings[i].RuleID] = &findings[i]
@@ -61,8 +61,11 @@ func (r *Report) traceDecisions(rules []config.JevRule, findings []Finding) {
 		results[res.RuleID] = res
 	}
 	for _, rule := range rules {
-		t := RuleTrace{RuleID: rule.ID, Kind: "decision", Files: r.ChangedFiles, Status: "pass", WarnThreshold: rule.EffectiveWarnThreshold(), FailThreshold: rule.EffectiveFailThreshold()}
-		if r.JevSkipped {
+		files, eligible := matches[rule.ID]
+		t := RuleTrace{RuleID: rule.ID, Kind: "decision", Files: files, Status: "pass", WarnThreshold: rule.EffectiveWarnThreshold(), FailThreshold: rule.EffectiveFailThreshold()}
+		if !eligible {
+			t.Status, t.Reason = "skipped", "out_of_scope"
+		} else if r.JevSkipped {
 			t.Status, t.Files, t.Reason = "skipped", 0, r.SkipReason
 		} else if f := byRule[rule.ID]; f != nil {
 			threshold := rule.EffectiveFailThreshold()

@@ -29,6 +29,17 @@ export function Coffee() {
 }
 
 const illustrations = {
+  release: (
+    <>
+      <path d="M2 3h12v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v3h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-3v-1h-1v-1h-1v-1H9v-1H8v-1H7v-1H6v-1H5v-1H4v-1H3v-1H2z"/>
+      <path fill="#f46b78" d="M3 4h11v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v3h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-3v-1h-1v-1h-1v-1H9v-1H8v-1H7v-1H6v-1H5v-1H4v-1H3z"/>
+      <path fill="#ffabb2" d="M3 4h11v1h1v1h1v1h1v1h1v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-2v-1h-1v-1h-1v-1H9v-1H8v-1H7v-1H6v-1H5v-1H4v-1H3z"/>
+      <path fill="#fff1dc" d="M3 4h10v1H4v6H3z"/>
+      <path d="M6 6h3v1h1v3H9v1H6v-1H5V7h1z"/>
+      <path fill="white" d="M6 7h3v3H6z"/>
+      <path fill="#ad2d4c" d="M14 10h2v2h2v2h-2v2h-2v-2h-2v-2h2z"/>
+    </>
+  ),
   "ci-doctor": (
     <>
       <path d="M8 2h8v1h1v3h4v1h1v1h1v11h-1v1h-1v1H3v-1H2v-1H1V8h1V7h1V6h4V3h1z"/>

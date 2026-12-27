@@ -82,7 +82,7 @@ func render(r Report, md bool) string {
 	if r.DeterministicRules == 0 && r.JevSkipped {
 		title = "No lint checks ran"
 	}
-	if r.DeterministicRules+r.DecisionRules == 0 {
+	if r.DeterministicRules+r.DecisionRules == 0 && r.SkipReason != "out_of_scope" {
 		title = "No lint rules configured"
 	}
 	title += " · " + count(r.Errors, "error") + " · " + count(r.Warnings, "warning")
@@ -119,8 +119,14 @@ func render(r Report, md bool) string {
 		if r.DeterministicRules == 0 {
 			fmt.Fprintf(&b, "Run %s to create a policy or supply %s.\n", code("ci-kit init"), code("--config"))
 		}
+	case "out_of_scope":
+		fmt.Fprintln(&b, "No decision rules match the changed paths.")
 	case "missing_api_key":
-		fmt.Fprintf(&b, "%s skipped · no API key for %s.\n", count(r.DecisionRules, "decision rule"), code(r.JevProvider))
+		if r.JevProvider == "" {
+			fmt.Fprintf(&b, "%s skipped · no supported API key detected.\n", count(r.DecisionRules, "decision rule"))
+		} else {
+			fmt.Fprintf(&b, "%s skipped · no API key for %s.\n", count(r.DecisionRules, "decision rule"), code(r.JevProvider))
+		}
 	case "offline":
 		fmt.Fprintf(&b, "%s skipped · offline mode.\n", count(r.DecisionRules, "decision rule"))
 	default:

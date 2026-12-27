@@ -251,7 +251,7 @@ func TestJSONFlagAndSchemaErrors(t *testing.T) {
 	}
 }
 
-func TestInitTwiceReturnsNotOKAndExit2(t *testing.T) {
+func TestInitTwicePreservesFiles(t *testing.T) {
 	dir := t.TempDir()
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"init", "--cwd", dir, "--json"}, &stdout, &stderr)
@@ -262,8 +262,8 @@ func TestInitTwiceReturnsNotOKAndExit2(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	code = Run([]string{"init", "--cwd", dir, "--json"}, &stdout, &stderr)
-	if code != exitcode.Error {
-		t.Fatalf("second init expected exit 2, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	if code != exitcode.OK {
+		t.Fatalf("second init expected exit 0, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
 	}
 	var payload struct {
 		OK    bool   `json:"ok"`
@@ -272,8 +272,8 @@ func TestInitTwiceReturnsNotOKAndExit2(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
 		t.Fatalf("second init invalid JSON stdout=%q: %v", stdout.String(), err)
 	}
-	if payload.OK || payload.Error == "" {
-		t.Fatalf("second init expected ok=false with error, got %+v", payload)
+	if !payload.OK || payload.Error != "" {
+		t.Fatalf("second init expected successful no-op, got %+v", payload)
 	}
 
 	stdout.Reset()

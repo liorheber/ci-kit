@@ -6,21 +6,26 @@ import (
 	"unicode"
 
 	"github.com/liorheber/ci-kit/internal/githubx"
+	"github.com/liorheber/ci-kit/internal/review"
 )
 
 func Human(r Report) string {
-	out := summary(r.Brief, false)
+	out := summary(r.Brief, r.Analysis, false)
 	if r.Comment != "" {
 		out += "\nPR comment · " + clean(r.Comment) + "\n"
 	}
-	return out + r.Analysis.Render(false)
+	return out
 }
 
 func Render(b Brief) string {
-	report := summary(b, true)
+	return render(b, nil)
+}
+
+func render(b Brief, analysis *review.Analysis) string {
+	report := summary(b, analysis, true)
 	detail := safeText(details(b), true)
 	if len(report)+len(detail) > 54000 {
-		detail = "Run `ci-kit pr-brief --json` for the full file inventory and checklist.\n"
+		detail = "Run `ci-kit pr-brief --json` for the full file inventory and review plan.\n"
 	}
 	return report + "\n<details><summary>Why this happened · How it's happening</summary>\n\n" + detail + "\n</details>\n"
 }
@@ -41,7 +46,7 @@ func safeText(s string, formatted bool) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "##[", "# ["), "::", ": :")
 }
 
-func summary(b Brief, md bool) string {
+func summary(b Brief, analysis *review.Analysis, md bool) string {
 	var out strings.Builder
 	title, subtitle, indent := "", "", "  "
 	code := clean
@@ -92,10 +97,22 @@ func summary(b Brief, md bool) string {
 	} else if len(b.ReviewPlan) == 0 && !md {
 		out.WriteString("\nOnly tests or stories changed. Inspect the full inventory with --markdown.\n")
 	}
-	for _, item := range b.ReviewPlan[:min(3, len(b.ReviewPlan))] {
+	// Keep the full local ranking stable in JSON. In the short report, lead
+	// with the selected evidence and avoid repeating the same generic check.
+	selected := -1
+	if analysis != nil && analysis.Advice != nil {
+		selected = analysis.Advice.Target - 1
+	}
+	targets := summaryTargets(b.ReviewPlan, selected)
+	checks := map[string]bool{}
+	for _, idx := range targets {
+		item := b.ReviewPlan[idx]
 		where := location(item.Path, item.Line, item.URL)
 		if item.Side == "base" {
 			where += " (base)"
+		}
+		if item.Added+item.Removed > 0 {
+			where += fmt.Sprintf(" · +%d −%d", item.Added, item.Removed)
 		}
 		fmt.Fprintf(&out, "\n%s%s · %s\n", subtitle, item.Reason, where)
 		if md {
@@ -115,6 +132,9 @@ func summary(b Brief, md bool) string {
 			evidence = append(evidence, ref)
 		}
 		test := map[string]string{"changed": "Updated test", "removed": "Removed test", "unchanged": "Unchanged test", "no_match": "No matching test found", "unknown": "Test match unknown"}[item.TestStatus]
+		if ref := item.NearbyTest; ref != nil {
+			test = "No direct match. Go test changed in the same directory · " + location(ref.Path, ref.Line, ref.URL)
+		}
 		if test != "" {
 			for _, ref := range item.Tests {
 				if ref.testStatus() == item.TestStatus {
@@ -137,20 +157,56 @@ func summary(b Brief, md bool) string {
 				out.WriteString("\n")
 			}
 		}
-		if !md {
-			out.WriteString(indent)
+		if idx == selected {
+			out.WriteString(analysis.Render(md))
+		} else if !checks[item.Check] && (selected < 0 || item.priority >= 10 || item.TestStatus == "removed") {
+			if !md {
+				out.WriteString(indent)
+			}
+			out.WriteString(item.Check)
+			if item.Command != "" {
+				out.WriteString(" Run " + code(item.Command) + ".")
+			}
+			out.WriteString("\n")
 		}
-		out.WriteString(item.Check)
-		if item.Command != "" {
-			out.WriteString(" Run " + code(item.Command) + ".")
-		}
-		out.WriteString("\n")
+		checks[item.Check] = true
 		if !md && item.URL != "" {
 			out.WriteString(indent + item.URL + "\n")
 		}
 	}
-	if n := len(b.ReviewPlan) - 3; n > 0 {
+	if selected < 0 {
+		out.WriteString(analysis.Render(md))
+	}
+	if n := len(b.ReviewPlan) - len(targets); n > 0 {
 		fmt.Fprintf(&out, "\n%d more review targets in %s.\n", n, code("brief.review_plan"))
 	}
 	return out.String()
+}
+
+// Prefer distinct checks when several files have the same generic prompt.
+// Keep high-priority findings and fill unused slots with other source links.
+func summaryTargets(plan []ReviewItem, selected int) []int {
+	var targets, extra []int
+	seen := map[string]bool{}
+	if selected >= 0 {
+		targets = append(targets, selected)
+		seen[plan[selected].Check] = true
+	}
+	for i, item := range plan {
+		if len(targets) == 3 {
+			break
+		}
+		if i == selected {
+			continue
+		}
+		if seen[item.Check] && item.priority < 10 {
+			if len(extra) < 3 {
+				extra = append(extra, i)
+			}
+			continue
+		}
+		seen[item.Check] = true
+		targets = append(targets, i)
+	}
+	return append(targets, extra[:min(len(extra), 3-len(targets))]...)
 }

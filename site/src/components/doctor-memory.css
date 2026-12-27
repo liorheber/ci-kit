@@ -51,7 +51,7 @@
 .doctor-entry p { color: var(--color-mute); margin-top: 4px; }
 
 .doctor-track button { min-width: 0; }
-.memory-links, .memory-clean label {
+.memory-links, .memory-limit {
   display: flex;
   gap: 4px 14px;
   flex-wrap: wrap;
@@ -71,8 +71,8 @@
 .memory-record { background: white; border: 1px solid #d1c1ea; border-radius: 9px; padding: 12px; margin-bottom: 12px; }
 .memory-clean { font-size: 13px; border-top: 1px solid #d8caec; margin-bottom: -7px; }
 .memory-clean summary { color: #513881; }
-.memory-clean label { justify-content: space-between; color: var(--color-ink); font-weight: 520; }
-.memory-clean select { background: white; border-radius: 7px; border: 1px solid #8670ab; padding: 6px; cursor: pointer; }
+.memory-limit { justify-content: space-between; color: var(--color-ink); font-weight: 520; }
+.memory-limit .picker-trigger { width: 124px; min-height: 40px; }
 .memory-clean p { margin-top: 6px; color: var(--color-mute); }
 .memory-clean p[role=status] { font-weight: 590; color: #513881; }
 .memory-clean p:last-child { margin-bottom: 8px; }
