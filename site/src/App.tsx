@@ -322,7 +322,7 @@ function Examples({
 
   return (
     <section className={standalone ? "playground standalone" : "playground"}>
-      <div className="wrap examples" id="examples">
+      <div className="wrap examples" id="examples" data-tool={tool.name}>
         <span className="anchor" id="tools" />
         <span className="anchor" id="jev-lint" />
         {examplePages.map(({ path }) => (

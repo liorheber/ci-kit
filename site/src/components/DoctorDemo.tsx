@@ -1,6 +1,6 @@
 import { Picker } from "./Picker";
 import { useId, useRef, useState } from "react";
-import { Arrow, GitHub } from "./Icons";
+import { Arrow, DecisionIcon, GitHub, ToolIcon } from "./Icons";
 import { Guide } from "./Guide";
 import { DoctorMemory, HistoryPreview, sampleRun } from "./DoctorMemory";
 import { cases, type Case } from "./doctor-cases";
@@ -19,26 +19,38 @@ type Stage = (typeof stages)[number];
 const checks = ["Both available", "Disagreement", "Missing provider"] as const;
 type Check = (typeof checks)[number];
 
+function Lake() {
+  return (
+    <div className="case-lake" aria-hidden="true">
+      <div className="lake-clouds" />
+      <svg className="lake-shore" viewBox="0 0 2172 724" fill="white" shapeRendering="crispEdges">
+        <path className="lake-ripple" d="M612 645h58v4h-58zm450 52h48v4h-48zm328-61h34v4h-34zm160 43h80v4h-80z" />
+        <path className="lake-ripple" d="M521 673h66v4h-66zm384-46h44v4h-44zm302 46h72v4h-72zm251-33h30v4h-30z" />
+        <path className="lake-ripple" d="M798 677h52v4h-52zm183-24h34v4h-34zm336 56h58v4h-58zm180-47h46v4h-46z" />
+        <g className="lake-boat">
+          <g transform="translate(760 606) scale(4)">
+            <path fill="#101d37" d="M8 0h1v12H8zM1 12h17v1h-1v1h-1v1H3v-1H2v-1H1z" />
+            <path d="M7 2v9H1v-1h1V8h1V7h1V5h1V4h1V2zM10 2h1v2h1v1h1v2h1v1h1v2h1v1h-6z" />
+            <path fill="#ff7048" d="M9 0h4v1H9zM3 13h13v1H3zM1 10h6v1H1z" />
+            <path d="M-4 15h10v1H-4zm14 0h6v1h-6z" />
+          </g>
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 function Log({ sample }: { sample: Case }) {
   return (
-    <div className="case-log">
-      <div>
-        <GitHub /> Sample run #{sampleRun(sample.id)} <span>Attempt 1</span>
-      </div>
+    <div className="flow-window flow-run case-log">
       <h3>
-        <svg width="20" height="20" viewBox="0 0 10 10" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true">
-          <path d="M2 0h6v1h1v1h1v6H9v1H8v1H2V9H1V8H0V2h1V1h1Z" />
-          <path d="M2 2h1v1H2zm5 0h1v1H7zM3 3h1v1H3zm3 0h1v1H6zM4 4h2v2H4zM3 6h1v1H3zm3 0h1v1H6zM2 7h1v1H2zm5 0h1v1H7z" fill="var(--color-ink)" />
-        </svg>
-        <span className="sr-only">Failed job</span>{sample.job}
+        <GitHub /> Sample run #{sampleRun(sample.id)} <span>Attempt 1</span>
       </h3>
-      <pre>
-        <span>$ {sample.command}</span>
-        {"\n"}
-        {sample.context}
-        {"\n"}
+      <div className="mono">
+        <strong><span className="sr-only">Failed job</span>{sample.job}</strong>
+        <pre>$ {sample.command}{"\n"}{sample.context}</pre>
         <mark>{sample.evidence}</mark>
-      </pre>
+      </div>
     </div>
   );
 }
@@ -270,10 +282,14 @@ function Investigation({ sample, ai, setAI }: { sample: Case; ai: boolean; setAI
   return (
     <>
       <div className="case-overview">
+        <Lake />
         <Log sample={sample} />
-        <div className="case-result">
+        <div className="case-route" aria-hidden="true">
+          <ToolIcon name="ci-doctor" />
+        </div>
+        <div className="flow-window case-result" data-decision={decision}>
           <div role="status">
-            <h3>{result}</h3>
+            <h3><DecisionIcon decision={decision} /> {result}</h3>
             <p>{blocked ? prevented : ai ? sample.cause : sample.rule}</p>
           </div>
           <button className="case-history" onClick={() => show("Repository memory")}>
