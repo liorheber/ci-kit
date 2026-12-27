@@ -1,3 +1,5 @@
+import { parse } from "yaml";
+import { Lexer, Parser, Evaluator, data } from "@actions/expressions";
 import { runnerImport } from "vite";
 import { strFromU8, unzipSync } from "fflate";
 import assert from "node:assert/strict";
@@ -49,27 +51,45 @@ test("all internal links and fragments resolve in the exported pages", () => {
   }
 });
 
-test("the default ZIP contents match the documented two-file setup", () => {
+const actionPin = "2514fda884c8ba940e5084a28fa79e01c69fedd2";
+const template = (ai) => readFileSync("../internal/initcmd/templates/ci-kit" + (ai ? "-ai" : "") + ".yml", "utf8");
+
+function checkZip(url, expected) {
+  const files = unzipSync(Buffer.from(url.split(",")[1], "base64"));
+  assert.deepEqual(Object.keys(files), [".github/workflows/ci-kit.yml"]);
+  assert.equal(strFromU8(Object.values(files)[0]), expected);
+}
+
+test("both one-file workflows match the merged templates, ZIP and prerendered examples byte for byte", async () => {
+  const { module: { workflow, defaults } } = await runnerImport("./src/workflows.ts");
+  const { module: { archiveUrl } } = await runnerImport("./src/setupArchive.ts");
   const home = pages.get("/");
-  assert.match(home, /href="\/docs"/);
-  assert.doesNotMatch(home, /go install /);
-  const [, data] = home.match(/href="data:application\/zip;base64,([^"]+)" download="ci-kit-setup.zip"/);
-  const files = unzipSync(Buffer.from(data, "base64"));
-  const downloads = Object.entries(files).map(([name, bytes]) => [name, strFromU8(bytes).trim()]);
-  assert.deepEqual(
-    downloads.map(([name]) => name),
-    [".github/workflows/ci-kit.yml", ".ci-kit.yml"],
-  );
-  const workflow = downloads[0][1];
-  assert.match(workflow, /actions\/pr-brief@v0\.4\.0.*actions\/lint@v0\.4\.0/s);
-  assert.doesNotMatch(workflow, /@[a-f0-9]{40}|\b(base|head|ref):/);
-  assert.match(downloads[1][1], /id: no-checkout-log/);
-  const docs = pages
-    .get("/docs")
-    .replace(/<[^>]*>/g, "")
-    .replaceAll("&#x27;", "'")
-    .replaceAll("&quot;", '"');
-  for (const [name, content] of downloads) assert.ok(docs.includes(content), name + " differs from docs");
+  assert.match(home, /Copy one workflow\. Open a pull request\./);
+  assert.match(home, /Copy workflow/);
+  const [, url] = home.match(/href="(data:application\/zip;base64,[^"]+)" download="ci-kit-setup.zip"/);
+  checkZip(url, template(false));
+  for (const ai of [false, true]) {
+    const expected = template(ai);
+    assert.equal(readFileSync("src/templates/ci-kit" + (ai ? "-ai" : "") + ".yml", "utf8"), expected);
+    const generated = workflow(defaults, "", { ai });
+    assert.equal(generated, expected);
+    checkZip(archiveUrl(generated), expected);
+    assert.ok(pageText("/docs").includes(expected));
+    if (!ai) assert.ok(pageText("/").includes(expected));
+    const { jobs, permissions, on } = parse(expected);
+    assert.equal(on, "pull_request");
+    assert.deepEqual(permissions, { contents: "read", "pull-requests": "write" });
+    const [checkout, brief, policy, lint] = jobs.review.steps;
+    assert.match(checkout.uses, /^actions\/checkout@[a-f0-9]{40}$/);
+    assert.deepEqual(checkout.with, { "fetch-depth": 0, "persist-credentials": false });
+    assert.equal(brief.uses, "liorheber/ci-kit/actions/pr-brief@" + actionPin);
+    assert.equal(lint.uses, "liorheber/ci-kit/actions/lint@" + actionPin);
+    assert.equal(brief.with.version, "v0.4.0");
+    assert.equal(lint.with.version, "v0.4.0");
+    assert.match(policy.run, /security, ci-workflows, go, typescript, migrations/);
+    assert.doesNotMatch(generated, /provider: auto|pull_request_target|--remember|--draft|--fix/);
+    if (!ai) assert.doesNotMatch(generated, /secrets\./);
+  }
 });
 
 test("the five demos and CI Doctor setup are linked in prerendered HTML", () => {
@@ -96,7 +116,10 @@ function pageText(url) {
     .get(url)
     .replace(/<[^>]*>/g, "")
     .replaceAll("&#x27;", "'")
-    .replaceAll("&quot;", '"');
+    .replaceAll("&quot;", '"')
+    .replaceAll("&gt;", ">")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&amp;", "&");
 }
 
 test("CI Doctor's five investigations include both recovery paths and cases that need review", async () => {
@@ -209,50 +232,125 @@ test("legacy lint links serve canonical content and preserve bookmarks", () => {
       /octo\/checkout|file:\/\/|\/Users\/|ci-kit schema jev-lint|ci-kit jev-lint|actions\/jev-lint@/,
     );
     for (const [, ref] of content.matchAll(/liorheber\/ci-kit\/actions\/[\w-]+@([\w.-]+)/g))
-      assert.equal(ref, "v0.4.0");
+      assert.ok(ref === "v0.4.0" || ref === actionPin, ref);
   }
 });
 
-test("workflows default to read-only, support trusted providers and keep permissions minimal", async () => {
-  const {
-    module: { workflow, tools, setupFile },
-  } = await runnerImport("./src/workflows.ts");
-  for (const { name } of tools) {
-    const local = workflow([name]);
-    assert.match(local, /fetch-depth: 0/);
-    assert.match(local, /persist-credentials: false/);
-    assert.match(local, /contents: read/);
-    assert.doesNotMatch(local, /write|secrets\.|ai: "true"/);
-    assert.ok(local.includes(name === "lint" ? 'comment: "false"' : 'github-token: ""'));
-    if (name === "lint") assert.match(local, /offline: "true"/);
-    if (name === "visual-diff") assert.match(local, /if: always\(\)[\s\S]*visual-results\/\*\.png/);
-    const agent = setupFile("Coding agents", [name]).code;
-    assert.ok(agent.includes("ci-kit schema " + name) && agent.includes("--json"));
-    const writable = workflow([name], "trunk", { comments: true });
-    assert.ok(writable.includes("pull-requests: write") && writable.includes("refs/remotes/origin/trunk"));
-    assert.doesNotMatch(writable, /github-token: ""|comment: "false"/);
-    for (const [provider, secret] of Object.entries({
-      typesafe: "TYPESAFE_API_KEY",
-      openai: "OPENAI_API_KEY",
-      anthropic: "ANTHROPIC_API_KEY",
-      vercel: "AI_GATEWAY_API_KEY",
-      ...(name === "lint" ? { custom: "DECISION_API_KEY" } : {}),
-    })) {
-      const output = workflow([name], "", { [name]: provider });
-      assert.ok(output.includes("github.event.pull_request.head.repo.full_name == github.repository"));
-      assert.ok(output.includes("secrets." + secret));
-      assert.doesNotMatch(output, /offline: "true"|pull-requests: write/);
-      if (name === "lint") assert.ok(output.includes("provider: " + provider));
-      else {
-        assert.ok(output.includes("llm: " + (provider === "typesafe" ? "off" : provider)));
-        assert.ok(
-          output.includes("decision-provider: " + (["typesafe", "vercel"].includes(provider) ? provider : "off")),
-        );
-        assert.ok(output.includes(secret.toLowerCase().replaceAll("_", "-") + ":"));
+// Evaluate the expressions from the actual exported steps with synthetic event
+// contexts. Never read credentials or execute workflow shell code in site tests.
+function inputs(yaml, { fork = false, actor = "author", author = "author", secrets = {} } = {}) {
+  const { review } = parse(yaml).jobs;
+  const github = {
+    actor, token: "job-token", repository: "owner/project",
+    event: { pull_request: {
+      user: { login: author },
+      head: { repo: { full_name: fork ? "fork/project" : "owner/project" } },
+    } },
+  };
+  const context = { github, secrets, env: {} };
+  function evaluate(value) {
+    if (!value.startsWith("${{")) return value;
+    const tokens = new Lexer(value.slice(3, -2)).lex().tokens;
+    const expr = new Parser(tokens, Object.keys(context), []).parse();
+    return new Evaluator(expr, JSON.parse(JSON.stringify(context), data.reviver)).evaluate().coerceString();
+  }
+  assert.equal(review.if, undefined);
+  context.env.TRUSTED = evaluate(review.env.TRUSTED);
+  const [, brief, , lint] = review.steps;
+  for (const step of [brief, lint]) {
+    assert.equal(step.if, undefined);
+    for (const [key, value] of Object.entries(step.with)) {
+      if (/key$|token$/.test(key) || ["offline", "comment", "provider", "ai"].includes(key)) {
+        step.with[key] = evaluate(value);
       }
     }
   }
-  assert.throws(() => workflow(["lint"], "main\nmalicious: text"));
+  return { brief: brief.with, lint: lint.with };
+}
+
+test("fork and Dependabot reviews still run locally without writes or keys", async () => {
+  const { module: { workflow, defaults } } = await runnerImport("./src/workflows.ts");
+  const bot = "dependabot[bot]";
+  const secrets = { OPENAI_API_KEY: "sample", AI_GATEWAY_API_KEY: "sample", TYPESAFE_API_KEY: "sample", ANTHROPIC_API_KEY: "sample" };
+  for (const options of [{}, { ai: true }, { ai: true, lint: "openai", "pr-brief": "vercel" }]) {
+    for (const event of [{ fork: true }, { author: bot }, { actor: bot }]) {
+      const { brief, lint } = inputs(workflow(defaults, "", options), { ...event, secrets });
+      assert.equal(brief["github-token"], "");
+      assert.equal(brief.ai ?? "false", "false");
+      assert.equal(lint.comment, "false");
+      assert.equal(lint.offline, "true");
+      assert.doesNotMatch(JSON.stringify([brief, lint]), /sample|job-token/);
+    }
+  }
+});
+
+test("trusted automatic workflow skips missing keys and binds the first available lint provider", async () => {
+  const { module: { workflow, defaults } } = await runnerImport("./src/workflows.ts");
+  const yaml = workflow(defaults, "", { ai: true });
+  const { brief, lint } = inputs(yaml);
+  assert.equal(brief["github-token"], "job-token");
+  assert.equal(lint.comment, "true");
+  assert.equal(lint.offline, "true");
+  assert.equal(lint["api-key"], "");
+  assert.equal(lint.provider, "");
+  for (const name of ["openai", "anthropic", "typesafe", "ai-gateway"]) assert.equal(brief[name + "-api-key"], "");
+  const secrets = {};
+  for (const [key, provider] of [
+    ["ANTHROPIC_API_KEY", "anthropic"], ["OPENAI_API_KEY", "openai"], ["JEV_API_KEY", "typesafe"],
+    ["TYPESAFE_API_KEY", "typesafe"], ["AI_GATEWAY_API_KEY", "vercel"],
+  ]) {
+    secrets[key] = "test-" + key;
+    const review = inputs(yaml, { secrets });
+    assert.equal(review.lint.offline, "false");
+    assert.equal(review.lint.provider, provider);
+    assert.equal(review.lint["api-key"], secrets[key]);
+    assert.equal(review.brief["typesafe-api-key"], secrets.TYPESAFE_API_KEY ?? secrets.JEV_API_KEY ?? "");
+  }
+});
+
+test("custom read-only mode removes writes and isolates project builds from credentials", async () => {
+  const { module: { workflow, tools, setupFile } } = await runnerImport("./src/workflows.ts");
+  for (const { name } of tools) {
+    const local = workflow([name], "", { comments: false });
+    assert.doesNotMatch(local, /write|secrets\.|github\.token/);
+    assert.ok(local.includes(name === "lint" ? 'comment: "false"' : 'github-token: ""'));
+    const agent = setupFile("Coding agents", [name]).code;
+    assert.ok(agent.includes("ci-kit schema " + name) && agent.includes("--json"));
+    for (const [provider, secret] of Object.entries({
+      typesafe: "TYPESAFE_API_KEY", openai: "OPENAI_API_KEY", anthropic: "ANTHROPIC_API_KEY",
+      vercel: "AI_GATEWAY_API_KEY", ...(name === "lint" ? { custom: "DECISION_API_KEY" } : {}),
+    })) {
+      const options = { [name]: provider, comments: false };
+      assert.doesNotMatch(workflow([name], "", options), /secrets\./);
+      const output = workflow([name], "release/next", { ...options, ai: true });
+      assert.ok(output.includes("refs/remotes/origin/release/next"));
+      assert.ok(output.includes("secrets." + secret));
+      assert.doesNotMatch(output, /pull-requests: write|github\.token|provider: auto/);
+      const jobs = parse(output).jobs;
+      if (name === "visual-diff") {
+        assert.deepEqual(jobs.storybook.permissions, { contents: "read" });
+        assert.doesNotMatch(JSON.stringify(jobs.storybook), /secrets\.|github\.token/);
+        assert.equal(jobs.screenshots.needs, "storybook");
+        assert.doesNotMatch(JSON.stringify(jobs.screenshots), /npm /);
+        assert.match(output, /if: always\(\)[\s\S]*visual-results\/\*\.png/);
+      }
+      const step = (jobs.review ?? jobs.screenshots).steps.find((s) => s.uses?.includes("/" + name + "@"));
+      if (name === "lint") assert.equal(step.with.provider, provider);
+      else {
+        assert.equal(step.with.llm, provider === "typesafe" ? "off" : provider);
+        assert.equal(step.with["decision-provider"], ["typesafe", "vercel"].includes(provider) ? provider : "off");
+      }
+    }
+  }
+  for (const ai of [false, true]) {
+    const yaml = workflow(["pr-brief", "lint"], "", { ai, comments: false });
+    assert.deepEqual(parse(yaml).permissions, { contents: "read" });
+    const { lint, brief } = inputs(yaml, { secrets: { OPENAI_API_KEY: "sample" } });
+    assert.equal(lint.comment, "false");
+    assert.equal(brief["github-token"], "");
+  }
+  for (const branch of ["main\nmalicious: text", "refs/heads/main", "origin/main", "HEAD", "a..b", "a;echo", "foo.lock"])
+    assert.throws(() => workflow(["lint"], branch));
 });
 
 test("checkout measurements and inspection points match the example", () => {
@@ -336,13 +434,19 @@ test("the Examples disclosure links to all five demos from every page", () => {
   }
 });
 
-test("setup renders keyless picker values before hydration", () => {
+test("setup starts offline with no required choices and preserves setup links", () => {
   const home = pages.get("/");
-  const setup = home.slice(home.indexOf('class="action-options"'), home.indexOf('class="comment-choice"'));
-  assert.equal(setup.match(/role="combobox"/g)?.length, 2);
-  assert.equal(setup.match(/Local checks/g)?.length, 2);
-  assert.equal(setup.match(/No key/g)?.length, 2);
+  assert.match(home, /role="switch" aria-checked="false"/);
+  assert.match(home, /<details class="customize">/);
   assert.doesNotMatch(home, /<(select|datalist)\b/);
+  for (const mode of ["cli", "agents", "jev-lint", "visual-diff", "lint", "pr-brief", "ci-doctor", "release"])
+    assert.ok(home.includes('id="start/' + mode + '"'));
+  const example = JSON.parse(readFileSync("src/init-preview.json", "utf8"));
+  assert.equal(example.dry_run, true);
+  assert.deepEqual(example.wrote, []);
+  assert.ok(example.presets.includes("typescript"));
+  assert.equal(example.files.find((file) => file.path.endsWith("/ci-kit.yml")).preview, template(false));
+  assert.deepEqual(example.suggestions.map((item) => item.tool), ["visual-diff", "ci-doctor"]);
 });
 
 test("release review groups exports and keeps customer notes free of private references", () => {

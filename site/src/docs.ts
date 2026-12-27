@@ -1,3 +1,4 @@
+import { agentGuide, agentSkill, providerHelp, setupPrompt, sourceInstall } from "./onboarding";
 import { ACTION_REF, DOWNLOAD, INSTALL, SOURCE, RELEASE, REPO } from "./data";
 import {
   DOCTOR_AI,
@@ -18,7 +19,7 @@ export type Block =
   | { report: { command: string } }
   | string
   | { example: "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
-  | { code: string; title: string }
+  | { code: string; title: string; disclosure?: string }
   | { headers: string[]; rows: string[][] }
   | { list: string[] };
 
@@ -27,7 +28,7 @@ export type Doc = {
   title: string;
   summary: string;
   tip: string;
-  sections: { title: string; blocks: Block[] }[];
+  sections: { title: string; blocks: Block[]; aliases?: string }[];
 };
 
 const providerTable: Block = {
@@ -78,21 +79,53 @@ export const docs: Doc[] = [
     id: "start",
     title: "Getting started",
     summary:
-      "Review a pull request with PR Brief and ci-kit lint. This starter workflow uses read-only access and needs no model key.",
-    tip: "Run PR Brief first so you can still read the plan if a policy violation stops the job.",
+      "Copy one workflow. Open a pull request. PR Brief gives reviewers a plan and Lint checks the changes. No local install, ci-kit account or API key needed.",
+    tip: "Save the workflow in .github/workflows/ci-kit.yml. The first run works even if your repository has no lint policy.",
     sections: [
       {
         title: "Add the workflow",
+        aliases: "one file setup copy workflow quick start",
         blocks: [
-          "Save this on a branch. Full history lets ci-kit compare commits against the PR target. For a different base or a single check, use [Setup](/#start). Already have a failed run? [Add CI Doctor](/docs/ci-doctor#diagnose-one-job).",
-          { title: ".github/workflows/ci-kit.yml", code: workflow(defaults) },
-          "Full release tags such as `@" + ACTION_REF + "` install a checksum-verified executable without Go. Use Bash on the runner, including Git Bash on Windows. Branches and commit SHAs build from source with Go 1.22.2 or later unless you set the action input `version` to a release. Use `version: source` to force a build.",
+          "Copy the file from [Setup](/#start) or expand the YAML below. Commit it on your branch and open a pull request. If a workflow already runs either check, merge the missing steps there to avoid duplicate reviews.",
+          { title: ".github/workflows/ci-kit.yml", code: workflow(defaults), disclosure: "Show the default workflow" },
+          "[PR Brief](/docs/pr-brief) runs first. Reviewers see a summary, priority files and tests to check, even when [Lint](/docs/lint) later flags a violation. Look for changed-line annotations and the run log. On trusted PRs, each action can update one comment.",
+          "Lint uses your checked-in policy when present. Otherwise the runner creates a temporary policy with all five presets, `security`, `ci-workflows`, `go`, `typescript` and `migrations`. You can add your own policy later.",
+          "The workflow checks out full history without saving credentials. It pins action commits and selects the verified `" + ACTION_REF + "` binary with `version`. Full release tags also install a verified binary without Go. Branches and commit SHAs without a release version build from source with Go 1.22.2 or later. Windows runners need Git Bash.",
+          "Use [Customize](/#start) to change the base, pick checks or disable comments. Prefer the command line? [Initialize a repository](/docs/cli#initialize-a-repository) or [copy the setup prompt](/docs/agents#copy-a-setup-prompt).",
+        ],
+      },
+      {
+        title: "Control comment writes",
+        aliases: "fork Dependabot read-only sticky comments",
+        blocks: [
+          "The standard workflows request `contents: read` and `pull-requests: write`. They enable sticky comments only for same-repository PRs where neither the author nor the triggering actor is Dependabot. Fork and Dependabot PRs still run both local checks without comment writes or model keys. Offline means no model calls. GitHub Actions still fetches the code and executable.",
+          'For read-only runs, remove `pull-requests: write`, keep `contents: read`, pass `github-token: ""` to PR Brief and set `comment: "false"` on Lint. If you add Visual Diff, an empty `github-token` also skips its comment. Leave fallback token variables unset. The inline CI Doctor and Release actions write job summaries without posting comments.',
+          "Keep provider credentials and write tokens out of jobs that run untrusted scripts. [Visual Diff setup](/#start/visual-diff) builds Storybook separately from the comparison.",
+        ],
+      },
+      {
+        title: "How providers are chosen",
+        aliases: "AI provider order GitHub Actions secrets",
+        blocks: [
+          "Enable `Use AI on trusted PRs` in [Setup](/#start) only if you can share changed lines, file paths, policy questions and limited review metadata. Providers may charge for requests. Replace the workflow at the same path.",
+          { title: ".github/workflows/ci-kit.yml", code: workflow(defaults, "", { ai: true }), disclosure: "Show the AI workflow" },
+          `Add a repository secret in [Settings → Secrets and variables → Actions](${providerHelp}). GitHub resolves only the named secrets at run time. No YAML edit is needed when you add a key. The website never sees your keys.`,
+          {
+            headers: ["Role", "First available key"],
+            rows: [
+              ["Lint decisions", "`AI_GATEWAY_API_KEY` → `TYPESAFE_API_KEY` → `JEV_API_KEY` → `OPENAI_API_KEY` → `ANTHROPIC_API_KEY`"],
+              ["PR advice", "`OPENAI_API_KEY` → `ANTHROPIC_API_KEY` → `AI_GATEWAY_API_KEY`"],
+              ["Priority scoring", "`TYPESAFE_API_KEY` or `JEV_API_KEY` → `AI_GATEWAY_API_KEY`"],
+            ],
+          },
+          "Each role selects independently. Missing keys skip that role and local checks still run. A failed request does not switch to another provider. PR advice and priority scoring leave the check result unchanged. [Lint decision rules](/docs/lint#connect-a-provider) can block a review.",
+          "OpenAI and Anthropic support boolean and weighted boolean questions. TypeSafe and Vercel AI Gateway also support Jev choice and score questions.",
         ],
       },
       {
         title: "Add a first rule",
         blocks: [
-          "Save this as `.ci-kit.yml` in your repository root or merge it into your policy. Adjust the paths for your project. [Choose presets](/docs/configuration) for other stacks.",
+          "Optional for the starter workflow. To try the checkout example, save this as `.ci-kit.yml` in your repository root or merge it into your policy. Include any presets you want to keep. Adjust the paths for your project. [Choose presets](/docs/configuration) for other stacks.",
           { title: ".ci-kit.yml", code: LINT_RULE },
         ],
       },
@@ -101,21 +134,13 @@ export const docs: Doc[] = [
         blocks: [
           {
             list: [
-              "In `src/checkout/price.ts`, add `console.log(total)` where total is in scope. Commit without updating `price.test.ts` and open a draft pull request.",
+              "With the optional rules above, add `console.log(total)` in `src/checkout/price.ts` where total is in scope. Commit without updating `price.test.ts` and open a draft pull request.",
               "Read the [PR Brief](/docs/pr-brief) in the run log. [Lint](/docs/lint) flags the new log and missing test update.",
               "Remove the log, cover members and guests, run the tests and commit again. Use [Visual Diff](/docs/visual-diff) to check the checkout button.",
             ],
           },
           "[CI Doctor](/docs/ci-doctor) explains failures in the job summary. Add [repository memory](/docs/ci-doctor#repository-memory) to see which fixes worked.",
           "Before you ship, [review release notes](/docs/release) for missing upgrade instructions. Start with a read-only PR preview or compare a range of commits locally.",
-        ],
-      },
-      {
-        title: "Control comment writes",
-        blocks: [
-          "By default Lint, PR Brief and Visual Diff each update one sticky PR comment. Enable comments in [Setup](/#start) for trusted PRs to grant `pull-requests: write`. The inline CI Doctor step and Release action write job summaries without posting PR comments.",
-          'For read-only runs keep `contents: read`, set `comment: "false"` on Lint and `github-token: ""` on PR Brief and Visual Diff. Those two actions always request comments, so leave fallback token variables unset too. For local CLI checks omit `--comment`.',
-          "Keep write tokens and provider secrets away from untrusted forks. Generated jobs that use them skip forks. Review same-repository code too, especially builds that execute PR scripts on the same runner.",
         ],
       },
     ],
@@ -217,7 +242,7 @@ export const docs: Doc[] = [
         title: "Flag a new debug log",
         blocks: [
           { title: "Terminal", code: firstRun.lint },
-          "Start at the repository root with both commits available. The default head is `HEAD`. Lint compares from the merge base when possible, falling back to the supplied base. It reads policy from your working directory. Try the [starter rules](/docs#add-a-first-rule) or run `ci-kit init` first if you have no policy.",
+          "Start at the repository root with both commits available. The default head is `HEAD`. Lint compares from the merge base when possible, falling back to the supplied base. The [starter workflow](/docs#add-the-workflow) supplies a temporary policy if needed. The local CLI reads your working tree. If it finds no policy, use [init](/docs/cli#initialize-a-repository) or add [example rules](/docs#add-a-first-rule). A run with zero rules provides no policy coverage.",
           "Use `--config` to try a different policy against the same commits. Use `--offline --markdown` for a local preview. Offline skips model requests. An explicit `--comment` still contacts GitHub.",
         ],
       },
@@ -243,13 +268,16 @@ export const docs: Doc[] = [
           "With configured decision rules and credentials, lint can send changed paths, statuses, added and removed lines and policy questions, even after a local failure. Questions are batched in groups of up to 64. Use `--offline` for untrusted diffs. Missing keys skip model rules while local checks still run.",
           providerTable,
           "With `--provider typesafe` or `--provider vercel`, Jev supports boolean, choice and score decisions. OpenAI and Anthropic support boolean and weighted boolean decisions. Select them explicitly with `--provider openai` or `--provider anthropic`. Override the model with `--model`.",
-          "The flag overrides `decision.provider`, then `CI_KIT_PROVIDER` and `JEV_PROVIDER`. Automatic key detection prefers Gateway, then TypeSafe. Bind a credential to an explicit provider. Use `--api-key-env` only in a trusted command with a variable name you control. Repository YAML cannot select arbitrary runner secrets.",
+          "The flag overrides `decision.provider`, then `CI_KIT_PROVIDER` and `JEV_PROVIDER`. Without a configured provider, plain `ci-kit lint` discovers Gateway then TypeSafe, including the Jev alias. For explicit credentials, name a provider. Use `--api-key-env` only in a trusted command with a variable name you control. Repository YAML cannot select arbitrary runner secrets.",
           {
             title: "Terminal",
             code: "ci-kit lint --base origin/main --provider openai --api-key-env OPENAI_API_KEY --explain",
           },
+          "The [AI workflow](/docs#how-providers-are-chosen) resolves a concrete provider for the v0.4.0 action. Broader CLI discovery requires the [current source build](/docs/cli#initialize-a-repository). Use the next command only on trusted changes. It follows the same key order as the AI workflow.",
+          { title: "Source build only", code: "ci-kit lint --provider auto --base origin/main --explain" },
+          "Keep `auto` in the trusted CLI command. It uses fixed endpoints and rejects `--api-key`, `--api-key-env` and `--base-url`. A failed request never triggers a provider switch.",
           "Custom means a compatible System One or Evaluate decision endpoint. Pass `--provider custom` with a trusted `--base-url` and its own `--api-key-env`. Keep credentials away from untrusted forks.",
-          "For a read-only job grant `contents: read` and check out with `fetch-depth: 0`. [Setup](/#start/lint) can add a trusted provider or [enable sticky comments](/docs#control-comment-writes).",
+          "This read-only step assumes a checked-in policy. Grant `contents: read` and check out with `fetch-depth: 0`. [Lint setup](/#start/lint) includes a temporary fallback policy and lets you [control sticky comments](/docs#control-comment-writes).",
           {
             title: "Workflow step",
             code: `- uses: liorheber/ci-kit/actions/lint@${ACTION_REF}
@@ -262,6 +290,7 @@ export const docs: Doc[] = [
       },
       {
         title: "Migration",
+        aliases: "jev-lint",
         blocks: [
           "Use `ci-kit lint` and `liorheber/ci-kit/actions/lint@" + ACTION_REF + "` for new integrations. The `jev-lint` command and action, `.github/jev-lint.yml`, `jev` and `jev_rules` still work. Both actions update the same comment.",
           "Rename `jev` to `decision` and `jev_rules` to `decision_rules`. Keep one provider block. Replace legacy `jev_*` JSON fields with the nested `decision` object and `jev-skipped` with the `decision-skipped` action output. Jev remains a model choice.",
@@ -320,7 +349,7 @@ export const docs: Doc[] = [
       {
         title: "Post one updated comment",
         blocks: [
-          "After checkout with `fetch-depth: 0`, grant `contents: read` and `pull-requests: write` on trusted PRs. New pushes update the same comment. Use [read-only setup](/docs#control-comment-writes) for untrusted code.",
+          "The [starter workflow](/docs#add-the-workflow) handles both trusted and untrusted PRs. For a job restricted to trusted PRs, grant `contents: read` and `pull-requests: write` and add this step after checkout with `fetch-depth: 0`. New pushes update the same comment. See [read-only setup](/docs#control-comment-writes).",
           {
             title: "Workflow step",
             code: `- uses: liorheber/ci-kit/actions/pr-brief@${ACTION_REF}
@@ -412,18 +441,21 @@ export const docs: Doc[] = [
       {
         title: "Set up the watchdog",
         blocks: [
-          "Run the [local CLI](/docs/cli) in your repository to watch named workflows. The watchdog checks all jobs after a run finishes and records outcomes from the same repository in Git.",
+          "The [current source build](/docs/cli#initialize-a-repository) requires a named workflow to watch. If you see “no named workflows to watch”, set a top-level `name` in an existing workflow or add the [starter workflow](/docs#add-the-workflow). The v0.4.0 generator can produce a placeholder, so check the names before committing.",
+          "Start with a read-only watchdog. Run this at the target repository root to generate a workflow that investigates failures and timeouts without recording outcomes.",
+          { title: "Read-only watchdog", code: "ci-kit init --ci-doctor" },
+          "To record outcomes on a separate Git branch, use this command instead. If a watchdog already exists, review and merge the changes manually.",
           { title: "Terminal", code: DOCTOR_WATCHDOG },
           "For optional model review and [90-day cleanup](/docs/ci-doctor#clean-up-old-records), use this command instead. The generated workflow references all four provider secrets and limits model use to runs from this repository. Configure just the secrets you need.",
           { title: "Terminal", code: DOCTOR_AI_WATCHDOG },
           {
             list: [
-              "Review `.github/workflows/ci-doctor.yml`. Check the workflow names, including any `CI` placeholder, and keep the watchdog itself out of the list.",
+              "Review `.github/workflows/ci-doctor.yml`. Verify each workflow name and keep the watchdog itself out of the list.",
               "Pin the watchdog action to a trusted revision before granting write access. Recording needs `actions: read` and `contents: write`. Keep code and artifacts from the triggering run out of this privileged workflow.",
               "Commit the file to your default branch. Update the list when you add or rename workflows.",
             ],
           },
-          "Omit `--remember` to read existing history without recording new results. The installer leaves existing files alone unless you pass `--force`. Review local edits first. Both setup commands leave [automatic recovery](/docs/ci-doctor#authorize-recovery) off.",
+          "Omit `--remember` to read existing history without recording new results. The installer leaves existing files alone unless you pass `--force`. Review local edits first. These setup commands leave [automatic recovery](/docs/ci-doctor#authorize-recovery) off.",
         ],
       },
       {
@@ -560,7 +592,7 @@ ci-kit ci-doctor --repo OWNER/REPO --run 123 --history --json`,
       {
         title: "Review a PR or range",
         blocks: [
-          `[Install the CLI](/docs/cli) from the [verified downloads](${RELEASE}). Use a Git checkout with full history and tags. Running ` +
+          `[Install the CLI](/docs/cli#install-locally) from the [verified downloads](${RELEASE}). Use a Git checkout with full history and tags. Running ` +
             "`ci-kit release` locally needs no model key and ignores uncommitted changes.",
           { title: "Local preview", code: "ci-kit release" },
           "For one PR, fetch the base and head commits first. Replace `main` and `184` with your branch and PR number. The CLI reads GitHub metadata and checks the changes locally from the merge base to the PR head. A private repository needs `GH_TOKEN` or `GITHUB_TOKEN`.",
@@ -650,18 +682,18 @@ ci-kit ci-doctor --repo OWNER/REPO --run 123 --history --json`,
     id: "configuration",
     title: "Configuration",
     summary:
-      "Keep project rules and Storybook mappings in one versioned file. Start with a preset and change only the parts specific to your repository.",
+      "The starter workflow runs without a separate policy. Add a versioned file when you want your own checks or Storybook mappings.",
     tip: "I’d give each rule a stable ID and a message that tells the author how to fix it. Both show up in the review.",
     sections: [
       {
         title: "Choose a config file",
         blocks: [
-          "Place `.ci-kit.yml` at the repository root. If it’s absent, ci-kit also looks for `.ci-kit.yaml` and `.github/jev-lint.yml`. The first match wins. Use `--config` to point to another file.",
+          "Lint uses the first policy it finds in this order. It checks `.ci-kit.yml`, `.ci-kit.yaml`, `.github/jev-lint.yml`, `.github/jev-lint.yaml`, `.github/repo-rules.yml`, `.github/repo-rules.yaml` and `jev-lint.yml`. Include the [presets](/docs/configuration#choose-presets) you want to keep. The starter workflow applies its temporary five-preset policy only when none of these files exist. Use `--config` to point to another file.",
           {
             title: "Terminal",
             code: "ci-kit lint --base origin/main --offline --explain --json --config .ci-kit.yml",
           },
-          "To generate a config with the [CLI](/docs/cli), save the [starter workflow](/docs) first, then run `ci-kit init --json`. It detects presets and reports which files it wrote or skipped. Existing files are preserved unless you use `--force`.",
+          "To generate a project policy, [preview setup from source](/docs/cli#initialize-a-repository). The new installer respects legacy paths and detects nested apps. Compare the resulting presets with the temporary defaults before committing.",
           `[Repository config](${SOURCE}/.ci-kit.yml) · [Full policy example](/docs/lint#weight-the-evidence) · [Migration guide](${SOURCE}/docs/lint.md#migration)`,
         ],
       },
@@ -709,9 +741,26 @@ disable: [ts-no-moment]`,
     id: "cli",
     title: "Local CLI",
     summary:
-      "Run the same checks from a Git checkout, inspect their JSON and reproduce failures before pushing. The GitHub Actions workflow installs its own copy.",
+      "Use ci-kit init to set up a repository or run individual checks on a committed diff. The one-file GitHub Actions setup needs no local install.",
     tip: "I review the current checkout. Commit your edits first and fetch the latest base branch so I can compare the right changes.",
     sections: [
+      {
+        title: "Initialize a repository",
+        aliases: "ci-kit init --dry-run setup preview --offline --ai",
+        blocks: [
+          "Use `ci-kit init` to generate PR checks and a policy for your project. Both [one-file workflows](/docs#add-the-workflow) work with the [v0.4.0 download](/docs/cli#install-locally). Its older installer lacks the preview, PR workflow mode switches and expanded lint provider discovery. For those features, build the [current source](https://github.com/liorheber/ci-kit) with Go 1.22.2 or later.",
+          { title: "In the ci-kit source checkout", code: sourceInstall },
+          "Put the installed binary on your PATH. Return to the repository you want to set up. Check that `ci-kit schema init` lists `--dry-run`, then preview without writing files.",
+          { title: "In the target repository", code: "ci-kit schema init\nci-kit init --dry-run --json" },
+          "Check `detected` and `presets` against the project. Each `files[].action` is `create`, `keep` or `replace`. The `preview` shows the proposed template, even for files marked `keep`. Inspect existing files locally. Read `suggestions[]` for optional checks. [See a setup example](/#start/cli).",
+          { title: "Apply in the target repository", code: "ci-kit init" },
+          "Plain init preserves existing AI settings. The source build keeps modified workflows and legacy policies. Check existing CI scripts for duplicate jobs and merge missing checks by hand. Review the diff before committing. Beware that `--force` can overwrite your work, including a customized policy.",
+          "For an unchanged starter workflow, choose one mode below. First review [provider data and charges](/docs#how-providers-are-chosen). Adding `--dry-run --json` previews the switch. With `--ai`, `local_providers` reflects your local shell only. GitHub resolves its own secrets on each run.",
+          { title: "Opt in on trusted PRs · source build", code: "ci-kit init --ai" },
+          { title: "Turn model calls off · source build", code: "ci-kit init --offline" },
+          "Check the plan for `keep` before assuming a custom workflow has changed. This mode switch is separate from [CI Doctor](/docs/ci-doctor#set-up-the-watchdog).",
+        ],
+      },
       {
         title: "Install locally",
         blocks: [
@@ -743,14 +792,13 @@ CI_KIT_VERSION=${ACTION_REF} sh install-ci-kit.sh`,
 .\\install-ci-kit.ps1 -Version ${ACTION_REF}
 & "$HOME\\.local\\bin\\ci-kit.exe" version`,
           },
-          "To build from source with Go 1.22.2 or later, use the command below. [Tagged actions](/docs#add-the-workflow) install their own verified executable without Go.",
-          { title: "Build from source", code: `go install github.com/liorheber/ci-kit/cmd/ci-kit@${ACTION_REF}` },
+          "These downloads install the release. For the new setup options, follow the [source build instructions](/docs/cli#initialize-a-repository). [Tagged actions](/docs#add-the-workflow) install their own verified executable without Go.",
         ],
       },
       {
         title: "Compare your branch",
         blocks: [
-          "Run these from your repository. The example looks for `main` or `master`, preferring remote tracking branches. For a custom base, choose Local CLI in [Setup](/#start). The comparison starts at the common ancestor of the base and head commits, so commit the files you want to check first.",
+          "Run these from your repository. The example looks for `main` or `master`, preferring remote tracking branches. For a custom base, pass `--base` to each command. The comparison starts at the common ancestor of the base and head commits, so commit the files you want to check first.",
           {
             title: "Terminal",
             code: terminal(defaults),
@@ -815,13 +863,22 @@ ci-kit ci-doctor --json --run https://github.com/OWNER/REPO/actions/runs/123`,
     id: "agents",
     title: "Coding agents",
     summary:
-      "Give an agent a repeatable review routine. It can discover the commands, check committed changes and point reviewers to specific files and lines.",
+      "Give an agent one prompt to set up PR checks safely. Keep ongoing pull request reviews separate from setup.",
     tip: "I keep stdout and stderr separate. Exit code 1 still gives me a report to review, while code 2 means the check could not finish.",
     sections: [
       {
+        title: "Copy a setup prompt",
+        aliases: "agent setup prompt",
+        blocks: [
+          `Open your target repository in the agent, then paste this prompt. It links to the current [AGENTS.md](${agentGuide}) and [agent skill](${agentSkill}). The [setup preview](/docs/cli#initialize-a-repository) requires a source build. Agents without it can inspect CI manually and use the standalone workflow.`,
+          { title: "Setup prompt", code: setupPrompt },
+          "Review the proposed changes and skipped checks. A zero-rule lint result gives no policy coverage. For ongoing PR review, use the separate [review instructions](/docs/agents#add-repository-instructions).",
+        ],
+      },
+      {
         title: "Discover the commands",
         blocks: [
-          "Install the [local CLI](/docs/cli) in the agent’s environment. The schema commands describe output fields and exit codes in JSON, so the agent knows how to read each report.",
+          "Install the [local CLI](/docs/cli#install-locally) in the agent’s environment. The schema commands describe output fields and exit codes in JSON, so the agent knows how to read each report.",
           {
             title: "Terminal",
             code: `ci-kit schema
@@ -831,7 +888,7 @@ ci-kit schema visual-diff
 ci-kit schema ci-doctor
 ci-kit schema release`,
           },
-          `Read the [ci-kit agent skill](${SOURCE}/skills/ci-kit/SKILL.md). Run the following examples separately. Use the [sample PNGs](/docs/visual-diff#compare-two-pngs) and your own saved log. Replace v1.2.0 with the previous release tag.`,
+          `Read the [ci-kit agent skill](${agentSkill}). Run the following examples separately. Use the [sample PNGs](/docs/visual-diff#compare-two-pngs) and your own saved log. Replace v1.2.0 with the previous release tag.`,
           {
             title: "JSON examples",
             code: `${firstRun.lint} --json
@@ -912,14 +969,16 @@ export const route = (doc: Doc) => (doc.id === "start" ? "/docs" : "/docs/" + do
 export const slug = (heading: string) => heading.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 const catalog = docs.flatMap((doc) =>
-  doc.sections.map((section) => ({
-    doc,
-    title: section.title,
-    href: route(doc) + "#" + slug(section.title),
-    keywords: [doc.title, doc.id, "ci-kit " + doc.id, section.title, JSON.stringify(section.blocks)]
-      .join(" ")
-      .toLowerCase(),
-  })),
+  doc.sections.map((section) => {
+    const terms = [doc.title, "ci-kit " + doc.id, section.title, section.aliases].join(" ").toLowerCase();
+    return {
+      doc,
+      title: section.title,
+      href: route(doc) + "#" + slug(section.title),
+      terms,
+      keywords: terms + " " + JSON.stringify(section.blocks).toLowerCase(),
+    };
+  }),
 );
 
 export function matchWords(query: string) {
@@ -936,10 +995,6 @@ export function searchDocs(query: string) {
   return query.trim()
     ? catalog
         .filter((item) => matches(item.keywords))
-        .sort((a, b) => {
-          const priority = (item: typeof a) =>
-            Number(matches(["ci-kit " + item.doc.id, item.doc.title, item.title].join(" ").toLowerCase()));
-          return priority(b) - priority(a);
-        })
+        .sort((a, b) => Number(matches(b.terms)) - Number(matches(a.terms)))
     : [];
 }
