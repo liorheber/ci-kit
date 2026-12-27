@@ -298,3 +298,28 @@ func TestTypedReplayChecksEveryOperation(t *testing.T) {
 		t.Fatal("different follow-up")
 	}
 }
+
+func TestJudgePreservesInputOrder(t *testing.T) {
+	argv := []string{"ci-kit", "prove", "--trust"}
+	original := `{"args":[{"z":1,"a":2}],"source":"chosen"}`
+	c := change{Path: "m.py", Function: "first", Before: map[string]any{"kind": "return", "value": "z"}, After: map[string]any{"kind": "return", "value": "a"}}
+	if err := decode([]byte(original), &c.Input); err != nil {
+		t.Fatal(err)
+	}
+	replay := func(arg string) string {
+		token := base64.RawURLEncoding.EncodeToString([]byte(`{"path":"m.py","function":"first","args":[` + arg + `]}`))
+		return strings.Join(argv, " ") + " --replay " + token
+	}
+	c.Replay = replay(`{"a":2,"z":1}`)
+	if _, ok := checkedReplay(argv, c); ok {
+		t.Fatal("accepted reordered call")
+	}
+	c.Replay = replay(`{"z":1,"a":2}`)
+	if _, ok := checkedReplay(argv, c); !ok {
+		t.Fatal("rejected correct call")
+	}
+	_, wire, err := containerArgs(pair{}, request{Task: "judge", Witness: &c})
+	if err != nil || !bytes.Contains(wire, []byte(`"args":[{"z":1,"a":2}]`)) || bytes.Contains(wire, []byte("chosen")) {
+		t.Fatal("lost ordered call in judge input", err)
+	}
+}

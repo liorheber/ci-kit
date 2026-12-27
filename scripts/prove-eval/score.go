@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"reflect"
 	"regexp"
 	"sort"
@@ -41,6 +42,7 @@ type setupCall struct {
 }
 
 type call struct {
+	ordered   json.RawMessage
 	Receiver  map[string]any   `json:"receiver,omitempty"`
 	Typed     bool             `json:"typed,omitempty"`
 	Then      []map[string]any `json:"then,omitempty"`
@@ -49,6 +51,36 @@ type call struct {
 	Args      []any            `json:"args"`
 	Kwargs    map[string]any   `json:"kwargs,omitempty"`
 }
+
+// The order of object arguments can affect execution. Keep the exact field
+// values for judging and replay comparisons. Source labels differ on replay.
+func (c *call) UnmarshalJSON(data []byte) error {
+	type plain call
+	var parsed plain
+	if err := decode(data, &parsed); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := decode(data, &fields); err != nil {
+		return err
+	}
+	delete(fields, "source")
+	delete(fields, "path")
+	delete(fields, "function")
+	var err error
+	parsed.ordered, err = json.Marshal(fields)
+	*c = call(parsed)
+	return err
+}
+
+func (c call) MarshalJSON() ([]byte, error) {
+	if len(c.ordered) > 0 {
+		return c.ordered, nil
+	}
+	type plain call
+	return json.Marshal(plain(c))
+}
+
 type change struct {
 	Path     string         `json:"path"`
 	Function string         `json:"function"`
@@ -216,9 +248,15 @@ func checkedReplay(argv []string, c change) (string, bool) {
 	var witness struct {
 		Path     string `json:"path"`
 		Function string `json:"function"`
-		call
 	}
-	return token, err == nil && decode(b, &witness) == nil && witness.Path == c.Path && witness.Function == c.Function && reflect.DeepEqual(witness.call, c.Input)
+	var input call
+	if err != nil || decode(b, &witness) != nil || decode(b, &input) != nil || witness.Path != c.Path || witness.Function != c.Function {
+		return "", false
+	}
+	if c.Input.ordered == nil {
+		input.ordered = nil
+	}
+	return token, reflect.DeepEqual(input, c.Input)
 }
 
 func ratio(n, d int) *float64 {
