@@ -85,7 +85,7 @@ export function read(n) { return n ? new Trap() : new Ref() }`})
 
 func TestJSFactoryOptionalTrailingParameters(t *testing.T) {
 	root := nodeFixture(t, map[string]string{"size.cjs": `function Size(n) { this.n=n }
-function size(value, options) {
+function size(value = Date.now(), options) {
   if (typeof value !== "number" || options !== undefined) throw new TypeError()
   return new Size(value)
 }
@@ -98,6 +98,11 @@ module.exports=size`})
 	ts, err := jsTargets(ctx, root, "size.cjs", []int{8})
 	if err != nil || len(ts) != 1 {
 		t.Fatal(err, encode(ts))
+	}
+	for _, in := range ts[0].Inputs {
+		if in.Typed && strings.Contains(encode(in.Args), `"$factory":[]`) {
+			t.Fatal("generated a clock-dependent default", encode(in))
+		}
 	}
 	for _, in := range ts[0].Inputs {
 		if in.Typed && encode(in.Args) == `[{"$factory":[1]}]` {

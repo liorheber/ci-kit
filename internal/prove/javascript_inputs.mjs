@@ -568,8 +568,10 @@ function factoryExamples(factory, owner, code, calls) {
     const first = seeds[0];
     seeds.unshift(first.slice(0, 1), [1], [0], first.slice(0, 2));
   }
-  if (factory.fn.length < names.length) seeds.push(domains.slice(0, factory.fn.length).map(d => d[0]));
-  if (names.length) seeds.push([]);
+  // Keep the primary value explicit. Omitting it can substitute the
+  // current time, a random ID or another process-specific default.
+  if (factory.fn.length > 0 && factory.fn.length < names.length)
+    seeds.push(domains.slice(0, factory.fn.length).map(d => d[0]));
   const result = new Map();
   for (let i = 0; i < Math.max(calls.length, seeds.length) && result.size < 32; i++) {
     const args = calls[i % calls.length].args;
