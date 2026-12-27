@@ -2,6 +2,60 @@
 
 Measured on 27 December 2026. The [command guide](prove.md) explains how to run the tool. The final evaluation is pending.
 
+## Automatic input selection
+
+The [model-input trial](../scripts/prove-ai-trial/README.md) uses five invented bugs and five matched equivalent edits. The default CLI caught 1/5 bugs. In the first working Claude CLI run, all five bugs replayed but the model declined to suggest calls for **every control**. All five control runs were inconclusive. We changed the instructions to request examples reaching the edited code even when both sides look equivalent. With R16 and up to two rounds the same ten comparisons produced five exact hits and five clean controls with model calls. The median was 5.349 seconds and the maximum was 9.087 seconds including selection and confirmation. This is a development regression test. It was designed to stress known gaps and reused during tuning. The separate offline suite reproduced 12/12 synthetic bugs with 23 clean controls and one uncovered control.
+
+### R16 on 14 public historical fixes
+
+Independent evaluators repeated the earlier open development comparison with one automated Claude CLI round. Each selected witness had to match the independently checked bug and reproduce with the pinned command. We counted fixes once. Four ineligible cases remain in the denominator.
+
+| Language | Offline hits | With selection | Requests completed | Model proposals compared | AI-sourced differences |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python | 3/6 | 5/6 | 3/6 | 19/21 | 14 |
+| JavaScript | 1/5 | 5/5 | 5/5 | 37/37 | 30 |
+| Go | 1/3 | 2/3 | 2/3 | 14/14 | 11 |
+| Total | 5/14 | 12/14 | 10/14 | 70/72 | 55 |
+
+The assisted result was 85.7%. An additional Go change replayed but failed the specific check and did not count. One Python request included a public docstring with a relevant example. These fixes were reused, had no TypeScript cases, and are excluded from the final evaluation. Earlier independently chosen JSONL inputs yielded 13/14 on R14. That result used a different input policy.
+
+Each comparison ran in isolated Linux guests without credentials or network access. The first guest captured the bounded request. A reviewer checked for public production content, then an external helper called the same Claude CLI transport. A fresh guest required an identical request before consuming its answer. Default guest time totaled 10.15 seconds for Python, 8.46 for JavaScript and 39.68 for Go. Two assisted passes including selection totaled 50.76, 63.87 and 109.33 seconds respectively. These are totals per language. They exclude manual review, queuing, independent verification and extra prompt checks. They do not establish end-to-end throughput on typical PRs. API transports for Ergo via AI Gateway, OpenAI and Anthropic were checked against fake responses only.
+
+### R17 and R18 retests
+
+R17 added enclosing class names and Go consumer signatures. Retesting the four R16 cases with no eligible requests found no additional hits. The Go model exercised state setters. The actual readers used a separate cache. R18 linked writes to package variables with their readers, and adjusted the filters for generated headers and computed key bindings.
+
+On all 14 cases, R18 reproduced **5/14 offline and 13/14 assisted**. The latter is 92.9% on this reused sample. The five JavaScript cases, three Go cases and five of six Python cases each had an independently confirmed replay. Three Python, five JavaScript and two Go requests exactly matched prior approved requests and reused their answers. Timings include the original selection cost. Two public Python docstrings or comments included worked examples. One Python request had only baseline rejections and one case still had no eligible request.
+
+| R18 | Offline comparisons | Assisted comparisons | Model comparisons | Assisted time across cases |
+| --- | ---: | ---: | ---: | ---: |
+| Python | 255 | 279 | 24 | 50.964 s |
+| JavaScript | 375 | 412 | 37 | 50.378 s |
+| Go | 541 | 563 | 22 | 100.464 s |
+
+The control check reused the first ten previously exercised refactors in the supplemental set whose independent tests passed on both sides. These controls were selected for comparability and exclude unexercised projects. The offline run returned nine unchanged and one partial result. R16 had no eligible model requests and ten partial results. R18 added model calls on four PRs, yielding three unchanged and seven partial overall. Neither version reported a change. A conservative gate charges all seven unresolved cases. R19 reduced eligibility to two and was stopped before new provider calls.
+
+### R20 on the same 14 fixes
+
+The frozen R20 executable repeated the R18 result. Offline exposed 5/14, and one model round plus the offline inputs exposed **13/14**. The 13 hits passed independent checks and pinned replays. Thirteen requests matched previous request bytes exactly, so the evaluators reused the approved replies and charged their original selection times. One Python case had no eligible target. This measures repeatability with those selections. It cannot establish how often a fresh provider run would choose equivalent inputs.
+
+The assisted times in seconds included both guest startups and the original selection cost. Sorted values were 3.327, 6.688, 6.932, 7.276, 8.577, 8.844, 9.467, 10.206, 10.615, 12.700, 13.291, 22.504, 24.314 and 25.194. The upper median was 10.206 seconds. These measurements exclude packaging, queueing, manual disclosure review, replay and independent verification. They do not apply the final scorer’s full-budget penalty to unresolved cases.
+
+### R20 control design
+
+R20 discards computed key assignments one line at a time when the expression is self-contained. Ambiguous continuations, literal credentials and strong markers still block the file. These filters cannot establish that a file is safe to share.
+
+The same first ten controls now had nine eligible requests, four of which matched earlier requests exactly. All nine produced usable model comparisons. The CLI compared 49 of 61 proposed calls and 3,831 calls overall. Seven PRs were unchanged. Three remained partial because of a sensitive file, unsupported inputs and a pre-existing timeout. None reported differences. Median time was 7.935 seconds and maximum time was 66.929 seconds, including both guest runs and model selection. One production docstring included a worked example. We froze R20 before checking the other ten refactors in the supplemental cohort.
+
+The other ten yielded zero reports, seven unchanged, two partial and one inconclusive with automatic selection. Across all twenty the comparison covered 93/108 targets in either arm. Eighteen model requests were eligible and byte-matched. Fourteen were fresh. Seventeen PRs had model comparisons. Of 119 proposals, three duplicated earlier calls, 15 were rejected by the base and eight were unsupported. The 93 usable calls exercised 24 of 35 eligible targets.
+
+| R20 on 20 refactors | Total pairs | Reported | Unchanged | Partial | Inconclusive | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Offline | 4,240 | 0 | 17 | 2 | 1 | 1.44 s | 3.71 s | 31.59 s |
+| Automatic selection | 4,333 | 0 | 14 | 5 | 1 | 7.76 s | 10.47 s | 66.93 s |
+
+These are measured nearest-rank timings including the original cost of any reused selections. The final evaluator charges unresolved cases the full budget. **Six unresolved controls out of twenty exceed the conservative allowance of one.** The absence of observed reports on this sample does not establish a 5% noise bound. These twenty are a subset of the earlier 100, and the first ten informed development.
+
 ## Follow-up experiments
 
 The [Testora paper](https://arxiv.org/abs/2503.18597) separates reaching a change from deciding if the change was intended. [DiffTestGen](https://arxiv.org/abs/2607.16024) uses feedback about code executed on both revisions to guide further testing. These experiments use those ideas. They measure a match to an independent functional assertion. They cannot determine whether a PR author wanted a particular result.
@@ -110,10 +164,19 @@ The [synthetic harness](../scripts/prove-trial/README.md) reproduced 12 expected
 
 ## Verification references
 
-R10 corresponds to `a106e95`, R13 to `b3fd824` R14 to `21d6f06` and R15 to `aab1d06`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
+R10 corresponds to `a106e95`, R13 to `b3fd824`, R14 to `21d6f06`, R15 to `aab1d06`, R16 to `62859c8`, R17 to `2e4beb9`, R18 to `c543ed4` and R20 to `4b96cfd`. These SHA-256 digests identify the frozen evaluation records. Selection manifests and per-case reports stay in independent custody.
 
 | Record | SHA-256 |
 | --- | --- |
+| Linux arm64 R20 | `442d779b5efc4ffb80b848dd1f4debd1e3ca627a64b06d2e8bc520304b536013` |
+| Supplemental controls R20 | `c54236006ea4185dde63047c09726dff979769f5501e3308048db8c74977ae0f` |
+| First ten controls R20 | `44f06526bb1c4bef5a7ecc60740bcb7bd5ccafc24187f79cb9be739e028978f7` |
+| Linux arm64 R18 | `4ca7efc7560fcb0c7be84cefaa90779f9d8c937e418706f7939e9b1a9596b2bb` |
+| Control aggregate R18 | `d564bd7f0c27d990f55463e50bf43e280159d9436fd4869052889f19fdb1c955` |
+| Control aggregate R16 | `b440ab644efa4f52553887b1dcf32b427961d842c757062cee5c257f9505e247` |
+| Linux arm64 R17 | `8f098018ccf9d88e20f82123e14eb687fef91df88879aeb073f4fca1fd8cfc88` |
+| Linux arm64 R16 | `6afd2ae7e6ca5ffbe83404a31a330ef77a02aeb2f99439678b275d71c95e558a` |
+| Host input selector R16 | `97ff0e55044033557fcd1ee398fcd850bd4636a9ac64ac2caf634afdb8de7572` |
 | Executable R15 | `b822db31dd0d7604850cc4b7607beb0b3df0b0583837da81d85db664fd5ac14f` |
 | Targeted runtime rerun R15 | `5e5415430219bf015cef20e57c355a9273766540637cb440684f1edabce2cb03` |
 | Executable R14 | `d796c762122e030a58f32621b8b9718748698ec6e3edecebc8cc1cfc5a77a44d` |
