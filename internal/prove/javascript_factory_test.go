@@ -82,3 +82,31 @@ export function read(n) { return n ? new Trap() : new Ref() }`})
 		t.Fatal(err, encode(out))
 	}
 }
+
+func TestJSFactoryOptionalTrailingParameters(t *testing.T) {
+	root := nodeFixture(t, map[string]string{"size.cjs": `function Size(n) { this.n=n }
+function size(value, options) {
+  if (typeof value !== "number" || options !== undefined) throw new TypeError()
+  return new Size(value)
+}
+size.api = Size.prototype = {
+  valueOf() {return this.n},
+  double() {this.n *= 2; return this}
+}
+module.exports=size`})
+	ctx := context.Background()
+	ts, err := jsTargets(ctx, root, "size.cjs", []int{8})
+	if err != nil || len(ts) != 1 {
+		t.Fatal(err, encode(ts))
+	}
+	for _, in := range ts[0].Inputs {
+		if in.Typed && encode(in.Args) == `[{"$factory":[1]}]` {
+			out, err := jsRun(ctx, root, ts[0], []Input{in})
+			if err != nil || len(out) != 1 || encode(out[0].Value) != `{"$js":"valueOf","value":2}` {
+				t.Fatal(err, encode(out))
+			}
+			return
+		}
+	}
+	t.Fatal(encode(ts))
+}

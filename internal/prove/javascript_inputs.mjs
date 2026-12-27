@@ -396,12 +396,62 @@ function argumentSets(params, js, helpers, arity) {
   return {sets, arity};
 }
 
+// Keep unrelated defaults intact. Assigning one value to every accessed
+// field can make a valid options object fail a string or locale check.
+// Recognize local destructuring and flat defaults overridden by a final
+// spread. Only flip explicit boolean literals, never execute initializers.
+function optionVariants(params, js, seed, construct) {
+  const positions = new Map(), variants = [];
+  function add(index, fields, destructured) {
+    if (index === undefined || variants.length >= 4) return;
+    const defaults = new Map();
+    for (const field of fields) {
+      const m = destructured
+        ? /^([\w$]+)(?:\s*:\s*[\w$]+)?\s*=\s*(true|false)$/.exec(field)
+        : /^([\w$]+)\s*:\s*(true|false)$/.exec(field);
+      if (m && m[1] !== '__proto__') defaults.set(m[1], m[2] === 'false');
+    }
+    if (!defaults.size) return;
+    function patch(value) {
+      const args = seed.slice();
+      args[index] = value;
+      variants.push({index, args});
+    }
+    patch({});
+    for (const [key, flipped] of defaults) {
+      if (variants.length >= 4) break;
+      patch({[key]:flipped});
+    }
+  }
+  params.forEach((p, i) => {
+    const index = i + (construct ? 1 : 0);
+    const param = mask(p).trim();
+    const name = /^([\w$]+)\s*(?:=|$)/.exec(param);
+    if (name) positions.set(name[1], index);
+    const pattern = /^\{([^{}]{1,1024})\}\s*(?:=|$)/.exec(param);
+    if (pattern) add(index, splitType(pattern[1], ','), true);
+  });
+  const code = mask(js.slice(0, 65536));
+  for (const m of code.matchAll(/\{([^{}]{1,1024})\}/g)) {
+    if (variants.length >= 4) break;
+    if (!/\b(?:true|false)\b/.test(m[1])) continue;
+    const fields = splitType(m[1], ',').filter(Boolean);
+    const spread = /^\.\.\.\s*([\w$]+)$/.exec(fields.at(-1));
+    if (spread) add(positions.get(spread[1]), fields.slice(0, -1), false);
+    else if (/\b(?:const|let|var)\s*$/.test(code.slice(Math.max(0, m.index - 64), m.index))) {
+      const rhs = /^\s*=\s*([\w$]+)(?=[ \t]*(?:[,;}\n]|$))/.exec(code.slice(m.index + m[0].length));
+      if (rhs) add(positions.get(rhs[1]), fields, true);
+    }
+  }
+  return variants;
+}
+
 // A single token or scalar misses interactions such as an acronym next
 // to a digit, or an empty line inside text with a formatting flag enabled.
 // Append at most eight calls after ordinary sampling. Use existing domains
 // so a bounded countdown, literal union or constructor is never widened.
-function boundaryInteractions(params, sets, js, construct, cases) {
-  const source = js.slice(0, 65536);
+function boundaryInteractions(params, sets, js, construct, cases, helpers) {
+  const source = (js + '\n' + helpers).slice(0, 65536);
   const code = mask(source);
   const text = /\.(?:replace(?:All)?|split|to(?:Locale)?(?:Lower|Upper)Case|match(?:All)?)\s*\(/.test(code);
   const lines = /\\[nr]|\b(?:line|lines|newline|eol)\b/i.test(source);
@@ -418,12 +468,23 @@ function boundaryInteractions(params, sets, js, construct, cases) {
     }
     return seed[i];
   });
+  const variants = !typed && (text || lines) && params.length > 1
+    ? optionVariants(params, js, seed, construct) : [];
+  const extra = [];
   const limit = cases.size + 8;
   for (let i = construct ? 1 : 0; i < sets.length && cases.size < limit; i++) {
     const param = params[i - (construct ? 1 : 0)];
     const allows = (kind, sample) => sets[i].includes(sample) &&
       (!typed || new RegExp(String.raw`^[\w$]+\s*\??\s*:\s*${kind}\s*(?:=|$)`).test(param));
     function probe(value, base = seed) {
+      if (typeof value === 'string' && base === seed) {
+        for (const variant of variants) {
+          if (i === variant.index || extra.length >= 8) continue;
+          const args = variant.args.slice();
+          args[i] = value;
+          extra.push(args);
+        }
+      }
       const args = base.slice();
       args[i] = value;
       const key = JSON.stringify(args);
@@ -444,6 +505,12 @@ function boundaryInteractions(params, sets, js, construct, cases) {
     if (arithmetic && allows('number', 0.5)) {
       for (const n of [Number.EPSILON, -Number.EPSILON, 0.1 + 0.2]) probe(n);
     }
+  }
+  // Keep all existing probes in their original order, then append at
+  // most eight option combinations for APIs declaring boolean defaults.
+  for (const args of extra) {
+    const key = JSON.stringify(args);
+    if (!cases.has(key)) cases.set(key, {args, source:'generated'});
   }
 }
 
@@ -495,7 +562,14 @@ function factoryExamples(factory, owner, code, calls) {
   const domains = names.map(p => choices(p, body));
   if (domains.some(d => !d.length)) return [];
   const seeds = [0, 1, 2, 3, 4].map(i => domains.map(d => d[i % d.length]));
-  if (factory.fn.length < names.length) seeds.push(seeds[0].slice(0, factory.fn.length));
+  // Function.length includes optional arguments in untyped code. Try short
+  // prefixes before guessing all trailing options, even without JS defaults.
+  if (names.length > 1) {
+    const first = seeds[0];
+    seeds.unshift(first.slice(0, 1), [1], [0], first.slice(0, 2));
+  }
+  if (factory.fn.length < names.length) seeds.push(domains.slice(0, factory.fn.length).map(d => d[0]));
+  if (names.length) seeds.push([]);
   const result = new Map();
   for (let i = 0; i < Math.max(calls.length, seeds.length) && result.size < 32; i++) {
     const args = calls[i % calls.length].args;
@@ -588,7 +662,7 @@ function inputs(name, js, source, {fn, owner, instance, construct, prototypeMeth
       }
     }
   }
-  boundaryInteractions(params, sets, js + '\n' + helpers, construct, cases);
+  boundaryInteractions(params, sets, js, construct, cases, helpers);
   const probes = [...examples, ...cases.values()];
   let offset;
   if (nested) offset = nested.index + nested[0].length - nested[1].length;
