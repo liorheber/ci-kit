@@ -49,10 +49,10 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
 <text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">go-unsafe-concurrency</text>
 <text x="25" y="44" font-size="13" fill="#486078">decision</text></svg>
-<svg x="310" y="266" width="261" height="59"><title>97 files · Score 0.488</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
+<svg x="310" y="266" width="261" height="59"><title>97 files · Score 0.512</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#285cc4"/>
 <text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">97 files</text>
-<text x="25" y="44" font-size="13" fill="#486078">Score 0.488</text></svg>
+<text x="25" y="44" font-size="13" fill="#486078">Score 0.512</text></svg>
 <svg x="596" y="266" width="261" height="59"><title>Passed · Warn 0.550 / fail 0.800</title><rect width="260" height="58" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="12" y="13" width="4" height="32" rx="2" fill="#087651"/>
 <text class="mono" x="25" y="24" font-size="14" font-weight="600" fill="#102238">Passed</text>
