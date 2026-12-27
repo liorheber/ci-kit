@@ -536,6 +536,11 @@ func sideName(i int) string { return [2]string{"base", "head"}[i] }
 
 // Keep revisions parallel, with a distinct process and directory for each.
 func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]Outcome, string) {
+	results, reason, _ := pairAttempt(ctx, roots, t, inputs)
+	return results, reason
+}
+
+func pairAttempt(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]Outcome, string, bool) {
 	a, _ := language(t.Path)
 	prior := 0
 	if len(inputs) == 1 && len(inputs[0].PriorArgs)+len(inputs[0].Setup) > 0 {
@@ -562,27 +567,28 @@ func pair(ctx context.Context, roots [2]string, t Target, inputs []Input) ([2][]
 	<-done
 	for i, err := range errs {
 		if err != nil || len(results[i]) != len(inputs) {
-			return results, failureReason(i, err, "execution_failed")
+			return results, failureReason(i, err, "execution_failed"), errors.Is(err, errProbeExit)
 		}
 		for _, outcome := range results[i][:prior] {
 			results[i][prior].opaque = results[i][prior].opaque || outcome.opaque
 			results[i][prior].lines = append(results[i][prior].lines, outcome.lines...)
 			if outcome.Kind != "return" {
-				return results, sideName(i) + "_prior_call_failed"
+				return results, sideName(i) + "_prior_call_failed", false
 			}
 		}
 		results[i] = results[i][prior:]
 		normalizeRoots(roots[i], results[i])
 	}
-	return results, ""
+	return results, "", false
 }
 
 func supported(o Outcome) bool { return o.Kind == "return" || o.Kind == "throw" }
 
 type comparison struct {
-	responding *aiPlan
-	goExamples map[*Coverage][]candidate
-	frontiers  map[*Coverage]*frontier
+	recoveryPairs int
+	responding    *aiPlan
+	goExamples    map[*Coverage][]candidate
+	frontiers     map[*Coverage]*frontier
 	*Report
 	ctx         context.Context
 	roots       [2]string
@@ -613,10 +619,13 @@ func (run *comparison) count(c *Coverage, in Input) {
 // round-robin queue. No candidate is counted until it reproduces twice.
 func (run *comparison) batch(t Target, c *Coverage) []candidate {
 	run.track(c, t.Inputs)
-	results, reason := pair(run.ctx, run.roots, t, t.Inputs)
+	results, reason, exited := pairAttempt(run.ctx, run.roots, t, t.Inputs)
 	if reason != "" {
-		run.skip(t, reason, len(t.Inputs))
-		return nil
+		if !exited || !canSplit(t.Inputs) || run.recoveryPairs >= 32 || run.ctx.Err() != nil {
+			run.skip(t, reason, len(t.Inputs))
+			return nil
+		}
+		t.Inputs, results = run.recoverBatch(t, reason)
 	}
 	var pending []candidate
 	for i, in := range t.Inputs {

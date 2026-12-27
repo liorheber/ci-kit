@@ -89,6 +89,12 @@ func runProcess(ctx context.Context, root string, stdin []byte, program string, 
 		if why := tail.classify(); why != nil {
 			return nil, fmt.Errorf("%s: %w", filepath.Base(program), why)
 		}
+		// Only a started runtime that exited abnormally is eligible for
+		// batch isolation. Build, loader and protocol failures stay terminal.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && (program == "python3" || filepath.Base(program) == "probe.test" || program == "node") {
+			return nil, fmt.Errorf("%w: %w", errProbeExit, err)
+		}
 		return nil, fmt.Errorf("%s execution failed: %w", filepath.Base(program), err)
 	}
 	return output.buf.Bytes(), nil
@@ -114,6 +120,7 @@ func (d *diagnosticTail) Write(p []byte) (int, error) {
 }
 
 var (
+	errProbeExit      = errors.New("probe process exited")
 	errRuntimeMissing = errors.New("runtime unavailable")
 	errModuleMissing  = errors.New("module unavailable")
 	errSourceSyntax   = errors.New("source or runtime syntax mismatch")
