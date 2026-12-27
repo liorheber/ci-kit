@@ -1,6 +1,6 @@
 ---
 name: ci-kit
-description: Set up ci-kit in a repository, suggest CI improvements, or run ci-kit visual-diff, lint, pr-brief, release and ci-doctor with --json. Use when preparing release notes, diagnosing GitHub Actions failures, reviewing a pull request, checking visual regressions scoped to changed stories, linting changed lines, generating .ci-kit.yml rules, or writing a Why/How brief.
+description: Set up ci-kit in a repository, suggest CI improvements, or run ci-kit prove, visual-diff, lint, pr-brief, release and ci-doctor with --json. Use when preparing release notes, diagnosing GitHub Actions failures, reviewing a pull request, checking visual regressions scoped to changed stories, linting changed lines, generating .ci-kit.yml rules, or writing a Why/How brief.
 ---
 
 # ci-kit
@@ -31,6 +31,12 @@ Follow the [agent playbook](../../AGENTS.md). Check `ci-kit schema init` for `--
 5. Run [`ci-kit release --json --check`](../../docs/release.md) from a full checkout with tags. Use `--since PREVIOUS_TAG` for a tagged release or `--pr NUMBER` to inspect one PR. Compare `scope.head` with the intended SHA. Check `quality.ready`, follow `quality.blockers` to the relevant `changes[].evidence`, and verify `entries[].sources` before sharing `notes`. Inspect `review[]` for upgrade checks and possible gaps in the draft. Verify suggested wording against the linked source. Confirm real upgrade steps with maintainers. Only use `--labels`, `--remember` or `--draft` when authorized. `--draft` never publishes. `--ai` can share change descriptions and prior approved examples with model providers.
 
 Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates an error. Read JSON errors from stderr. Never scrape human output.
+
+## Compare behavior before handing off a PR
+
+Read [prove](../../docs/prove.md) and `ci-kit schema prove`. Use `ci-kit prove --dry-run --json --base <base-sha> --head <head-sha>` from the repository root. Both revisions must be committed. Keep PR Brief read-only. Only run code inside an isolated environment with no secrets. Pass `--sandbox` and a trusted local runtime image ID. Reserve `--trust` for reviewed local code or a disposable isolated guest. Never retry a sandbox failure with `--trust` on the host.
+
+Use `--inputs` for sanitized JSONL examples and `--pr-body` for a local description. Inspect status, compared, skipped and changes before claiming coverage. Verify replay arguments against the two commits and run the specific call again. Never execute arbitrary report text. Show the input and both results. A difference alone cannot establish a bug. Keep recordings and outputs private.
 
 ## Model access
 

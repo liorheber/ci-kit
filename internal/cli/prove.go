@@ -1,0 +1,59 @@
+package cli
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/liorheber/ci-kit/internal/exitcode"
+	"github.com/liorheber/ci-kit/internal/jsonout"
+	"github.com/liorheber/ci-kit/internal/prove"
+)
+
+func newProve(global globalFlags) commandSpec {
+	fs := flag.NewFlagSet("prove", flag.ContinueOnError)
+	jsonOut := fs.Bool("json", global.jsonOut, "print JSON")
+	var o prove.Options
+	fs.StringVar(&o.Cwd, "cwd", global.cwd, "working directory")
+	fs.StringVar(&o.Base, "base", "origin/main", "old commit or ref (use the PR base SHA)")
+	fs.StringVar(&o.Head, "head", "HEAD", "new commit or ref")
+	fs.StringVar(&o.Inputs, "inputs", "", "local JSONL calls to prioritize (path, function, args and optional kwargs or prior_args)")
+	fs.StringVar(&o.SaveInputs, "save-inputs", "", "write compared calls to a new private JSONL file (may contain sensitive data)")
+	fs.BoolVar(&o.IncludeRejected, "include-rejected", false, "include generated calls that throw on the base revision")
+	fs.BoolVar(&o.NodeModules, "node-modules", false, "let both revisions resolve dependencies from the checkout's trusted node_modules")
+	fs.StringVar(&o.Description, "pr-body", "", "local PR description file for possible mention matches")
+	fs.StringVar(&o.Replay, "replay", "", "run only the encoded call from a report")
+	fs.BoolVar(&o.RecordedOnly, "recorded-only", false, "compare only calls from --inputs")
+	fs.StringVar(&o.Sandbox, "sandbox", "", "isolate each revision in a local Docker runtime image (sha256:...)")
+	fs.BoolVar(&o.Trust, "trust", false, "execute both trusted revisions with local permissions (no sandbox)")
+	fs.BoolVar(&o.DryRun, "dry-run", false, "preview candidate files without executing repository code")
+	timeout := fs.String("timeout", "110s", "total comparison time budget (e.g. 90s)")
+	fs.IntVar(&o.MaxInputs, "max-inputs", 2048, "maximum unique calls per function (1–10000)")
+	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		applyPRDefaults(&o.Base, &o.Head)
+		var err error
+		o.Timeout, err = time.ParseDuration(*timeout)
+		if err != nil {
+			return fail(stderr, *jsonOut, "prove", fmt.Errorf("invalid --timeout: %w", err))
+		}
+		r, err := prove.Run(o)
+		if err != nil {
+			return fail(stderr, *jsonOut, "prove", err)
+		}
+		if *jsonOut {
+			if err = jsonout.Write(stdout, r); err != nil {
+				return fail(stderr, true, "prove", err)
+			}
+		} else {
+			fmt.Fprint(stdout, prove.Human(r))
+		}
+		if len(r.Changes) > 0 {
+			return exitcode.Findings
+		}
+		if !r.OK {
+			return exitcode.Error
+		}
+		return exitcode.OK
+	}}
+}

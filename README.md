@@ -1,6 +1,6 @@
 # ci-kit
 
-Review a pull request, check repository rules, compare screenshots, prepare release notes and diagnose failed GitHub Actions runs with one executable. All five tools work without a model key.
+Review pull requests, compare behavior and screenshots, check repository rules, prepare release notes and diagnose GitHub Actions failures. All six tools work without a model key.
 
 [Website](https://ci-kit.com) · [Download v0.4.0](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
@@ -26,6 +26,7 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 
 | Start here | What to inspect | GitHub Action |
 | --- | --- | --- |
+| [`ci-kit prove`](docs/prove.md) (source preview) | Compare calls against two commits. Inspect each input, both results and a pinned replay. Execution is opt-in. | [Isolated job](docs/prove.md#github-actions) |
 | [`ci-kit pr-brief`](docs/pr-brief.md) | Review risky changes first. Follow links from a changed line to a caller and an existing test. Try the suggested check. | [PR brief](actions/pr-brief/README.md) |
 | [`ci-kit lint`](docs/lint.md) | Find policy violations on a committed diff. See the exact evidence, fix and coverage of each rule. | [Lint](actions/lint/README.md) |
 | [`ci-kit visual-diff`](docs/visual-diff.md) | Compare PNGs or affected Storybook stories. Inspect a focused crop and see which elements moved intact. | [Visual diff](actions/visual-diff/README.md) |
@@ -34,7 +35,7 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 
 ## Install
 
-The workflow files above run with v0.4.0. For the new setup preview, PR `init --ai` and `lint --provider auto`, build this revision from the ci-kit checkout with `go install ./cmd/ci-kit` (Go 1.22.2 or later). Run the installed command in the repository you want to check.
+The workflow files above run with v0.4.0. For `ci-kit prove`, the new setup preview, PR `init --ai` and `lint --provider auto`, build this revision from the ci-kit checkout with `go install ./cmd/ci-kit` (Go 1.22.2 or later). Run the installed command in the repository you want to check.
 
 Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
 

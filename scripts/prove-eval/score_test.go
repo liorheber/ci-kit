@@ -1,0 +1,210 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestIndexFrozen(t *testing.T) {
+	row := []byte(`{"id":"test","source":"BugsInPy","control":false}`)
+	pin := fmt.Sprintf("%x", sha256.Sum256(row))
+	if _, err := loadIndex(row, pin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadIndex(append(row, ' '), pin); err == nil {
+		t.Fatal("accepted a modified index")
+	}
+	for _, bad := range []string{"", string(row) + string(row), `{"id":"x","source":"Control","control":false}`, `{"id":"x","source":"Go"}`} {
+		if _, err := loadIndex([]byte(bad), fmt.Sprintf("%x", sha256.Sum256([]byte(bad)))); err == nil {
+			t.Fatal("accepted invalid index")
+		}
+	}
+}
+
+func TestScoreSynthetic(t *testing.T) {
+	// This stub generates all data in memory. It never runs a real repository.
+	positive, control := false, true
+	rows := []entry{}
+	for _, id := range []string{"hit", "irrelevant", "invalid", "flaky", "reverse", "partial", "excluded", "timeout", "wrong-input"} {
+		rows = append(rows, entry{id, "BugsInPy", &positive})
+	}
+	for _, id := range []string{"clean", "noise", "no-coverage"} {
+		rows = append(rows, entry{id, "Control", &control})
+	}
+	calls := map[string]int{}
+	s := evaluate(rows, func(_ context.Context, q request) (response, error) {
+		calls[q.ID]++
+		base := fmt.Sprintf("%040x", q.ID)
+		head := strings.Repeat("b", 40)
+		argv := []string{"ci-kit", "prove", "--trust", "--base", base, "--head", head}
+		zero, one, two := 0, 1, 2
+		token := base64.RawURLEncoding.EncodeToString([]byte(`{"path":"demo.py","function":"inc","args":[1]}`))
+		replay := strings.Join(argv, " ") + " --replay " + token
+		c := change{"demo.py", "inc", call{Args: []any{json.Number("1")}}, map[string]any{"kind": "return", "value": 2}, map[string]any{"kind": "return", "value": 3}, replay}
+		switch q.Task {
+		case "verify":
+			status := "assertion_failed"
+			switch q.ID {
+			case "clean", "noise", "no-coverage":
+				status = "pass"
+			case "excluded":
+				status = "import_error"
+			}
+			return response{Base: base, Head: head, BaseTest: "pass", HeadTest: status}, nil
+		case "run":
+			r := report{"prove", base, head, "changed", 1, []change{c}}
+			if calls[q.ID] == 2 {
+				if !reflect.DeepEqual(q.Argv, append(argv, "--json")) {
+					t.Fatal("incorrect orientation or hidden input leaked")
+				}
+				switch q.ID {
+				case "clean", "no-coverage":
+					r.Status = "unchanged"
+					r.Changes = []change{}
+					if q.ID == "no-coverage" {
+						r.Compared = 0
+					}
+					return response{Exit: &zero, Report: r}, nil
+				case "partial", "timeout":
+					r.Status = q.ID
+					r.Changes = []change{}
+					return response{Exit: &two, Report: r}, nil
+				case "reverse":
+					r.Base, r.Head = head, base
+				case "invalid":
+					r.Changes[0].Replay += " ; echo invalid"
+				case "wrong-input":
+					r.Changes[0].Input.Args[0] = json.Number("2")
+				}
+			} else {
+				if !reflect.DeepEqual(q.Argv, append(argv, "--replay", token, "--json")) {
+					t.Fatal("replay was not reconstructed safely")
+				}
+				if q.ID == "flaky" {
+					r.Changes[0].After["value"] = 42
+				}
+			}
+			return response{Exit: &one, Report: r}, nil
+		case "judge":
+			if !reflect.DeepEqual(q.Witness, &c) {
+				t.Fatal("wrong witness")
+			}
+			return response{Relevant: q.ID != "irrelevant"}, nil
+		default:
+			t.Fatal(q.Task)
+			return response{}, nil
+		}
+	})
+	if s.Pass || s.Confirmed != 8 || s.Hits != 1 || s.Misses != 7 || s.Excluded != 1 || s.InvalidReplays != 3 || s.Timeouts != 1 || s.Controls != 3 || s.Noisy != 1 || s.Unresolved != 1 || *s.UpperNoise != 2.0/3 {
+		t.Fatalf("%+v", s)
+	}
+	if calls["excluded"] != 1 || calls["invalid"] != 2 || calls["irrelevant"] != 4 {
+		t.Fatal(calls)
+	}
+	b, err := json.Marshal(s)
+	if err != nil || bytes.Contains(b, []byte("demo.py")) || bytes.Contains(b, []byte("irrelevant")) {
+		t.Fatal("aggregate leaked case data")
+	}
+}
+
+func TestGate(t *testing.T) {
+	good := summary{Confirmed: 300, Hits: 270, Controls: 100, Noisy: 5, Sources: map[string]int{"BugsInPy": 100, "BugsJS": 100, "Go": 100}}
+	good.finish([]int64{1, 119999, 120000})
+	if !good.Pass || good.P50 != 119999 || good.P95 != 120000 {
+		t.Fatal(good)
+	}
+	for _, mutate := range []func(*summary){
+		func(s *summary) { s.Hits-- },
+		func(s *summary) { s.Unresolved++ },
+		func(s *summary) { s.Confirmed-- },
+		func(s *summary) { s.Sources = map[string]int{"Go": 300} },
+		func(s *summary) { s.Controls-- },
+		func(s *summary) { s.InfraErrors++ },
+	} {
+		bad := good
+		mutate(&bad)
+		bad.finish([]int64{1})
+		if bad.Pass {
+			t.Fatal(bad)
+		}
+	}
+	good.finish([]int64{119999, 120000})
+	if good.Pass {
+		t.Fatal("accepted a two-minute median")
+	}
+}
+
+func TestImagesIsolated(t *testing.T) {
+	p := pair{Public: "sha256:" + strings.Repeat("a", 64), Oracle: "sha256:" + strings.Repeat("b", 64)}
+	rows := []entry{{ID: "private-id"}}
+	data, _ := json.Marshal(map[string]pair{"private-id": p})
+	if _, err := dockerRunner(rows, data, fmt.Sprintf("%x", sha256.Sum256(data))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dockerRunner(rows, data, "untrusted"); err == nil {
+		t.Fatal("image pin ignored")
+	}
+	bad, _ := json.Marshal(map[string]pair{"private-id": {Public: p.Oracle, Oracle: p.Oracle}})
+	if _, err := dockerRunner(rows, bad, fmt.Sprintf("%x", sha256.Sum256(bad))); err == nil {
+		t.Fatal("oracle image exposed to subject")
+	}
+	for _, task := range []string{"verify", "run", "judge"} {
+		args, in, err := containerArgs(p, request{Task: task, ID: "private-id", Argv: []string{"ci-kit", "prove", "--trust"}, Witness: &change{Function: "private-name"}})
+		str := strings.Join(args, " ")
+		if err != nil || !strings.Contains(str, "--network=none") || !strings.Contains(str, "--pull=never") || strings.Contains(str, "private-") || strings.Contains(str, p.Public) != (task == "run") || strings.Contains(str, p.Oracle) == (task == "run") || (len(in) > 0) != (task == "judge") {
+			t.Fatalf("%s: %v", task, err)
+		}
+	}
+}
+
+// Replace PATH entirely so a real Docker executable cannot run in this test.
+func TestDockerProtocol(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell stub")
+	}
+	base, head := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	token := base64.RawURLEncoding.EncodeToString([]byte(`{"path":"inc.py","function":"inc","args":[0]}`))
+	replay := "ci-kit prove --trust --base " + base + " --head " + head + " --replay " + token
+	mock := fmt.Sprintf(`#!/bin/sh
+case "$*" in
+  *"/opt/verify")
+    printf '%%s' '{"base":"%s","head":"%s","base_test":"pass","head_test":"assertion_failed"}' ;;
+  *"/opt/ci-kit prove --trust --base %s --head %s "*"--json")
+    printf '%%s' '{"command":"prove","base":"%s","head":"%s","status":"changed","compared":1,"changes":[{"path":"inc.py","function":"inc","input":{"args":[0],"source":"generated"},"before":{"kind":"return","value":1},"after":{"kind":"return","value":0},"replay":"%s"}]}'
+    exit 1 ;;
+  *"/opt/judge")
+    read -r line
+    case "$line" in
+      *'"function":"inc"'*) printf '%%s' '{"relevant":true}' ;;
+      *) exit 3 ;;
+    esac ;;
+  *) exit 3 ;;
+esac
+`, base, head, base, head, base, head, replay)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(mock), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	negative := false
+	rows := []entry{{"case", "BugsInPy", &negative}}
+	b, _ := json.Marshal(map[string]pair{"case": {Public: "sha256:" + strings.Repeat("a", 64), Oracle: "sha256:" + strings.Repeat("b", 64)}})
+	driver, err := dockerRunner(rows, b, fmt.Sprintf("%x", sha256.Sum256(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := evaluate(rows, driver)
+	if s.Confirmed != 1 || s.Hits != 1 || s.Pass || s.InfraErrors != 0 {
+		t.Fatalf("%+v", s)
+	}
+}

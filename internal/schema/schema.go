@@ -57,7 +57,7 @@ func For(command string) (any, error) {
 	}
 	schema, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use visual-diff, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
+		return nil, fmt.Errorf("unknown command %q; use prove, visual-diff, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
 	}
 	return schema, nil
 }
@@ -70,6 +70,22 @@ func All() map[string]CommandSchema {
 	}
 	review := Field{Name: "analysis", Type: "object", Doc: "optional advisory review, llm and decision providers, review_score (0–1), advice (focus, rationale, verification), skipped reason or provider errors"}
 	return map[string]CommandSchema{
+		"prove": {
+			Command: "prove", Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/prove.md", Example: "ci-kit prove --dry-run --json --base origin/main",
+			ExitCodes: map[string]string{"0": "preview, no applicable files or no observed changes", "1": "confirmed differences (check skips and timeout)", "2": "invalid arguments, incomplete comparison or runtime failure"},
+			Fields: []Field{
+				{"command", "string", "prove"}, {"ok", "boolean", "true for successful preview, no applicable files or unchanged results"},
+				{"base", "string", "old commit SHA"}, {"head", "string", "new commit SHA"},
+				{"status", "string", "preview, no_targets, unchanged, changed, inconclusive, partial or timeout"},
+				{"files", "string[]", "candidate changed files"}, {"targets", "integer", "function count"},
+				{"compared", "integer", "usable input pairs"}, {"sources", "object", "comparisons by input source"},
+				{"changes", "object[]", "path, function, input, before, after, replay, mentioned and optional evidence"},
+				{"changes[].mentioned", "boolean|null", "possible literal match in PR text, null when unavailable"},
+				{"skipped", "object[]", "path, function, count and reason for untested or unconfirmed calls and files"},
+				{"saved_inputs", "integer", "calls written with --save-inputs, when any"},
+				{"duration_ms", "integer", "wall time in milliseconds"},
+			},
+		},
 		"release": {
 			Command: "release", Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/release.md", Example: "ci-kit release --json --check",
 			ExitCodes: map[string]string{"0": "preview or requested checks passed", "1": "--check or --draft blocked or empty", "2": "invalid configuration, Git or GitHub error"},
