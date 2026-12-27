@@ -168,3 +168,47 @@ func Ignore(cfg struct{limit int}, n int)bool {return n >= cfg.limit}
 	}
 	t.Fatal("missing generated [12]")
 }
+
+func TestGoDerivedPackageState(t *testing.T) {
+	root := t.TempDir()
+	source := `package demo
+var inputs = []int{500}
+var byID = map[int]int{}
+var cached []int
+var shadowed = 0
+func init(){ build() }
+func build(){
+    shadowed := 4
+    shadowed = inputs[0]
+    _ = shadowed
+    for _,n:=range inputs {
+        byID[n] = n
+        cached = append(cached,n)
+    }
+}
+func Find(n int) int {return byID[n]}
+func First() int {return cached[0]}
+func Unrelated() int {return shadowed}
+`
+	if err := os.WriteFile(filepath.Join(root, "demo.go"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ts, err := goTargets(context.Background(), root, "demo.go", []int{2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, target := range ts {
+		got[target.Name] = true
+	}
+	if !got["Find"] || !got["First"] || got["Unrelated"] {
+		t.Fatal(got)
+	}
+	plan := prepareAI(aiExcerpts(context.Background(), [2]string{root, root}, []Edit{{"demo.go", 2, 1, 2, 1}}))
+	for i, tg := range ts {
+		plan.register(tg, i)
+	}
+	if len(plan.targets) != len(ts) {
+		t.Fatal(plan.targets, got)
+	}
+}

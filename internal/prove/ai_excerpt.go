@@ -26,8 +26,10 @@ type aiExcerpt struct {
 
 var (
 	excludedSource   = regexp.MustCompile(`(?i)(^|[/_.-])(tests?|specs?|fixtures?|testdata|conftest|mocks?|vendor|third_party|node_modules|venv|dist|build|bundle|gen|generated|min|minified|pb|pb2|snapshots?)([/_.-]|$)`)
-	generatedSource  = regexp.MustCompile(`(?i)@generated|code generated|auto[- ]?generated|generated (by|file)|do not edit`)
-	credentialSource = regexp.MustCompile(`(api|access|private)[-_ ]?key|tokens?(\b|_)|\b(key|pwd|auth|jwt|dsn)\b["']?\s*[:=]`)
+	generatedSource  = regexp.MustCompile(`(?i)@generated|code generated|auto[- ]?generated|(?m:^\s*(?://|#|/\*|\*)\s*[^\n]*generated (by|file))|do not edit`)
+	credentialSource = regexp.MustCompile(`(api|access|private)[-_ ]?key|tokens?(\b|_)|\b(pwd|auth|jwt|dsn)\b["']?\s*[:=]`)
+	identifierStart  = regexp.MustCompile(`^[a-zA-Z_$]`)
+	genericKey       = regexp.MustCompile(`(?i)\bkey\b["']?[ \t]*[:=][ \t]*`)
 	opaqueValue      = regexp.MustCompile(`[A-Za-z0-9+/=_-]{32,}|(?:ASIA|AKIA)[0-9A-Z]{16}|glpat-|AIza[\w-]{20}|eyJ[\w-]+\.`)
 	// Python uses key for order functions. Mask only unambiguous neutral
 	// defaults or forwarding, leaving literal and multiline assignments blocked.
@@ -145,11 +147,26 @@ func excerptSource(root, path string) ([]string, bool) {
 			return nil, false
 		}
 	}
-	if strings.HasSuffix(path, ".py") && strings.Contains(s, "key") {
-		s = orderingKey.ReplaceAllString(s, "ordering$1")
-	}
+
 	if excerptCredential(s) {
 		return nil, false
+	}
+	// A bare key can also mean a sort key, index or map field. Omit
+	// nonliteral bindings locally. Ambiguous, quoted and continued values
+	// still exclude the file. Strong markers above always exclude it.
+	if strings.Contains(strings.ToLower(s), "key") {
+		for i, line := range lines {
+			if strings.HasSuffix(path, ".py") {
+				line = orderingKey.ReplaceAllString(line, "ordering$1")
+			}
+			for _, m := range genericKey.FindAllStringIndex(line, -1) {
+				rest := strings.TrimSpace(line[m[1]:])
+				if rest == "" || strings.HasSuffix(rest, "\\") || !identifierStart.MatchString(rest) || strings.Count(rest, "(") > strings.Count(rest, ")") || strings.ContainsAny(rest, "[{") {
+					return nil, false
+				}
+				lines[i] = ""
+			}
+		}
 	}
 	return lines, true
 }
@@ -291,6 +308,11 @@ func goConsumerLines(lines []string, edits []Edit, head bool, add func(int, int)
 				}
 				return !found
 			})
+			if found {
+				for _, name := range goPackageWrites(fn, file.Scope.Objects) {
+					next[file.Scope.Objects[name]] = true
+				}
+			}
 		}
 		affected = next
 	}

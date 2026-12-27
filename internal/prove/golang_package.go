@@ -64,6 +64,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 		objects:   map[*ast.Object]bool{},
 		callers:   map[string][]*goDecl{},
 	}
+	globals := map[string]*ast.Object{}
 	budget := int64(16 << 20)
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -103,7 +104,8 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 			return nil, fmt.Errorf("go: mixed packages")
 		}
 		p.name = tree.Name.Name
-		for _, obj := range tree.Scope.Objects {
+		for name, obj := range tree.Scope.Objects {
+			globals[name] = obj
 			p.objects[obj] = true
 		}
 		p.files = append(p.files, "./"+name)
@@ -144,6 +146,9 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 	}
 	for _, d := range p.decls {
 		p.indexUses(d)
+		if d.fn != nil {
+			d.names = append(d.names, goPackageWrites(d.fn, globals)...)
+		}
 	}
 	if c != nil {
 		c.mu.Lock()
@@ -288,4 +293,43 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 		frontier = next
 	}
 	return targets, nil
+}
+
+// Package data often reaches readers via caches populated by init or an
+// initialization helper. Only track writes to explicitly declared package
+// variables. Local shadowing must not create unrelated targets.
+func goPackageWrites(fn *ast.FuncDecl, globals map[string]*ast.Object) []string {
+	if fn.Body == nil || len(globals) == 0 {
+		return nil
+	}
+	var names []string
+	seen := map[string]bool{}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch stmt := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.AssignStmt:
+			for _, expr := range stmt.Lhs {
+				for {
+					switch e := expr.(type) {
+					case *ast.IndexExpr:
+						expr = e.X
+						continue
+					case *ast.SelectorExpr:
+						expr = e.X
+						continue
+					case *ast.Ident:
+						obj := globals[e.Name]
+						if obj != nil && obj.Kind == ast.Var && (e.Obj == obj || e.Obj == nil) && !seen[e.Name] {
+							names = append(names, e.Name)
+							seen[e.Name] = true
+						}
+					}
+					break
+				}
+			}
+		}
+		return true
+	})
+	return names
 }
