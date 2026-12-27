@@ -214,6 +214,16 @@ func Run(opt Options) (Report, error) {
 	default:
 		state := buildState(changed, diffs)
 		report.Truncated = state.Truncated
+		if state.Truncated {
+			for _, rule := range eligible {
+				if rule.RequireFullDiff {
+					report.DecisionRules--
+					if report.DecisionRules == 0 {
+						report.SkipReason = "partial_diff"
+					}
+				}
+			}
+		}
 		result, err := EvaluateEndpoint(cfg.Jev, state, ep, opt.Client)
 		if err != nil {
 			return report, err
@@ -228,9 +238,6 @@ func Run(opt Options) (Report, error) {
 	if trace != nil {
 		report.traceDecisions(allRules, matches, decisions)
 		report.linkFindings(findings, changed)
-		if !opt.Explain {
-			report.Trace = nil
-		}
 	}
 	findings = append(findings, decisions...)
 	if findings == nil {
@@ -254,9 +261,15 @@ func Run(opt Options) (Report, error) {
 	report.OK = errors == 0 && !(opt.FailOnWarning && warnings > 0)
 
 	if opt.Comment {
-		// Keep updating the same sticky comment across upgrades.
-		md := githubx.WrapSticky("jev-lint", Markdown(report))
-		report.Comment = githubx.MaybeComment("jev-lint", md, opt.Token)
+		if report.Command == "lint" {
+			report.Comment = postLint(report, diffs, opt.Token)
+		} else {
+			report.Comment = githubx.MaybeComment("jev-lint", githubx.WrapSticky("jev-lint", Markdown(report)), opt.Token)
+		}
+	}
+	// Comments use coverage even when CLI output omits the trace.
+	if !opt.Explain {
+		report.Trace = nil
 	}
 	return report, nil
 }

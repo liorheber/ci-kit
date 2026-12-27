@@ -8,6 +8,9 @@ inputs:
   run-id:
     description: Completed run to inspect. Defaults to the triggering workflow run or inline diagnosis in a regular job.
     default: ${{ github.event.workflow_run.id }}
+  attempt:
+    description: Specific attempt of run-id to diagnose, read-only. Defaults to the latest attempt.
+    default: ""
   memory:
     description: Off, read related CI history, or write completed outcomes to the ci-doctor-history branch.
     default: "off"
@@ -84,6 +87,7 @@ runs:
       env:
         BIN: ${{ steps.install.outputs.bin }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        ATTEMPT: ${{ inputs.attempt }}
         RUN_ID: ${{ inputs.run-id }}
         CHECK_ID: ${{ job.check_run_id }}
         MEMORY: ${{ inputs.memory }}
@@ -107,6 +111,7 @@ runs:
         else
           args+=(--run "$GITHUB_RUN_ID" --inline "${CHECK_ID:?Missing current check run ID}")
         fi
+        if [[ -n "$ATTEMPT" ]]; then args+=(--attempt "$ATTEMPT"); fi
         case "$MEMORY" in
           off) ;;
           read) args+=(--history) ;;

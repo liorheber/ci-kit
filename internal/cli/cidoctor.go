@@ -25,6 +25,7 @@ func newCIDoctor(global globalFlags) commandSpec {
 	fs.StringVar(&opt.JevModel, "jev-model", "", "override the Jev model")
 	fs.IntVar(&opt.RetentionDays, "retention-days", 0, "preview cleanup with --history or remove old followed-up records with --remember (0 disables)")
 	fs.StringVar(&opt.Run, "run", "", "GitHub Actions run URL or numeric ID")
+	fs.IntVar(&opt.Attempt, "attempt", 0, "diagnose a specific workflow run attempt, read-only (default latest)")
 	fs.StringVar(&opt.Repo, "repo", "", "OWNER/REPO for a numeric ID (defaults to GITHUB_REPOSITORY)")
 	fs.Int64Var(&opt.Inline, "inline", 0, "diagnose only the current job by check run ID (read-only)")
 	fs.BoolVar(&opt.History, "history", false, "show repository history or similar failures for --run")
@@ -43,6 +44,15 @@ func newCIDoctor(global globalFlags) commandSpec {
 		fs.PrintDefaults()
 	}
 	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {
+		explicitAttempt := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "attempt" {
+				explicitAttempt = true
+			}
+		})
+		if explicitAttempt && opt.Attempt <= 0 {
+			return fail(stderr, *jsonOut, command, errors.New("--attempt must be positive"))
+		}
 		if *jsonOut && *markdown {
 			return fail(stderr, *jsonOut, command, errors.New("use named flags and select at most one of --json and --markdown"))
 		}

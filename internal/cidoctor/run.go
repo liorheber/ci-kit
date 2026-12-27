@@ -15,6 +15,7 @@ import (
 )
 
 type Options struct {
+	Attempt                               int
 	Source                                bool
 	AI                                    bool
 	LLM, Jev, Model, JevModel             string
@@ -95,6 +96,9 @@ func repoName(repo string) (string, error) {
 }
 
 func Run(opt Options) (Report, error) {
+	if opt.Attempt < 0 || opt.Attempt > 0 && (opt.Run == "" || opt.Apply || opt.Remember || opt.Inline != 0 || opt.FixBranch != "") {
+		return Report{}, errors.New("--attempt requires a positive attempt number with --run and a read-only diagnosis")
+	}
 	if err := opt.validateAI(); err != nil {
 		return Report{}, err
 	}
@@ -165,10 +169,13 @@ func savedLog(opt Options) (Report, error) {
 func (c *client) investigate(repo string, id int64, opt Options) (Report, error) {
 	var run workflowRun
 	path := fmt.Sprintf("/actions/runs/%d", id)
+	if opt.Attempt > 0 {
+		path += fmt.Sprintf("/attempts/%d", opt.Attempt)
+	}
 	if err := c.api("GET", path, nil, &run); err != nil {
 		return Report{}, err
 	}
-	if run.ID != id || run.Attempt < 1 || run.Status == "" {
+	if run.ID != id || run.Attempt < 1 || run.Status == "" || opt.Attempt > 0 && run.Attempt != opt.Attempt {
 		return Report{}, errors.New("incomplete or mismatched workflow run from GitHub")
 	}
 	r, err := c.analyze(repo, run, opt)
@@ -185,7 +192,14 @@ func (c *client) investigate(repo string, id int64, opt Options) (Report, error)
 		}
 	}
 	r.assess(opt, func() (string, []string) { return c.snippet(r, run) })
-	if r.Inline {
+	if opt.Attempt > 0 {
+		// Do not offer a write against a potentially newer, successful retry.
+		r.URL += fmt.Sprintf("/attempts/%d", opt.Attempt)
+		if r.Decision == "rerun" {
+			r.Decision = "review"
+			r.Reason = "This attempt shows a temporary failure. Check the latest attempt before retrying."
+		}
+	} else if r.Inline {
 		r.followUpFlags(opt)
 	} else if r.plan(run, opt) && opt.Apply {
 		r, err = c.apply(r, run, opt.FixBranch)
@@ -450,6 +464,12 @@ func (r *Report) decide() {
 		r.Reason = "The same commit is likely to fail again."
 	default:
 		r.Reason = "The available evidence needs a manual check."
+		if len(r.Findings) == 1 && r.Findings[0].Category == "visual" {
+			r.Reason = "The comparison failed before it could establish whether the page changed."
+		}
+		if len(r.Findings) == 1 && r.Findings[0].Category == "timeout" && strings.Contains(strings.ToLower(r.Findings[0].Evidence), "chrome screenshot timed out") {
+			r.Reason = "Chrome did not finish capturing the page in time."
+		}
 		if len(r.Findings) == 1 && r.Findings[0].Category == "unknown" {
 			r.Reason = "The log does not identify the cause. Automatic retry is disabled."
 			if strings.HasPrefix(r.Findings[0].Evidence, "Process completed with exit code") {

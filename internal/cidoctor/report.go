@@ -18,7 +18,7 @@ var categories = map[string]string{
 	"test": "Test failure", "dependencies": "Dependency mismatch", "build": "Build error",
 	"lint": "Lint failure", "transient": "Likely temporary", "gofmt": "Go formatting",
 	"unknown": "Cause unclear", "unavailable": "Missing logs", "oversized": "Large log",
-	"timeout": "Time limit", "incomplete": "Incomplete job",
+	"timeout": "Time limit", "visual": "Visual comparison incomplete", "incomplete": "Incomplete job",
 }
 
 func (r Report) Render(markdown bool) string {

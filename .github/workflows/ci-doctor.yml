@@ -14,8 +14,17 @@ jobs:
     if: github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out'
     runs-on: ubuntu-latest
     steps:
-      # Never check out the triggering branch in this privileged workflow.
-      - uses: liorheber/ci-kit/actions/ci-doctor@2514fda884c8ba940e5084a28fa79e01c69fedd2
+      # workflow_run uses the default branch SHA. Never check out the triggering branch.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          version: v0.4.0
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: "1.22"
+          cache: false
+      - uses: ./actions/ci-doctor
+        with:
+          version: source
+          attempt: ${{ github.event.workflow_run.run_attempt }}
           memory: read

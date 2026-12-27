@@ -31,7 +31,11 @@ func newLint(command string, global globalFlags) commandSpec {
 	fs.StringVar(&opt.Provider, "provider", "", "auto (detect Gateway, TypeSafe, OpenAI or Anthropic keys), typesafe, vercel, openai, anthropic or custom")
 	fs.BoolVar(&opt.ZeroDataRetention, "zero-data-retention", false, "request Vercel AI Gateway zero data retention")
 	fs.BoolVar(&opt.FailOnWarning, "fail-on-warning", false, "treat warnings as failures")
-	fs.BoolVar(&opt.Comment, "comment", false, "upsert a sticky GitHub PR comment")
+	commentHelp := "post inline lint findings and update the PR status comment"
+	if command == "jev-lint" {
+		commentHelp = "upsert a sticky GitHub PR comment"
+	}
+	fs.BoolVar(&opt.Comment, "comment", false, commentHelp)
 	fs.StringVar(&opt.Token, "github-token", "", "GitHub token for --comment")
 	annotate := fs.Bool("annotate", os.Getenv("GITHUB_ACTIONS") == "true", "emit GitHub Actions annotations")
 	return commandSpec{flags: fs, json: jsonOut, execute: func(stdout, stderr io.Writer) int {

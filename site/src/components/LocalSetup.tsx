@@ -72,7 +72,7 @@ export function LocalStart({ checks }: { checks: Check[] }) {
     <div className="first-run cli-start">
       <div>
         <h3>Start with <code>ci-kit init</code></h3>
-        <p><a href="/docs/cli">Install the CLI</a> and run it from the target repository. Review the generated policy and workflow before committing.</p>
+        <p><a href="/docs/cli">Install the CLI</a> and run it from the target repository. Use a source build to generate the four-check workflow. Review the policy and workflow before committing.</p>
         <CodeBlock title="Target repository" code="ci-kit init" />
         <details className="local-checks">
           <summary>Review a committed diff</summary>
@@ -82,7 +82,7 @@ export function LocalStart({ checks }: { checks: Check[] }) {
       </div>
       <aside>
         <h4>Preview and switch modes</h4>
-        <p><b>Source build required.</b> The v0.4.0 download lacks these PR setup options. With Go 1.22.2 or later, run this in the <a href="https://github.com/liorheber/ci-kit">ci-kit source checkout</a>.</p>
+        <p><b>Source build required.</b> The v0.4.0 installer predates this workflow and its preview options. With Go 1.22.2 or later, run this in the <a href="https://github.com/liorheber/ci-kit">ci-kit source checkout</a>.</p>
         <CodeBlock title="ci-kit source checkout" code={sourceInstall} />
         <p>Return to your target repo. Use the newly installed binary. Check the schema, then preview without writing files.</p>
         <CodeBlock title="Target repository" code={"ci-kit schema init\nci-kit init --dry-run --json"} />

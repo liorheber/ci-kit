@@ -119,6 +119,8 @@ func render(r Report, md bool) string {
 		if r.DeterministicRules == 0 {
 			fmt.Fprintf(&b, "Run %s to create a policy or supply %s.\n", code("ci-kit init"), code("--config"))
 		}
+	case "partial_diff":
+		fmt.Fprintln(&b, "Decision rules require a complete diff. No model request was sent.")
 	case "out_of_scope":
 		fmt.Fprintln(&b, "No decision rules match the changed paths.")
 	case "missing_api_key":
@@ -194,7 +196,7 @@ func render(r Report, md bool) string {
 	}
 	if len(r.Trace) > 0 {
 		if md {
-			b.WriteString("\n### Rule coverage\n\n")
+			b.WriteString("\n<details><summary>Rule coverage</summary>\n\n")
 		} else {
 			b.WriteString("\nRule coverage\n")
 		}
@@ -234,6 +236,9 @@ func render(r Report, md bool) string {
 					fmt.Fprintf(&b, "  - %s (p %.3f%s, weight %.3f, value %.3f)\n", text(q.Question), q.Probability, invert, q.Weight, q.Value)
 				}
 			}
+		}
+		if md {
+			b.WriteString("\n</details>\n")
 		}
 	}
 	if len(r.Findings) > 0 && r.DeterministicRules > 0 && r.JevSkipped && (r.Config == ".ci-kit.yml" || r.Config == ".ci-kit.yaml") {

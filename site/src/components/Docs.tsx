@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { docs, matchWords, route, slug, searchDocs, type Block, type Doc } from "../docs";
 import { ACTION_REF } from "../data";
 import { ReleaseDemo } from "./ReleaseDemo";
-import { Arrow, ToolIcon } from "./Icons";
+import { Arrow, Terminal, ToolIcon } from "./Icons";
 import { LintDemo } from "./LintDemo";
 import { MemoryExample } from "./DoctorMemory";
 import { PrBriefDemo } from "./PrBriefDemo";
@@ -106,30 +106,11 @@ function Content({ block }: { block: Block }) {
 }
 
 function DocIcon({ id }: { id: string }) {
-  if (id === "visual-diff" || id === "lint" || id === "pr-brief" || id === "ci-doctor" || id === "release")
+  if (id === "cli") return <Terminal />;
+  if (id === "visual-diff" || id === "lint" || id === "pr-brief" || id === "ci-doctor" ||
+      id === "release" || id === "start" || id === "agents" || id === "configuration")
     return <ToolIcon name={id} />;
-  const paths: Record<string, string> = {
-    start: "M2 4q4-2 10 1 6-3 10-1v15q-4-2-10 1-6-3-10-1zM12 5v15",
-    configuration: "M2 7h5m4 0h11M2 17h11m4 0h5M7 4h4v6H7zM13 14h4v6h-4z",
-    cli: "M2 4h20v16H2zM6 9l3 3-3 3m6 0h5",
-    agents: "M4 7h16v13H4zM12 3v4M10 3h4M1 12v4m22-4v4M9 12v2m6-2v2",
-    search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM15 15l6 6",
-  };
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinejoin="round"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d={paths[id]} />
-    </svg>
-  );
+  return <ToolIcon name="search" />;
 }
 
 function Outline({ doc }: { doc: Doc }) {
@@ -281,7 +262,7 @@ const contextual: Record<string, Question> = {
   ],
   start: [
     "Where do I save the workflow?",
-    "Commit .github/workflows/ci-kit.yml and open a pull request. PR Brief runs first. Lint reads your policy or applies all five presets temporarily. You only need the workflow file.",
+    "Commit .github/workflows/ci-kit.yml and open a pull request. PR Brief and Lint review the changes. Release previews notes in parallel. CI Doctor diagnoses failures.",
     "Copy the workflow",
     "/#start",
   ],
@@ -307,7 +288,7 @@ const contextual: Record<string, Question> = {
 const questions: Question[] = [
   [
     "How do I get PR checks without an API key?",
-    "Copy the default workflow into .github/workflows/ci-kit.yml and open a pull request. You get a prioritized review plan and lint checks without a separate policy file.",
+    "Copy the default workflow into .github/workflows/ci-kit.yml and open a pull request. You get a review plan, lint checks, release notes and a diagnosis on failure. No separate policy file is required.",
     "Copy the workflow",
     "/#start",
   ],
@@ -355,7 +336,7 @@ const questions: Question[] = [
   ],
   [
     "Which check should I start with?",
-    "The default workflow includes PR Brief and Lint. Review the plan first, then inspect any changed-line annotations and policy findings.",
+    "Read the PR Brief plan, Lint findings and Release preview. If a check fails, open the job summary for CI Doctor’s diagnosis.",
     "See the first run",
     "/docs#add-the-workflow",
   ],
