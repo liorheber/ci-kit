@@ -21,6 +21,7 @@ test("each guide is available at its own URL with no client rendering required",
     "/docs/visual-diff",
     "/docs/lint",
     "/docs/pr-brief",
+    "/docs/prove",
     "/docs/ci-doctor",
     "/docs/release",
     "/docs/configuration",
@@ -92,10 +93,10 @@ test("both one-file workflows match the merged templates, ZIP and prerendered ex
   }
 });
 
-test("the five demos and CI Doctor setup are linked in prerendered HTML", () => {
+test("the six demos and CI Doctor setup are linked in prerendered HTML", () => {
   const home = pages.get("/");
   assert.match(home, /href="https:\/\/github.com\/liorheber\/ci-kit" aria-label="Star us on GitHub"/);
-  for (const id of ["visual-diff", "lint", "jev-lint", "pr-brief", "ci-doctor", "release"]) {
+  for (const id of ["visual-diff", "lint", "jev-lint", "pr-brief", "ci-doctor", "prove", "release"]) {
     assert.ok(home.includes(`id="${id}"`));
     assert.ok(home.includes(`id="start/${id}"`));
   }
@@ -397,9 +398,23 @@ test("search leads with the command guide and keeps legacy migration results", a
   const {
     module: { searchDocs },
   } = await runnerImport("./src/docs.ts");
-  for (const name of ["lint", "pr-brief", "visual-diff", "ci-doctor", "release"])
+  for (const name of ["lint", "pr-brief", "visual-diff", "ci-doctor", "prove", "release"])
     assert.equal(searchDocs("ci-kit " + name)[0].doc.id, name);
   assert.ok(searchDocs("jev-lint").some((item) => item.href === "/docs/lint#migration"));
+});
+
+test("Prove previews from source and leaves the starter workflow alone", async () => {
+  const { module: { toolPrompts } } = await runnerImport("./src/agents.ts");
+  const guide = pageText("/docs/prove");
+  for (const text of ["go install ./cmd/ci-kit", "ci-kit schema prove", "--sandbox", "--recorded-only",
+    "changes[].replay", "coverage[]", "--ai-rounds", "ai.exercised_targets"]) assert.ok(guide.includes(text), text);
+  assert.match(toolPrompts.prove, /source build[\s\S]*--dry-run --json/);
+  assert.doesNotMatch(toolPrompts.prove, /--trust|--sandbox|v0\.4\.0/);
+  const demo = pageText("/examples/prove");
+  assert.match(demo, /"function":"price", "args":\[20\]/);
+  assert.match(demo, /Base\$20.*Head\$18/s);
+  assert.match(demo, /\.changes\[\]\.replay/);
+  for (const ai of [true, false]) assert.doesNotMatch(template(ai), /ci-kit prove|actions\/prove@/);
 });
 
 test("sample reports are copyable without links to a fictional repository", () => {
@@ -422,12 +437,12 @@ test("sample reports are copyable without links to a fictional repository", () =
   }
 });
 
-test("the Examples disclosure links to all five demos from every page", () => {
+test("the Examples disclosure links to all six demos from every page", () => {
   for (const [path, page] of pages) {
     const header = page.match(/<header\b.*?<\/header>/s)?.[0] ?? "";
     assert.match(header, /aria-expanded="false" aria-controls="example-links"/, path);
     const links = header.match(/id="example-links"[^>]*>(.*?)<\/div>/s)?.[1] ?? "";
-    for (const id of ["ci-doctor", "lint", "pr-brief", "visual-diff", "release"]) {
+    for (const id of ["ci-doctor", "lint", "pr-brief", "visual-diff", "prove", "release"]) {
       assert.ok(links.includes(`href="/#${id}"`), path + " " + id);
       assert.equal(header.split(`href="/#${id}"`).length, 2, path + " " + id);
     }
@@ -439,7 +454,7 @@ test("setup starts offline with no required choices and preserves setup links", 
   assert.match(home, /role="switch" aria-checked="false"/);
   assert.match(home, /<details class="customize">/);
   assert.doesNotMatch(home, /<(select|datalist)\b/);
-  for (const mode of ["cli", "agents", "jev-lint", "visual-diff", "lint", "pr-brief", "ci-doctor", "release"])
+  for (const mode of ["cli", "agents", "jev-lint", "visual-diff", "lint", "pr-brief", "ci-doctor", "prove", "release"])
     assert.ok(home.includes('id="start/' + mode + '"'));
   const example = JSON.parse(readFileSync("src/init-preview.json", "utf8"));
   assert.equal(example.dry_run, true);
@@ -529,9 +544,9 @@ test("one workflow previews releases independently and diagnoses failed jobs wit
   assert.doesNotMatch(workflow(["pr-brief", "lint"]), /actions: read|ci-doctor|\/release@/);
 });
 
-test("all nine documentation links use pixel art in the sidebar", () => {
+test("all ten documentation links use pixel art in the sidebar", () => {
   const sidebar = pages.get("/docs").match(/<nav[^>]*id="chapters"[^>]*>(.*?)<\/nav>/s)[1];
-  assert.equal((sidebar.match(/shape-rendering="crispEdges"/g) ?? []).length, 9);
+  assert.equal((sidebar.match(/shape-rendering="crispEdges"/g) ?? []).length, 10);
 });
 
 test("shared examples open the selected case and carry their own social preview", async () => {
@@ -559,7 +574,7 @@ test("shared examples open the selected case and carry their own social preview"
       assert.ok(page.includes('aria-pressed="true">' + sample.label + '</button>'));
     }
   }
-  assert.equal(images.size, cases.length + 4);
+  assert.equal(images.size, cases.length + 5);
 });
 
 test("the header and project README both link to Buy Me a Coffee", async () => {

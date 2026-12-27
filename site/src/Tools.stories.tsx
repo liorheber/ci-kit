@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { DoctorDemo } from "./components/DoctorDemo";
 import { LintDemo } from "./components/LintDemo";
 import { PrBriefDemo } from "./components/PrBriefDemo";
+import { ProveDemo } from "./components/ProveDemo";
 import { ReleaseDemo } from "./components/ReleaseDemo";
 import { Setup } from "./components/Setup";
 import { VisualDiffDemo } from "./components/VisualDiffDemo";
@@ -45,6 +46,7 @@ export const LintPassed: Story = {
   },
 };
 export const PRBrief: Story = { name: "PR Brief", render: () => <PrBriefDemo /> };
+export const Prove: Story = { render: () => <ProveDemo /> };
 export const Release: Story = { render: () => <ReleaseDemo /> };
 export const VisualDiff: Story = { render: () => <VisualDiffDemo /> };
 export const SetupForm: Story = { name: "Setup", render: () => <Setup /> };

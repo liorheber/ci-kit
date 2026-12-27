@@ -58,6 +58,12 @@ export const toolPrompts = {
     '--base-png "$BEFORE" --head-png "$AFTER" --output-dir "$OUT"',
     "Inspect both images. Report changed text and measured shifts in pixels.",
   ),
+  prove: `Preview behavior changes. ${prBase}
+Use a current source build. See https://ci-kit.com/docs/prove for setup.
+ci-kit schema prove
+ci-kit prove --base "$BASE" --head HEAD --dry-run --json
+${readReports} ${readOnly}
+Use edits[] and real callers to propose an input and explain what to compare. Run no project code. Keep model calls off. A preview shows no runtime results.`,
   release: prompt(
     "Check release readiness with full history and tags. Set PREVIOUS_TAG to the last release tag or ask me for it.",
     "release",
@@ -84,6 +90,8 @@ Set BASE to the PR target. Compare committed changes.
 - If storybook-head exists, preview affected stories with
   \`ci-kit visual-diff --base "$BASE" --head-dir storybook-head --dry-run --json\`.
   Report selected IDs. A dry run does not compare pixels.
+- With a source build, \`ci-kit prove --base "$BASE" --head HEAD --dry-run --json\`
+  lists edits without executing code. Propose inputs from callers. Stop at preview.
 
 ### Failed GitHub Actions runs
 
@@ -144,6 +152,12 @@ ${toolPrompts.lint}
 
 \`\`\`text
 ${toolPrompts["visual-diff"]}
+\`\`\`
+
+### Preview a behavior comparison (source build)
+
+\`\`\`text
+${toolPrompts.prove}
 \`\`\`
 
 ### Check release readiness

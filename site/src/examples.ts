@@ -28,6 +28,14 @@ export const examples = [
     description: "Follow one changed line from the checkout total to its callers and tests before approving the PR.",
   },
   {
+    name: "prove",
+    label: "Prove",
+    summary: "Replay a call on two commits",
+    title: "What does price(20) return?",
+    takeaway: "The same call returns $20 on the base and $18 on the head.",
+    description: "Compare checkout totals on two commits and replay a change with ci-kit Prove, available from source.",
+  },
+  {
     name: "release",
     label: "Release",
     summary: "Check upgrade instructions",

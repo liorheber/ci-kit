@@ -1,10 +1,12 @@
 # ci-kit prove
 
-Compare the same function calls on two Git commits. Each confirmed difference includes a concrete input, the old and new outcomes and a command that replays that call. A reviewer decides whether the change is wanted. The default run is offline. [Model-selected inputs](#model-selected-inputs) require explicit opt-in. See the [development evaluation and limitations](prove-evaluation.md). [PR Brief](pr-brief.md) remains separate and never runs tests.
+Run the same Python, JavaScript, TypeScript or Go call on two commits. Each confirmed change includes the input, both outcomes and a replay command. Prove runs offline unless you [enable model-selected inputs](#model-selected-inputs).
+
+[Try a checkout change](#replay-a-checkout-change) · [Choose flags](#choose-a-run) · [Read the report](#read-a-result) · [Evaluation and limits](prove-evaluation.md)
 
 ## Start with a preview
 
-Build this revision of ci-kit with `go install ./cmd/ci-kit` and put the installed binary on PATH. The v0.4.0 release predates this command. From the **target repository root**, inspect the files first.
+From the ci-kit checkout, build with Go 1.22.2 or later using `go install ./cmd/ci-kit` and put the installed binary on PATH. The v0.4.0 release predates this command. From the **target repository root**, inspect the files first.
 
 ```sh
 ci-kit schema prove
@@ -25,6 +27,59 @@ image=$(docker image inspect --format '{{.Id}}' ci-kit-runtime:local) &&
 `--sandbox` requires a local `sha256:` image ID. Each revision gets a separate container with networking disabled, a read-only snapshot mounted at `/src`, a non-root user, a private writable `/tmp`, resource limits and no host credential mounts. Containers last for the comparison. The tool never pulls an image or falls back to local execution. Use a dedicated disposable VM as the outer boundary for untrusted changes. Do not put secrets in Git, the image, fixtures or results. Git archives honor export attributes. Symlinks and submodules are omitted. Archives are capped at 512 MiB and 100,000 entries per revision.
 
 `--trust` executes code **with local user permissions**. Use it only for reviewed local examples or inside your own isolated guest. Temporary directories and a restricted environment cannot prevent access to host files or the network. Both revisions share the host toolchain. `--node-modules` explicitly allows both trusted revisions to resolve the checkout's installed Node packages. For sandboxed Node projects put equivalent dependencies in the runtime image at `/node_modules`.
+
+## Replay a checkout change
+
+[PR Brief](pr-brief.md#follow-the-evidence) found an unchanged test that expects `price(20)` to return `20`. Does the new code still do that?
+
+This Bash example needs Node 24, Git and jq. It creates a temporary repository with two commits. Inspect both versions before running the second block. Use `--trust` only for this self-contained example.
+
+```bash
+sample=$(mktemp -d) && cd "$sample" && git init -q || exit 1
+git config user.name Checkout
+git config user.email checkout@example.invalid
+mkdir -p src/checkout
+echo 'export function price(total: number) { return total }' > src/checkout/price.ts
+git add src/checkout/price.ts
+git -c commit.gpgsign=false commit -qm 'Charge full price'
+cat > src/checkout/price.ts <<'TS'
+export function price(total: number) {
+  console.log(total)
+  return total * 0.9
+}
+TS
+git -c commit.gpgsign=false commit -qam 'Apply loyalty discount'
+echo '{"path":"src/checkout/price.ts","function":"price","args":[20]}' > choices.jsonl
+ci-kit prove --dry-run --base HEAD^ --head HEAD --chosen choices.jsonl --json
+```
+
+Check that `input_checks[0]` shows `name_seen` on both sides. Restrict the comparison to that one call.
+
+```bash
+ci-kit prove --trust --base HEAD^ --head HEAD --chosen choices.jsonl \
+  --recorded-only --json > prove.json || test "$?" = 1
+jq '.changes[0] | {input, before, after}' prove.json
+jq -r '.changes[0].replay' prove.json
+```
+
+Expect exit `1` from Prove. The base returns `20` and the head returns `18`. Neither call identifies the customer. Check whether guests reach this path before approving the discount.
+
+The last line prints a complete `ci-kit prove` command with both commit SHAs and `--replay`. Verify the commits and input, then run that command in the sample repository. It needs neither `choices.jsonl` nor a model. Never pipe report text into a shell. Return to your original repository with `cd -`.
+
+## Choose a run
+
+Configure Prove with flags and local files. It reads no `.ci-kit.yml` policy. The [starter workflows](../README.md#github-actions) leave execution off.
+
+| Goal | Flags |
+| --- | --- |
+| Inspect commits | `--base origin/main --head HEAD --dry-run --json`. Use `--cwd` for another checkout. |
+| Compare generated calls | Replace `--dry-run` with [`--sandbox IMAGE_ID`](#isolation). Reserve `--trust` for reviewed local code. |
+| Select calls | [`--chosen` or `--inputs`](#record-and-choose-inputs) for JSONL, [`--record`](#record-a-committed-workload) for a base workload. Add `--recorded-only` to omit generated calls. |
+| Preserve state | [`--sequence`](#stateful-calls) for ordered calls or `setup` inside one JSONL entry. |
+| Bound the run | `--max-inputs 2048` per function and `--timeout 110s` by default. `--include-rejected` includes generated calls that throw on the base. |
+| Reuse evidence | [`--save-inputs`](#supply-or-reuse-a-corpus) writes a new private file. [`--pr-body`](#read-a-result) checks for mentions. `--replay` repeats one call. |
+| Resolve dependencies | [`--go-import` or `--resolve-js`](#opt-in-project-layouts). `--node-modules` requires trusted local execution. |
+| Request model inputs | [`--ai`, `--llm`, `--model` and `--ai-rounds`](#model-selected-inputs) require permission to share source and execute proposals. |
 
 ## Record and choose inputs
 
@@ -57,7 +112,7 @@ Use `--model` to override the selected provider's model. No fallback provider is
 
 The first batch follows ordinary comparisons. The model receives bounded source snippets from both revisions with edited lines marked, paths, discovered function names and counts, and observed edited Python line numbers. Later rounds may also include earlier model proposals. Recordings, test inputs, PR text and runtime values are excluded from the request. Edited code can itself contain sensitive data or examples. The filters are heuristic. Review both revisions first. At most eight files and four hunks per file contribute up to 32 KiB of source excerpts. Total request data is limited to 64 KiB. Large, generated, test-like or potentially sensitive files can be omitted.
 
-Each round can propose up to 12 calls for eligible discovered targets. Calls accept plain JSON arguments and Python keyword arguments. For typed objects, setup, sequences or follow-up methods use reviewed `--chosen` files. Proposals go through the same per-function input limit, base rejection filter and twice-repeated confirmation as generated calls. The model cannot declare a finding, hide one, or alter replay commands. Use `--ai-rounds` for one to three rounds. Each request has at most 25 seconds and half the remaining work budget. The loop can stop early. Replay, dry runs, sequences and recorded-only runs cannot use `--ai`.
+Each round can propose up to 12 calls for eligible discovered targets. Calls accept plain JSON arguments and Python keyword arguments. For typed objects, setup, sequences, `prepare` or follow-up methods use reviewed `--chosen` files. Proposals go through the same per-function input limit, base rejection filter and twice-repeated confirmation as generated calls. The model cannot declare a finding, hide one, or alter replay commands. Use `--ai-rounds` for one to three rounds. Each request has at most 25 seconds and half the remaining work budget. The loop can stop early. Replay, dry runs, sequences and recorded-only runs cannot use `--ai`.
 
 Read `ai.status`, `ai.rounds[]` and `sources.ai` alongside the usual coverage. Compare `ai.eligible_targets` with `ai.exercised_targets` and inspect each function’s `coverage[].ai_compared` count. A missing count means zero. Each round records proposed, rejected, duplicate, limited, accepted, compared and changed counts and elapsed selection and total milliseconds. An unavailable provider, zero eligible targets or no new model comparisons prevents a clean pass. Confirmed differences remain available. A missing API key is a configuration error. `complete` means the selection ran and at least one new input was compared. Some targets can still lack coverage. [Run the synthetic comparison](../scripts/prove-ai-trial/README.md) before trying your own project.
 
@@ -100,7 +155,15 @@ For a public factory, put up to eight operations in `then`. Each one runs on the
 
 The last example calls `shipping` on an instance of a configured subclass. Put the object in `receiver` and specify a single public method in `function`. A `$class` or `$subclass` receiver calls a class-level method. Prove constructs the receiver for this observation only. To share state across setup steps, use the named constructor form described below.
 
-With `typed: true`, the adapter recognizes these nested descriptors in arguments, keyword values, setup and follow-up calls. Ordinary input files keep literal JSON semantics. Use `{"$literal": ...}` to pass an unchanged subtree in a typed call. The method name in `then` must be public and each method needs an explicit `args` array. A property takes no arguments. Use explicit setup instead of `--sequence` for these calls.
+Use `prepare` to configure a fresh Python instance before calling its method. Here `matte` selects the receiver for `blend(3)`, then `intensity` reads the result.
+
+```jsonl
+{"path":"paint.py","function":"Mixer.blend","args":[3],"prepare":[{"property":"matte"}],"then":[{"property":"intensity"}]}
+```
+
+List up to eight public methods or properties. A step returning `None` keeps the current receiver. Any other result becomes the next receiver. Use `prepare` only for instance methods and omit `setup`, `prior_args` and `--sequence`.
+
+With `typed: true`, the adapter recognizes these nested descriptors in arguments, keyword values, setup, preparation and follow-up calls. Ordinary input files keep literal JSON semantics. Use `{"$literal": ...}` to pass an unchanged subtree in a typed call. The method name in `then` must be public and each method needs an explicit `args` array. A property takes no arguments. Use explicit setup instead of `--sequence` for these calls.
 
 | Descriptor | Meaning |
 | --- | --- |
@@ -141,7 +204,7 @@ ci-kit prove --trust --base HEAD^ --inputs calls.jsonl --pr-body pr.md \
 ci-kit prove --trust --base HEAD^ --recorded-only --inputs checked.jsonl
 ```
 
-By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes also use simple branch predicates, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
+By default the CLI prioritizes explicit calls, including callers in unchanged files. It adds visible base-test literals, probes derived from changed functions on both sides and variations of examples. A supplied input can exercise a caller when automatic discovery misses a helper. Python probes also use simple branch predicates, string constraints, numeric scaling boundaries and typed examples inferred from supported annotations or type checks. For methods that depend on instance state, Prove can infer some preparation and follow-up steps from how public members read and write attributes. TypeScript uses a bounded subset of type annotations and skips generic neighbor mutations. `--recorded-only` restricts execution to exactly the supplied unique calls, including `--chosen`. The [optional Python recorder](../scripts/prove-record/README.md) captures runtime calls in a trusted test process.
 
 `--save-inputs` writes compared inputs to a new private file only if calls were compared. It never replaces an existing file. Keep recordings, reports and shell history private. They contain literal input data, return values and potentially PR text. Replay uses reversible base64url encoding. The limit is 32 KiB per case, 8 MiB per input file and 2,048 distinct calls per function by default. Set `--max-inputs` between 1 and 10,000. The default `--timeout 110s` is a work budget. Git setup and cleanup can add time.
 
@@ -154,7 +217,7 @@ For a change from `subtotal >= 50` to `subtotal > 50`, the report shows `shippin
 - `--pr-body pr.md` sets `mentioned` to a literal match heuristic. A line must name the function and at least one argument or result. Inspect `evidence` for the matching line. False means no such match was found. Null means unknown. A match does not prove intent. Unmentioned concrete examples and new exceptions usually come first. Very small numeric differences appear later, preserving exact values.
 - Check `status`, `compared`, `sources` and `skipped` together. The `coverage` array gives the unique inputs selected, usable pairs and confirmed changes for each target. `exercised` counts targets with at least one comparison. A discovered target with no usable pairs prevents an unchanged result. A comparison does not prove that the edited line executed. `indirect_exports_only` means the tool tried a small JS module’s public surface without locating the changed function.
 - For Python, `line_coverage[]` lists the edited lines observed on each side during usable calls, including indirect calls and setup. Compare them with preview `edits[]`. This excludes initial module loading, background threads and rejected or unconfirmed probes. The trace records up to 65,536 hits per process. It can miss code where a debugger is active. Confirmations run without tracing. A line hit alone cannot show which branches were taken. An empty list can also mean the edits were comments or declarations.
-- `js_timeout` means a promise or asynchronous iteration exceeded its allowance, or its batch could not resume. A generated call gets 750 ms and a supplied call gets five seconds within a 12-second batch budget. After a stall, the adapter can restart independent calls in fresh processes up to three times. A stateful sequence stops. Synchronous blocking can still exhaust the whole process budget. JS and TS run supplied and generated calls in separate batches.
+- `js_timeout` means a call exceeded its allowance, or its batch could not resume. A generated call gets 750 ms and a supplied call gets five seconds within a 12-second batch budget. After a stall, the adapter can restart independent calls in fresh processes up to three times. A stateful sequence stops. Calls run in a Node worker so the parent can interrupt synchronous loops. Modules that require the main thread may fail. Import and startup still count toward the batch budget. JS and TS run supplied and generated calls in separate batches.
 - Go skip reasons starting with `go_receiver`, `go_argument`, `go_snapshot` or `go_result` identify failures to bind the receiver or argument, capture argument state or serialize the return value. For plain structs you can supply unambiguous direct exported field names or their JSON names.
 - For `runtime_unavailable`, check the interpreter on PATH. For `module_unavailable`, check the dependencies in the image or the active virtual environment. For `syntax_or_loader`, verify the language version and loader. These are hints based on a bounded portion of runtime diagnostics. The CLI does not print process logs. A change can coexist with skips or a timeout.
 
@@ -170,11 +233,11 @@ With `--json`, completed comparisons write a report to stdout. Setup errors writ
 
 | Runtime | Supported starting points | Common gaps |
 | --- | --- | --- |
-| Python 3.9+ | Functions, coroutines, finite generators and iterators up to 128 items, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
+| Python 3.9+ | Functions, coroutines, finite generators and iterators up to 512 items within the 16 KiB outcome limit, properties, methods, namespace packages, JSON arguments and kwargs, dates, decimals and some dataclasses | Missing dependencies, hidden fields, decorated functions and complex objects |
 | JavaScript and TypeScript | CommonJS and ES module exports, nested methods, async calls, generators, Maps, Sets and typed arrays | Bundler aliases, JSX, custom loaders and complex types. Use Node 24 for erasable TypeScript. |
 | Go 1.22.2+ | Same-package callers, unexported functions, variadic calls, multiple results, panics, errors, simple streams and methods | Generic functions without concrete callers, custom build tags, cgo and missing modules. Vendor dependencies or stage a reviewed offline Go module cache. |
 
-For Python methods with required constructor arguments, name the function `Cart().total` and supply `{"args":[10]}` as argument zero. For an explicit Python call, a short chain like `Cart().summary.total` traverses public properties before invoking the last member. For JS use `Cart.prototype.total` and `[10]` as argument zero. In named setup calls repeat the same constructor arguments to reuse an instance. For Go methods supply the receiver as argument zero on every call. Go probes accept `"background"` for a background context and a string for initial stream contents.
+For Python methods with required constructor arguments, name the function `Cart().total` and supply `{"args":[10]}` as argument zero. For an explicit Python call, a short chain like `Cart().summary.total` traverses public properties before invoking the last member. For JS use `Cart.prototype.total` and `[10]` as argument zero. In named setup calls repeat the same constructor arguments to reuse an instance. For Go methods supply the receiver as argument zero on every call. Go probes accept `"background"` for a background context and a string for initial stream contents. For a `reflect.Value` argument, pass a JSON scalar, array or object. `null` creates an invalid value. Reflected results include the Go type. Inaccessible fields and cycles can prevent comparison.
 
 Discovery follows some changed constants and callers, including nearby files. For small JavaScript modules with bound exports, the CLI uses a matching declaration or runtime arity to try indirect calls. Discovery can miss renames, added or removed functions, re-exports and complex call graphs. The comparison covers serialized outcomes and argument mutations. Network interactions, external databases, logs, side effects on disk and timing differences require separate checks. Rechecks reduce noise but cannot prove determinism.
 
@@ -196,7 +259,7 @@ permissions:
   contents: read
 jobs:
   prove:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: [self-hosted, ephemeral-prove]
     timeout-minutes: 5
     steps:

@@ -1,0 +1,21 @@
+.prove-demo { font-size: 15px; line-height: 1.5; }
+.prove-demo .demo-options { margin-block: 16px; }
+.prove-demo .snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.prove-results {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-block: 14px;
+}
+.prove-results div { background: #e8f0ff; padding: 14px; border-radius: 10px; font-weight: 580; }
+.prove-results div + div { background: #cbf8ef; }
+.prove-results strong { display: block; font-size: clamp(28px, 8cqw, 44px); letter-spacing: -.04em; }
+.prove-results code { font-size: 13px; font-weight: 480; }
+.prove-replay { padding: 14px clamp(14px, 2vw, 24px); background: white; }
+.prove-replay summary { font-weight: 610; cursor: pointer; color: var(--color-signal); }
+.prove-replay a { color: var(--color-signal); text-decoration: underline; }
+.prove-replay p, .prove-replay .snippet { margin-top: 12px; }
+@container (max-width: 380px) {
+  .prove-results div { padding: 10px; }
+  .prove-results code { font-size: 12px; }
+}

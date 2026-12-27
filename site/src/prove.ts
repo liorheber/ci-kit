@@ -1,0 +1,110 @@
+import type { Doc } from "./docs";
+import { REPO } from "./data";
+import { sourceInstall } from "./onboarding";
+import { firstRun } from "./workflows";
+
+export const proveGuide = REPO + "/blob/main/docs/prove.md";
+
+export function checkoutCall(total: number) {
+  return `{"path":"src/checkout/price.ts", "function":"price", "args":[${total}]}`;
+}
+
+export const proveDoc: Doc = {
+  id: "prove",
+  title: "Prove",
+  summary: "Compare a function call on two commits and replay the difference. This preview requires a source build.",
+  tip: "Try an input from a real caller. Check whether the new result matches what that caller expects.",
+  sections: [
+    {
+      title: "Build from source",
+      aliases: "install CLI setup dry run preview",
+      blocks: [
+        "Use Go 1.22.2 or later in a trusted [ci-kit checkout](" + REPO + "). The v0.4.0 download predates Prove. Put the installed binary on PATH.",
+        { title: "ci-kit checkout", code: sourceInstall },
+        "In the target repository, replace `origin/main` with the actual base. Prove compares the exact commits you name. Uncommitted changes stay out. A preview lists candidate files and edited ranges in `edits[]` without running project code.",
+        { title: "Target repository", code: "ci-kit schema prove\n" + firstRun.prove },
+        "Prove runs offline by default. Configure it with flags and local files. The starter workflows leave it off.",
+      ],
+    },
+    {
+      title: "Compare a checkout call",
+      blocks: [
+        "[PR Brief](/docs/pr-brief#plan-the-review) found a test expecting `price(20)` to return `20`. Pick a call below to see what each commit returned.",
+        { example: "prove" },
+        "For your own project, save one JSON object per line in a private file. Specify the repository-relative path, function and positional arguments. Python also accepts `kwargs`.",
+        { title: "Preview your inputs", code: "ci-kit prove --base origin/main --head HEAD --chosen choices.jsonl --dry-run --json" },
+        "Check `input_checks[]` on both sides. Investigate `missing_path` and `name_unseen`. A name match alone cannot verify the signature.",
+      ],
+    },
+    {
+      title: "Isolate execution",
+      aliases: "sandbox Docker runtime dependencies trust Node Python JavaScript TypeScript Go",
+      blocks: [
+        "Both commits can run arbitrary code. Use a disposable VM without secrets. Prepare a [local Docker image](" + REPO + "/blob/main/scripts/prove-runtime/README.md) with the dependencies and runtime, such as Python 3.9+, Node 24 for erasable TypeScript or Go 1.22.2+.",
+        { title: "Compare only the chosen calls", code: `image=$(docker image inspect --format '{{.Id}}' ci-kit-runtime:local) &&
+  ci-kit prove --sandbox "$image" --base origin/main --head HEAD \\
+    --chosen choices.jsonl --recorded-only --json > prove.json` },
+        "`--sandbox` needs a full local image ID. Each revision runs in a separate container with networking disabled. Prove never pulls the image or falls back to host execution.",
+        "`--trust` runs with your local permissions, including file and network access. Reserve it for reviewed local code. Never use it to bypass a sandbox failure.",
+        "[Set up Prove](/#start/prove/cli) · [Isolated GitHub Actions job](" + proveGuide + "#github-actions) · [Runtime limits](" + proveGuide + "#runtime-coverage)",
+      ],
+    },
+    {
+      title: "Choose inputs and limits",
+      aliases: "record tests JSONL corpus generated probes timeout configuration flags",
+      blocks: [
+        "Without `--recorded-only`, Prove can add examples from base tests and generate inputs around changed conditions. Choose values on both sides of a boundary. Check units and defaults against callers.",
+        {
+          headers: ["Flag", "Purpose"],
+          rows: [
+            ["`--chosen` / `--inputs`", "Supply reviewer-selected calls or previously recorded JSONL."],
+            ["`--record`", "Capture base calls from a committed Python or CommonJS script, `pytest:tests` or `go:internal/cart`."],
+            ["`--sequence`", "Preserve call order within a single module. Use explicit `setup` steps for one observation."],
+            ["`--save-inputs`", "Save compared calls to a new private JSONL file."],
+            ["`--max-inputs 2048`", "Limit unique calls per function."],
+            ["`--timeout 110s`", "Set the comparison budget. Git setup and cleanup take extra time."],
+            ["`--include-rejected`", "Include generated calls that throw on the base."],
+            ["`--pr-body pr.md`", "Look for possible mentions of the change in local PR text."],
+          ],
+        },
+        "For Python, use `prepare` to configure a fresh instance and `then` to inspect the result. See [object inputs](" + proveGuide + "#python-objects-and-follow-up-calls) and [dependency flags](" + proveGuide + "#opt-in-project-layouts).",
+      ],
+    },
+    {
+      title: "Read the JSON",
+      aliases: "replay exit codes coverage skips partial changed",
+      blocks: [
+        "Check `status`, `compared`, `coverage[]` and `skipped[]`. A function with no comparisons remains untested. In Python, compare `line_coverage[]` with the preview’s edited ranges.",
+        { title: "Inspect a difference", code: "jq '.changes[0] | {input, before, after, replay}' prove.json" },
+        "Each confirmed difference reproduces twice in fresh processes. Verify the SHAs, input and isolation flags in `changes[].replay`. Run that command in the same checkout to repeat one call offline. Never pipe report text to a shell. Inputs and results can be sensitive.",
+        {
+          headers: ["Exit", "Interpretation"],
+          rows: [
+            ["`0`", "Preview, no applicable files or no difference among compared calls."],
+            ["`1`", "Confirmed change. Check for skips and timeouts too."],
+            ["`2`", "Incomplete comparison or error. Look for a report on stdout and setup errors on stderr."],
+          ],
+        },
+        "[CLI reference](" + proveGuide + ") · [Evaluation and limitations](" + REPO + "/blob/main/docs/prove-evaluation.md)",
+      ],
+    },
+    {
+      title: "Model-selected inputs",
+      aliases: "AI providers model Ergo Vercel Claude OpenAI Anthropic",
+      blocks: [
+        "Only use `--ai` with permission to share edited source excerpts, paths, function names and coverage and to execute proposed arguments. Keep credentials on the trusted host. Separate the code under test from provider access. Requests may incur charges.",
+        {
+          headers: ["Provider", "Access"],
+          rows: [
+            ["`--llm vercel` (default, Amazon Ergo)", "`AI_GATEWAY_API_KEY`"],
+            ["`--llm openai`", "`OPENAI_API_KEY`"],
+            ["`--llm anthropic`", "`ANTHROPIC_API_KEY`"],
+            ["`--llm claude-cli`", "Trusted, authenticated Claude CLI on PATH"],
+          ],
+        },
+        "Use `--model` to override the model and `--ai-rounds` for one to three rounds (default two). Omit `--recorded-only`, `--sequence`, `--replay` and `--dry-run`. The model suggests plain JSON arguments. Prove checks the outcomes.",
+        "Check `ai.status` and compare `ai.exercised_targets` with `ai.eligible_targets`. Replays need no provider. [Review the data limits and example](" + proveGuide + "#model-selected-inputs).",
+      ],
+    },
+  ],
+};

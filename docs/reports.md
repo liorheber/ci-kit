@@ -1,6 +1,6 @@
 # Review reports
 
-The five review commands produce Markdown overviews without an API key. Run a binary built from this checkout with `go build -o ci-kit ./cmd/ci-kit`. Check `ci-kit schema pr-brief` for `--report-dir` before using a pinned release.
+The five commands below produce Markdown overviews without an API key. [Prove](prove.md#read-a-result) returns replayable comparisons in its own JSON report. Run a binary built from this checkout with `go build -o ci-kit ./cmd/ci-kit`. Check `ci-kit schema pr-brief` for `--report-dir` before using a pinned release.
 
 | Command | What to look for |
 | --- | --- |
