@@ -255,3 +255,43 @@ func TestProveStatefulReplay(t *testing.T) {
 		t.Fatal(again)
 	}
 }
+
+// Exercise the complete CLI path without a provider, network or credential.
+func TestProveAIEndToEnd(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("requires /bin/sh")
+	}
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("requires node")
+	}
+	dir := proveRepo(t, "rates.mjs",
+		"export function apply(x) {return x?.customer?.account === 'student' && x?.plan?.months === 7}\n",
+		"export function apply(x) {return x?.customer?.account === 'student' && x?.plan?.months === 8}\n")
+	prompt := t.TempDir()
+	stub := filepath.Join(prompt, "claude")
+	body, _ := json.Marshal(map[string][]string{"calls": {`{"path":"rates.mjs","function":"apply","args":[{"customer":{"account":"student"},"plan":{"months":7}}]}`}})
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\n/bin/cat >/dev/null\nprintf '%s' '"+string(body)+"'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", prompt+string(os.PathListSeparator)+os.Getenv("PATH"))
+	result := proveResult(t, dir, exitcode.Findings, "--base", "HEAD^", "--trust", "--ai", "--llm", "claude-cli", "--ai-rounds", "1")
+	if result.AI == nil || result.AI.Status != "complete" || result.AI.Exercised != 1 || result.Sources["ai"] != 1 {
+		t.Fatal(result)
+	}
+	var change *prove.Change
+	for i := range result.Changes {
+		if result.Changes[i].Input.Source == "ai" {
+			change = &result.Changes[i]
+		}
+	}
+	if change == nil || change.Before.Value != true || change.After.Value != false {
+		t.Fatal(result)
+	}
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 2\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	replay := proveResult(t, dir, exitcode.Findings, strings.Fields(change.Replay)[2:]...)
+	if replay.AI != nil || replay.Compared != 1 || replay.Changes[0].Replay != change.Replay {
+		t.Fatal(replay)
+	}
+}
