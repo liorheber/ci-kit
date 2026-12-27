@@ -159,6 +159,7 @@ type goSeeds struct {
 	structFields  bool
 	editedStrings []string
 	types         map[string]ast.Expr
+	recorders     goRecorders
 	constants     map[string]ast.Expr
 	numbers       []int
 	strings       []string

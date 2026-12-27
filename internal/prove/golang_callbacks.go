@@ -17,6 +17,9 @@ func (s *goSeeds) callbackType(t ast.Expr) ast.Expr {
 }
 
 func (s *goSeeds) callbackArgs(typ ast.Expr) []any {
+	if id, ok := ast.Unparen(typ).(*ast.Ident); ok && len(s.recorders[id.Name]) != 0 {
+		return []any{goFixtureArg{"$interface": id.Name}, nil}
+	}
 	t := s.callbackType(typ)
 	if s.http {
 		if s.handler(t) {
@@ -100,6 +103,8 @@ func (s *goSeeds) serveInputs(fn *ast.FuncDecl, inputs []Input) []Input {
 // The trace captures argument values when a callback runs, before the caller
 // can mutate them. Never marshal the callback itself or compare its address.
 const goProbeCallbacks = `
+var ciKitRecorders = map[ciReflect.Type]func(*ciKitCalls) interface{}{}
+
 type ciKitCalls struct {
 	mu      ciSync.Mutex
 	calls   []ciJSON.RawMessage

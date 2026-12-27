@@ -14,7 +14,11 @@ func ciKitRequestState(r *ciHTTP.Request) interface{} {
 	if r == nil {
 		return nil
 	}
-	return map[string]interface{}{"method": r.Method, "url": r.URL.String(), "host": r.Host, "header": r.Header}
+	var url interface{}
+	if r.URL != nil {
+		url = r.URL.String()
+	}
+	return map[string]interface{}{"method": r.Method, "url": url, "host": r.Host, "header": r.Header}
 }
 
 func ciKitRecorderState(w *ciHTTPTest.ResponseRecorder) map[string]interface{} {

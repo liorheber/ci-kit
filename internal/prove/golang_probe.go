@@ -485,7 +485,24 @@ func ciKitInvoke(fn ciReflect.Value, name string, raw []ciJSON.RawMessage, kwarg
 		}
 		if typed && typ.Kind() == ciReflect.Interface && typ.NumMethod() > 0 && len(data) > 0 && data[0] == '{' {
 			var fields map[string]ciJSON.RawMessage
-			if ciJSON.Unmarshal(data, &fields) == nil && fields["$diagnostics"] != nil {
+			if ciJSON.Unmarshal(data, &fields) != nil {
+				return nil
+			}
+			if spec := fields["$interface"]; spec != nil {
+				makeRecorder := ciKitRecorders[typ]
+				var name string
+				if len(fields) != 1 || makeRecorder == nil || ciJSON.Unmarshal(spec, &name) != nil || name != typ.Name() {
+					return nil
+				}
+				trace := &ciKitCalls{}
+				arg := ciReflect.ValueOf(makeRecorder(trace))
+				if !arg.Type().Implements(typ) {
+					return nil
+				}
+				args[i], values[i] = arg, trace
+				continue
+			}
+			if fields["$diagnostics"] != nil {
 				d := &ciKitDiagnostics{}
 				_, hasErrorf := typ.MethodByName("Errorf")
 				if !hasErrorf || !ciReflect.TypeOf(d).Implements(typ) || len(fields) != 1 ||

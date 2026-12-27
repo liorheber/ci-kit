@@ -32,6 +32,7 @@ type goPackage struct {
 	tests      map[string][]Input
 	writers    map[string][]string
 	streams    map[string]map[string]string
+	recorders  goRecorders
 }
 
 type goDecl struct {
@@ -71,6 +72,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 		streams:   map[string]map[string]string{},
 	}
 	globals := map[string]*ast.Object{}
+	imports := map[string]map[string]string{}
 	budget := int64(16 << 20)
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -110,20 +112,20 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 			return nil, fmt.Errorf("go: mixed packages")
 		}
 		p.name = tree.Name.Name
-		streamImports := map[string]string{}
+		imports[name] = map[string]string{}
 		for _, imp := range tree.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
 			if path == "regexp" {
 				p.usesRegexp = true
 			}
-			if path != "io" && path != "strings" && path != "bytes" && path != "net/http" {
+			if path != "io" && path != "strings" && path != "bytes" && path != "net/http" && path != "time" {
 				continue
 			}
 			key := strings.TrimPrefix(path, "net/")
 			if imp.Name != nil {
 				key = imp.Name.Name
 			}
-			streamImports[key] = path
+			imports[name][key] = path
 			if path == "net/http" {
 				if p.httpNames == nil {
 					p.httpNames = map[string]bool{}
@@ -165,7 +167,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 						}
 					case *ast.TypeSpec:
 						p.types[s.Name.Name] = s.Type
-						if fields := goStreamFields(streamImports, s); len(fields) > 0 {
+						if fields := goStreamFields(imports[name], s); len(fields) > 0 {
 							p.streams[s.Name.Name] = fields
 						}
 						names = []string{s.Name.Name}
@@ -177,6 +179,7 @@ func readGoPackage(ctx context.Context, dir string) (*goPackage, error) {
 			}
 		}
 	}
+	p.recorders = p.interfaceRecorders(imports, globals)
 	for _, d := range p.decls {
 		p.indexUses(d)
 		if d.fn != nil {
@@ -295,6 +298,7 @@ func goTargets(ctx context.Context, root, path string, lines []int) ([]Target, e
 	var targets []Target
 	var seeds goSeeds
 	seeds.types = p.types
+	seeds.recorders = p.recorders
 	seeds.httpNames = p.httpNames
 	seeds.http = len(p.httpNames) > 0
 	seeds.constants = p.constants
