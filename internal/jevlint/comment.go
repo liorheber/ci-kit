@@ -90,7 +90,7 @@ func commentMarkdown(r Report, inline int) string {
 	}
 	fmt.Fprintf(&b, "\n<details><summary>%s · %s ran · %d skipped</summary>\n\n", label, count(local+decisions, "rule"), skipped)
 	b.WriteString(details)
-	fmt.Fprintf(&b, "\n%s · ", count(r.ChangedFiles, "changed file"))
+	fmt.Fprintf(&b, "\n%s · ", r.fileSummary())
 	if r.Base != "" && r.Head != "" {
 		fmt.Fprintf(&b, "%s · ", commentCode(fmt.Sprintf("%.8s..%.8s", r.Base, r.Head)))
 	}
@@ -234,4 +234,12 @@ func commentCode(s string) string {
 		return githubx.EscapeMarkdownInline(s)
 	}
 	return githubx.EscapeInlineCode(s)
+}
+
+func (r Report) fileSummary() string {
+	text := count(r.ChangedFiles, "changed file")
+	if r.IgnoredFiles > 0 {
+		text += fmt.Sprintf(" · %d ignored", r.IgnoredFiles)
+	}
+	return text
 }

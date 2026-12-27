@@ -3,7 +3,8 @@ import offlineTemplate from "./templates/ci-kit.yml?raw";
 import aiTemplate from "./templates/ci-kit-ai.yml?raw";
 import { providers, type Provider } from "./doctor";
 
-export const LINT_RULE = String.raw`version: 1
+export const LINT_RULE = String.raw`# yaml-language-server: $schema=https://raw.githubusercontent.com/liorheber/ci-kit/main/internal/config/ci-kit.schema.json
+version: 1
 forbidden:
   - id: no-checkout-log
     paths: ["src/**"]

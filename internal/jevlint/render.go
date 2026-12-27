@@ -113,7 +113,7 @@ func render(r Report, md bool) string {
 			scope += fmt.Sprintf(" · %d skipped", skipped)
 		}
 	}
-	fmt.Fprintf(&b, "%s · %s · %s\n", code(fmt.Sprintf("%.8s..%.8s", r.Base, r.Head)), count(r.ChangedFiles, "changed file"), scope)
+	fmt.Fprintf(&b, "%s · %s · %s\n", code(fmt.Sprintf("%.8s..%.8s", r.Base, r.Head)), r.fileSummary(), scope)
 	if md && (r.SkipReason != "no_rules" || r.DeterministicRules == 0) {
 		b.WriteString("\n")
 	}

@@ -33,10 +33,12 @@ decision_rules:
 		{[]gitx.ChangedFile{{Path: "db/migrations/drop.sql", Status: gitx.StatusDeleted}, {Path: ".github/workflows/test.yaml"}}, []string{"risky-migration", "ci-untrusted-write", "sec-authz-bypass"}},
 		{[]gitx.ChangedFile{{Path: "README.md"}}, []string{"sec-authz-bypass"}},
 	} {
-		rules, _ := selectDecisions(cfg.Jev.Rules, tc.files)
+		_, matches := selectDecisions(cfg.Jev.Rules, tc.files)
 		var ids []string
-		for _, r := range rules {
-			ids = append(ids, r.ID)
+		for _, r := range cfg.Jev.Rules {
+			if matches[r.ID] != nil {
+				ids = append(ids, r.ID)
+			}
 		}
 		if !slices.Equal(tc.want, ids) {
 			t.Errorf("%v selected %v, want %v", tc.files, ids, tc.want)

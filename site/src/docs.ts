@@ -267,7 +267,7 @@ export const docs: Doc[] = [
       {
         title: "Weight the evidence",
         blocks: [
-          "Start with repeated review comments and your `AGENTS.md`. Match new lines with `forbidden`, require companion files with `pairs`, restrict new imports with `layers` and bound whole files at head with `limits`. Reserve model decisions for questions that need judgment. This extended policy adds presets and a rounding check.",
+          "Use [file types and ignores](/docs/configuration#choose-files-and-ignore-paths) to select the files each check sees. Start with repeated review comments and your `AGENTS.md`. Match new lines with `forbidden`, require companion files with `pairs`, restrict new imports with `layers` and bound whole files at head with `limits`. Reserve model decisions for questions that need judgment. This extended policy adds presets and a rounding check.",
           { title: ".ci-kit.yml", code: policy() },
           "For each inverted question use `1 − score`, then take the weighted average. If rounding scores 0.9 and test evidence scores 0.2, the result is `0.7 × 0.9 + 0.3 × (1 − 0.2) = 0.87`. This policy warns at 0.55 and blocks at 0.85. Check `decision.results` for the individual contributions.",
         ],
@@ -701,6 +701,40 @@ ci-kit ci-doctor --repo OWNER/REPO --run 123 --history --json`,
           },
           "To generate a project policy, [preview setup from source](/docs/cli#initialize-a-repository). The new installer respects legacy paths and detects nested apps. Compare the resulting presets with the temporary defaults before committing.",
           `[Repository config](${SOURCE}/.ci-kit.yml) · [Full policy example](/docs/lint#weight-the-evidence) · [Migration guide](${SOURCE}/docs/lint.md#migration)`,
+        ],
+      },
+      {
+        title: "Validate your YAML",
+        aliases: "JSON Schema YAML Language Server --validate-config",
+        blocks: [
+          "Use the [current source build](/docs/cli#initialize-a-repository) locally and in CI. Older binaries including v0.4.0 can ignore new policy keys. Check the workflow version before sharing model input.",
+          { title: "Terminal", code: "ci-kit lint --validate-config --json\nci-kit schema config > ci-kit.schema.json" },
+          "Validation checks the YAML structure, rule targets, regular expressions and thresholds offline without Git. Invalid policies return exit 2 with an error on stderr. Run this step before lint in CI.",
+          "New policies from `ci-kit init` link the schema automatically. For a local copy, export the schema next to the YAML as shown above and add `# yaml-language-server: $schema=./ci-kit.schema.json` as the first line.",
+        ],
+      },
+      {
+        title: "Choose files and ignore paths",
+        aliases: "file_types paths exclude ignore node_modules targets import_pattern",
+        blocks: [
+          "Use top-level `ignore` to skip files for every lint rule, including model requests and companion checks. A bare directory name matches at any depth. Use `exclude` globs to skip paths for one rule.",
+          {
+            title: ".ci-kit.yml",
+            code: `ignore: [node_modules, dist, "**/*.min.js"]
+presets: [typescript]
+targets:
+  ts-no-debugger:
+    paths: ["**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,vue,svelte}"]
+limits:
+  - id: api-size
+    paths: ["api/**"]
+    file_types: [py, pyi]
+    exclude: ["**/fixtures/**"]
+    max_lines: 400`,
+          },
+          "Every rule accepts `paths`, `file_types` and `exclude`. A file must match both lists when paths and extensions are set. Use `**/Dockerfile` for an extensionless name anywhere. The `targets` block replaces a preset rule’s selection while preserving its logic.",
+          "For model rules, `when_changed` controls activation. Use file filters to restrict evidence. Rules with different file selections use separate requests. Check `ignored_files` and `trace[]` with `--offline --explain --json`.",
+          `[All matching rules and examples](${SOURCE}/docs/lint.md#choose-checks-from-changed-files) · [Policy schema](${SOURCE}/internal/config/ci-kit.schema.json)`,
         ],
       },
       {

@@ -41,7 +41,8 @@ Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates an error
 ## How to generate lint rules
 
 1. When authorized to write a policy and workflow, run `ci-kit init --json` and keep the detected `presets`.
-2. Prefer deterministic rules mined from `AGENTS.md` and review comments, including forbidden patterns, layer imports, paired files, size limits.
-3. Add decision questions only for judgment calls. Single-question `instructions:` still works. For combined risk, write `decision_rules` with weighted `questions:` and optional `invert: true`.
-4. Run `ci-kit lint --json --offline --explain --base origin/main` to verify coverage. Calibrate thresholds on authorized model runs using `decision.results`. For old `jev-lint` consumers, see the [migration guide](../../docs/lint.md#migration).
-5. Override a preset rule by repeating its id. Disable with `disable: [id]` or `disabled: true`.
+2. On a supporting build, [target files](../../docs/lint.md#choose-checks-from-changed-files) with `file_types`, `paths` and `exclude`. Use top-level `ignore` for every rule, including model input. `when_changed` alone only activates questions. Verify the workflow uses a compatible binary before sharing changes.
+3. Prefer deterministic rules mined from `AGENTS.md` and review comments, including forbidden patterns, layer imports, paired files, size limits.
+4. Add decision questions only for judgment calls. Single-question `instructions:` still works. For combined risk, write `decision_rules` with weighted `questions:` and optional `invert: true`.
+5. Validate with `ci-kit lint --validate-config --json` and export the policy schema with `ci-kit schema config`. Run `ci-kit lint --json --offline --explain --base origin/main` to verify coverage. Calibrate thresholds on authorized model runs using `decision.results`. For old `jev-lint` consumers, see the [migration guide](../../docs/lint.md#migration).
+6. Retarget a preset with `targets` or replace it by repeating its ID. Disable with `disable: [id]` or `disabled: true`.
