@@ -89,3 +89,43 @@ export function inspect(x) {
 		t.Fatalf("callback observations: %+v %v", out, err)
 	}
 }
+
+func TestJSCallbackWrapperUsesSameOwnerAndKey(t *testing.T) {
+	root := nodeFixture(t, map[string]string{"wrap.mjs": `
+function attach(task, context) { return (...args) => task.apply(context,args) }
+export function configure(box) {
+  for (const label of Array.from(arguments).slice(1)) box[label] = attach(box[label], box);
+  return box;
+}
+export function other(box) {
+  for (const label of Array.from(arguments).slice(1)) box[label] = attach(box[otherKey], box);
+  return box;
+}
+export function elsewhere(box) {
+  for (const label of Array.from(arguments).slice(1)) box[label] = attach(box[label], parent);
+  return box;
+}`})
+	ctx := context.Background()
+	targets, err := jsTargets(ctx, root, "wrap.mjs", []int{4, 8, 12})
+	if err != nil || len(targets) != 3 {
+		t.Fatal(targets, err)
+	}
+	for _, target := range targets {
+		var calls []Input
+		for _, in := range target.Inputs {
+			if in.Typed {
+				calls = append(calls, in)
+			}
+		}
+		if target.Name != "configure" {
+			if len(calls) != 0 {
+				t.Fatal(target.Name, calls)
+			}
+			continue
+		}
+		got, err := jsRun(ctx, root, target, calls)
+		if err != nil || len(got) != 2 || encode(got[0].Value) != `{"args":[],"receiver":"owner"}` {
+			t.Fatal(encode(got), err)
+		}
+	}
+}

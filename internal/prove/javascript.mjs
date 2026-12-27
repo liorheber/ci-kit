@@ -571,8 +571,19 @@ function callbackExamples(param, code, nested) {
       else for (const invoke of [[], [3], ['right', 4]]) add(args, {invoke});
     }
   }
-  if (/\barguments\b/.test(code) && /\bbind\s*\(/.test(code) &&
-      uses(/(?<![\w$.])([\w$]+)\s*\[\s*[\w$]+(?:\s*\[[^\]]{1,64}\])?\s*\]\s*=(?!=|>)/g)) {
+  // A helper may perform the binding. Require both the same computed
+  // member and its owner, and a return of the mutated argument.
+  const wrapsOwnMethod = () => {
+    if (!uses(/\breturn\s+([\w$]+)/g)) return false;
+    const assigns = /(?<![\w$.])([\w$]+)\s*\[\s*([\w$]+)\s*\]\s*=\s*[\w$]+\s*\(\s*([\w$]+)\s*\[\s*([\w$]+)\s*\]\s*,\s*([\w$]+)\s*\)/g;
+    for (const [, owner, slot, source, key, receiver] of code.matchAll(assigns)) {
+      if (owner === param && source === owner && receiver === owner && slot === key) return true;
+    }
+    return false;
+  };
+  const binds = /\bbind\s*\(/.test(code) &&
+    uses(/(?<![\w$.])([\w$]+)\s*\[\s*[\w$]+(?:\s*\[[^\]]{1,64}\])?\s*\]\s*=(?!=|>)/g);
+  if (/\barguments\b/.test(code) && (binds || wrapsOwnMethod())) {
     for (const invoke of [[], [3, 'right']]) {
       add([{run: callback}, 'run'], {property:'run', invoke});
     }
