@@ -43,38 +43,28 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 			keys = append(keys, key)
 		}
 	}
-	// Keep factories that require encoding standard types behind all
-	// plain factories. Their domains may still reject every input.
-	plainKeys := make([]string, 0, len(keys))
-	for _, key := range keys {
-		if d := p.funcs[key]; d != nil && p.goConstructorParams(d.fn, receiver) != nil {
-			plainKeys = append(plainKeys, key)
-		}
-	}
-	if len(plainKeys) != 0 {
-		keys = plainKeys
-	} else {
-		// A New factory can hide its implementation behind an interface.
-		// Keep these candidates behind every compatible direct constructor.
-		var direct, indirect []string
-		for _, key := range keys {
-			d := p.funcs[key]
-			if d == nil {
-				continue
-			}
-			if p.constructorParams(d.fn, receiver, true) != nil {
-				direct = append(direct, key)
-			} else if p.interfaceConstructor(d.fn, receiver, fn.Name.Name) != nil {
-				indirect = append(indirect, key)
-			}
-		}
-		keys = append(direct, indirect...)
-	}
+	// A compatible factory may reject every generated argument. Preserve
+	// the first choice, then try other ways to create the same receiver.
+	// Prefer plain factories to those needing codecs or interface checks.
+	var basic, extended, indirectKeys []string
 	for _, key := range keys {
 		d := p.funcs[key]
-		if d == nil {
+		if d == nil || d.fn.Type.TypeParams.NumFields() != 0 {
 			continue
 		}
+		switch {
+		case p.goConstructorParams(d.fn, receiver) != nil:
+			basic = append(basic, key)
+		case p.constructorParams(d.fn, receiver, true) != nil:
+			extended = append(extended, key)
+		case p.interfaceConstructor(d.fn, receiver, fn.Name.Name) != nil:
+			indirectKeys = append(indirectKeys, key)
+		}
+	}
+	keys = append(append(basic, extended...), indirectKeys...)
+	var batches [][]Input
+	for _, key := range keys[:min(4, len(keys))] {
+		d := p.funcs[key]
 		params := p.constructorParams(d.fn, receiver, true)
 		indirect := params == nil
 		if indirect {
@@ -91,12 +81,13 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 
 		// Use the ordinary boundary and pair generator for both sets of
 		// parameters, including thresholds in the constructor body.
-		ast.Inspect(d.fn.Body, seeds.collect)
-		ast.Inspect(params, seeds.formatHint)
+		local := seeds
+		ast.Inspect(d.fn.Body, local.collect)
+		ast.Inspect(params, local.formatHint)
 		method := *fn
 		method.Recv = params
 		n := method.Recv.NumFields()
-		calls := goInputs(seeds, &method, nil)
+		calls := goInputs(local, &method, nil)
 		configured := calls[:0]
 		for _, in := range calls {
 			if needsSink && !goRecordedArgument(in.Args[n:]) && !mutableGoInit(params, in.Args[:n]) {
@@ -106,9 +97,28 @@ func (p *goPackage) constructedInputs(seeds goSeeds, fn *ast.FuncDecl, receiver 
 			in.Kwargs = kwargs
 			configured = append(configured, in)
 		}
-		return goInterleave(plain, configured)
+		if len(configured) > 0 {
+			batches = append(batches, configured)
+		}
 	}
-	return plain
+	if len(batches) == 0 {
+		return plain
+	}
+	// Rotate factories inside the same receiver budget. Keep the test
+	// examples and plain receivers in their existing positions.
+	var calls []Input
+	for i := 0; len(calls) < 96; i++ {
+		start := len(calls)
+		for _, batch := range batches {
+			if i < len(batch) && len(calls) < 96 {
+				calls = append(calls, batch[i])
+			}
+		}
+		if len(calls) == start {
+			break
+		}
+	}
+	return goInterleave(plain, calls)
 }
 
 // A factory can retain caller-owned storage. A method that returns

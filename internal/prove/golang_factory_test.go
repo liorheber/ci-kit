@@ -163,3 +163,58 @@ func (s *Store) Read(r *http.Request) { *s.code=len(r.URL.Path) }
 		t.Fatal(err, encode(out))
 	}
 }
+
+func TestGoAlternateConstructorsReplay(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip(err)
+	}
+	const src = `package sample
+type Rate struct { n *int }
+type Options struct { Start int }
+func NewRate(key string) *Rate { return nil }
+func NewWithOptions(opts Options) *Rate { return &Rate{&opts.Start} }
+type Reader interface { Read() int }
+func NewReader() Reader { n:=3; return &Rate{&n} }
+func (r *Rate) Read() int { return *r.n }
+`
+	roots := [2]string{t.TempDir(), t.TempDir()}
+	for i, code := range []string{src, strings.Replace(src, "return *r.n", "return *r.n+1", 1)} {
+		if err := os.WriteFile(filepath.Join(roots[i], "rate.go"), []byte(code), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cleanup := withGoCache(context.Background())
+	defer cleanup()
+	ts, err := goTargets(ctx, roots[0], "rate.go", []int{8})
+	if err != nil || len(ts) != 1 || len(ts[0].Inputs) == 0 || len(ts[0].Inputs) > 96 {
+		t.Fatal(err, encode(ts))
+	}
+	target := ts[0]
+	var calls []Input
+	for _, name := range []string{"NewRate", "NewWithOptions", "NewReader"} {
+		for _, in := range target.Inputs[:min(6, len(target.Inputs))] {
+			if in.Kwargs["$new"] != name {
+				continue
+			}
+			_, token, _ := strings.Cut(replay("base", "head", target, in), "--replay ")
+			loaded, err := loadCases(Options{Replay: token})
+			if err != nil || len(loaded) != 1 {
+				t.Fatal(err)
+			}
+			calls = append(calls, loaded[0].Input)
+			break
+		}
+	}
+	if len(calls) != 3 || target.Inputs[0].Kwargs["$new"] != "NewRate" {
+		t.Fatal("missing alternative or incorrect priority", encode(calls))
+	}
+	out, why := pair(ctx, roots, target, calls)
+	if why != "" {
+		t.Fatal(why)
+	}
+	for side := range roots {
+		if out[side][0].Kind != "unsupported" || encode(out[side][1].Value) != encode(1+side) || encode(out[side][2].Value) != encode(3+side) {
+			t.Fatal(encode(out))
+		}
+	}
+}
