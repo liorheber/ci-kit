@@ -199,7 +199,8 @@ func evaluate(rows []entry, run runner) summary {
 			elapsed = budget
 		}
 		// An error or lack of coverage cannot improve the measured latency.
-		valid := err == nil && got.Exit != nil && r.Command == "prove" && r.Base == p.Base && r.Head == p.Head && r.Compared > 0 && r.Changes != nil
+		valid := err == nil && got.Exit != nil && r.Command == "prove" && r.Base == p.Base &&
+			r.Head == p.Head && r.Compared > 0 && r.Changes != nil && len(r.Changes) <= r.Compared
 		if row.ProposalCount != nil && err == nil && r.Command == "prove" {
 			// An explicit abstention costs selection time too. Only the initial
 			// comparison sees the suggestions. Some may duplicate base calls.
@@ -232,19 +233,28 @@ func evaluate(rows []entry, run runner) summary {
 				}
 			}
 		}
-		if !valid || (r.Status != "changed" && r.Status != "unchanged") {
+		if valid {
+			// A malformed result cannot count as fast even if the runner
+			// returned immediately. Retain reports when counting noisy controls.
+			if len(r.Changes) > 0 {
+				valid = *got.Exit == 1 && (r.Status == "changed" || r.Status == "timeout")
+			} else {
+				valid = *got.Exit == 0 && r.Status == "unchanged"
+			}
+		}
+		if !valid || r.Status == "timeout" {
 			elapsed = budget
 		}
 		durations = append(durations, elapsed.Milliseconds())
 		if *row.Control {
 			if len(r.Changes) > 0 || (got.Exit != nil && *got.Exit == 1) {
 				s.Noisy++
-			} else if !valid || r.Status != "unchanged" || *got.Exit != 0 {
+			} else if !valid {
 				s.Unresolved++
 			}
 			continue
 		}
-		if !valid || *got.Exit != 1 || (r.Status != "changed" && r.Status != "timeout") {
+		if !valid || len(r.Changes) == 0 {
 			continue
 		}
 		if s.hit(run, row.ID, argv, layout, r) {

@@ -373,3 +373,28 @@ func TestFrozenModelPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestContradictoryReportsCannotLowerLatency(t *testing.T) {
+	control := true
+	base, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		status        string
+		exit, changes int
+	}{
+		{"changed", 1, 0},
+		{"unchanged", 2, 0},
+		{"unchanged", 0, 1},
+		{"changed", 0, 1},
+		{"changed", 1, 2},
+	} {
+		s := evaluate([]entry{{ID: "test", Source: "Control", Control: &control}}, func(_ context.Context, q request) (response, error) {
+			if q.Task == "verify" {
+				return response{Base: base, Head: head, BaseTest: "pass", HeadTest: "pass"}, nil
+			}
+			return response{Exit: &tc.exit, Report: report{Command: "prove", Base: base, Head: head, Compared: 1, Status: tc.status, Changes: make([]change, tc.changes)}}, nil
+		})
+		if s.P50 != 120000 || s.Unresolved+s.Noisy != 1 || (s.Noisy == 1) != (tc.exit == 1 || tc.changes > 0) {
+			t.Fatal(tc, s)
+		}
+	}
+}
