@@ -45,6 +45,8 @@
 .doc-top span { color: #9baac1; }
 .docs h1 { font-size: clamp(40px,4vw,56px); font-weight: 745; letter-spacing: -.045em; line-height: 1.08; margin-block: 16px; }
 .doc-summary { color: #3d506e; line-height: 1.6; font-size: 19px; text-wrap: pretty; letter-spacing: -.012em; }
+.docs.privacy { display: block; max-width: 760px; }
+.privacy-date { margin-top: 14px; color: var(--color-mute); font-size: 14px; }
 .doc-demo { margin-block: 18px 26px; }
 .docs .kit-guide { padding: 18px; border-radius: 14px; background: linear-gradient(115deg, #cbf0ff, #e8f3ff); }
 .docs section { margin-top: 42px; color: #344763; font-size: 16px; line-height: 1.72; overflow-wrap: anywhere; }

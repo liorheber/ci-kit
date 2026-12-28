@@ -1,4 +1,5 @@
 import { articles, learnPath, learnSummary } from "./learn/catalog";
+import { privacy } from "./Privacy";
 import { Research } from "./research/Research";
 import { report } from "./research/metadata";
 import { StrictMode } from "react";
@@ -6,12 +7,14 @@ import { renderToString } from "react-dom/server";
 import App from "./App";
 import { docs, guideTitles, route } from "./docs";
 import { examplePages } from "./examples";
-import { exampleMetadata, guideBreadcrumbs, learnBreadcrumbs } from "./metadata";
+import { exampleMetadata, guideBreadcrumbs, learnBreadcrumbs, pageBreadcrumbs } from "./metadata";
 
 export const pages = [
   ...examplePages.map(exampleMetadata),
   { path: "/" },
   report,
+  { path: privacy.path, title: "Privacy | ci-kit", description: privacy.summary,
+    structuredData: pageBreadcrumbs(privacy.path, privacy.title) },
   { path: "/learn", title: "CI tutorials, tool comparisons and field reports | ci-kit", description: learnSummary,
     structuredData: learnBreadcrumbs("/learn", "Learn") },
   ...articles.map(article => ({

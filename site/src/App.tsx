@@ -10,6 +10,7 @@ import { VisualDiffDemo } from "./components/VisualDiffDemo";
 import { Walkthrough } from "./components/Walkthrough";
 import { AskKit } from "./components/Guide";
 import { Learn } from "./learn/Learn";
+import { Privacy, privacy } from "./Privacy";
 import { Docs, Help } from "./components/Docs";
 import { Setup } from "./components/Setup";
 import { LicenseDemo } from "./components/LicenseDemo";
@@ -507,7 +508,7 @@ export default function App({ path = "/", children }: { path?: string; children?
 
   useEffect(() => {
     try {
-      setAnimated(localStorage.getItem("motion") !== "off");
+      setAnimated(sessionStorage.getItem("motion") !== "off");
     } catch {
       /* Storage is optional. */
     }
@@ -536,9 +537,9 @@ export default function App({ path = "/", children }: { path?: string; children?
       onClick={() => {
         setAnimated(!animated);
         try {
-          localStorage.setItem("motion", animated ? "off" : "on");
+          sessionStorage.setItem("motion", animated ? "off" : "on");
         } catch {
-          /* Session only. */
+          /* This page only. */
         }
       }}
       aria-label={animated ? "Pause animations" : "Play animations"}
@@ -562,6 +563,8 @@ export default function App({ path = "/", children }: { path?: string; children?
           <Docs path={path} ask={() => ask()} motion={control} />
         ) : path.startsWith("/learn") ? (
           <Learn path={path} />
+        ) : path === privacy.path ? (
+          <Privacy />
         ) : shared ? (
           <main id="main">
             <Examples example={example} setExample={setExample} standalone />
@@ -593,6 +596,7 @@ export default function App({ path = "/", children }: { path?: string; children?
         <footer className="wrap footer-links">
           <Brand />
           <a href="/data">CI statistics</a>
+          <a href="/privacy">Privacy</a>
           <a href="https://liorheber.com">
             liorheber.com <Arrow direction="out" />
           </a>

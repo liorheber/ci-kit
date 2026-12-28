@@ -45,6 +45,10 @@ Set the root directory to `site`, the framework to Vite, the build command to `n
 
 Kit’s six pixel-art poses are drawn in `scripts/kit-sprites.mjs`. Run `npm run sprites` after editing the tiles to rebuild `public/kit.png`. Each pose has an opening gesture and a looping idle animation.
 
+## Privacy
+
+`src/Privacy.tsx` holds the notice at `/privacy`. The site sets no cookies and loads nothing from other hosts. The only stored value is the animation choice, kept in session storage. `scripts/privacy.test.mjs` fails if a page or bundle adds a third-party resource, cookie or lasting storage. Before adding analytics, forms, embeds or a log drain, update the notice and check whether visitors must consent first.
+
 ## Agent and social previews
 
 The build writes `/llms.txt` and `/docs/agents.md` from the guides and the read-only prompts in `src/agents.ts`. Each homepage tool copies its own prompt from the same source. The hero starts with CI Doctor and advances every eight seconds. Choosing a tool, focusing a control, or scrolling into an example stops the rotation. Deep links and reduced motion skip it. Link to `/#start/agents` for a review prompt customized to the selected checks.
