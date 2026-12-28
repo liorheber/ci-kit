@@ -16,10 +16,7 @@ export function Learn({ path }: { path: string }) {
 function Library() {
   const [query, setQuery] = useState("");
   const matches = findArticles(matchWords(query));
-  const results = groups.map(group => ({
-    ...group,
-    articles: group.articles.filter(item => matches.includes(item)),
-  })).filter(group => group.articles.length);
+  const results = query.trim() ? [{ id: "results", label: "Search results", articles: matches }] : groups;
   const count = matches.length;
   return (
     <main id="main" className="library">
@@ -36,14 +33,16 @@ function Library() {
       </div>
       <div className="wrap library-content">
         <nav aria-label="Learn topics">
-          {results.map(group => <a key={group.id} href={"#" + group.id}>{group.label}</a>)}
+          {query.trim() ? (
+            <button type="button" onClick={() => setQuery("")}>← All articles</button>
+          ) : groups.map(group => <a key={group.id} href={"#" + group.id}>{group.label}</a>)}
           <a href="/docs">Command docs <Arrow /></a>
         </nav>
         <div className="library-list">
           <div role="status" className={query ? "result-count" : "sr-only"}>
             {query && (results.length ? count + (count === 1 ? " matching article" : " matching articles") : "No results. Try “GitHub Actions” or “license”.")}
           </div>
-          {results.map(group => (
+          {count > 0 && results.map(group => (
             <section key={group.id} id={group.id}>
               <h2>{group.label}</h2>
               {group.articles.map(item => (

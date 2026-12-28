@@ -97,7 +97,7 @@ export const learnSummary = "Diagnose failed GitHub Actions runs, review pull re
 // Include code, table rows and link text in both the Learn search and Ask Kit.
 const searchIndex = groups.flatMap(group => group.articles.map(item => ({
   item,
-  text: [group.label, item.title, item.summary, item.tool, JSON.stringify(item.sections)].join(" ").toLowerCase(),
+  text: [group.label, item.title, item.summary, item.tool, JSON.stringify(item.sections).replace(/\]\([^)]+\)/g, "]")].join(" ").toLowerCase(),
 })));
 
 export function findArticles(matches: (text: string) => boolean) {

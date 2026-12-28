@@ -10,6 +10,7 @@
 .library-search input::placeholder { color: #52637b; }
 .library-content { display: grid; grid-template-columns: 22% minmax(0,1fr); gap: 6%; align-items: start; padding-block: 52px 90px; }
 .library-content nav { position: sticky; top: 116px; display: grid; gap: 14px; font-size: 17px; font-weight: 580; }
+.library-content nav button { text-align: left; }
 .library-content nav a:last-child { margin-top: 8px; color: var(--color-signal); }
 .library-list section + section { margin-top: 48px; }
 .library-list h2 { font-size: clamp(28px,2.4vw,38px); margin-bottom: 12px; }

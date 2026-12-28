@@ -766,6 +766,8 @@ test("the Go study totals match its ten published observations", () => {
 test("Learn searches include terms found only in article bodies and tables", async () => {
   const { module: { matchWords } } = await runnerImport("./src/docs.ts");
   const { module: { findArticles } } = await runnerImport("./src/learn/catalog.ts");
+  assert.equal(findArticles(matchWords("Percy"))[0].slug, "ci-kit-vs-chromatic-vs-percy");
+  assert.ok(!findArticles(matchWords("releases/tag")).length);
   for (const [query, slug] of [["Windows", "compatibility"], ["JavaScript", "compatibility"],
     ["Storybook", "local-visual-regression-testing"], ["release", "compatibility"]])
     assert.ok(findArticles(matchWords(query)).some(article => article.slug === slug), query);
