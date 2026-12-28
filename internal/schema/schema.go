@@ -57,7 +57,7 @@ func For(command string) (any, error) {
 	}
 	schema, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use prove, visual-diff, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
+		return nil, fmt.Errorf("unknown command %q; use prove, visual-diff, license, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
 	}
 	return schema, nil
 }
@@ -70,6 +70,28 @@ func All() map[string]CommandSchema {
 	}
 	review := Field{Name: "analysis", Type: "object", Doc: "optional advisory review, llm and decision providers, review_score (0–1), advice (focus, rationale, verification), skipped reason or provider errors"}
 	return map[string]CommandSchema{
+		"license": {
+			Command: "license", Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/license.md", Example: "ci-kit license --json --offline",
+			ExitCodes: map[string]string{"0": "no blocking findings, review status may still need attention", "1": "blocked dependency or strict review", "2": "invalid arguments, policy, inventory or output error"},
+			Fields: []Field{
+				{"command", "string", "license"},
+				{"ok", "boolean", "whether the CI gate passed, not legal clearance"},
+				{"status", "string", "passed, blocked or review"},
+				{"config", "string", "policy path when present"},
+				{"policy_configured", "boolean", "at least one approval, denial, requirement or obligation is configured"},
+				{"strict", "boolean", "true for --strict or license.unknown set to fail"},
+				{"base", "string", "optional resolved base commit compared with working tree"},
+				{"manifests", "string[]", "Go and npm input paths"},
+				{"gaps", "string[]", "inventory coverage limitations requiring review"},
+				{"summary", "object", "total before base filtering, checked, allowed, blocked, review and warnings"},
+				{"dependencies", "object[]", "name, version, ecosystem, manifest, installation path, direct, optional via, license, source and issue"},
+				{"dependencies[].change", "object", "with --base, kind (added, replaced, version, metadata or evidence) and optional previous_version and previous_license from the base manifest"},
+				{"dependencies[].status", "string", "allowed, blocked or review. See reasons, obligations and warnings"},
+				{"dependencies[].checks", "object[]", "Jev requirement and result (satisfied, violated, uncertain or required, not_required for obligations), optional confidence, evidence excerpt and source line"},
+				{"decision", "object", "planned distinct requests before limits (including offline), provider, model, requests, reused evaluations, errors and optional skip_reason"},
+				{"notices", "object", "optional draft path and included and missing counts"},
+			},
+		},
 		"prove": {
 			Command: "prove", Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/prove.md", Example: "ci-kit prove --dry-run --json --base origin/main",
 			ExitCodes: map[string]string{"0": "preview, no applicable files or no observed changes", "1": "confirmed differences (check skips and timeout)", "2": "invalid arguments, incomplete comparison or runtime failure"},

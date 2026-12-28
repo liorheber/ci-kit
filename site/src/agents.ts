@@ -58,6 +58,11 @@ export const toolPrompts = {
     '--base-png "$BEFORE" --head-png "$AFTER" --output-dir "$OUT"',
     "Inspect both images. Report changed text and measured shifts in pixels.",
   ),
+  license: `Review dependency licenses in my working tree. Use a current source build from https://ci-kit.com/docs/license.
+ci-kit schema license
+ci-kit license --offline --json
+${readReports} ${readOnly}
+Check the configured policy and summary.checked. Cite package, version, manifest and license source for each blocker. Separate missing evidence, review items and obligations. Report gaps and skipped decisions. Run no installs or model calls. Leave legal approval to a person.`,
   prove: `Preview behavior changes. ${prBase}
 Use a current source build. See https://ci-kit.com/docs/prove for setup.
 ci-kit schema prove
@@ -92,6 +97,13 @@ Set BASE to the PR target. Compare committed changes.
   Report selected IDs. A dry run does not compare pixels.
 - With a source build, \`ci-kit prove --base "$BASE" --head HEAD --dry-run --json\`
   lists edits without executing code. Propose inputs from callers. Stop at preview.
+
+### Dependency licenses (source build)
+
+Run \`ci-kit license --offline --json\` on the working tree.
+Check summary.checked, dependencies[], gaps[] and decision.skip_reason.
+Use \`--base "$BASE"\` for changes only. Verify terms in the cited files.
+Do not share license text or policy with a provider without permission.
 
 ### Failed GitHub Actions runs
 
@@ -158,6 +170,12 @@ ${toolPrompts["visual-diff"]}
 
 \`\`\`text
 ${toolPrompts.prove}
+\`\`\`
+
+### Check dependency licenses (source build)
+
+\`\`\`text
+${toolPrompts.license}
 \`\`\`
 
 ### Check release readiness

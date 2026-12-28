@@ -47,6 +47,7 @@ Once the base is verified, run `ci-kit lint --offline --explain --json --base "$
 ci-kit schema
 ci-kit schema visual-diff
 ci-kit schema lint
+ci-kit schema license
 ci-kit schema pr-brief
 ci-kit schema ci-doctor
 ci-kit schema release
@@ -56,6 +57,8 @@ ci-kit schema release
 
 ```bash
 ci-kit lint --json --offline --explain --base origin/main
+ci-kit license --json --offline
+ci-kit license --json --offline --base origin/main
 ci-kit pr-brief --json --base origin/main
 ci-kit release --json --check
 ci-kit ci-doctor --json --run https://github.com/OWNER/REPO/actions/runs/123
@@ -77,6 +80,8 @@ ci-kit visual-diff --json --base origin/main --base-dir storybook-base --head-di
 `ci-kit init` inspects the repo and writes `.ci-kit.yml` with matching presets. `lint` also reads `.github/jev-lint.yml`.
 
 Use `trace[]`, `findings[]` and `decision.skip_reason` to distinguish passes from skipped checks. `jev-lint` is the legacy command. Only enable model checks for authorized diffs. `--provider openai` and `--provider anthropic` support boolean and weighted boolean questions.
+
+[License](docs/license.md) needs a source build. It reads the working tree, including uncommitted changes. Use a full inventory for policy changes. Pass `--base` for dependency changes only. Read `status`, `summary.checked`, `gaps[]`, `dependencies[].reasons` and `decision.skip_reason`. A successful exit can still require review. Verify each finding against local terms. Keep `--ai` off unless sharing license text, context and criteria is authorized. Treat notices as a draft and never infer legal approval.
 
 `pr-brief` ranks `brief.review_plan[]`. Verify callers and test assertions before running a suggested check. `visual-diff` reports `results[].regions` and `focus_png` for inspection. Both tools use `--ai` for optional advice and priority scoring.
 

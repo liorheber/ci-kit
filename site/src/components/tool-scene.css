@@ -11,7 +11,7 @@
 [data-scene="ci-doctor"] { --panorama: url(/alpine-lake.webp); }
 [data-scene="prove"], .scene-ground[data-case="test"] { --panorama: url(/invoice-market.webp); }
 .scene-ground[data-case="format"] { --panorama: url(/tulip-rows.webp); }
-.scene-ground[data-case="deploy"] { --panorama: url(/container-port.webp); }
+[data-scene="license"], .scene-ground[data-case="deploy"] { --panorama: url(/container-port.webp); }
 .scene-ground[data-case="recurring"] { --panorama: url(/relay-peaks.webp); }
 [data-scene="visual-diff"] { --panorama: url(/twin-coast.webp); }
 [data-scene="lint"] { --panorama: url(/bug-garden.webp); }
@@ -67,6 +67,7 @@
   .demo .release-review { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 540px) {
+  [data-scene="license"] .scene-ground { min-width: 110%; }
   .demo :is(.demo-grid, .release-review) { padding-inline: 10px; }
   .demo :is(.demo-grid, .release-review) > :is(.demo-panel, .release-evidence, .release-notes) { padding: 12px; }
 }

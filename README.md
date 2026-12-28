@@ -1,6 +1,6 @@
 # ci-kit
 
-Review pull requests, compare behavior and screenshots, check repository rules, prepare release notes and diagnose GitHub Actions failures. All six tools work without a model key.
+Review pull requests, compare behavior and screenshots, check repository rules and dependency licenses, prepare release notes and diagnose GitHub Actions failures. All seven tools work without a model key.
 
 [Website](https://ci-kit.com) · [Download v0.4.0](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
@@ -28,6 +28,7 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 | --- | --- | --- |
 | [`ci-kit pr-brief`](docs/pr-brief.md) | Review risky changes first. Follow links from a changed line to a caller and an existing test. Try the suggested check. | [PR brief](actions/pr-brief/README.md) |
 | [`ci-kit lint`](docs/lint.md) | Find policy violations on a committed diff. See the exact evidence, fix and coverage of each rule. | [Lint](actions/lint/README.md) |
+| [`ci-kit license`](docs/license.md) | Check Go and npm dependencies for terms that conflict with your product. Trace blocked packages and review attribution requirements. | [License](actions/license/README.md) |
 | [`ci-kit prove`](docs/prove.md) | Compare a call on two commits. Inspect the input, both results and the command that replays the change. | [Prove](actions/prove/README.md) |
 | [`ci-kit visual-diff`](docs/visual-diff.md) | Compare PNGs or affected Storybook stories. Inspect a focused crop and see which elements moved intact. | [Visual diff](actions/visual-diff/README.md) |
 | [`ci-kit ci-doctor`](docs/ci-doctor.md) | Trace failed steps to log evidence, related incidents and a recommendation to retry, fix or investigate. | [CI Doctor](actions/ci-doctor/README.md) |
@@ -35,7 +36,7 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 
 ## Install
 
-The workflow files above run with v0.4.0. For `ci-kit prove`, the new setup preview, PR `init --ai` and `lint --provider auto`, build this revision from the ci-kit checkout with `go install ./cmd/ci-kit` (Go 1.22.2 or later). Run the installed command in the repository you want to check.
+The workflow files above run with v0.4.0. For `ci-kit license`, `ci-kit prove`, the new setup preview, PR `init --ai` and `lint --provider auto`, build this revision from the ci-kit checkout with `go install ./cmd/ci-kit` (Go 1.22.2 or later). Run the installed command in the repository you want to check.
 
 Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
 
@@ -73,6 +74,29 @@ ci-kit visual-diff --base origin/main --base-dir storybook-base --head-dir story
 ci-kit visual-diff --base-png before.png --head-png after.png --max-diff-ratio 0.001
 ```
 
+## Check dependency licenses
+
+[Try the example](https://ci-kit.com/examples/license) or use a [source build](#install) to scan the working tree. The first run needs no configuration, network or model key.
+
+```sh
+ci-kit license --offline
+ci-kit license --offline --base origin/main --json
+```
+
+Start with [identifiers your team has reviewed](docs/license.md#write-a-policy). Add plain-language criteria for unfamiliar terms. For example, a team that ships a desktop app might add this section to `.ci-kit.yml`.
+
+```yaml
+license:
+  context: We sell a desktop app and bundle libraries with the installer.
+  allow: [MIT]
+  deny: [UNLICENSED]
+  requirements:
+    - Commercial use must be permitted.
+    - We must be able to distribute the bundled library.
+```
+
+Exact denials block the check. Unresolved terms stay visible as **review**. Use `--strict` to fail on them too. With permission, [ask Jev](docs/license.md#ask-jev) to check local license text against the criteria. Track obligations such as attribution separately and [prepare a notices draft](docs/license.md#prepare-a-notices-draft) for review. The [License action](actions/license/README.md) runs independently of the starter workflows.
+
 ## Compare behavior with Prove
 
 [Try the checkout example](https://ci-kit.com/examples/prove). A test expects `price(20)` to return $20. The PR returns $18. Should guests get the discount too?
@@ -98,11 +122,12 @@ Inspect `changes[].replay` to repeat a difference offline. Check `coverage[]` an
 
 ## Review reports
 
-PR Brief, Lint, Visual Diff, Release and CI Doctor can save a Markdown review with light and dark SVGs. Use a build from this checkout for these flags. The v0.4.0 binary predates them.
+PR Brief, Lint, License, Visual Diff, Release and CI Doctor can save a Markdown review with light and dark SVGs. Use a build from this checkout for these flags. The v0.4.0 binary predates them.
 
 ```bash
 ci-kit pr-brief --json --base origin/main --report-dir tmp/reports
 ci-kit lint --json --offline --base origin/main --report-dir tmp/reports
+ci-kit license --json --offline --report-dir tmp/reports
 ```
 
 Open `tmp/reports/pr-brief.md` to follow imports from affected files to related tests. Use `--summary` for a GitHub Actions job summary. PR comments include a Markdown overview by default.
@@ -156,6 +181,8 @@ ci-kit lint --base origin/main --provider auto --explain
 ci-kit pr-brief --base origin/main --ai --llm openai --decision-provider typesafe
 ci-kit visual-diff --base-png before.png --head-png after.png --ai --llm vercel --decision-provider vercel
 ```
+
+[License](docs/license.md#ask-jev) uses Jev through TypeSafe or Vercel only with `--ai`. Get permission to share license text, context and policy questions first. A reported violation can block CI. Confirm it against the cited terms.
 
 [Prove](docs/prove.md#model-selected-inputs) runs offline by default. Its separate `--ai` option shares edited source excerpts, paths and coverage and runs model-selected inputs. Use it only with permission for both steps. With [`--ai --agent fx`](docs/prove.md#investigate-with-fx), Vercel fx can inspect callers and refine inputs after each comparison. Optional [Jev review](docs/prove.md#rank-changes-with-jev) scores observed changes separately. Replay works offline.
 
@@ -224,7 +251,7 @@ Compare visual changes side by side, see lint findings inline and preview releas
 
 The [PR checks workflow](.github/workflows/pr-checks.yml) tests the proposed binary with read-only permissions for release impact, a PR brief and [repository lint](.ci-kit.yml). On trusted PRs, a separate job runs pinned actions to update each comment with a light or dark SVG. The `ci-kit-reports` branch keeps the images and a `site/vercel.json` that disables deployments for that branch. Lint posts review threads on the exact added lines. Its status comment keeps the verdict and any findings that apply across files. Release previews the note and flags missing guidance without creating a release. Go and JavaScript/TypeScript checks [follow the changed files](docs/lint.md#choose-checks-from-changed-files). Trusted same-repository PRs use one Amazon Ergo 1.0 request through AI Gateway for [review advice](docs/pr-brief.md#optional-model-review) when the key is available. The brief sends filtered metadata only. Lint separately uses the bounded diff for matching model questions. Fork and Dependabot reviews run without model keys or comment writes.
 
-[Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all six demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. On trusted PRs, a single comment reports no visual changes in one line or shows aligned **Before** and **After** close-ups. Expand the full screenshots for context. First captures are grouped in a collapsed gallery. Pink outlines identify the largest changed regions on both images. A separate job publishes the review PNGs to the public `ci-kit-visuals` branch on GitHub. Each snapshot includes a `site/vercel.json` that disables automatic deployments for that branch. Identical screenshots reuse the latest snapshot. Those images remain in Git history. Originals and JSON stay in the seven-day `visual-review` artifact. Use **Approve visuals** or **Request visual changes** in the comment to record a decision. These checkboxes are advisory. When you switch choices, a workflow clears the earlier tick. An ambiguous double selection clears both. A new commit or a different comparison resets them. Forks and Dependabot get the read-only Actions summary and artifact. Build errors and blank captures fail the job.
+[Visual review](.github/workflows/visual-review.yml) compares [Storybook stories](site/src/Tools.stories.tsx) for all seven demos and the setup form at desktop size. It also compares the homepage and two docs pages at desktop and phone sizes. New stories get a first screenshot. Subsequent PRs compare against the merge base. On trusted PRs, a single comment reports no visual changes in one line or shows aligned **Before** and **After** close-ups. Expand the full screenshots for context. First captures are grouped in a collapsed gallery. Pink outlines identify the largest changed regions on both images. A separate job publishes the review PNGs to the public `ci-kit-visuals` branch on GitHub. Each snapshot includes a `site/vercel.json` that disables automatic deployments for that branch. Identical screenshots reuse the latest snapshot. Those images remain in Git history. Originals and JSON stay in the seven-day `visual-review` artifact. Use **Approve visuals** or **Request visual changes** in the comment to record a decision. These checkboxes are advisory. When you switch choices, a workflow clears the earlier tick. An ambiguous double selection clears both. A new commit or a different comparison resets them. Forks and Dependabot get the read-only Actions summary and artifact. Build errors and blank captures fail the job.
 
 **PR artifacts and fallback.** On trusted PRs in this repository, both workflows try to attach [GitHub PR artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts) to the reviewed commit. Open a comment’s report link for the ranked review targets, lint coverage, release notes and sources, or an interactive gallery of changed and new views. The gallery embeds the existing review PNGs. No gallery is needed for a clean comparison.
 

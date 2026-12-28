@@ -1,4 +1,5 @@
 import { providerHelp } from "./onboarding";
+import { licenseDoc } from "./license";
 import { proveDoc } from "./prove";
 import { setupDocs } from "./setupDocs";
 import { ACTION_REF, SOURCE, RELEASE, REPO } from "./data";
@@ -19,7 +20,7 @@ import { releaseWorkflow } from "./release";
 export type Block =
   | { report: { command: string } }
   | string
-  | { example: "prove" | "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
+  | { example: "license" | "prove" | "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
   | { code: string; title: string; disclosure?: string }
   | { headers: string[]; rows: string[][] }
   | { list: string[] };
@@ -152,6 +153,7 @@ export const docs: Doc[] = [
             ],
           },
           "[CI Doctor](/docs/ci-doctor) explains failures in the job summary. Add [repository memory](/docs/ci-doctor#repository-memory) to see which fixes worked.",
+          "To review terms for Go and npm dependencies, [set up License from source](/docs/license).",
           "To compare a specific function on two commits, [set up Prove from source](/docs/prove).",
           "Before you ship, [review release notes](/docs/release) for missing upgrade instructions. Start with a read-only PR preview or compare a range of commits locally.",
         ],
@@ -376,6 +378,7 @@ export const docs: Doc[] = [
     ],
   },
   proveDoc,
+  licenseDoc,
   {
     id: "ci-doctor",
     title: "CI Doctor",

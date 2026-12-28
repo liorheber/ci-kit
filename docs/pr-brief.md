@@ -22,6 +22,8 @@ For example, a change to a price calculation might show a cart that imports the 
 
 For changed Go files the brief also checks for new uses of standard HTTP write methods. A retry scenario can help you investigate duplicate writes. A method argument alone cannot establish that a request ran. Tests in changed Go test files can link to the same package’s changed functions by name. The focused test command runs a related case in a trusted checkout. Inspect what it asserts before relying on it. A **Test via caller** link means the changed test appears to call a wrapper that calls the function containing the write. This lookup goes one level deep. Calls through a receiver or a different package may be missed. Recognized GitHub pull request API paths can suggest checking a denied artifact upload or retrying a review after a lost response. When the diff also enables PR comments in a workflow, check what happens if an older run finishes last. These checks use local evidence and still work when the model is unavailable. URL patterns, test names and wrapper names stay local.
 
+Review a dependency upgrade with [`ci-kit license --offline --base origin/main`](license.md#check-a-pull-request). Use the same base and check out the intended head first. License reads the working tree and can pick up local edits that PR Brief excludes.
+
 ## Agent contract
 
 Start with the declarations and dependency versions. Use the same commit range to inspect the evidence and run any relevant tests in a trusted checkout.

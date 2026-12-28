@@ -36,6 +36,14 @@ export const examples = [
     description: "Compare checkout totals on two commits and replay a change with ci-kit Prove, available from source.",
   },
   {
+    name: "license",
+    label: "License",
+    summary: "Check dependency licenses",
+    title: "Can we ship this font?",
+    takeaway: "The new font license rules out commercial use.",
+    description: "Compare three versions of a receipt font against a commercial use policy. Trace a blocked dependency to its license text.",
+  },
+  {
     name: "release",
     label: "Release",
     summary: "Check upgrade instructions",

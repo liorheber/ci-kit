@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { defaults, localChecks, methods, tools, workflowTools, type Method, type WorkflowCheck } from "../workflows";
 import { DoctorSetup } from "./DoctorSetup";
+import { LicenseSetup } from "./LicenseSetup";
 import { ProveSetup } from "./ProveSetup";
 import { ReleaseSetup } from "./ReleaseSetup";
 import { WorkflowStart } from "./WorkflowStart";
@@ -9,8 +10,8 @@ import { Arrow, Terminal, ToolIcon } from "./Icons";
 import "./setup.css";
 
 const modes = ["", "cli", "agents"];
-type SetupTool = WorkflowCheck | "prove";
-const setupTools: SetupTool[] = [...workflowTools.map(({ name }) => name), "prove"];
+type SetupTool = WorkflowCheck | "prove" | "license";
+const setupTools: SetupTool[] = [...workflowTools.map(({ name }) => name), "prove", "license"];
 const anchors = [
   "cli", "agents", "jev-lint",
   ...setupTools.flatMap((name) => [name, name + "/cli", name + "/agents"]),
@@ -65,7 +66,9 @@ export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
             ))}
           </div>
         </div>
-        {target === "prove" ? (
+        {target === "license" ? (
+          <LicenseSetup method={method} />
+        ) : target === "prove" ? (
           <ProveSetup key={method} method={method} />
         ) : target === "ci-doctor" ? (
           <DoctorSetup key={method} method={method} />
@@ -86,6 +89,12 @@ export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
             }}>
               <Terminal />
               {actions ? "Use the full workflow" : "Set up ci-kit"} <Arrow />
+            </a>
+          )}
+          {target !== "license" && (
+            <a href={route(method, "license")}>
+              <ToolIcon name="license" />
+              Check dependency licenses <Arrow />
             </a>
           )}
           {target !== "prove" && (
