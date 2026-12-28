@@ -26,6 +26,7 @@ test("the research hub publishes the same counts in HTML, JSON, CSV and Dataset 
     assert.deepEqual(csv, repositories.map(row => [month, ...fields.map(key => row[key])].join(",")));
     const sum = key => repositories.reduce((n, row) => n + row[key], 0);
     const article = page.split(`<article id="${month}"`)[1].split("</article>")[0];
+    assert.match(article, /<button [^>]*aria-label="Copy citation"/);
     assert.ok(article.includes(`${sum("initialFailures").toLocaleString("en-US")} of ${sum("runs").toLocaleString("en-US")} eligible`));
     if (sum("retriedFailures"))
       assert.ok(article.includes((100 * sum("recovered") / sum("retriedFailures")).toFixed(1) + "%"));

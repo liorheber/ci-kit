@@ -25,8 +25,9 @@ export function CopyButton({ value, label = "Copy", icon, onCopy }: {
     }
   }
 
+  const text = status === "Copy" ? label : status;
   return (
-    <button type="button" className="copy-btn" onClick={copy}>
+    <button type="button" className="copy-btn" aria-label={text} onClick={copy}>
       {icon ? icon(status === "Copied") : (
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
           {status === "Copied" ? <path d="m2 8 4 4 8-8" /> : (
@@ -37,7 +38,7 @@ export function CopyButton({ value, label = "Copy", icon, onCopy }: {
           )}
         </svg>
       )}
-      <span role="status">{status === "Copy" ? label : status}</span>
+      <span role="status">{text}</span>
     </button>
   );
 }
