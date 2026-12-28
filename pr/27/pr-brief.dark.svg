@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="419" viewBox="0 0 880 419" role="img" aria-labelledby="title">
-<title id="title">PR brief · Review changes · 0 added · 13 modified · 60 potential importers · 4 without test edits</title>
+<title id="title">PR brief · Review changes · 0 added · 13 modified · 81 potential importers · 4 without test edits</title>
 <style>
 text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
@@ -22,7 +22,7 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 <text x="62" y="38" fill="#f1f5ff" font-weight="700" font-size="21">PR brief</text>
 <text x="856" y="37" text-anchor="end" font-weight="650" fill="#8cbaff" font-size="17">Review changes</text>
 <path d="M24 56H856" stroke="#344459"/>
-<text x="24" y="86" fill="#f1f5ff" font-weight="600" font-size="16">0 added · 13 modified</text><text x="310" y="86" fill="#f1f5ff" font-weight="600" font-size="16">60 potential importers</text><path d="M296 70v18" stroke="#344459"/><text x="596" y="86" fill="#f1f5ff" font-weight="600" font-size="16">4 without test edits</text><path d="M582 70v18" stroke="#344459"/><svg x="22" y="100" width="836" height="78"><title>HTTP POST · githubx/review.go · Have the server save a review but drop its response. Retry the submission. Each finding should appear once.</title>
+<text x="24" y="86" fill="#f1f5ff" font-weight="600" font-size="16">0 added · 13 modified</text><text x="310" y="86" fill="#f1f5ff" font-weight="600" font-size="16">81 potential importers</text><path d="M296 70v18" stroke="#344459"/><text x="596" y="86" fill="#f1f5ff" font-weight="600" font-size="16">4 without test edits</text><path d="M582 70v18" stroke="#344459"/><svg x="22" y="100" width="836" height="78"><title>HTTP POST · githubx/review.go · Have the server save a review but drop its response. Retry the submission. Each finding should appear once.</title>
 <rect x="1" y="1" width="834" height="76" rx="9" fill="#182535" stroke="#344459"/>
 <rect x="13" y="14" width="4" height="30" rx="2" fill="#ffc472"/>
 <text x="28" y="35" fill="#ffc472" font-size="15" font-weight="650">Risk</text>
