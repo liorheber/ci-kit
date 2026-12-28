@@ -50,10 +50,10 @@ A failure counts only when the changed code is the likely cause. These never cou
 
 - An import or build error, or a test that uses a name the old code doesn't export.
 - A failure that doesn't happen again when the old code runs a second time.
-- A test that reads a data file the change also edited, such as `cases/orders.json`. Copy the file with `--support` if it only serves tests.
-- Any failure in a change that only touches tests and docs.
+- A test that names a data file the change also edited, such as `cases/orders.json`. Copy the file with `--support` if it only serves tests.
+- Any failure in a change that only touches tests, docs and CI settings.
 
-In 12 commits from ci-kit's own history, about half of the changed Go test groups fell into that case. Expect the same for changes that mostly add new functions.
+In ten commits from ci-kit's own history, 161 changed tests ran on the new code. The check proved 40, found 3 that already passed and couldn't compare 118. Most of those 118 test functions, files or commands that the same commit added. Expect the most from bug fixes and the least from brand-new code.
 
 ## Keep a test that passes on both
 
@@ -77,7 +77,9 @@ The reason is required and shows up in the report. Use `#` in Python. The commen
 | `node:test` | The same names plus `test/` and `tests/`, for files that import `node:test` | Node.js 20 or later |
 | pytest | `test_*.py` and `*_test.py` | pytest in `.venv`, `venv`, the active environment or `python3` |
 
-A test is selected when its own lines change, or when you edit a list of cases in the same file that it reads. Comments, formatting and tests that only moved between files are left out. A table test gets one verdict: `fails_before` means at least one of its cases failed on the old code. Changed fixtures, snapshots, mocks and helpers in test folders go onto the old code along with the tests. Go helpers count when they are `_test.go` files, import `testing`, sit in a folder such as `testdata` or `testutil`, or are `internal` packages that only tests import. Changed pytest and Vitest settings are copied too. When one new Go test stops its package from building on the old code, only that test and what it needs are removed from the copy. The rest of the package still runs. Code in a folder named `spec` stays behind, because it can be product code. `support_files[]` lists what was copied. Add more with `support` globs. A helper change on its own selects nothing.
+A test is selected when its own lines change, or when you edit a list of cases in the same file that it reads. Comments, formatting and tests that only moved between files are left out. A table test gets one verdict: `fails_before` means at least one of its cases failed on the old code. Changed fixtures, snapshots, mocks and helpers in test folders go onto the old code along with the tests. Go helpers count when they are `_test.go` files, import `testing`, sit in a folder such as `testdata` or `testutil`, or are `internal` packages that only tests import. Changed pytest and Vitest settings are copied too. Files named for tests, such as `test-utils.ts` or `mock_store.go`, count as helpers unless product code imports them. Code in a folder named `spec` stays behind, because it can be product code. `support_files[]` lists what was copied. Add more with `support` globs. A helper change on its own selects nothing.
+
+A fix often comes with something new, and tests for both sit in one file. A test of the new function can't run on the old code. The check removes only what the old code can't build or import, so the regression test beside it still counts.
 
 Vitest and Jest keep the variables, Node flags and `--config` from your `test` script. Filters and coverage options are dropped. Each side has its own temporary folder, and variables that point into the checkout, such as `GITHUB_WORKSPACE`, point at the copy.
 
@@ -150,6 +152,9 @@ This command executes tests and any `setup` or `command` from the policy. Treat 
 - On old code that hangs, a run stops after 30 seconds plus four times the new code's time. Tests that were still running are `not_comparable`.
 - An old-code error such as `Cannot read properties of undefined` in the test itself counts as `not_comparable`. The same error thrown inside your code counts as a failure.
 - New object fields and class members can't be told apart from wrong results. Read the old failure.
+- A changed snapshot or golden file selects no test by itself. The report names the file, and `--test` checks one test.
+- A product file that sits in `fixtures` or `testing` and is only imported by tests looks like a helper. Its new version goes onto the old code.
+- On macOS, a system program that a test starts in the background can outlive the run.
 - Playwright, Bun, Mocha and other runners need `command`.
 
 ## Agent contract

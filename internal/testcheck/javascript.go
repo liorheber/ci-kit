@@ -393,6 +393,7 @@ func scanJavaScript(src string) []found {
 	type block struct {
 		names []string
 		end   int
+		data  []span // the cases of a describe.each around it
 	}
 	kinds := testFunctions(code)
 	stack, list, offsets := []block{}, []found{}, [][2]int{}
@@ -448,20 +449,24 @@ func scanJavaScript(src string) []found {
 		for len(stack) > 0 && stack[len(stack)-1].end < i {
 			stack = stack[:len(stack)-1]
 		}
-		names := []string{}
+		names, data := []string{}, []span{}
 		if len(stack) > 0 {
 			names = append(names, stack[len(stack)-1].names...)
+			data = append(data, stack[len(stack)-1].data...)
 		}
 		names = append(names, name)
 		if kind != "test" {
 			if !closed {
 				end = len(code) - 1
 			}
-			stack = append(stack, block{names, end})
+			if jsTakes.MatchString(m[2]) {
+				data = append(data, span{start: 1 + strings.Count(src[:i], "\n"), end: 1 + strings.Count(src[:open], "\n")})
+			}
+			stack = append(stack, block{names, end, data})
 			i = open
 			continue
 		}
-		list = append(list, found{name: strings.Join(names, " > "),
+		list = append(list, found{name: strings.Join(names, " > "), data: data,
 			start: 1 + strings.Count(src[:i], "\n"), end: 1 + strings.Count(src[:end], "\n")})
 		offsets = append(offsets, [2]int{i, end})
 		// node:test allows subtests. The outer test already reports for them.
@@ -1006,6 +1011,10 @@ var shortened = regexp.MustCompile(`but got '\(0 ?, ?[^']*\) is`)
 // first stack line tells whether the test itself or the code failed.
 var missingValue = regexp.MustCompile(`is not a function|is not defined|is not a constructor|is not iterable|Cannot convert undefined|Cannot (read|set) propert(y|ies) .*of undefined|Cannot destructure .*undefined`)
 
+var missingCall = regexp.MustCompile(`is not a function|is not defined|is not a constructor`)
+
+var assertion = regexp.MustCompile(`^\s*(AssertionError|JestAssertionError|Error: (expect|promise)|expect\()`)
+
 var stackLine = regexp.MustCompile(`(?m)^\s*(at |❯ ).*$`)
 
 var thrown = regexp.MustCompile(`(?m)^(?:Uncaught )?(?:\w*Error\b|node: ).*$`)
@@ -1017,7 +1026,16 @@ func failure(message, root, file string) outcome {
 	raw := term.StripANSI(message)
 	text, frame := importedCall.ReplaceAllString(raw, "$1"), ""
 	if at := stackLine.FindStringIndex(text); at != nil {
-		text, frame = text[:at[0]], text[at[0]:at[1]]
+		frame = text[at[0]:at[1]]
+		// A crash inside a library belongs to the project code that called it.
+		for _, line := range stackLine.FindAllString(text, 10) {
+			line = filepath.ToSlash(line)
+			if strings.Contains(line, file) || root != "" && strings.Contains(line, filepath.ToSlash(root)+"/") && !strings.Contains(line, "/node_modules/") {
+				frame = line
+				break
+			}
+		}
+		text = text[:at[0]]
 	}
 	o := outcome{state: "fail", message: firstLines(text, 3)}
 	// The same error thrown inside the old product code is a bug it had.
@@ -1026,7 +1044,12 @@ func failure(message, root, file string) outcome {
 		_, rest, ok := strings.Cut(m, strings.TrimSuffix(filepath.ToSlash(root), "/")+"/")
 		inTest = !ok || strings.Contains("/"+rest, "/node_modules/") || support(rest, nil)
 	}
-	if absent.MatchString(text) || shortened.MatchString(raw) || inTest && missingValue.MatchString(text) {
+	// An assertion such as not.toThrow() can quote the crash that was fixed.
+	missing := missingValue
+	if assertion.MatchString(text) {
+		missing = missingCall
+	}
+	if absent.MatchString(text) || shortened.MatchString(raw) || inTest && missing.MatchString(text) {
 		o.state = "absent"
 	}
 	return o

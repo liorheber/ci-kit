@@ -30,9 +30,9 @@ var (
 // start or end a definition.
 func scanPython(src string) []found {
 	type open struct {
-		name          string
-		indent, start int
-		test          bool
+		name                string
+		indent, start, line int
+		test                bool
 	}
 	lines := strings.Split(src, "\n")
 	stack, list := []open{}, []found{}
@@ -41,11 +41,15 @@ func scanPython(src string) []found {
 		for len(stack) > 0 && stack[len(stack)-1].indent >= indent {
 			o := stack[len(stack)-1]
 			if o.test {
-				names := []string{}
+				names, data := []string{}, []span{}
 				for _, s := range stack {
 					names = append(names, s.name)
+					if !s.test && s.start < s.line {
+						// Cases can be given to a whole class.
+						data = append(data, span{start: s.start, end: s.line - 1})
+					}
 				}
-				list = append(list, found{name: strings.Join(names, "::"), start: o.start, end: last})
+				list = append(list, found{name: strings.Join(names, "::"), start: o.start, end: last, data: data})
 			}
 			stack = stack[:len(stack)-1]
 		}
@@ -78,7 +82,7 @@ func scanPython(src string) []found {
 			start, decorator = decorator, 0
 		}
 		nested := slices.ContainsFunc(stack, func(o open) bool { return o.test })
-		stack = append(stack, open{name: m[3], indent: indent, start: start, test: m[2] == "def" && strings.HasPrefix(m[3], "test") && !nested && !fixture})
+		stack = append(stack, open{name: m[3], indent: indent, start: start, line: i + 1, test: m[2] == "def" && strings.HasPrefix(m[3], "test") && !nested && !fixture})
 		fixture = false
 	}
 	closeTo(0)
@@ -307,7 +311,9 @@ func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch 
 			// The same error raised inside the old product code is a bug it had.
 			rel, ok := inside(root, e.Where)
 			product := ok && !support(filepath.ToSlash(rel), nil) && !strings.Contains(rel, "site-packages") && !strings.HasPrefix(e.Message, "ImportError") && !strings.HasPrefix(e.Message, "ModuleNotFoundError")
-			if pyAbsent.MatchString(e.Message) && !product && !strings.HasPrefix(e.Message, "AttributeError: 'NoneType'") {
+			// An assertion can quote the crash that the change fixed.
+			quoted := strings.HasPrefix(e.Message, "AssertionError") && strings.Contains(e.Message, "required positional argument") && !strings.Contains(e.Message, "unexpected keyword")
+			if pyAbsent.MatchString(e.Message) && !quoted && !product && !strings.HasPrefix(e.Message, "AttributeError: 'NoneType'") {
 				o.state = "absent"
 			}
 			b.merge(id, o)

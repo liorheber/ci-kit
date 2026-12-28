@@ -129,9 +129,20 @@ func hasDir(p string, names ...string) bool {
 	return slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(s string) bool { return slices.Contains(names, s) })
 }
 
+// Helpers named for tests sit next to product code too.
+var testSource = regexp.MustCompile(`(?i)^(test[-_.]?(utils?|helpers?|setup|support|fixtures?|factor(y|ies)|data)|(factor(y|ies)|fixtures?|fakes?|mocks?|stubs?)|setup[-_.]?tests?)\.([cm]?[jt]sx?|py)$|^(fake|mock|stub)s?(_\w+)?\.go$|_(fake|mock|stub)s?\.go$`)
+
+// loose support is only a guess from a name. Code that the product imports is
+// product code, whatever it is called.
+func looseSupport(p string) bool {
+	source := strings.HasSuffix(p, ".go") || strings.HasSuffix(p, ".py") || jsFile.MatchString(p)
+	return source && language(p) == "" && !toolConfig.MatchString(path.Base(p)) &&
+		!hasDir(p, "testdata", "__tests__", "__mocks__", "__fixtures__", "__snapshots__", "test", "tests")
+}
+
 // support finds helpers, fixtures and snapshots a test needs alongside it.
 func support(p string, globs []string) bool {
-	if language(p) != "" || toolConfig.MatchString(path.Base(p)) || strings.HasSuffix(p, ".golden") || globx.MatchAny(p, globs) ||
+	if language(p) != "" || testSource.MatchString(path.Base(p)) || toolConfig.MatchString(path.Base(p)) || strings.HasSuffix(p, ".golden") || globx.MatchAny(p, globs) ||
 		hasDir(p, "testdata", "golden", "goldens", "testutil", "testutils", "testing", "test-helpers", "test_helpers", "test-utils", "test_utils", "fixtures", "__tests__", "__mocks__", "__fixtures__", "__snapshots__") {
 		return true
 	}

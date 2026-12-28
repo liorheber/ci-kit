@@ -23,7 +23,15 @@ def _write(**event):
 def _message(report):
     crash = getattr(report.longrepr, "reprcrash", None)
     if crash is not None:
-        return crash.message, crash.path
+        # A crash inside a library belongs to the project code that called it.
+        where = crash.path
+        for entry in getattr(getattr(report.longrepr, "reprtraceback", None), "reprentries", []):
+            path = getattr(getattr(entry, "reprfileloc", None), "path", None)
+            if path:
+                path = os.path.realpath(os.path.join(_root, path))
+                if path.startswith(os.path.realpath(_root) + os.sep) and "site-packages" not in path:
+                    where = path
+        return crash.message, where
     # A failed import only has the formatted trace. The last "E" line names it.
     lines = [line[1:].strip() for line in str(report.longrepr or "").splitlines() if line.startswith("E ")]
     text = lines[-1] if lines else str(report.longrepr or "")

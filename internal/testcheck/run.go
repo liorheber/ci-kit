@@ -8,6 +8,7 @@ package testcheck
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/parser"
@@ -242,7 +243,7 @@ type plan struct {
 	sources map[string]string  // test files on the new side
 	defs    map[string][]found // the tests in them
 	removed []string           // paths the change deleted or renamed away
-	novel   map[string]bool    // names that only the new code exports
+	names   *modules           // what each import gives a test
 	uses    map[string]func(found) string
 }
 
@@ -424,8 +425,11 @@ func (p *plan) selectTests(o Options) error {
 	}
 	// A package that imports testing exists for tests, whatever its folder.
 	helper := func(name string) bool {
-		if support(name, p.support) || custom(name) {
+		if custom(name) || globx.MatchAny(name, p.support) {
 			return true
+		}
+		if support(name, nil) {
+			return !looseSupport(name) || !p.productImports(name)
 		}
 		if !strings.HasSuffix(name, ".go") {
 			return false
@@ -434,7 +438,7 @@ func (p *plan) selectTests(o Options) error {
 		if !ok {
 			src, ok = old(name)
 		}
-		return ok && regexp.MustCompile(`(?m)^(import)?\s*"testing"$`).MatchString(src) || p.onlyTestsImport(name)
+		return ok && goTestHelper.MatchString(src) || p.onlyTestsImport(name)
 	}
 
 	// A definition that only moved to another file is not new evidence.
@@ -608,6 +612,13 @@ func (p *plan) selectTests(o Options) error {
 		}
 		r.Notes = append(r.Notes, "Shared code changed in "+names+". Tests that only use it were not selected.")
 	}
+	if len(r.Tests) == 0 && len(r.Support) > 0 && len(o.Only) == 0 {
+		names := strings.Join(r.Support[:min(len(r.Support), 3)], ", ")
+		if len(r.Support) > 3 {
+			names += fmt.Sprintf(" and %d more", len(r.Support)-3)
+		}
+		r.Notes = append(r.Notes, "Test files changed: "+names+". Tests that only read them were not selected. Name one with --test to check it.")
+	}
 	if relocated > 0 {
 		r.Notes = append(r.Notes, fmt.Sprintf("Left out tests that only moved to another file: %d.", relocated))
 	}
@@ -735,7 +746,7 @@ func (p *plan) compare(ctx context.Context, o Options) error {
 	if count == 0 {
 		return nil
 	}
-	if !slices.ContainsFunc(append(slices.Clone(p.changed), p.removed...), func(name string) bool { return !prose.MatchString(name) }) {
+	if !slices.ContainsFunc(append(slices.Clone(p.changed), p.removed...), p.matters) {
 		for _, tests := range ready {
 			for _, t := range tests {
 				t.Verdict, t.Reason = NotComparable, "Only tests changed, so there is no older code to compare with."
@@ -748,6 +759,8 @@ func (p *plan) compare(ctx context.Context, o Options) error {
 	before, err := open("old", r.Base)
 	if err == nil {
 		if err = before.take(ctx, r.Head, p.overlay); err != nil {
+			err = fmt.Errorf("copy the tests onto the old code: %w", err)
+		} else if err = p.dropImports(before); err != nil {
 			err = fmt.Errorf("copy the tests onto the old code: %w", err)
 		} else if err = before.settle(ctx); err != nil {
 			err = fmt.Errorf("copy the tests onto the old code: %w", err)
@@ -853,7 +866,9 @@ func (p *plan) explain(t *Test, b *batch) {
 	}
 	for _, text := range []string{body, p.sources[t.Path]} {
 		for _, file := range p.changed {
-			if isData(file) && strings.Contains(text, path.Base(file)) {
+			if isData(file) && slices.ContainsFunc(strings.Split(text, "\n"), func(line string) bool {
+				return strings.Contains(line, path.Base(file)) && !ownFile.MatchString(line)
+			}) {
 				withdraw(file + " changed too, and the old code kept its old version. If it only serves tests, copy it with --support.")
 				return
 			}
@@ -887,7 +902,7 @@ var pytestSection = regexp.MustCompile(`(?ms)^\[(?:tool[.:])?pytest[^\n]*\n.*?(?
 func (p *plan) testSettings(c change, old, current func(string) (string, bool)) bool {
 	base := path.Base(c.path)
 	settings, vite := base == "pyproject.toml" || base == "setup.cfg" || base == "tox.ini", strings.HasPrefix(base, "vite.config.")
-	if !settings && !vite || c.status == "D" || c.status == "=" {
+	if !settings && !vite && base != "package.json" || c.status == "D" || c.status == "=" {
 		return false
 	}
 	now, _ := current(c.path)
@@ -895,62 +910,193 @@ func (p *plan) testSettings(c change, old, current func(string) (string, bool)) 
 		return strings.Contains(now, "test:")
 	}
 	was, _ := old(c.path)
+	if base == "package.json" {
+		// Copy it for its test settings, unless it also changes what the package is.
+		same := func(keys ...string) bool {
+			var a, b map[string]json.RawMessage
+			if json.Unmarshal([]byte(was), &a) != nil || json.Unmarshal([]byte(now), &b) != nil {
+				return true
+			}
+			return !slices.ContainsFunc(keys, func(k string) bool { return string(a[k]) != string(b[k]) })
+		}
+		return !same("jest", "vitest") && same("type", "main", "module", "exports", "imports", "browser", "bin")
+	}
 	return strings.Join(pytestSection.FindAllString(was, -1), "") != strings.Join(pytestSection.FindAllString(now, -1), "")
 }
 
 // fresh returns a name this test uses that the change added to the code.
 func (p *plan) fresh(t *Test) string {
-	if p.uses == nil {
-		p.uses = map[string]func(found) string{}
-		was, now := map[string]bool{}, map[string]bool{}
-		for _, file := range append(slices.Clone(p.changed), p.removed...) {
-			if !isPython(file) && !jsFile.MatchString(file) {
-				continue
-			}
-			for sha, names := range map[string]map[string]bool{p.report.Base: was, p.report.Head: now} {
-				if src, err := gitx.ShowFile(p.repo.root, sha, file); err == nil {
-					for name := range exported(file, src) {
-						names[name] = true
-					}
-				}
-			}
-		}
-		p.novel = map[string]bool{}
-		for name := range now {
-			if !was[name] {
-				p.novel[name] = true
-			}
-		}
-	}
-	if len(p.novel) == 0 || isPython(t.Path) == jsFile.MatchString(t.Path) {
+	if isPython(t.Path) == jsFile.MatchString(t.Path) || p.sources[t.Path] == "" {
 		return ""
 	}
+	m := p.modules()
 	use := p.uses[t.Path]
 	if use == nil {
-		src := p.sources[t.Path]
-		use = novelty(t.Path, src, p.defs[t.Path], p.novel)
-		// A changed helper can be what reads the new name.
-		for _, file := range p.overlay {
-			stem := strings.TrimSuffix(path.Base(file), path.Ext(file))
-			if file == t.Path || p.sources[file] != "" || !isPython(file) && !jsFile.MatchString(file) || stem != "conftest" && !strings.Contains(src, stem) {
-				continue
-			}
-			if text, err := gitx.ShowFile(p.repo.root, p.report.Head, file); err == nil {
-				if name := novelty(file, text, nil, p.novel)(found{start: 1, end: 1}); name != "" {
-					use = func(found) string { return name }
-				}
-			}
+		use, _, _ = novelty(t.Path, p.sources[t.Path], p.defs[t.Path], m.offer)
+		if isPython(t.Path) {
+			use = p.fixtures(t.Path, use)
 		}
 		p.uses[t.Path] = use
 	}
 	for _, f := range p.defs[t.Path] {
 		if f.name == t.Name {
-			if name := use(f); name != "" {
-				return name
-			}
+			return use(f)
 		}
 	}
 	return ""
+}
+
+// fixtures adds what pytest passes in from conftest.py by name.
+func (p *plan) fixtures(file string, use func(found) string) func(found) string {
+	for dir := path.Dir(file); ; dir = path.Dir(dir) {
+		if o := p.modules().of(path.Join(dir, "conftest.py")); o.all || len(o.names) > 0 {
+			before := use
+			use = func(f found) string {
+				if name := before(f); name != "" {
+					return name
+				}
+				for name := range o.names {
+					if word(name, true).MatchString(f.body) {
+						return name
+					}
+				}
+				if o.all {
+					return "code that conftest.py uses"
+				}
+				return ""
+			}
+		}
+		if dir == "." || dir == "/" {
+			return use
+		}
+	}
+}
+
+func (p *plan) modules() *modules {
+	if p.names != nil {
+		return p.names
+	}
+	at := func(sha string) func(string) (string, bool) {
+		return func(name string) (string, bool) {
+			src, err := gitx.ShowFile(p.repo.root, sha, name)
+			return src, err == nil
+		}
+	}
+	m := &modules{old: at(p.report.Base), now: at(p.report.Head), change: map[string]bool{}, added: map[string]bool{}, helper: map[string]bool{}, novel: map[string]bool{}, seen: map[string]offer{}}
+	p.names, p.uses = m, map[string]func(found) string{}
+	if out, err := gitx.Run(p.repo.root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", p.report.Head); err == nil {
+		for _, name := range strings.Split(out, "\x00") {
+			if isPython(name) || jsFile.MatchString(name) {
+				m.files = append(m.files, name)
+			}
+		}
+	}
+	for _, name := range p.overlay {
+		m.helper[name] = true
+	}
+	for _, name := range p.added {
+		m.added[name] = true
+	}
+	was := map[string]bool{}
+	for _, name := range append(slices.Clone(p.changed), p.removed...) {
+		m.change[name] = true
+		if !isPython(name) && !jsFile.MatchString(name) {
+			continue
+		}
+		before, _ := m.old(name)
+		for local := range exported(name, before) {
+			was[local] = true
+		}
+		after, _ := m.now(name)
+		for local := range exported(name, after) {
+			m.novel[local] = true
+		}
+	}
+	for local := range was {
+		delete(m.novel, local)
+	}
+	delete(m.novel, "default")
+	return m
+}
+
+// dropImports lets a file's other tests run when one of them is for new code.
+func (p *plan) dropImports(s snapshot) error {
+	for _, name := range p.overlay {
+		if !isPython(name) && !jsFile.MatchString(name) {
+			continue
+		}
+		file := filepath.Join(s.root, filepath.FromSlash(name))
+		info, err := os.Lstat(file)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		m := p.modules()
+		text := withoutNew(name, string(raw), func(from, module string) offer {
+			// A copied helper exists on the old side with all of its names.
+			paths, _ := m.resolve(from, module)
+			if len(paths) == 0 || slices.ContainsFunc(paths, func(name string) bool { return m.helper[name] }) {
+				return offer{}
+			}
+			return m.offer(from, module)
+		})
+		if text != string(raw) {
+			if err := os.WriteFile(file, []byte(text), info.Mode().Perm()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+var (
+	goTestHelper = regexp.MustCompile(`\btesting\.(T|TB|B|F|M)\b`)
+	// A test that writes config.json somewhere does not read the project's own.
+	ownFile = regexp.MustCompile(`(?i)te?mp|write`)
+	// Files that use product code without being part of it.
+	sideFile = regexp.MustCompile(`(?i)\.(stories|story|bench|cy)\.|(^|/)(scripts|examples?|docs|e2e|benchmarks?|\.storybook)/`)
+)
+
+// matters reports a changed file that can change what the code does.
+func (p *plan) matters(name string) bool {
+	if !prose.MatchString(name) {
+		return true
+	}
+	for _, src := range p.sources {
+		if strings.Contains(src, path.Base(name)) {
+			return true
+		}
+	}
+	return false
+}
+
+// productImports reports whether code outside tests imports this file.
+func (p *plan) productImports(file string) bool {
+	stem := strings.TrimSuffix(path.Base(file), path.Ext(file))
+	if stem == "index" || stem == "__init__" {
+		stem = path.Base(path.Dir(file))
+	}
+	pattern, glob := `['"/]`+regexp.QuoteMeta(stem)+`(\.[cm]?[jt]sx?)?['"]`, []string{"*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.cjs", "*.mts", "*.cts", "*.vue", "*.svelte"}
+	switch {
+	case strings.HasSuffix(file, ".go"):
+		if path.Dir(file) == "." {
+			return false
+		}
+		pattern, glob = `/`+regexp.QuoteMeta(path.Dir(file))+`"`, []string{"*.go"}
+	case isPython(file):
+		pattern, glob = `(import|from)[^#]*[^A-Za-z0-9_]`+regexp.QuoteMeta(stem)+`([^A-Za-z0-9_]|$)`, []string{"*.py"}
+	}
+	out, err := gitx.Run(p.repo.root, append([]string{"grep", "-lE", "-e", pattern, p.report.Head, "--"}, glob...)...)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(strings.Fields(out), func(name string) bool {
+		_, name, _ = strings.Cut(name, ":")
+		return name != file && !support(name, p.support) && !sideFile.MatchString(name)
+	})
 }
 
 var noFile = regexp.MustCompile(`(?i)no such file or directory|ENOENT|FileNotFoundError|cannot find the (file|path)`)

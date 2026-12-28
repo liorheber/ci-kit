@@ -221,7 +221,13 @@ func TestNewNames(t *testing.T) {
 			lang = "python"
 		}
 		defs, _ := scan(lang, c.src, nil)
-		use, got := novelty(c.file, c.src, defs, fresh), []string{}
+		use, _, _ := novelty(c.file, c.src, defs, func(_, module string) offer {
+			if strings.Trim(module, "./") != "shop" {
+				return offer{}
+			}
+			return offer{names: fresh}
+		})
+		got := []string{}
 		for _, f := range defs {
 			got = append(got, use(f))
 		}
