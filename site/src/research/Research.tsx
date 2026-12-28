@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { CopyButton } from "../components/CopyButton";
-import { Arrow, ToolIcon } from "../components/Icons";
+import { Arrow, StatusIcon, ToolIcon } from "../components/Icons";
+import { Picker } from "../components/Picker";
+import { CalendarIcon, citationIcon } from "./ReportIcons";
 import { REPO, SITE } from "../data";
 import { download, finding, latest, months, number, percent, period, sum, type Counts, type Snapshot } from "./metrics";
 
 const measures = [
-  { label: "Failed", detail: "Failed on the first attempt", caption: "First attempts that failed", n: "initialFailures", d: "runs", base: "runs" },
-  { label: "Rerun", detail: "Rerun after a failure", caption: "Failures that were rerun", n: "retriedFailures", d: "initialFailures", base: "initial failures" },
-  { label: "Passed on rerun", detail: "Passed on rerun", caption: "Retried failures that later passed", n: "recovered", d: "retriedFailures", base: "retried failures" },
+  { label: "Failed", status: "failed", detail: "Failed on the first attempt", caption: "First attempts that failed", n: "initialFailures", d: "runs", base: "runs" },
+  { label: "Rerun", status: "rerun", detail: "Rerun after a failure", caption: "Failures that were rerun", n: "retriedFailures", d: "initialFailures", base: "initial failures" },
+  { label: "Passed on rerun", status: "passed", detail: "Passed on rerun", caption: "Retried failures that later passed", n: "recovered", d: "retriedFailures", base: "retried failures" },
 ] as const;
 const methods = REPO + "/tree/main/scripts/actions-data";
 const data = sum(latest.repositories);
+const monthOptions = months.map(({ month }) => ({ value: month, label: period(month) }));
 
 function Files({ month }: { month: string }) {
   return <span className="data-files">
@@ -28,17 +31,20 @@ function Breakdown() {
   const ratio = (row: Counts) => row[d] ? row[n] / row[d] : -1;
   const rows = [...snapshot.repositories].sort((a, b) => ratio(b) - ratio(a) || b[d] - a[d]);
   return (
-    <section id="repositories">
+    <section id="repositories" data-outcome={n}>
       <div className="report-heading">
         <h2><a href="#repositories">By repository</a></h2>
-        <select aria-label="Report month" value={snapshot.month}
-          onChange={e => setSnapshot(months.find(m => m.month === e.target.value)!)}>
-          {months.map(m => <option key={m.month} value={m.month}>{period(m.month)}</option>)}
-        </select>
+        <div className="report-month">
+          <CalendarIcon />
+          <Picker label="Report month" value={snapshot.month} items={monthOptions}
+            onChange={month => setSnapshot(months.find(m => m.month === month)!)} />
+        </div>
       </div>
-      <div className="measure-switch" role="group" aria-label="Compare outcomes">
-        {measures.map(({ label }, i) =>
-          <button type="button" key={label} aria-pressed={i === metric} onClick={() => setMetric(i)}>{label}</button>)}
+      <div className="measure-switch choice-list" role="group" aria-label="Compare outcomes">
+        {measures.map(({ label, status }, i) =>
+          <button type="button" key={label} aria-pressed={i === metric} onClick={() => setMetric(i)}>
+            <StatusIcon status={status} />{label}
+          </button>)}
       </div>
       <p role="status">{caption} in {period(snapshot.month)}, divided by all {base} in each sample.
         {" "}Small samples can swing sharply. N/A means there were no {base}.</p>
@@ -50,7 +56,7 @@ function Breakdown() {
             <tr key={row.repo}>
               <th scope="row"><a href={`https://github.com/${row.repo}/actions`}>{row.repo}</a></th>
               <td>
-                <span className="report-bar" aria-hidden="true"><span style={{ width: Math.max(0, ratio(row) * 100) + "%" }} /></span>
+                <span className="report-bar" aria-hidden="true" data-unavailable={!row[d] || undefined}><span style={{ width: Math.max(0, ratio(row) * 100) + "%" }} /></span>
                 {percent(row[n], row[d])}
               </td>
               <td>{row[n]} of {row[d]}</td>
@@ -74,7 +80,7 @@ function Month({ snapshot }: { snapshot: Snapshot }) {
       <p>{finding(snapshot)}</p>
       <div className="report-heading">
         <span>Collected {collectedAt.slice(0, 10)} UTC · {number(row.sampled - row.runs)} excluded</span>
-        <CopyButton label="Copy citation" value={`ci-kit, GitHub Actions failures and reruns, ${period(month)}. ${finding(snapshot)} ${SITE}/data#${month}`} />
+        <CopyButton label="Copy citation" icon={citationIcon} value={`ci-kit, GitHub Actions failures and reruns, ${period(month)}. ${finding(snapshot)} ${SITE}/data#${month}`} />
       </div>
     </article>
   );

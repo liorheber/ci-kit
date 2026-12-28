@@ -3,7 +3,7 @@ import { COFFEE, REPO } from "./data";
 import { updateExampleHead } from "./metadata";
 import { CodeBlock } from "./components/CodeBlock";
 import { Landscape } from "./components/Landscape";
-import { Arrow, Coffee, GitHub, Heart, ToolIcon, FailureIcon } from "./components/Icons";
+import { Arrow, Coffee, GitHub, Heart, ToolIcon, StatusIcon } from "./components/Icons";
 import { LintDemo } from "./components/LintDemo";
 import { PrBriefDemo } from "./components/PrBriefDemo";
 import { VisualDiffDemo } from "./components/VisualDiffDemo";
@@ -279,7 +279,7 @@ function Hero({ example }: { example: Example }) {
       <div className="wrap hero-copy">
         <h1 key={tool.name}>
           {story.first}
-          {tool.name === "ci-doctor" ? <FailureIcon /> : <ToolIcon name={tool.name} />}
+          {tool.name === "ci-doctor" ? <StatusIcon status="failed" /> : <ToolIcon name={tool.name} />}
           <br />
           {story.second}
         </h1>
