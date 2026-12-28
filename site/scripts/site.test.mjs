@@ -762,8 +762,7 @@ test("the essay copies as standalone Markdown and has its own social preview", a
   assert.ok(html.includes(`property="og:image" content="https://www.ci-kit.com${essay.essay.share}"`));
   for (const file of [essay.essay.share, essay.essay.cover]) assert.ok(readFileSync("dist" + file).length > 0);
   const markdown = essayMarkdown(essay);
-  assert.ok(markdown.startsWith("# " + essay.title));
-  assert.ok(markdown.includes("](https://www.ci-kit.com/examples/visual-diff)"));
+  assert.match(markdown, /^# The CI tools.*\]\(https:\/\/www\.ci-kit\.com\/examples\/visual-diff\)/s);
   assert.doesNotMatch(markdown, /\]\(\/|undefined/);
 });
 
