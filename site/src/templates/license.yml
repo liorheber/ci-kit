@@ -14,4 +14,4 @@ jobs:
       - uses: liorheber/ci-kit/actions/license@ec757e3013c980c03b354856224e66eaa3993a01
         id: license
         with:
-          version: v0.6.0
+          version: v0.6.1

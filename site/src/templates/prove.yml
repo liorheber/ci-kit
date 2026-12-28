@@ -16,4 +16,4 @@ jobs:
         with:
           image: ${{ vars.PROVE_RUNTIME_ID }}
           gate: .ci/prove.jsonl
-          version: v0.6.0
+          version: v0.6.1

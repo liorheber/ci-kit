@@ -6,7 +6,7 @@ Require a reviewed behavior on both commits of a pull request. A changed result 
 
 1. [Save and review a call](../../docs/prove.md#require-reviewed-calls). Merge the JSONL file into the base branch before enabling this workflow.
 2. Prepare a disposable Linux VM with Docker, Bash, jq and the [runtime dependencies](../../scripts/prove-runtime/README.md). Install the runtime image locally. Set the repository variable `PROVE_RUNTIME_ID` to its full `sha256:` image ID.
-3. Isolate the runner from credentials, other jobs and internal services. Restrict access outside the workflow and protect changes to the workflow itself. The container runs with networking disabled. The pinned action verifies the v0.6.0 binary before running.
+3. Isolate the runner from credentials, other jobs and internal services. Restrict access outside the workflow and protect changes to the workflow itself. The container runs with networking disabled. The pinned action verifies the v0.6.1 binary before running.
 
 ## Workflow
 
@@ -31,7 +31,7 @@ jobs:
         with:
           image: ${{ vars.PROVE_RUNTIME_ID }}
           gate: .ci/prove.jsonl
-          version: v0.6.0
+          version: v0.6.1
 ```
 
 This job skips forks and Dependabot. A skipped job gives no evidence. Test a passing change, a deliberate regression and a missing contract before requiring the job for trusted PRs. Use an independently protected workflow if contributors can modify the job.

@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: liorheber/ci-kit/actions/jev-lint@v0.6.0
+      - uses: liorheber/ci-kit/actions/jev-lint@v0.6.1
         with:
           github-token: ${{ github.token }}
         env:

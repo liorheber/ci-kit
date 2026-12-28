@@ -122,12 +122,12 @@ func TestStandalonePRWorkflows(t *testing.T) {
 			t.Fatal("release must run independently with read-only permissions", release)
 		}
 		preview := release.Steps[1]
-		if release.Steps[0].Uses != checkout.Uses || release.Steps[0].With["fetch-depth"] != "0" || release.Steps[0].With["persist-credentials"] != "false" || !strings.Contains(preview.Uses, "/release@") || preview.With["audience"] != "developers" || preview.With["version"] != "v0.6.0" || len(preview.With) != 2 {
+		if release.Steps[0].Uses != checkout.Uses || release.Steps[0].With["fetch-depth"] != "0" || release.Steps[0].With["persist-credentials"] != "false" || !strings.Contains(preview.Uses, "/release@") || preview.With["audience"] != "developers" || preview.With["version"] != "v0.6.1" || len(preview.With) != 2 {
 			t.Fatal(release.Steps)
 		}
 		for _, j := range workflow.Jobs {
 			last := j.Steps[len(j.Steps)-1]
-			if last.If != "failure()" || !strings.Contains(last.Uses, "/ci-doctor@") || last.With["version"] != "v0.6.0" || len(last.With) != 1 {
+			if last.If != "failure()" || !strings.Contains(last.Uses, "/ci-doctor@") || last.With["version"] != "v0.6.1" || len(last.With) != 1 {
 				t.Fatal("expected read-only diagnosis on failure", last)
 			}
 		}
@@ -211,11 +211,11 @@ func TestExplicitOfflineAndCollision(t *testing.T) {
 
 func TestPreviousWorkflowUpgrade(t *testing.T) {
 	for _, ai := range []bool{true, false} {
-		fourChecks := strings.NewReplacer("ec757e3013c980c03b354856224e66eaa3993a01", "2514fda884c8ba940e5084a28fa79e01c69fedd2", "v0.6.0", "v0.4.0").Replace(prWorkflow(ai))
+		fourChecks := strings.NewReplacer("ec757e3013c980c03b354856224e66eaa3993a01", "2514fda884c8ba940e5084a28fa79e01c69fedd2", "v0.6.1", "v0.4.0").Replace(prWorkflow(ai))
 		twoChecks, _, _ := strings.Cut(fourChecks, "      - if: failure()")
 		twoChecks = strings.Replace(twoChecks, "  actions: read\n", "", 1)
-		fromV5 := strings.NewReplacer("ec757e3013c980c03b354856224e66eaa3993a01", "c3c4fcfbf728e92fcf6b3818254b64ccafa15cae", "v0.6.0", "v0.5.0").Replace(prWorkflow(ai))
-		for _, previous := range []string{twoChecks, fourChecks, fromV5} {
+		fromV5 := strings.NewReplacer("ec757e3013c980c03b354856224e66eaa3993a01", "c3c4fcfbf728e92fcf6b3818254b64ccafa15cae", "v0.6.1", "v0.5.0").Replace(prWorkflow(ai))
+		for _, previous := range []string{twoChecks, fourChecks, fromV5, strings.ReplaceAll(prWorkflow(ai), "v0.6.1", "v0.6.0")} {
 			var result Result
 			if result.planPRUpdate(Options{}, previous, prFile) != "keep" {
 				t.Fatal("plain init upgraded existing workflow")

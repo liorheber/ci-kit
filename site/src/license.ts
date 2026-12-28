@@ -26,7 +26,7 @@ license:
 
 export function licenseWorkflow(sha = "", strict = false, full = false) {
   if (sha && !/^[a-f0-9]{40}$/i.test(sha)) throw new Error("Expected a reviewed 40-character commit SHA");
-  return (sha ? template.replace(/license@[a-f0-9]{40}/, "license@" + sha).replace("version: v0.6.0", "version: source") : template)
+  return (sha ? template.replace(/license@[a-f0-9]{40}/, "license@" + sha).replace("version: v0.6.1", "version: source") : template)
     + (strict ? '          strict: "true"\n' : "")
     + (full ? '          base: ""\n' : "");
 }
@@ -132,7 +132,7 @@ export const licenseDoc: Doc = {
       title: "GitHub Actions",
       aliases: "CI pull request PR diff branch summary workflow",
       blocks: [
-        "The [License action](" + REPO + "/tree/main/actions/license) is pinned to a reviewed commit. This workflow verifies the v0.6.0 binary, uses read-only permissions and makes no model calls.",
+        "The [License action](" + REPO + "/tree/main/actions/license) is pinned to a reviewed commit. This workflow verifies the v0.6.1 binary, uses read-only permissions and makes no model calls.",
         { title: ".github/workflows/license.yml", code: licenseWorkflow() },
         "The action compares the checkout with the PR base. For a local comparison, use your verified base in place of `origin/main`.",
         { title: "Changed dependencies", code: licenseCommands.changes.code },
