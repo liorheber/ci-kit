@@ -1,0 +1,122 @@
+name: Test Check
+description: Run a pull request's new tests on the old code, then repeat them on the new code.
+author: Lior Heber
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  version:
+    description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
+    default: ""
+  base:
+    description: Base ref. The old code is where the change branched from it.
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: Commit with the new tests and code.
+    default: ${{ github.event.pull_request.head.sha || 'HEAD' }}
+  config:
+    description: Policy file with a test_check section. Defaults to the repository policy.
+    default: ""
+  strict:
+    description: Fail on tests that passed before, flaky tests, failures and tests that did not run.
+    default: "false"
+  repeat:
+    description: Runs on the new code, from 1 to 20. Empty uses test_check.repeat or 3.
+    default: ""
+  timeout:
+    description: Time limit for all runs together, such as 10m.
+    default: 10m
+  setup:
+    description: Shell command that prepares each copy, such as npm ci. Replaces the installed node_modules.
+    default: ""
+  command:
+    description: Shell command for another test runner, with {files} and an optional {report} JUnit path.
+    default: ""
+  tests:
+    description: Test file globs for command, one per line.
+    default: ""
+  working-directory:
+    description: Check only the tests below this directory.
+    default: .
+  report-dir:
+    description: Save Markdown and light and dark SVGs in this directory.
+    default: ""
+outputs:
+  status:
+    description: confirmed, review, inconclusive, no_tests or error.
+    value: ${{ steps.check.outputs.status }}
+  tests:
+    description: Number of added and edited tests.
+    value: ${{ steps.check.outputs.tests }}
+  fails-before:
+    description: Tests that fail on the old code and pass on the new code.
+    value: ${{ steps.check.outputs.fails-before }}
+  passes-before:
+    description: Tests that already passed on the old code.
+    value: ${{ steps.check.outputs.passes-before }}
+  accepted:
+    description: Tests that passed before with a reason in the test.
+    value: ${{ steps.check.outputs.accepted }}
+  flaky:
+    description: Tests with mixed results on the new code.
+    value: ${{ steps.check.outputs.flaky }}
+  fails-after:
+    description: Tests that fail on the new code.
+    value: ${{ steps.check.outputs.fails-after }}
+  not-comparable:
+    description: Tests the old code cannot run.
+    value: ${{ steps.check.outputs.not-comparable }}
+  skipped:
+    description: Tests that skip themselves.
+    value: ${{ steps.check.outputs.skipped }}
+  not-run:
+    description: Tests with no result on the new code.
+    value: ${{ steps.check.outputs.not-run }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
+        GOWORK: "off"
+      run: |
+        bin="$(bash "$GITHUB_ACTION_PATH/../../scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Check new tests
+      id: check
+      shell: bash
+      env:
+        CI_KIT_BIN: ${{ steps.install.outputs.bin }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_REPEAT: ${{ inputs.repeat }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_SETUP: ${{ inputs.setup }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_TESTS: ${{ inputs.tests }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
+      run: |
+        if [[ "$INPUT_STRICT" != true && "$INPUT_STRICT" != false ]]; then
+          echo "strict must be true or false." >&2
+          exit 2
+        fi
+        args=(test-check --json --summary --cwd "$INPUT_WORKING_DIRECTORY" --timeout "$INPUT_TIMEOUT")
+        if [[ -n "$INPUT_BASE" ]]; then args+=(--base "$INPUT_BASE"); fi
+        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        if [[ -n "$INPUT_CONFIG" ]]; then args+=(--config "$INPUT_CONFIG"); fi
+        if [[ -n "$INPUT_REPEAT" ]]; then args+=(--repeat "$INPUT_REPEAT"); fi
+        if [[ -n "$INPUT_SETUP" ]]; then args+=(--setup "$INPUT_SETUP"); fi
+        if [[ -n "$INPUT_COMMAND" ]]; then args+=(--command "$INPUT_COMMAND"); fi
+        while IFS= read -r glob; do
+          if [[ -n "$glob" ]]; then args+=(--tests "$glob"); fi
+        done <<< "$INPUT_TESTS"
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
+        if [[ "$INPUT_STRICT" == true ]]; then args+=(--strict); fi
+        # The job summary holds the review. Findings also mark the changed lines.
+        "$CI_KIT_BIN" "${args[@]}" >/dev/null

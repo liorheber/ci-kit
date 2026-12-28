@@ -4,6 +4,7 @@ import { DoctorDemo } from "./components/DoctorDemo";
 import { LintDemo } from "./components/LintDemo";
 import { PrBriefDemo } from "./components/PrBriefDemo";
 import { LicenseDemo } from "./components/LicenseDemo";
+import { TestCheckDemo } from "./components/TestCheckDemo";
 import { ProveDemo } from "./components/ProveDemo";
 import { ReleaseDemo } from "./components/ReleaseDemo";
 import { Setup } from "./components/Setup";
@@ -59,6 +60,7 @@ export const PRBriefChecklist: Story = {
   },
 };
 export const Prove: Story = { render: () => <ProveDemo /> };
+export const TestCheck: Story = { render: () => <TestCheckDemo /> };
 export const License: Story = { render: () => <LicenseDemo /> };
 export const Release: Story = { render: () => <ReleaseDemo /> };
 export const VisualDiff: Story = { render: () => <VisualDiffDemo /> };

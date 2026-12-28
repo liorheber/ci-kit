@@ -19,6 +19,11 @@ export function Workflow({ code }: { code: string }) {
   });
 }
 
+function Script({ code }: { code: string }) {
+  return code.split(/('[^'\n]*'|\/\/.*)/g).map((token, index) =>
+    index % 2 ? <span key={index} className={token.startsWith("'") ? "yaml-key" : "revision"}>{token}</span> : token);
+}
+
 export function CodeBlock({ code, title }: { code: string; title: string }) {
   const pre = useRef<HTMLPreElement>(null);
   const [overflows, setOverflows] = useState(false);
@@ -41,7 +46,7 @@ export function CodeBlock({ code, title }: { code: string; title: string }) {
     <div className={title === "Workflow step" ? "snippet job-step" : "snippet"}>
       <div className="snippet-title mono">{title}</div>
       <pre ref={pre} tabIndex={0} className={overflows ? "overflows" : undefined}>
-        <code>{title.endsWith(".yml") || title.startsWith("Workflow") ? <Workflow code={code} /> : code}</code>
+        <code>{title.endsWith(".yml") || title.startsWith("Workflow") ? <Workflow code={code} /> : title.endsWith(".ts") ? <Script code={code} /> : code}</code>
       </pre>
       {(overflows || long) && (
         <div className="scroll-hint">{long ? "↕ Scroll for more lines" : "↔ Scroll for full lines"}</div>

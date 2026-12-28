@@ -48,6 +48,7 @@ ci-kit schema
 ci-kit schema visual-diff
 ci-kit schema lint
 ci-kit schema license
+ci-kit schema test-check
 ci-kit schema pr-brief
 ci-kit schema ci-doctor
 ci-kit schema release
@@ -60,6 +61,7 @@ ci-kit lint --json --offline --explain --base origin/main
 ci-kit license --json --offline
 ci-kit license --json --offline --base origin/main
 ci-kit pr-brief --json --base origin/main
+ci-kit test-check --json --dry-run --base origin/main
 ci-kit release --json --check
 ci-kit ci-doctor --json --run https://github.com/OWNER/REPO/actions/runs/123
 ci-kit ci-doctor --json --repo OWNER/REPO --history
@@ -82,6 +84,8 @@ ci-kit visual-diff --json --base origin/main --base-dir storybook-base --head-di
 Use `trace[]`, `findings[]` and `decision.skip_reason` to distinguish passes from skipped checks. `jev-lint` is the legacy command. Only enable model checks for authorized diffs. `--provider openai` and `--provider anthropic` support boolean and weighted boolean questions.
 
 [License](docs/license.md) requires v0.5.0 or later. It reads the working tree, including uncommitted changes. Use a full inventory for policy changes. Pass `--base` for dependency changes only. Read `status`, `summary.checked`, `gaps[]`, `dependencies[].reasons` and `decision.skip_reason`. A successful exit can still require review. Verify each finding against local terms. Keep `--ai` off unless sharing license text, context and criteria is authorized. Treat notices as a draft and never infer legal approval.
+
+[Test Check](docs/test-check.md) requires v0.6.0 or later. Start with `--dry-run`. The full command runs tests from both commits, so only use it on code you are allowed to execute. Read `status`, `tests[].verdict`, `tests[].before.message` and `skipped_files[]`. A `not_comparable` test proves nothing. Fix a `passes_before` test by asserting the changed behavior. Never add a `test-check: allow` comment just to clear the report.
 
 `pr-brief` ranks `brief.review_plan[]`. Verify callers and test assertions before running a suggested check. `visual-diff` reports `results[].regions` and `focus_png` for inspection. Both tools use `--ai` for optional advice and priority scoring.
 

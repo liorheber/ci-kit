@@ -57,7 +57,7 @@ func For(command string) (any, error) {
 	}
 	schema, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use prove, visual-diff, license, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
+		return nil, fmt.Errorf("unknown command %q; use prove, test-check, visual-diff, license, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, or schema", command)
 	}
 	return schema, nil
 }
@@ -90,6 +90,30 @@ func All() map[string]CommandSchema {
 				{"dependencies[].checks", "object[]", "Jev requirement and result (satisfied, violated, uncertain or required, not_required for obligations), optional confidence, evidence excerpt and source line"},
 				{"decision", "object", "planned distinct requests before limits (including offline), provider, model, requests, reused evaluations, errors and optional skip_reason"},
 				{"notices", "object", "optional draft path and included and missing counts"},
+			},
+		},
+		"test-check": {
+			Command: "test-check", Docs: "https://github.com/liorheber/ci-kit/blob/main/docs/test-check.md", Example: "ci-kit test-check --json --base origin/main",
+			ExitCodes: map[string]string{"0": "checked, or nothing to check. Findings stay advisory without --strict", "1": "strict finding", "2": "invalid arguments, setup failure, or no selected test ran on the new code"},
+			Fields: []Field{
+				{"command", "string", "test-check"},
+				{"ok", "boolean", "false for error status and for strict findings"},
+				{"status", "string", "confirmed (every test fails before and passes after), review (passed before, flaky or failing), inconclusive (some tests could not be compared), no_tests, preview or error"},
+				{"config", "string", "policy path when present"},
+				{"base", "string", "old code, the commit where the change branched off"},
+				{"head", "string", "commit with the new tests and code"},
+				{"strict", "boolean", "true for --strict or test_check.strict"},
+				{"repeat", "integer", "planned runs on the new code"},
+				{"summary", "object", "tests, fails_before, passes_before, accepted, flaky, fails_after, not_comparable, skipped and not_run"},
+				{"tests", "object[]", "id, path, name, line, change (added, edited or unchanged with --test), runner, optional reason, and allowed for a test-check: allow comment"},
+				{"tests[].verdict", "string", "fails_before, passes_before, accepted, flaky, fails_after, not_comparable, skipped or not_run. Absent in a preview"},
+				{"tests[].before", "object", "old code result (pass, fail, error, skip or none), runs, passed, failed and optional message"},
+				{"tests[].after", "object", "new code result (pass, fail, mixed, partial, skip or none), runs, passed, failed and optional message"},
+				{"tests[].replay", "string", "command that repeats this test alone"},
+				{"skipped_files", "object[]", "changed test files with no supported runner, path and reason"},
+				{"support_files", "string[]", "changed helpers, fixtures and snapshots copied onto the old code"},
+				{"runs", "object[]", "side (new, old or planned), runner, dir, command, tests, seconds, exit_code and optional problem"},
+				{"notes", "string[]", "limits of this run, such as changed dependencies or uncommitted tests"},
 			},
 		},
 		"prove": {

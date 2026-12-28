@@ -131,7 +131,7 @@ func TestUnknownCommandExit2(t *testing.T) {
 }
 
 func TestSubcommandHelpExitsZero(t *testing.T) {
-	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief", "prove", "license"}
+	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief", "prove", "license", "test-check"}
 	for _, cmd := range commands {
 		for _, flagName := range []string{"--help", "-h"} {
 			t.Run(cmd+" "+flagName, func(t *testing.T) {
@@ -191,7 +191,7 @@ func TestLeadingGlobalFlags(t *testing.T) {
 }
 
 func TestJSONFlagAndSchemaErrors(t *testing.T) {
-	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief", "prove", "license"}
+	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief", "prove", "license", "test-check"}
 	for _, cmd := range commands {
 		variants := [][]string{
 			{cmd, "--json", "--unknown-flag"},
@@ -427,7 +427,7 @@ func TestDiscoverToolFlagsWithoutRunning(t *testing.T) {
 	if commands["jev-lint"].AliasFor != "lint" {
 		t.Fatal("missing migration path")
 	}
-	for name, flag := range map[string]string{"license": "--require", "lint": "--offline", "pr-brief": "--ai", "visual-diff": "--max-stories", "ci-doctor": "--remember"} {
+	for name, flag := range map[string]string{"license": "--strict", "test-check": "--repeat", "lint": "--offline", "pr-brief": "--ai", "visual-diff": "--max-stories", "ci-doctor": "--remember"} {
 		c := commands[name]
 		found := false
 		for _, f := range c.Flags {

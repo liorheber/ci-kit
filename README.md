@@ -1,6 +1,6 @@
 # ci-kit
 
-Review pull requests, compare behavior and screenshots, check repository rules and dependency licenses, prepare release notes and diagnose GitHub Actions failures. All seven tools work without a model key.
+Review pull requests, compare behavior and screenshots, check new tests, repository rules and dependency licenses, prepare release notes and diagnose GitHub Actions failures. All eight tools work without a model key.
 
 [Website](https://www.ci-kit.com) · [Learn](https://www.ci-kit.com/learn) · [CI statistics](https://www.ci-kit.com/data) · [Compatibility](https://www.ci-kit.com/learn/compatibility) · [Download v0.5.0](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
@@ -30,13 +30,14 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 | [`ci-kit lint`](docs/lint.md) | Find policy violations on a committed diff. See the exact evidence, fix and coverage of each rule. | [Lint](actions/lint/README.md) |
 | [`ci-kit license`](docs/license.md) | Check Go and npm dependencies for terms that conflict with your product. Trace blocked packages and review attribution requirements. | [License](actions/license/README.md) |
 | [`ci-kit prove`](docs/prove.md) | Compare a call on two commits. Inspect the input, both results and the command that replays the change. | [Prove](actions/prove/README.md) |
+| [`ci-kit test-check`](docs/test-check.md) | Run a change’s new tests on the old code. Find tests that already passed before it and tests that flake. | [Test Check](actions/test-check/README.md) |
 | [`ci-kit visual-diff`](docs/visual-diff.md) | Compare PNGs or affected Storybook stories. Inspect a focused crop and see which elements moved intact. | [Visual diff](actions/visual-diff/README.md) |
 | [`ci-kit ci-doctor`](docs/ci-doctor.md) | Trace failed steps to log evidence, related incidents and a recommendation to retry, fix or investigate. | [CI Doctor](actions/ci-doctor/README.md) |
 | [`ci-kit release`](docs/release.md) | Review changes since a tag, catch missing migration steps, group related notes and prepare a draft. | [Release](actions/release/README.md) |
 
 ## Install
 
-Install v0.5.0 for all seven tools, including License and Prove. The release also supports setup previews and offline policy validation.
+v0.5.0 has every tool except Test Check, which needs v0.6.0 or later. The release also supports setup previews and offline policy validation.
 
 Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
 
@@ -120,9 +121,24 @@ Inspect `changes[].replay` to repeat a difference offline. Check `coverage[]` an
 - [Protect a result in CI](https://www.ci-kit.com/#start/prove). Save a call with `--save-contract review.jsonl`. Review the expected result and commit it to `.ci/prove.jsonl` on the base branch. The [Prove action](actions/prove/README.md) fails if a required call changes or cannot be verified.
 - [Measure discovery coverage](scripts/prove-shadow/README.md) before requiring it. The starter workflows leave Prove off.
 
+## Check that new tests can fail
+
+[Try the example](https://www.ci-kit.com/examples/test-check). A PR discounts orders of $20 or more and adds two tests. One of them would have passed without the change.
+
+```sh
+ci-kit test-check --dry-run
+ci-kit test-check --base origin/main
+```
+
+Test Check needs v0.6.0 or later. It finds the added and edited Go, Vitest, Jest, `node:test` and pytest tests, then runs them on the code from before the change. They should fail there and pass every time on the new code. Both commits go into temporary folders, so your checkout stays as it is.
+
+A test that already passed gets a warning. A test the old code can’t run is listed separately and never counts as proof. Keep a deliberate one with a reason in the test, such as `// test-check: allow Small orders must keep their price.`
+
+This runs project code, so use it where you run your tests. Findings don’t fail the job until you add `--strict`. [Read the guide](docs/test-check.md) or add the [read-only Action](actions/test-check/README.md).
+
 ## Review reports
 
-PR Brief, Lint, License, Visual Diff, Release and CI Doctor can save a Markdown review with light and dark SVGs. Use v0.5.0 or later for these flags.
+PR Brief, Lint, License, Test Check, Visual Diff, Release and CI Doctor can save a Markdown review with light and dark SVGs. Use v0.5.0 or later for these flags.
 
 ```bash
 ci-kit pr-brief --json --base origin/main --report-dir tmp/reports

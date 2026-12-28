@@ -7,6 +7,7 @@ import { Arrow, Terminal, ToolIcon } from "./Icons";
 import { LintDemo } from "./LintDemo";
 import { MemoryExample } from "./DoctorMemory";
 import { LicenseDemo } from "./LicenseDemo";
+import { TestCheckDemo } from "./TestCheckDemo";
 import { ProveDemo } from "./ProveDemo";
 import { PrBriefDemo } from "./PrBriefDemo";
 import { VisualDiffDemo } from "./VisualDiffDemo";
@@ -21,6 +22,7 @@ const demos: Record<string, [href: string, label: string]> = {
   "pr-brief": ["/examples/pr-brief", "Trace a discount to its callers"],
   "ci-doctor": ["/examples/ci-doctor", "Diagnose an npm registry outage"],
   prove: ["/examples/prove", "Replay a price calculation"],
+  "test-check": ["/examples/test-check", "Try three new tests"],
   license: ["/examples/license", "Compare three font licenses"],
   release: ["/examples/release", "Review a session timeout change"],
   configuration: ["/#start", "Customize the workflow"],
@@ -47,7 +49,7 @@ function Example({ name }: { name: string }) {
   if (name === "ci-doctor") return <MemoryExample />;
   return (
     <figure className="doc-example">
-      {name !== "license" && name !== "lint" && name !== "release" && (
+      {name !== "test-check" && name !== "license" && name !== "lint" && name !== "release" && (
         <figcaption>
           Sample PR <span>10% loyalty discount</span>
         </figcaption>
@@ -55,6 +57,7 @@ function Example({ name }: { name: string }) {
       {name === "visual-diff" && <VisualDiffDemo />}
       {name === "lint" && <LintDemo />}
       {name === "prove" && <ProveDemo />}
+      {name === "test-check" && <TestCheckDemo />}
       {name === "license" && <LicenseDemo />}
       {name === "release" && <ReleaseDemo />}
       {name === "pr-brief" && <PrBriefDemo compact />}
@@ -118,7 +121,7 @@ export function Content({ block }: { block: Block }) {
 function DocIcon({ id }: { id: string }) {
   if (id === "cli") return <Terminal />;
   if (id === "visual-diff" || id === "lint" || id === "pr-brief" || id === "ci-doctor" ||
-      id === "license" || id === "prove" || id === "release" || id === "start" || id === "agents" || id === "configuration")
+      id === "test-check" || id === "license" || id === "prove" || id === "release" || id === "start" || id === "agents" || id === "configuration")
     return <ToolIcon name={id} />;
   return <ToolIcon name="search" />;
 }
@@ -264,6 +267,12 @@ const contextual: Record<string, Question> = {
     "Read the review plan",
     "/docs/pr-brief#plan-the-review",
   ],
+  "test-check": [
+    "Is a test bad if it already passed?",
+    "Not always. It may protect behavior you want to keep. It just can’t show that this change works. Assert what changed, or add a test-check: allow comment with the reason.",
+    "Keep a test that passes on both",
+    "/docs/test-check#keep-a-test-that-passes-on-both",
+  ],
   license: [
     "Why does a license need review?",
     "A missing license or an unanswered requirement needs a person to check the terms. Inspect the dependency’s source and the report gaps. Use --strict to block unresolved reviews in CI.",
@@ -364,7 +373,7 @@ const questions: Question[] = [
   ],
   [
     "Do I need an API key?",
-    "All seven tools work without a model key. GitHub log access and private PR lookups need a GitHub token. You can review a local release range offline.",
+    "All eight tools work without a model key. GitHub log access and private PR lookups need a GitHub token. You can review a local release range offline.",
     "Try a local rule",
     "/examples/lint",
   ],

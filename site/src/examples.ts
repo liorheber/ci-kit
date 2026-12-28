@@ -40,6 +40,15 @@ export const examples = [
     description: "Prove replays the same call on two commits. In this example, price(20) returns $20 on the base commit and $18 on the pull request.",
   },
   {
+    name: "test-check",
+    label: "Test Check",
+    summary: "Run new tests on the old code",
+    title: "Do these tests check the discount?",
+    takeaway: "Test Check runs new tests on the old code. They should fail there.",
+    searchTitle: "Check that a new test fails without the change",
+    description: "Test Check runs a pull request’s new tests on the old code. Of the three tests in this sample, one already passed before the discount was added.",
+  },
+  {
     name: "license",
     label: "License",
     summary: "Check dependency licenses",

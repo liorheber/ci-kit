@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { archiveUrl, licensePath, provePath, workflowPath } from "../setupArchive";
+import { archiveUrl, workflowPath, type WorkflowPath } from "../setupArchive";
 import { Workflow } from "./CodeBlock";
 import { CopyButton } from "./CopyButton";
 import { Arrow } from "./Icons";
@@ -8,7 +8,7 @@ export function WorkflowFile({ yaml, rule, ai, path = workflowPath }: {
   yaml: string;
   rule?: string;
   ai: boolean;
-  path?: typeof workflowPath | typeof provePath | typeof licensePath;
+  path?: WorkflowPath;
 }) {
   const [saved, setSaved] = useState<string>();
   const url = useMemo(() => archiveUrl(yaml, rule, path), [yaml, rule, path]);
@@ -17,7 +17,7 @@ export function WorkflowFile({ yaml, rule, ai, path = workflowPath }: {
       <code>{path}</code>
       <div className="workflow-buttons">
         <CopyButton value={yaml} label="Copy workflow" key={yaml} onCopy={() => setSaved(url)} />
-        <a href={url} download={path === workflowPath ? "ci-kit-setup.zip" : `ci-kit-${path === provePath ? "prove" : "license"}.zip`} onClick={() => setSaved(url)}>
+        <a href={url} download={path === workflowPath ? "ci-kit-setup.zip" : "ci-kit-" + path.replace(/.*\/(.+)\.yml$/, "$1.zip")} onClick={() => setSaved(url)}>
           <Arrow direction="down" />
           Download ZIP
         </a>

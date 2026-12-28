@@ -58,6 +58,15 @@ export const toolPrompts = {
     '--base-png "$BEFORE" --head-png "$AFTER" --output-dir "$OUT"',
     "Inspect both images. Report changed text and measured shifts in pixels.",
   ),
+  "test-check": `Check whether my new and edited tests would fail without my code changes. ${prBase}
+Use ci-kit v0.6.0 or later. See ${SITE}/docs/test-check.
+ci-kit schema test-check
+ci-kit test-check --base "$BASE" --dry-run --json
+
+${readReports} ${readOnly}
+Show me the selected tests. Ask before you drop --dry-run, because the check then runs project code from both commits.
+
+For each passes_before test, suggest an assertion on the changed behavior. Read before.message for each fails_before test and say if it failed for another reason. Report not_comparable, not_run and skipped tests as unknown. Do not weaken code or add allow comments to clear a finding.`,
   license: `Review dependency licenses in my working tree. Use ci-kit v0.5.0 or later. See ${SITE}/docs/license.
 ci-kit schema license
 ci-kit license --offline --json
@@ -97,6 +106,13 @@ Set BASE to the PR target. Compare committed changes.
   Report selected IDs. A dry run does not compare pixels.
 - With v0.5.0 or later, \`ci-kit prove --base "$BASE" --head HEAD --dry-run --json\`
   lists edits without executing code. Propose inputs from callers. Stop at preview.
+
+### New tests
+
+With v0.6.0 or later, run \`ci-kit test-check --base "$BASE" --dry-run --json\`.
+It lists new and edited tests without running code. Ask before the full check.
+A passes_before test does not show that the change works. A not_comparable test
+is no proof either way. Read tests[].before.message and skipped_files[].
 
 ### Dependency licenses
 
@@ -170,6 +186,12 @@ ${toolPrompts["visual-diff"]}
 
 \`\`\`text
 ${toolPrompts.prove}
+\`\`\`
+
+### Check that new tests can fail
+
+\`\`\`text
+${toolPrompts["test-check"]}
 \`\`\`
 
 ### Check dependency licenses

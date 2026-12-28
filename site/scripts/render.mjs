@@ -82,7 +82,7 @@ try {
     "dist/llms.txt",
     `# ci-kit
 
-> ${homeDescription} These guides cover ${ACTION_REF} and source builds for License and Prove.
+> ${homeDescription} These guides cover ${ACTION_REF} and newer tools that name the version they need.
 
 ## For coding agents
 

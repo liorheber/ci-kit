@@ -45,7 +45,7 @@ const failure: Article = {
 const compatibility: Article = {
   slug: "compatibility",
   title: "Which ci-kit checks can run offline?",
-  summary: "All seven tools have a local mode without a model key. What you need on disk depends on the check. A saved log is enough for CI Doctor, while Prove needs an isolated environment to execute code.",
+  summary: "All eight tools have a local mode without a model key. What you need on disk depends on the check. A saved log is enough for CI Doctor, while Prove needs an isolated environment to execute code.",
   tool: "configuration",
   sections: [
     {
@@ -58,6 +58,7 @@ const compatibility: Article = {
           ["[Lint](/docs/lint)", "Two commits and a policy or presets", "Use `--offline` and check the rule count. Posting a comment uses the network."],
           ["[PR Brief](/docs/pr-brief)", "Both revisions in a local Git clone", "Direct references may miss indirect callers. No tests run."],
           ["[Prove](/docs/prove)", "Two revisions and the runtime for the code", "Start with a dry run. Actual replay executes repository code, which can access the network unless isolated."],
+          ["[Test Check](/docs/test-check)", "Two commits, the test runner and installed packages", "Needs v0.6.0 or later. It runs project code, which can reach the network."],
           ["[License](/docs/license)", "Go modules or npm package-lock.json v2 or v3, plus local license evidence", "Cached, installed or vendored packages can supply missing terms. Review gaps manually."],
           ["[Release](/docs/release)", "Commit history and release tags", "Labels and draft creation need GitHub. Preview locally first."],
         ] },

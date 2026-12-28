@@ -42,3 +42,30 @@ func TestResolveMergeShowAndDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Next.js route folders have brackets, which Git can read as a pattern.
+func TestShowFileWithBrackets(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "dev@example.test"}, {"config", "user.name", "Dev"}} {
+		if _, err := Run(dir, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "app/[id]"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app/[id]/page.tsx"), []byte("page\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-qm", "add"}} {
+		if _, err := Run(dir, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if text, err := ShowFile(dir, "HEAD", "app/[id]/page.tsx"); err != nil || text != "page\n" {
+		t.Fatalf("%q %v", text, err)
+	}
+	if text, err := ShowFile(dir, "HEAD", "app/[id]/missing.tsx"); err == nil {
+		t.Fatalf("a missing file read as %q", text)
+	}
+}

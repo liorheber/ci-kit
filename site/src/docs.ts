@@ -1,5 +1,6 @@
 import { providerHelp } from "./onboarding";
 import { licenseDoc } from "./license";
+import { testCheckDoc } from "./testcheck";
 import { proveDoc } from "./prove";
 import { setupDocs } from "./setupDocs";
 import { ACTION_REF, SOURCE, RELEASE, REPO } from "./data";
@@ -20,7 +21,7 @@ import { releaseWorkflow } from "./release";
 export type Block =
   | { report: { command: string } }
   | string
-  | { example: "license" | "prove" | "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
+  | { example: "test-check" | "license" | "prove" | "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
   | { code: string; title: string; disclosure?: string }
   | { headers: string[]; rows: string[][] }
   | { list: string[] }
@@ -84,6 +85,7 @@ export const guideTitles: Record<string, string> = {
   lint: "Lint changed lines with repository rules",
   "pr-brief": "Trace pull request changes to callers and tests",
   prove: "Compare Git commits with Prove function replay",
+  "test-check": "Check that new tests fail without the change",
   license: "Check Go and npm dependency licenses offline",
   "ci-doctor": "Diagnose GitHub Actions failures with CI Doctor",
   release: "Generate release notes from Git commits",
@@ -172,6 +174,7 @@ export const docs: Doc[] = [
           },
           "[CI Doctor](/docs/ci-doctor) explains failures in the job summary. Add [repository memory](/docs/ci-doctor#repository-memory) to see which fixes worked.",
           "To review terms for Go and npm dependencies, [set up License](/docs/license).",
+          "To see whether a pull request’s new tests can fail, [add Test Check](/docs/test-check).",
           "To compare a specific function on two commits, [set up Prove](/docs/prove).",
           "Before you ship, [review release notes](/docs/release) for missing upgrade instructions. Start with a read-only PR preview or compare a range of commits locally.",
         ],
@@ -398,6 +401,7 @@ export const docs: Doc[] = [
     ],
   },
   proveDoc,
+  testCheckDoc,
   licenseDoc,
   {
     id: "ci-doctor",

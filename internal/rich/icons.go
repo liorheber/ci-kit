@@ -3,6 +3,14 @@ package rich
 // Static pixel art from site/src/components/Icons.tsx. Keep report rendering
 // independent of the website build and of any files in the target checkout.
 var icons = map[string]string{
+	"test-check": `<path d="M7 1h10v1h1v2h3v3h-1v1h-2v2h3v3h-1v1h-2v2h3v3h-1v1h-2v2h-1v1H7v-1H6v-2H4v-1H3v-3h3v-2H4v-1H3v-3h3V8H4V7H3V4h3V2h1z"/>
+      <path fill="#5a719c" d="M7 2h10v20H7z"/>
+      <path fill="#8ba5ce" d="M7 2h10v1H8v19H7z"/>
+      <path d="M10 3h4v1h1v4h-1v1h-4V8H9V4h1zm0 6h4v1h1v4h-1v1h-4v-1H9v-4h1zm0 6h4v1h1v4h-1v1h-4v-1H9v-4h1z"/>
+      <path fill="#ff4b41" d="M10 4h4v4h-4z"/>
+      <path fill="#ffc83d" d="M10 10h4v4h-4z"/>
+      <path fill="#2ce08a" d="M10 16h4v4h-4z"/>
+      <path fill="white" d="M10 4h2v1h-1v1h-1zm0 6h2v1h-1v1h-1zm0 6h2v1h-1v1h-1z"/>`,
 	"license": `<path d="M3 2h16v1h1v11h2v5h-2v4l-3-2-3 2v-3H3v-1H2V3h1z" />
       <path fill="#ffc65a" d="M3 3h16v16H3z" />
       <path fill="#fff6d1" d="M4 4h14v13H4z" />

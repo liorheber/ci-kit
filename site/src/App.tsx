@@ -14,6 +14,7 @@ import { Privacy, privacy } from "./Privacy";
 import { Docs, Help } from "./components/Docs";
 import { Setup } from "./components/Setup";
 import { LicenseDemo } from "./components/LicenseDemo";
+import { TestCheckDemo } from "./components/TestCheckDemo";
 import { ProveDemo } from "./components/ProveDemo";
 import { ReleaseDemo } from "./components/ReleaseDemo";
 import { DoctorDemo } from "./components/DoctorDemo";
@@ -27,6 +28,7 @@ const demos = {
   lint: LintDemo,
   "pr-brief": PrBriefDemo,
   prove: ProveDemo,
+  "test-check": TestCheckDemo,
   license: LicenseDemo,
   release: ReleaseDemo,
 };
@@ -250,6 +252,11 @@ const stories = {
     detail: "Prove replays one call on two Git commits.",
     reply: "Ask your agent to preview the diff.",
   },
+  "test-check": {
+    first: "New test.", second: "Can it fail?",
+    detail: "Test Check runs new tests on the old code.",
+    reply: "Ask your agent to preview the tests.",
+  },
   license: {
     first: "New font.", second: "Can we ship?",
     detail: "License checks a font’s commercial terms.",
@@ -411,6 +418,8 @@ function Examples({
                 )
               ) : tool.name === "prove" ? (
                 "preview the commits from your repo root. This runs no project code."
+              ) : tool.name === "test-check" ? (
+                "list the new tests on your branch. This runs no project code and needs v0.6.0 or later."
               ) : tool.name === "license" ? (
                 "check your working tree from the repository root. Review any gaps before relying on the result."
               ) : tool.name === "release" ? (
