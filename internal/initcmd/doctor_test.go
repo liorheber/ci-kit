@@ -90,7 +90,7 @@ func TestDoctorAISetup(t *testing.T) {
 			t.Fatal(err, body)
 		}
 		job := workflow.Jobs.Diagnose
-		if len(job.Steps) != 1 || job.Steps[0].Uses != "liorheber/ci-kit/actions/ci-doctor@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae" || job.Steps[0].With["version"] != "v0.5.0" || !strings.Contains(job.If, "head_repository.full_name == github.repository") {
+		if len(job.Steps) != 1 || job.Steps[0].Uses != "liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01" || job.Steps[0].With["version"] != "v0.6.0" || !strings.Contains(job.If, "head_repository.full_name == github.repository") {
 			t.Fatal(body)
 		}
 		inputs := job.Steps[0].With

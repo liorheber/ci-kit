@@ -28,15 +28,15 @@ function LicenseActions() {
       </div>
       <div className="workflow-options">
         <h4>Action version</h4>
-        <p>The default workflow pins v0.5.0. To build from source instead, choose a reviewed <a href={REPO + "/commits/main/actions/license"}>ci-kit commit</a> that includes License.</p>
+        <p>The default workflow pins v0.6.0. To build from source instead, choose a reviewed <a href={REPO + "/commits/main/actions/license"}>ci-kit commit</a> that includes License.</p>
         <div className="action-options">
           <label className="provider-field">
             Custom commit SHA (optional)
-            <input className="text-input" placeholder="Use v0.5.0" value={sha} autoComplete="off"
+            <input className="text-input" placeholder="Use v0.6.0" value={sha} autoComplete="off"
               aria-invalid={invalid} spellCheck={false} onChange={(event) => setSha(event.target.value.trim())} />
           </label>
           <p className="base-help" role="status">
-            {invalid ? "Use 40 hexadecimal characters. The workflow still uses v0.5.0." :
+            {invalid ? "Use 40 hexadecimal characters. The workflow still uses v0.6.0." :
               sha ? "This builds from your commit with Go 1.22.2 or later. Verify it before merging." :
                 "The workflow verifies the release binary. No Go installation needed."}
           </p>

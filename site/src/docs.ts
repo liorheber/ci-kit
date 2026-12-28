@@ -308,7 +308,7 @@ export const docs: Doc[] = [
             title: "Terminal",
             code: "ci-kit lint --base origin/main --provider openai --api-key-env OPENAI_API_KEY --explain",
           },
-          "The [AI workflow](/docs#how-providers-are-chosen) resolves a concrete provider for the action. The [v0.5.0 CLI](/docs/cli#install-locally) supports automatic discovery. Use the next command only on trusted changes. It follows the same key order as the AI workflow.",
+          "The [AI workflow](/docs#how-providers-are-chosen) resolves a concrete provider for the action. The [v0.6.0 CLI](/docs/cli#install-locally) supports automatic discovery. Use the next command only on trusted changes. It follows the same key order as the AI workflow.",
           { title: "Local CLI", code: "ci-kit lint --provider auto --base origin/main --explain" },
           "Keep `auto` in the trusted CLI command. It uses fixed endpoints and rejects `--api-key`, `--api-key-env` and `--base-url`. A failed request never triggers a provider switch.",
           "Custom means a compatible System One or Evaluate decision endpoint. Pass `--provider custom` with a trusted `--base-url` and its own `--api-key-env`. Keep credentials away from untrusted forks.",
@@ -489,7 +489,7 @@ export const docs: Doc[] = [
       {
         title: "Set up the watchdog",
         blocks: [
-          "The [v0.5.0 CLI](/docs/cli#initialize-a-repository) requires a named workflow to watch. If you see “no named workflows to watch”, set a top-level `name` in an existing workflow or add the [starter workflow](/docs#add-the-workflow). The v0.4.0 generator can produce a placeholder, so check the names before committing.",
+          "The [v0.6.0 CLI](/docs/cli#initialize-a-repository) requires a named workflow to watch. If you see “no named workflows to watch”, set a top-level `name` in an existing workflow or add the [starter workflow](/docs#add-the-workflow). The v0.4.0 generator can produce a placeholder, so check the names before committing.",
           "Start with a read-only watchdog. Run this at the target repository root to generate a workflow that investigates failures and timeouts without recording outcomes.",
           { title: "Read-only watchdog", code: "ci-kit init --ci-doctor" },
           "To record outcomes on a separate Git branch, use this command instead. If a watchdog already exists, review and merge the changes manually.",

@@ -18,7 +18,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/lint@v0.5.0
+      - uses: liorheber/ci-kit/actions/lint@v0.6.0
         id: policy
         with:
           offline: "true"

@@ -5,7 +5,7 @@ description: Set up ci-kit in a repository, suggest CI improvements, or run ci-k
 
 # ci-kit
 
-Choose a [verified executable](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) or build the current checkout with `go install ./cmd/ci-kit`.
+Choose a [verified executable](https://github.com/liorheber/ci-kit/releases/tag/v0.6.0) or build the current checkout with `go install ./cmd/ci-kit`.
 
 [Command guides](../../README.md#commands) · [Action setup](../../README.md#github-actions)
 

@@ -4,7 +4,7 @@ Check changed dependencies against your [license policy](../../docs/license.md#w
 
 ## Pull requests
 
-[Configure the workflow](https://www.ci-kit.com/#start/license) or save this example as `.github/workflows/license.yml`. It pins the action by commit and verifies the v0.5.0 binary against its release checksum. The runner needs Bash.
+[Configure the workflow](https://www.ci-kit.com/#start/license) or save this example as `.github/workflows/license.yml`. It pins the action by commit and verifies the v0.6.0 binary against its release checksum. The runner needs Bash.
 
 ```yaml
 name: Check licenses
@@ -20,10 +20,10 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/license@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
+      - uses: liorheber/ci-kit/actions/license@ec757e3013c980c03b354856224e66eaa3993a01
         id: license
         with:
-          version: v0.5.0
+          version: v0.6.0
 ```
 
 The scan compares the **checked-out files** with the PR base commit. Keep the full history. Run a full scan when introducing or changing policy. A clean runner may have lock metadata without license texts. The scanner never downloads packages. Provide reviewed dependency files through your existing trusted build process for better coverage.

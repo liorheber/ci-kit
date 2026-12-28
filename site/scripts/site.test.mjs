@@ -54,7 +54,7 @@ test("all internal links and fragments resolve in the exported pages", () => {
   }
 });
 
-const actionPin = "c3c4fcfbf728e92fcf6b3818254b64ccafa15cae";
+const actionPin = "ec757e3013c980c03b354856224e66eaa3993a01";
 const template = (ai) => readFileSync("../internal/initcmd/templates/ci-kit" + (ai ? "-ai" : "") + ".yml", "utf8");
 
 function checkZip(url, expected, path = ".github/workflows/ci-kit.yml") {
@@ -87,8 +87,8 @@ test("both one-file workflows match the merged templates, ZIP and prerendered ex
     assert.deepEqual(checkout.with, { "fetch-depth": 0, "persist-credentials": false });
     assert.equal(brief.uses, "liorheber/ci-kit/actions/pr-brief@" + actionPin);
     assert.equal(lint.uses, "liorheber/ci-kit/actions/lint@" + actionPin);
-    assert.equal(brief.with.version, "v0.5.0");
-    assert.equal(lint.with.version, "v0.5.0");
+    assert.equal(brief.with.version, "v0.6.0");
+    assert.equal(lint.with.version, "v0.6.0");
     assert.match(policy.run, /security, ci-workflows, go, typescript, migrations/);
     assert.doesNotMatch(generated, /provider: auto|pull_request_target|--remember|--draft|--fix/);
     if (!ai) assert.doesNotMatch(generated, /secrets\./);
@@ -106,7 +106,7 @@ test("the eight demos and CI Doctor setup are linked in prerendered HTML", () =>
     assert.ok(home.includes(label), label);
   }
   const guide = pages.get("/docs/ci-doctor").replace(/<[^>]*>/g, "");
-  const step = guide.indexOf("- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.5.0");
+  const step = guide.indexOf("- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.6.0");
   assert.ok(step > 0);
   assert.ok(guide.indexOf("ci-kit init --ci-doctor --remember") > step);
   assert.match(guide, /Inline mode is read-only/);
@@ -159,7 +159,7 @@ test("CI Doctor's five investigations include both recovery paths and cases that
 
 test("provider examples use secret references and only enable supported roles", async () => {
   const { module: d } = await runnerImport("./src/doctor.ts");
-  const step = "- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.5.0";
+  const step = "- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.6.0";
   assert.equal(d.DOCTOR_INLINE, step);
   for (const [key, secret] of Object.entries({
     vercel: "AI_GATEWAY_API_KEY",
@@ -235,7 +235,7 @@ test("legacy lint links serve canonical content and preserve bookmarks", () => {
       /octo\/checkout|file:\/\/|\/Users\/|ci-kit schema jev-lint|ci-kit jev-lint|actions\/jev-lint@/,
     );
     for (const [, action, ref] of content.matchAll(/liorheber\/ci-kit\/actions\/([\w-]+)@([\w.-]+)/g))
-      assert.ok(action === "test-check" ? ref === "v0.6.0" : action === "license" || action === "prove" ? ref === actionPin : ref === "v0.5.0" || ref === actionPin, ref);
+      assert.ok(action === "test-check" ? ref === "v0.6.0" : action === "license" || action === "prove" ? ref === actionPin : ref === "v0.6.0" || ref === actionPin, ref);
   }
 });
 
@@ -390,13 +390,13 @@ test("release links cover all platforms, checksums and both installers", () => {
   for (const os of ["linux", "darwin", "windows"])
     for (const arch of ["amd64", "arm64"])
       assert.ok(
-        cli.includes("/releases/download/v0.5.0/ci-kit_" + os + "_" + arch + (os === "windows" ? ".exe" : "") + '"'),
+        cli.includes("/releases/download/v0.6.0/ci-kit_" + os + "_" + arch + (os === "windows" ? ".exe" : "") + '"'),
       );
   for (const suffix of [
-    "releases/tag/v0.5.0",
-    "v0.5.0/checksums.txt",
-    "v0.5.0/scripts/install.sh",
-    "v0.5.0/scripts/install.ps1",
+    "releases/tag/v0.6.0",
+    "v0.6.0/checksums.txt",
+    "v0.6.0/scripts/install.sh",
+    "v0.6.0/scripts/install.ps1",
   ])
     assert.ok(cli.includes(suffix), suffix);
 });
@@ -430,7 +430,7 @@ test("Prove downloads an isolated, pinned job with discovery off by default", as
     assert.deepEqual(checkout.with, { "fetch-depth": 0, "persist-credentials": false });
     assert.equal(action.uses, "liorheber/ci-kit/actions/prove@" + actionPin);
     assert.deepEqual(action.with, {
-      image: "${{ vars.PROVE_RUNTIME_ID }}", gate: ".ci/prove.jsonl", version: "v0.5.0",
+      image: "${{ vars.PROVE_RUNTIME_ID }}", gate: ".ci/prove.jsonl", version: "v0.6.0",
       ...(discover && { discover: "true" }),
     });
     const bot = "dependabot[bot]";
@@ -446,7 +446,7 @@ test("Prove previews from the release and leaves the starter workflow alone", as
   const guide = pageText("/docs/prove");
   for (const text of ["go install ./cmd/ci-kit", "ci-kit schema prove", "--sandbox", "--recorded-only",
     "changes[].replay", "coverage[]", "--gate", "--save-contract", "gate.status", "--ai-rounds", "ai.exercised_targets"]) assert.ok(guide.includes(text), text);
-  assert.match(toolPrompts.prove, /v0\.5\.0[\s\S]*--dry-run --json/);
+  assert.match(toolPrompts.prove, /v0\.6\.0[\s\S]*--dry-run --json/);
   assert.doesNotMatch(toolPrompts.prove, /--trust|--sandbox|v0\.4\.0/);
   const demo = pageText("/examples/prove");
   assert.match(demo, /"function":"price", "args":\[20\]/);
@@ -537,7 +537,7 @@ test("release setup only requests read permissions across audiences and checks",
       const workflow = release.releaseWorkflow(value, check);
       assert.match(workflow, /permissions:\n  contents: read\n  pull-requests: read\njobs:/);
       assert.match(workflow, /fetch-depth: 0\n +persist-credentials: false/);
-      assert.match(workflow, /liorheber\/ci-kit\/actions\/release@v0\.5\.0/);
+      assert.match(workflow, /liorheber\/ci-kit\/actions\/release@v0\.6\.0/);
       assert.ok(workflow.includes("audience: " + value));
       assert.equal(workflow.includes('check: "true"'), check);
       assert.doesNotMatch(workflow, /secrets\.|: write|draft:|labels:|memory:/);
@@ -565,10 +565,10 @@ test("one workflow previews releases independently and diagnoses failed jobs wit
       const [checkout, preview] = jobs.release.steps;
       assert.deepEqual(checkout, jobs.review.steps[0]);
       assert.equal(preview.uses, "liorheber/ci-kit/actions/release@" + actionPin);
-      assert.deepEqual(preview.with, { version: "v0.5.0", audience: "developers" });
+      assert.deepEqual(preview.with, { version: "v0.6.0", audience: "developers" });
       for (const { steps } of Object.values(jobs)) {
         assert.deepEqual(steps.at(-1), {
-          if: "failure()", uses: "liorheber/ci-kit/actions/ci-doctor@" + actionPin, with: { version: "v0.5.0" },
+          if: "failure()", uses: "liorheber/ci-kit/actions/ci-doctor@" + actionPin, with: { version: "v0.6.0" },
         });
       }
     }
@@ -578,7 +578,7 @@ test("one workflow previews releases independently and diagnoses failed jobs wit
   assert.deepEqual(jobs.storybook.permissions, { contents: "read" });
   assert.doesNotMatch(JSON.stringify(jobs.storybook), /secrets\.|ci-doctor|github\.token/);
   assert.equal(jobs.screenshots.steps.at(-1).if, "failure()");
-  assert.deepEqual(jobs.release.steps[1].with, { version: "v0.5.0", audience: "customers", check: "true" });
+  assert.deepEqual(jobs.release.steps[1].with, { version: "v0.6.0", audience: "customers", check: "true" });
   assert.doesNotMatch(workflow(["release"], "", { ai: true }), /write|secrets\.|actions: read|ci-doctor/);
   assert.throws(() => workflow(["ci-doctor"]));
   assert.doesNotMatch(workflow(["pr-brief", "lint"]), /actions: read|ci-doctor|\/release@/);
@@ -632,9 +632,9 @@ test("License offers a verified binary and a custom source pin and a read-only w
   const { module: { archiveUrl, licensePath } } = await runnerImport("./src/setupArchive.ts");
   const example = readFileSync("../actions/license/README.md", "utf8").split("```yaml\n")[1].split("```")[0];
   assert.equal(licenseWorkflow(), example);
-  assert.equal(parse(example).jobs.license.steps[1].with.version, "v0.5.0");
+  assert.equal(parse(example).jobs.license.steps[1].with.version, "v0.6.0");
   assert.ok(pageText("/docs/license").includes(example.trim()));
-  for (const pin of ["main", "v0.5.0", "a".repeat(39), "b".repeat(40) + "\nrun: echo test"])
+  for (const pin of ["main", "v0.6.0", "a".repeat(39), "b".repeat(40) + "\nrun: echo test"])
     assert.throws(() => licenseWorkflow(pin));
   const sha = "a".repeat(40);
   for (const strict of [true, false]) for (const full of [true, false]) {

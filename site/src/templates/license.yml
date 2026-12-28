@@ -11,7 +11,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/license@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
+      - uses: liorheber/ci-kit/actions/license@ec757e3013c980c03b354856224e66eaa3993a01
         id: license
         with:
-          version: v0.5.0
+          version: v0.6.0

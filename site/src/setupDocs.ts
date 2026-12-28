@@ -31,7 +31,7 @@ export const setupDocs: Doc[] = [
         title: "Validate your YAML",
         aliases: "JSON Schema YAML Language Server --validate-config",
         blocks: [
-          "Use the [v0.5.0 release](/docs/cli#initialize-a-repository) locally and in CI. Older binaries including v0.4.0 can ignore new policy keys. Check the workflow version before sharing model input.",
+          "Use the [v0.6.0 release](/docs/cli#initialize-a-repository) locally and in CI. Older binaries including v0.4.0 can ignore new policy keys. Check the workflow version before sharing model input.",
           { title: "Terminal", code: "ci-kit lint --validate-config --json\nci-kit schema config > ci-kit.schema.json" },
           "Validation checks the YAML structure, rule targets, regular expressions and thresholds offline without Git. Invalid policies return exit 2 with an error on stderr. Run this step before lint in CI.",
           "New policies from `ci-kit init` link the schema automatically. For a local copy, export the schema next to the YAML as shown above and add `# yaml-language-server: $schema=./ci-kit.schema.json` as the first line.",
@@ -274,7 +274,7 @@ ci-kit schema visual-diff
 ci-kit schema ci-doctor
 ci-kit schema release`,
           },
-          "With the v0.5.0 release, `ci-kit schema config` exports the policy schema. Check `ignored_files` and `trace[].selected_files` with offline lint before sharing model evidence.",
+          "With the v0.6.0 release, `ci-kit schema config` exports the policy schema. Check `ignored_files` and `trace[].selected_files` with offline lint before sharing model evidence.",
           `Run these examples separately. Use the [sample PNGs](/docs/visual-diff#compare-two-pngs) and your own saved log. Replace v1.2.0 with the previous release tag.`,
           {
             title: "JSON examples",

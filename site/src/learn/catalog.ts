@@ -51,7 +51,7 @@ const compatibility: Article = {
     {
       title: "What to have ready",
       blocks: [
-        "Use the [v0.5.0 binaries](/docs/cli#install-locally) on Linux, macOS or Windows, on x64 or Arm64. Install the tools and fetch any inputs before disconnecting. The table describes local checks.",
+        "Use the [v0.6.0 binaries](/docs/cli#install-locally) on Linux, macOS or Windows, on x64 or Arm64. Install the tools and fetch any inputs before disconnecting. The table describes local checks.",
         { headers: ["Tool", "Local inputs", "What still needs attention"], rows: [
           ["[CI Doctor](/docs/ci-doctor#try-it-offline)", "A saved failed step via `--log`", "Live run lookup and recovery need GitHub access."],
           ["[Visual Diff](/docs/visual-diff)", "Two PNGs or local Storybook builds and Chrome", "Builds may load remote fonts or images. PNG comparison needs no browser."],
