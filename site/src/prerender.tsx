@@ -16,8 +16,9 @@ export const pages = [
     structuredData: learnBreadcrumbs("/learn", "Learn") },
   ...articles.map(article => ({
     path: learnPath(article),
-    title: article.title + " | ci-kit",
+    title: (article.searchTitle ?? article.title) + " | ci-kit",
     description: article.summary,
+    ...(article.essay && { image: article.essay.share, imageAlt: article.essay.coverAlt }),
     structuredData: learnBreadcrumbs(learnPath(article), article.title),
   })),
   ...docs.map((doc) => ({

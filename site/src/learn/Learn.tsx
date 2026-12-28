@@ -2,8 +2,11 @@ import { useState } from "react";
 import { Content, Outline } from "../components/Docs";
 import { Arrow, ToolIcon } from "../components/Icons";
 import { matchWords, slug } from "../docs";
-import { REPO } from "../data";
+import { CopyButton } from "../components/CopyButton";
+import { REPO, SITE } from "../data";
 import { articles, findArticles, groups, learnPath, matchExcerpt } from "./catalog";
+import { articleIcon, linkIcon } from "./EssayIcons";
+import { essayMarkdown } from "./essay";
 import type { Article } from "./types";
 import "./learn.css";
 
@@ -78,7 +81,16 @@ function Reader({ article }: { article: Article }) {
         <div className="doc-top"><a href="/learn">Learn</a><span>/</span><a href={"/learn#" + group.id}>{group.label}</a></div>
         <h1>{article.title}</h1>
         <p className="doc-summary">{article.summary}</p>
-        <div className="learn-byline"><ToolIcon name={article.tool} /> ci-kit v0.5.0 <span>·</span> December 2026</div>
+        <div className="learn-byline"><ToolIcon name={article.tool} /> {article.essay?.author ?? "ci-kit v0.5.0"} <span>·</span> December 2026</div>
+        {article.essay && (
+          <>
+            <div className="essay-tools">
+              <CopyButton label="Copy link" icon={linkIcon} value={SITE + learnPath(article)} />
+              <CopyButton label="Copy article" icon={articleIcon} value={essayMarkdown(article)} />
+            </div>
+            <img className="essay-cover" src={article.essay.cover} alt={article.essay.coverAlt} width="1344" height="756" />
+          </>
+        )}
         <details className="reader-jump">
           <summary>On this page</summary>
           <nav aria-label="Jump to a section">
@@ -87,6 +99,11 @@ function Reader({ article }: { article: Article }) {
             ))}
           </nav>
         </details>
+        {article.essay && (
+          <section className="essay-intro">
+            {article.essay.intro.map((block, i) => <Content key={i} block={block} />)}
+          </section>
+        )}
         {article.sections.map(section => (
           <section key={section.title} id={slug(section.title)}>
             <h2><a href={"#" + slug(section.title)}>{section.title}</a></h2>

@@ -1,4 +1,5 @@
 import { comparisons } from "./comparisons";
+import { essay } from "./essay";
 import { study } from "./study";
 import { tutorials } from "./tutorials";
 import type { Article } from "./types";
@@ -88,6 +89,7 @@ export const groups = [
   { id: "guides", label: "Guides", articles: tutorials },
   { id: "comparisons", label: "Comparisons", articles: comparisons },
   { id: "research", label: "Field reports", articles: [study, failure] },
+  { id: "essays", label: "Essays", articles: [essay] },
   { id: "reference", label: "Compatibility", articles: [compatibility] },
 ];
 export const articles = groups.flatMap(group => group.articles);
@@ -96,13 +98,13 @@ export const learnSummary = "Diagnose failed GitHub Actions runs, review pull re
 
 // Search visible text, excluding object keys and Markdown link destinations.
 function visibleText(value: unknown): string {
-  if (typeof value === "string") return value.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
+  if (typeof value === "string") return value.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`|\*\*/g, "");
   if (value && typeof value === "object") return Object.values(value).map(visibleText).join(" ");
   return "";
 }
 
 const searchIndex = groups.flatMap(group => group.articles.map(item => {
-  const body = visibleText([group.label, item.summary, item.sections]).replace(/\s+/g, " ");
+  const body = visibleText([group.label, item.summary, item.essay?.intro, item.sections]).replace(/\s+/g, " ");
   return { item, body, text: (item.title + " " + body).toLowerCase() };
 }));
 

@@ -53,6 +53,6 @@ The Share button links to prerendered examples such as `/examples/ci-doctor/test
 
 ## Learn and visibility
 
-The [Learn library](https://www.ci-kit.com/learn) and its articles use `src/learn/catalog.ts` for navigation, search, prerendering and the agent index. Verify commands in disposable checkouts and review linked provider prices and limits before updating the dated articles. Keep published study data under a versioned `public/reports/` path and link the reproduction script and any misses. Keep the public Google and Bing verification files at the site root.
+The [Learn library](https://www.ci-kit.com/learn) and its articles use `src/learn/catalog.ts` for navigation, search, prerendering and the agent index. Essays also carry an author, a cover and a 1200 × 630 share image, and can be copied as Markdown. Verify commands in disposable checkouts and review linked provider prices and limits before updating the dated articles. Keep published study data under a versioned `public/reports/` path and link the reproduction script and any misses. Keep the public Google and Bing verification files at the site root.
 
 The [monthly visibility tracker](../scripts/visibility/README.md) stores observations outside this repository. It requires no model keys or client-side analytics. Run its tests from the repository root with `node --test scripts/visibility/track.test.mjs`.

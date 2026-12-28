@@ -740,7 +740,7 @@ test("Learn articles are linked from the library and agent index, with real sect
   const index = pages.get("/learn");
   const llms = readFileSync("dist/llms.txt", "utf8");
   assert.ok(pages.get("/").includes('href="/learn"'));
-  assert.deepEqual(groups.map(group => group.articles.length), [6, 3, 2, 1]);
+  assert.deepEqual(groups.map(group => group.articles.length), [6, 3, 2, 1, 1]);
   assert.equal(new Set(articles.map(learnPath)).size, articles.length);
   for (const item of articles) {
     const path = learnPath(item);
@@ -753,6 +753,17 @@ test("Learn articles are linked from the library and agent index, with real sect
     assert.ok(html.includes("field-report.md"));
   }
   assert.ok(readFileSync("../.github/ISSUE_TEMPLATE/field-report.md", "utf8").includes("Field report"));
+});
+
+test("the essay copies as standalone Markdown and has its own social preview", async () => {
+  const { module: { essay, essayMarkdown } } = await runnerImport("./src/learn/essay.ts");
+  const html = pages.get("/learn/" + essay.slug);
+  for (const label of ["Copy link", "Copy article"]) assert.ok(html.includes(`aria-label="${label}"`), label);
+  assert.ok(html.includes(`property="og:image" content="https://www.ci-kit.com${essay.essay.share}"`));
+  for (const file of [essay.essay.share, essay.essay.cover]) assert.ok(readFileSync("dist" + file).length > 0);
+  const markdown = essayMarkdown(essay);
+  assert.match(markdown, /^# The CI tools.*\]\(https:\/\/www\.ci-kit\.com\/examples\/visual-diff\)/s);
+  assert.doesNotMatch(markdown, /\]\(\/|undefined/);
 });
 
 test("the Go study totals match its ten published observations", () => {
