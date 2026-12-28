@@ -268,7 +268,12 @@ func (r pytestRunner) run(ctx context.Context, s snapshot, g *group, tests []*Te
 	})
 }
 
-var pyAbsent = regexp.MustCompile(`^(ImportError|ModuleNotFoundError|NameError)\b|^AttributeError: (<|module|type object|Mock object|'[^']*' object has no attribute)|unexpected keyword argument|does not have the attribute|^AttributeError: 'module' object at|takes (from \d+ to )?\d+ positional arguments? but|takes no (keyword )?arguments|missing \d+ required|^fixture '`)
+var pyAbsent = regexp.MustCompile(`^(ImportError|ModuleNotFoundError|NameError)\b|^AttributeError: (<|module|type object|Mock object|'[^']*' object has no attribute)|unexpected keyword argument|does not have the attribute|^AttributeError: 'module' object at|takes (from \d+ to )?\d+ positional arguments? but|takes no (keyword )?arguments|missing \d+ required|^fixture '` +
+	// A stand-in for a new exception class.
+	`|^TypeError: (catching classes that do not inherit from|exceptions must derive from) BaseException`)
+
+// Python's own types gain no attributes, so the old code returned the wrong type.
+var pyBuiltin = regexp.MustCompile(`^AttributeError: '(NoneType|str|bytes|int|float|bool|list|tuple|dict|set)' object`)
 
 // The stand-in for a new name, see ci_kit_report.py.
 var pyNew = regexp.MustCompile(`NotInOldCode(?:Error)?(?:: ([\w.]+))?`)
@@ -342,7 +347,7 @@ func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch 
 				strings.Contains(e.Message, "None in sys.modules") // a test for a missing optional package
 			// An assertion can quote the crash that the change fixed.
 			quoted := strings.HasPrefix(e.Message, "AssertionError") && strings.Contains(e.Message, "required positional argument") && !strings.Contains(e.Message, "unexpected keyword")
-			if pyAbsent.MatchString(e.Message) && !quoted && !product && !strings.HasPrefix(e.Message, "AttributeError: 'NoneType'") {
+			if pyAbsent.MatchString(e.Message) && !quoted && !product && !pyBuiltin.MatchString(e.Message) {
 				o.state = "absent"
 			}
 			b.merge(id, o)

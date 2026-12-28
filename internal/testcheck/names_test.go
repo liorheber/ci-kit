@@ -180,3 +180,84 @@ func TestAliasesFindTheNearestFile(t *testing.T) {
 		}
 	}
 }
+
+func TestPythonNamesInBranches(t *testing.T) {
+	src := "try:\n    import fast  # quick\n    FAST = True\nexcept ImportError:\n    FAST = False\nA, B = 1, 2\ncall(\n    depth=1,\n)\ndef f():\n    local = 1\n    if local:\n        inner = 2\nif FAST:\n    def g(): pass\n    if A:\n        DEEP = 1\n"
+	got := strings.Join(sortedKeys(exported("a.py", src)), " ")
+	if got != "A B DEEP FAST f g" {
+		t.Error(got)
+	}
+}
+
+func TestForwardedModules(t *testing.T) {
+	for src, want := range map[string]string{
+		"export * from './a'":                                               "./a",
+		"module.exports = require('./a')":                                   "./a",
+		"module.exports = { ...require('./a'), x: 1 }":                      "./a",
+		"const core = require('./a')\nmodule.exports = { x: 1, ...core }\n": "./a",
+		"const core = require('./a')\nmodule.exports = core\n":              "./a",
+		"module.exports = require('./a').b":                                 "",
+		"module.exports = { x: require('./a') }":                            "",
+	} {
+		if got := strings.Join(forwarded(src), " "); got != want {
+			t.Errorf("%s: %q", src, got)
+		}
+	}
+}
+
+func TestOwnVariables(t *testing.T) {
+	for code, want := range map[string]bool{
+		"const total = 1": true, "const { total } = order()": true, "const [a, total] = use()": true, "items.map((total) => total + 1)": true,
+		"items.map(total => 1)": true, "expect(total([1])).toBe(3)": false, "const subtotal = total(1)": false, "run(() => total())": false,
+	} {
+		if got := declares(code, "total"); got != want {
+			t.Errorf("%s: %v", code, got)
+		}
+	}
+}
+
+// New names that reach a test on a path its imports do not show, and errors
+// that only look like proof.
+func TestHiddenNewNames(t *testing.T) {
+	t.Parallel()
+	needs(t, "node")
+	f := newFixture(t)
+	f.commit(map[string]string{
+		"package.json": `{"main":"lib/index.js"}`, "lib/index.js": "module.exports = { ...require('./core') }\n",
+		"lib/core.js": "exports.clamp = n => n\nexports.place = (repo, o) => { repo.save(o); return o.id }\nexports.make = () => ({})\n",
+	})
+	f.commit(map[string]string{
+		"lib/core.js": "exports.LIMIT = 50\nexports.clamp = n => Math.min(n, 50)\nexports.place = (repo, o) => { repo.upsert(o); return o.id }\nexports.make = () => ({ close() {} })\n",
+		"test/core.test.js": `const test = require('node:test')
+const assert = require('node:assert/strict')
+const { clamp, LIMIT, place, make } = require('..')
+const load = () => require('../lib/core')
+test('clamps', () => { assert.equal(clamp(99), 50) })
+test('limit', () => { assert.equal(LIMIT, 50) })
+test('loaded', () => { assert.equal(load().LIMIT, 50) })
+test('fake', () => { assert.equal(place({ upsert() {} }, { id: 1 }), 1) })
+test('close', () => { const c = make(); assert.doesNotThrow(() => c.close()) })
+`,
+	})
+	expect(t, f.run(Options{Repeat: 1}), map[string]string{
+		"test/core.test.js::clamps": FailsBefore, "test/core.test.js::limit": NotComparable, "test/core.test.js::loaded": NotComparable,
+		"test/core.test.js::fake": NotComparable, "test/core.test.js::close": NotComparable,
+	})
+}
+
+func TestNamespaceImportsKeepWhatExists(t *testing.T) {
+	names := map[string]bool{"fee": true}
+	for src, want := range map[string]string{
+		"import * as shop from './shop'\nx":            "import * as ciKitReal_shop from './shop'; const shop = " + widened("ciKitReal_shop", "a.js", names) + "\nx",
+		"import *\n  as shop from './shop'\nx":         "import *\n  as ciKitReal_shop from './shop'; const shop = " + widened("ciKitReal_shop", "a.js", names) + "\nx",
+		"const shop = require('./shop')\nx":            "const shop = " + widened("require('./shop')", "a.js", names) + "\nx",
+		"const shop = await import('./shop')\nx":       "const shop = " + widened("await import('./shop')", "a.js", names) + "\nx",
+		"const shop = import('./shop')\nx":             "const shop = import('./shop')\nx",
+		"import type * as shop from './shop'\nx":       "import type * as shop from './shop'\nx",
+		"jest.mock('./fresh.js')\nvi.mock('./shop')\n": "void 0\nvi.mock('./shop')\n",
+	} {
+		if got := withoutNew("a.js", src, shopOffer("fee")); got != want {
+			t.Errorf("%s\n%s", src, got)
+		}
+	}
+}

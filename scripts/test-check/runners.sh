@@ -46,8 +46,8 @@ import * as shop from './price'"
   fi
   echo "$module n" > src/price.js
   save base
-  fee="exports.fee = () => 1; exports.LIMIT = 9"
-  [[ "$1" == vitest ]] && fee="export const fee = () => 1; export const LIMIT = 9"
+  fee="exports.fee = () => 1; exports.LIMIT = 9; exports.Basket = class { size() { return 0 } }"
+  [[ "$1" == vitest ]] && fee="export const fee = () => 1; export const LIMIT = 9; export class Basket { size() { return 0 } }"
   printf '%s\n%s\n' "$module (n >= 20 ? n - 2 : n)" "$fee" > src/price.js
   cat > src/price.test.js <<JS
 $header
@@ -65,6 +65,11 @@ describe('orders', () => {
     fs.appendFileSync(file, 'x')
     expect(fs.readFileSync(file, 'utf8').length).not.toBe(2)
   })
+})
+describe('basket', () => {
+  const basket = new shop.Basket()
+  test('starts empty', () => { expect(basket.size()).toBe(0) })
+  test.each([[shop.LIMIT, 9]])('limit %s', (a, b) => { expect(a).toBe(b) })
 })
 JS
   if [[ "$1" == vitest ]]; then
@@ -193,11 +198,14 @@ def make_receipt(paid):
     return {"paid": paid}
 PY
   cat > tests/test_beside.py <<'PY'
+import unittest
+
 import pytest
-from price import RATE, price
+from price import RATE, fee, price
 from vat import VatError
 
 DEFAULTS = {"rate": RATE}
+DOUBLE = RATE * 2
 
 
 class Custom(VatError):
@@ -224,6 +232,33 @@ def test_swallowed():
 def test_new_module():
     with pytest.raises(VatError):
         raise Custom()
+
+
+def test_present():
+    assert callable(fee)
+
+
+def test_double():
+    assert DOUBLE == 4
+
+
+@pytest.mark.parametrize("rate", [RATE, RATE + 1])
+def test_rates(rate):
+    assert rate > 1
+
+
+class Errors(unittest.TestCase):
+    def test_type(self):
+        with self.assertRaises(VatError):
+            raise VatError
+
+    def test_except(self):
+        try:
+            raise ValueError
+        except VatError:
+            pass
+        except ValueError:
+            pass
 PY
   save head
   env -u VIRTUAL_ENV "$bin" test-check --json --base HEAD~1 > "$work/pytest.json"
@@ -243,12 +278,14 @@ work = pathlib.Path(sys.argv[1])
 script = {
     "orders > discounts large orders": "fails_before", "orders > keeps small orders": "passes_before", "orders > price %i is %i": "fails_before",
     "orders > adds a fee": "not_comparable", "orders > has a limit": "not_comparable", "orders > rejects": "not_comparable", "orders > matches its snapshot": "fails_before", "orders > sometimes fails": "flaky",
+    "basket > starts empty": "not_comparable", "basket > limit %s": "not_comparable",
 }
 table = {"labels ${n}": "fails_before"}
 want = {"vitest": script, "jest": script, "vitest-table": table, "jest-table": table, "pytest": {
     "test_discount": "fails_before", "test_small_order": "passes_before", "test_fee": "not_comparable", "test_import": "not_comparable",
     "test_rate": "not_comparable", "test_rejects": "not_comparable", "Shared::test_shared": "fails_before", "FakeClient::test_connection": "skipped",
-    "test_fix": "fails_before", "test_chain": "not_comparable", "test_stored": "not_comparable", "test_swallowed": "not_comparable", "test_new_module": "not_comparable"}}
+    "test_fix": "fails_before", "test_chain": "not_comparable", "test_stored": "not_comparable", "test_swallowed": "not_comparable", "test_new_module": "not_comparable",
+    "test_present": "not_comparable", "test_double": "not_comparable", "test_rates": "not_comparable", "Errors::test_type": "not_comparable", "Errors::test_except": "not_comparable"}}
 for name, verdicts in want.items():
     report = json.loads((work / (name + ".json")).read_text())
     got = {t["name"]: t["verdict"] for t in report["tests"]}

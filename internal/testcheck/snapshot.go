@@ -57,7 +57,10 @@ func openRepository(cwd string) (repository, error) {
 var gitError = regexp.MustCompile(`(?m)^error: .*$`)
 
 // additions is what the change added to the Python code.
-type additions struct{ names, added, tests []string }
+type additions struct {
+	names        map[string][]string // by file
+	added, tests []string
+}
 
 type snapshot struct {
 	root, sha string

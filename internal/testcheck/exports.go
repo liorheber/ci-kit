@@ -18,7 +18,8 @@ var (
 	jsExportAll   = regexp.MustCompile(`\bmodule\.exports\s*=\s*\{`)
 	jsDefault     = regexp.MustCompile(`\bexport\s+default\b|\bmodule\.exports\s*=`)
 	jsName        = regexp.MustCompile(`^[A-Za-z_$][\w$]*`)
-	pyExport      = regexp.MustCompile(`(?m)^(?:async\s+def|def|class)\s+(\w+)|^(\w+)\s*(?::[^=\n]+)?=[^=]`)
+	pyExport      = regexp.MustCompile(`^(?:async\s+def|def|class)\s+(\w+)|^(\w+(?:\s*,\s*\w+)*)\s*(?::[^=]+)?=[^=]`)
+	pyBranch      = regexp.MustCompile(`^(?:if|elif|else|try|except|finally|with)\b.*:$`)
 	pyLineComment = regexp.MustCompile(`#[^\n]*`)
 	pyFrom        = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+(\S+)[ \t]+import[ \t]+(\([^)]*\)|[^\n;]+)`)
 )
@@ -29,10 +30,34 @@ func isPython(name string) bool { return strings.HasSuffix(name, ".py") }
 func exported(name, src string) map[string]bool {
 	names := map[string]bool{}
 	if isPython(name) {
-		for _, m := range pyExport.FindAllStringSubmatch(src, -1) {
-			names[m[1]+m[2]] = true
+		src = pyLineComment.ReplaceAllString(src, "")
+		// Names set inside a top-level if or try belong to the module too.
+		open := []int{0} // indents of the branches around a line
+		branch := false  // the line before opened one
+		for _, line := range strings.Split(src, "\n") {
+			text := strings.TrimSpace(line)
+			if text == "" {
+				continue
+			}
+			indent := len(line) - len(strings.TrimLeft(line, " \t"))
+			if branch && indent > open[len(open)-1] {
+				open = append(open, indent)
+			}
+			branch = false
+			for indent < open[len(open)-1] {
+				open = open[:len(open)-1]
+			}
+			if indent != open[len(open)-1] {
+				continue
+			}
+			branch = pyBranch.MatchString(text)
+			if m := pyExport.FindStringSubmatch(text); m != nil {
+				for _, name := range strings.Split(m[1]+m[2], ",") {
+					names[strings.TrimSpace(name)] = true
+				}
+			}
 		}
-		for _, m := range pyFrom.FindAllStringSubmatch(pyLineComment.ReplaceAllString(src, ""), -1) {
+		for _, m := range pyFrom.FindAllStringSubmatch(src, -1) {
 			for _, item := range pairs(m[2]) {
 				names[item[0]] = true
 			}
@@ -186,7 +211,7 @@ func bare(src string, python bool) string {
 // Prettier writes (x) => y where others write x => y.
 var jsLoneArgument = regexp.MustCompile(`\(([\w$]+)\)=>`)
 
-func sortedKeys(m map[string]string) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	keys := []string{}
 	for k := range m {
 		keys = append(keys, k)

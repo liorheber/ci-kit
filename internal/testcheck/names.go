@@ -32,6 +32,8 @@ var (
 	jsBinding = regexp.MustCompile(`\bimport\s+([^;()'"]*?)\s*\bfrom\b|(?:\b(?:const|let|var)\s+)?(\{[^{}]*\}|[\w$]+)\s*=\s*((?:await\s+)?(?:require|import|(?:vi|jest)\.(?:importActual|requireActual))\s*(?:<[^()]*>)?\()`)
 	jsUnpack  = regexp.MustCompile(`\b(?:const|let|var)\s+(\{[^{}]*\})\s*=\s*([\w$]+)\s*[;\n]`)
 	jsInline  = regexp.MustCompile(`\b(?:require|import)\s*\(`)
+	jsSpace   = regexp.MustCompile(`^import\b[^'"]*?\*\s*as\s+([\w$]+)`)
+	jsMock    = regexp.MustCompile(`\b(?:jest|vi)\.(?:mock|doMock|unmock|dontMock)\s*\(`)
 	jsForward = regexp.MustCompile(`\bexport\s*(\{[^{}]*\})\s*from\b`)
 	jsDefines = regexp.MustCompile(`^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:(?:function\s*\*?|class|const|let|var)\s+)([\w$]+)`)
 )
@@ -108,6 +110,12 @@ func word(name string, member bool) *regexp.Regexp {
 	return regexp.MustCompile(before + regexp.QuoteMeta(name) + `(?:$|[^\w$])`)
 }
 
+// declares reports code that has its own variable or parameter of that name.
+func declares(code, name string) bool {
+	q := regexp.QuoteMeta(name)
+	return regexp.MustCompile(`\b(?:const|let|var|function|class)\s+(?:` + q + `(?:$|[^\w$])|[{\[][^=;]*[^\w$]` + q + `\s*[,}\]=][^;]*=)|(?:\(|\([^()]*[^\w$.])` + q + `(?:[^\w$()][^()]*)?\)\s*=>|(?:^|[^\w$.])` + q + `\s*=>`).MatchString(code)
+}
+
 // novelty finds names a test uses that the change added. The first result
 // answers for one test. The others describe what the file passes on to those
 // that import it: its own names that depend on new code, and a name that code
@@ -159,6 +167,7 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 	code = string(masked)
 	type pattern struct {
 		is     *regexp.Regexp
+		local  string // set for an imported name
 		reason string // the new name, or "" to take it from the match
 		offer  offer
 		scope  span
@@ -166,7 +175,7 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 	everywhere := span{start: 1, end: strings.Count(code, "\n") + 1}
 	patterns := []pattern{}
 	for _, local := range sortedKeys(direct) {
-		patterns = append(patterns, pattern{is: word(local, false), reason: direct[local], scope: everywhere})
+		patterns = append(patterns, pattern{is: word(local, false), local: local, reason: direct[local], scope: everywhere})
 	}
 	for _, s := range spaces {
 		q := regexp.QuoteMeta(s.name)
@@ -196,7 +205,7 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 				continue
 			}
 			if p.reason != "" {
-				if p.is.MatchString(text) {
+				if p.is.MatchString(text) && (p.local == "" || !declares(text, p.local)) {
 					return p.reason
 				}
 				continue
@@ -316,15 +325,35 @@ var (
 	jsKey    = regexp.MustCompile(`(?m)((?:^|[{,])\s*)[\w$]+(\s*:)`)
 )
 
-// standIn is a value that can be stored and passed on, but throws once a test
-// uses it. Printing it in an assertion shows its name.
+// standIn is a value that can be stored and passed on. Using it while the file
+// loads gives another one, so the other tests still run. Using it in a test
+// throws. Printing it in an assertion shows its name.
 func standIn(name, file string) string {
-	js := `new Proxy(function ciKitNew() {}, (u => ({ get: (t, k) => k === 'prototype' ? t.prototype : k === 'name' ? 'ciKitNew ` + name + `' : ` +
-		`typeof k === 'symbol' ? ([Symbol.toPrimitive, Symbol.iterator, Symbol.asyncIterator, Symbol.hasInstance].includes(k) ? u() : undefined) : ` +
+	js := `(function ciKitStandIn(n) { ` +
+		// Runners other than Vitest and Jest don't tell, so there it always throws.
+		`const w = globalThis.__vitest_worker__, e = globalThis.expect, x = () => { throw new Error('ciKitNew ' + n) }, ` +
+		`live = () => w ? !!w.current && w.current.type !== 'suite' : !e || !e.getState || !!e.getState().currentTestName, ` +
+		`u = () => live() ? x() : ciKitStandIn(n); ` +
+		`return new Proxy(function ciKitNew() {}, { get: (t, k) => k === 'prototype' ? t.prototype : k === 'name' ? 'ciKitNew ' + n : ` +
+		`k === Symbol.toPrimitive ? (live() ? x() : () => 'ciKitNew ' + n + ' ') : ` +
+		`typeof k === 'symbol' ? ([Symbol.iterator, Symbol.asyncIterator, Symbol.hasInstance].includes(k) ? x() : undefined) : ` +
 		`/^(\$\$typeof|asymmetricMatch|toJSON|nodeType|constructor|then|@@.*)$/.test(k) ? undefined : u(), ` +
-		`apply: u, construct: u, ownKeys: u, has: u, set: u }))(() => { throw new Error('ciKitNew ` + name + `') }))`
+		`apply: u, construct: u, set: () => !!u(), ownKeys: t => live() ? x() : Reflect.ownKeys(t), has: () => live() ? x() : false }) })('` + name + `')`
 	if strings.HasSuffix(file, "ts") || strings.HasSuffix(file, "tsx") {
 		js = "(" + js + " as any)"
+	}
+	return js
+}
+
+// widened adds stand-ins to a module object. Everything it has stays as it is.
+func widened(module, file string, names map[string]bool) string {
+	fields := []string{}
+	for _, name := range sortedKeys(names) {
+		fields = append(fields, name+": "+standIn(name, file))
+	}
+	js := "((m, n) => new Proxy(m, { get: (t, k) => !(k in t) && Object.hasOwn(n, k) ? n[k] : t[k] }))(" + module + ", { " + strings.Join(fields, ", ") + " })"
+	if strings.HasSuffix(file, "ts") || strings.HasSuffix(file, "tsx") {
+		js = "(" + strings.Replace(js, "(m, n)", "(m: any, n: any)", 1) + " as any)"
 	}
 	return js
 }
@@ -341,7 +370,7 @@ func withoutNew(file, src string, find lookup) string {
 	}
 	edits := []edit{}
 	replace := func(from, to int, text string) {
-		edits = append(edits, edit{from, to, text + strings.Repeat("\n", strings.Count(src[from:to], "\n"))})
+		edits = append(edits, edit{from, to, text + strings.Repeat("\n", max(0, strings.Count(src[from:to], "\n")-strings.Count(text, "\n")))})
 	}
 	for _, m := range jsForward.FindAllStringSubmatchIndex(code, -1) {
 		at := skipSpace(code, m[1])
@@ -366,6 +395,16 @@ func withoutNew(file, src string, find lookup) string {
 		}
 		replace(m[0], end, text)
 	}
+	// Mocking a module that does not exist yet fails the whole file.
+	for _, m := range jsMock.FindAllStringIndex(code, -1) {
+		at, end := skipSpace(code, m[1]), closing(code, m[1]-1)
+		if end < 0 || at >= len(src) || strings.IndexByte("'\"`", src[at]) < 0 {
+			continue
+		}
+		if module, _ := literal(src, at); find(file, module).all {
+			replace(m[0], end+1, "void 0")
+		}
+	}
 	for _, b := range list {
 		o := find(file, b.module)
 		keep, gone, fields := []string{}, []string{}, []string{}
@@ -389,13 +428,23 @@ func withoutNew(file, src string, find lookup) string {
 				replace(b.call, b.to, "({ "+strings.Join(fields, ", ")+" })")
 			case len(fields) > 0:
 				replace(b.call, b.to, "({ "+strings.Join(fields, ", ")+", ...("+src[b.call:b.to]+") })")
+			case len(b.items) == 0 && len(o.names) > 0:
+				// A bare import() gives a promise.
+				if call := src[b.call:b.to]; strings.HasPrefix(call, "await") || strings.HasPrefix(call, "require") {
+					replace(b.call, b.to, widened(call, file, o.names))
+				}
 			}
+			continue
+		}
+		statement := src[b.from:b.to]
+		if all := jsSpace.FindStringSubmatchIndex(statement); all != nil && !o.all && len(o.names) > 0 && !strings.HasPrefix(statement, "import type") {
+			name := statement[all[2]:all[3]]
+			replace(b.from, b.to, statement[:all[2]]+"ciKitReal_"+statement[all[2]:]+"; const "+name+" = "+widened("ciKitReal_"+name, file, o.names))
 			continue
 		}
 		if len(gone) == 0 && !o.all {
 			continue
 		}
-		statement := src[b.from:b.to]
 		if o.all {
 			for _, name := range b.whole {
 				gone = append(gone, "const "+name+" = "+standIn(name, file))
@@ -422,6 +471,8 @@ func withoutNew(file, src string, find lookup) string {
 type modules struct {
 	files    []string
 	packages map[string]string // workspace package names and their folders
+	mains    map[string]string // folders and the main file of their package
+	needs    map[string]bool   // dependencies of every package
 	old      func(string) (string, bool)
 	now      func(string) (string, bool)
 	change   map[string]bool // paths outside tests that the change touched
@@ -432,6 +483,8 @@ type modules struct {
 
 var (
 	jsStar   = regexp.MustCompile(`\bexport\s*\*\s*from\s*['"]([^'"]+)['"]`)
+	jsCommon = regexp.MustCompile(`\bmodule\.exports\s*=\s*`)
+	jsSpread = regexp.MustCompile(`^(?:require\s*\(\s*['"]([^'"]+)['"]\s*\)|([\w$]+))\s*(?:$|[;,\n}])`)
 	jsType   = regexp.MustCompile(`\bexport\s+(?:declare\s+)?(?:interface|type)\s+([\w$]+)`)
 	jsAlias  = regexp.MustCompile(`^(?:[@~#$]\w*/|[@~#])`)
 	jsSuffix = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
@@ -457,7 +510,11 @@ func (m *modules) resolve(file, module string) []string {
 		return paths
 	}
 	if strings.HasPrefix(module, ".") {
-		return matches(path.Join(path.Dir(file), module), false)
+		at := path.Join(path.Dir(file), module)
+		if main := m.mains[at]; main != "" {
+			return matches(path.Join(at, main), false)
+		}
+		return matches(at, false)
 	}
 	for name, dir := range m.packages {
 		if rest, ok := strings.CutPrefix(module, name); ok && (rest == "" || rest[0] == '/') {
@@ -471,7 +528,7 @@ func (m *modules) resolve(file, module string) []string {
 		}
 	}
 	stem := jsAlias.ReplaceAllString(module, "")
-	if stem == module && !strings.HasPrefix(module, "src/") {
+	if first, _, deep := strings.Cut(module, "/"); stem == module && (!deep || m.needs[first]) {
 		return nil // an installed package
 	}
 	// An alias such as @/utils points at a source root. The one closest to the
@@ -551,8 +608,8 @@ func (m *modules) of(name string) offer {
 				}
 			}
 		}
-		for _, star := range jsStar.FindAllStringSubmatch(src, -1) {
-			for local := range m.offer(name, star[1]).names {
+		for _, module := range forwarded(src) {
+			for local := range m.offer(name, module).names {
 				if local != "default" {
 					o.names[local] = true
 				}
@@ -561,4 +618,40 @@ func (m *modules) of(name string) offer {
 	}
 	m.seen[name] = o
 	return o
+}
+
+// forwarded lists the modules whose names a file passes on as a whole.
+func forwarded(src string) []string {
+	list := []string{}
+	for _, star := range jsStar.FindAllStringSubmatch(src, -1) {
+		list = append(list, star[1])
+	}
+	bound, code := bindings(src)
+	add := func(at int) {
+		m := jsSpread.FindStringSubmatch(src[at:])
+		if m == nil {
+			return
+		}
+		if m[1] != "" {
+			list = append(list, m[1])
+		}
+		for _, b := range bound {
+			if m[2] != "" && slices.Contains(b.whole, m[2]) {
+				list = append(list, b.module)
+			}
+		}
+	}
+	for _, m := range jsCommon.FindAllStringIndex(code, -1) {
+		if m[1] >= len(code) || code[m[1]] != '{' {
+			add(m[1])
+			continue
+		}
+		end := closing(code, m[1])
+		for i := m[1]; i < end; i++ {
+			if strings.HasPrefix(code[i:], "...") {
+				add(i + 3)
+			}
+		}
+	}
+	return list
 }

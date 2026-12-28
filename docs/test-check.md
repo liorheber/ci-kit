@@ -150,10 +150,11 @@ This command executes tests and any `setup` or `command` from the policy. Treat 
 - A title built at run time, such as `test(row.name, ...)`, is matched by its place in the file. When two tests could own a result and disagree, both are `not_comparable`.
 - Both sides share your home folder. A cache there can carry results from one side to the other.
 - On old code that hangs, a run stops after 30 seconds plus four times the new code's time. Tests that were still running are `not_comparable`.
-- An old-code error such as `Cannot read properties of undefined` in the test itself counts as `not_comparable`. The same error thrown inside your code counts as a failure.
+- An old-code error such as `Cannot read properties of undefined` in the test itself counts as `not_comparable`. The same error thrown inside your code counts as a failure, unless your code called a method that the change renamed and the test's own fake no longer has.
 - New object fields and class members can't be told apart from wrong results. Read the old failure.
 - If shared Go test setup needs new code, such as `TestMain` or a method on a fake, every test in that package is `not_comparable`.
-- A test file that imports a new module only for its side effects can't be compared.
+- A test file that imports a new module only for its side effects can't be compared. Nor can one whose top level needs a real value from a new name, such as `if LIMIT > 3` in Python.
+- With `node:test`, using a new name inside `describe` but outside a test can hold back other tests in that file.
 - A changed snapshot or golden file selects no test by itself. The report names the file, and `--test` checks one test.
 - A product file that sits in `fixtures` or `testing` and is only imported by tests looks like a helper. Its new version goes onto the old code.
 - On macOS, a system program that a test starts in the background can outlive the run.

@@ -125,6 +125,8 @@ type outcome struct {
 	reason         string // replaces the usual explanation
 	full           string // everything a Go test printed
 	quoted         string // a missing function that an assertion mentions
+	cut            bool   // quoted lacks its end
+	undefined      bool   // the message mentions undefined
 }
 
 type batch struct {
@@ -862,17 +864,20 @@ func (p *plan) explain(t *Test, b *batch) {
 		withdraw(notYet(name))
 		return
 	}
-	if o.quoted != "" && p.addedWord(o.quoted) {
-		withdraw(notYet(o.quoted))
+	if name := p.stray(t, o); name != "" {
+		withdraw(notYet(name))
 		return
 	}
-	body := ""
-	for _, f := range p.defs[t.Path] {
-		if f.name == t.Name {
-			body = f.body
-		}
+	if name := p.calls(t, o); name != "" {
+		withdraw(notYet(name))
+		return
 	}
-	for _, text := range []string{body, p.sources[t.Path]} {
+	if name := p.fake(t, o); name != "" {
+		withdraw("The old code calls " + name + ", which your test's own object no longer has.")
+		return
+	}
+	// A test that lists config.json does not hold back the ones beside it.
+	for _, text := range p.text(t, p.sources[t.Path]) {
 		for _, file := range p.changed {
 			if isData(file) && slices.ContainsFunc(strings.Split(text, "\n"), func(line string) bool {
 				at := strings.Index(line, path.Base(file))
@@ -963,26 +968,153 @@ func (p *plan) fresh(t *Test) string {
 	return ""
 }
 
-// addedWord reports a name that the changed code did not contain before.
-func (p *plan) addedWord(name string) bool {
-	m, is := p.modules(), word(name, true)
-	now := false
-	for _, file := range append(slices.Clone(p.changed), p.removed...) {
-		if before, ok := m.old(file); ok && jsFile.MatchString(file) && is.MatchString(before) {
-			return false
+// text splits a test file into one test and the code outside all tests.
+func (p *plan) text(t *Test, src string) [2]string {
+	inside, outside := []string{}, []string{}
+	for i, line := range strings.Split(src, "\n") {
+		mine, other := false, false
+		for _, f := range p.defs[t.Path] {
+			if f.start <= i+1 && i+1 <= f.end {
+				mine, other = mine || f.name == t.Name, true
+			}
 		}
-		if after, ok := m.now(file); ok && jsFile.MatchString(file) && is.MatchString(after) {
-			now = true
+		if mine {
+			inside = append(inside, line)
+		} else if !other {
+			outside = append(outside, line)
 		}
 	}
-	return now
+	return [2]string{strings.Join(inside, "\n"), strings.Join(outside, "\n")}
+}
+
+// mentions tells whether the changed code had a name before and has it now.
+func (p *plan) mentions(name string, same func(string) bool) (before, after bool) {
+	m, is := p.modules(), word(name, true)
+	for _, file := range append(slices.Clone(p.changed), p.removed...) {
+		if !same(file) {
+			continue
+		}
+		was, _ := m.old(file)
+		now, _ := m.now(file)
+		before, after = before || is.MatchString(was), after || is.MatchString(now)
+	}
+	return before, after
+}
+
+// stray finds a new export that reached the test on a path the imports don't
+// show, such as a load() helper.
+func (p *plan) stray(t *Test, o outcome) string {
+	if !jsFile.MatchString(t.Path) || p.sources[t.Path] == "" {
+		return ""
+	}
+	m := p.modules()
+	list, code := bindings(p.sources[t.Path])
+	bound := map[string]bool{} // fresh knows about these
+	for _, b := range list {
+		for _, item := range b.items {
+			bound[item[0]] = true
+		}
+		for _, name := range b.whole {
+			bound[name] = true
+		}
+	}
+	body := jsKey.ReplaceAllString(p.text(t, code)[0], "$1 $2")
+	for _, file := range p.changed {
+		if !jsFile.MatchString(file) || m.helper[file] {
+			continue
+		}
+		for _, name := range sortedKeys(m.of(file).names) {
+			if name == "default" {
+				continue
+			}
+			if !bound[name] && word(name, false).MatchString(body) && !jsTaken(body, name) || o.undefined && regexp.MustCompile(`\.`+regexp.QuoteMeta(name)+`(?:$|[^\w$])`).MatchString(body) {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+// jsTaken reports a name that a test sets without taking it from an object.
+func jsTaken(code, name string) bool {
+	q := regexp.QuoteMeta(name)
+	unpacked := regexp.MustCompile(`\b(?:const|let|var)\s+\{[^=;]*[^\w$]` + q + `\s*[,}=]`).MatchString(code)
+	return declares(code, name) && !unpacked
+}
+
+// calls finds a method that the test itself calls and the old code lacks. An
+// assertion such as not.toThrow() only quotes the crash.
+func (p *plan) calls(t *Test, o outcome) string {
+	if o.quoted == "" {
+		return ""
+	}
+	callee := strings.TrimPrefix(o.quoted, "(intermediate value)")
+	name := callee[strings.LastIndex(callee, ".")+1:]
+	pattern := regexp.QuoteMeta(callee)
+	if callee[0] != '.' {
+		pattern = `(?:^|[^\w$.])` + pattern
+	}
+	if o.cut {
+		pattern += `[\w$]*`
+	}
+	body := p.text(t, blank(p.sources[t.Path]))[0]
+	if regexp.MustCompile(pattern + `\s*(?:\?\.)?\(`).MatchString(body) {
+		return name
+	}
+	if before, after := p.mentions(name, jsFile.MatchString); after && !before {
+		return name
+	}
+	return ""
+}
+
+var (
+	lacks  = regexp.MustCompile(`^AttributeError: '([\w.]+)' object has no attribute '(\w+)'|([\w$]+) is not a function`)
+	member = regexp.MustCompile(`([\w$]+)\s*(?::|=|\([^()]*\)\s*\{)`)
+)
+
+// fake finds a method that the change stopped calling and that the test's own
+// object lacks. Renaming repo.save to repo.upsert fixes nothing.
+func (p *plan) fake(t *Test, o outcome) string {
+	m := lacks.FindStringSubmatch(o.message)
+	if m == nil || o.state != "fail" || p.sources[t.Path] == "" {
+		return ""
+	}
+	same, name := isPython, m[2]
+	if m[3] != "" {
+		same, name = jsFile.MatchString, m[3]
+	}
+	if before, after := p.mentions(name, same); !before || after {
+		return ""
+	}
+	sources := []string{p.sources[t.Path]}
+	for _, file := range p.overlay {
+		if same(file) {
+			src, _ := p.modules().now(file)
+			sources = append(sources, src)
+		}
+	}
+	for _, src := range sources {
+		if m[1] != "" {
+			if regexp.MustCompile(`\bclass\s+`+regexp.QuoteMeta(m[1])+`\b`).MatchString(src) || m[1] == "types.SimpleNamespace" {
+				return name
+			}
+			continue
+		}
+		// JavaScript doesn't name the object. Look for the new method on one.
+		for _, d := range member.FindAllStringSubmatch(blank(src), -1) {
+			if before, after := p.mentions(d[1], same); after && !before {
+				return name
+			}
+		}
+	}
+	return ""
 }
 
 // additions lists what the pytest plugin has to stand in for.
 func (p *plan) additions() *additions {
 	a := &additions{}
 	m := p.modules()
-	names := map[string]string{}
+	a.names = map[string][]string{}
 	for _, file := range p.changed {
 		if !isPython(file) {
 			continue
@@ -995,11 +1127,10 @@ func (p *plan) additions() *additions {
 		was := exported(file, before)
 		for name := range exported(file, after) {
 			if !was[name] {
-				names[name] = name
+				a.names[file] = append(a.names[file], name)
 			}
 		}
 	}
-	a.names = sortedKeys(names)
 	for _, file := range p.overlay {
 		if isPython(file) {
 			a.tests = append(a.tests, file)
@@ -1018,7 +1149,7 @@ func (p *plan) modules() *modules {
 			return src, err == nil
 		}
 	}
-	m := &modules{old: at(p.report.Base), now: at(p.report.Head), change: map[string]bool{}, added: map[string]bool{}, helper: map[string]bool{}, packages: map[string]string{}, seen: map[string]offer{}}
+	m := &modules{old: at(p.report.Base), now: at(p.report.Head), change: map[string]bool{}, added: map[string]bool{}, helper: map[string]bool{}, packages: map[string]string{}, mains: map[string]string{}, needs: map[string]bool{}, seen: map[string]offer{}}
 	p.names, p.uses = m, map[string]func(found) string{}
 	if out, err := gitx.Run(p.repo.root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", p.report.Head); err == nil {
 		for _, name := range strings.Split(out, "\x00") {
@@ -1026,9 +1157,20 @@ func (p *plan) modules() *modules {
 				m.files = append(m.files, name)
 			}
 			if path.Base(name) == "package.json" && len(m.packages) < 500 {
-				var info struct{ Name string }
-				if text, ok := m.now(name); ok && json.Unmarshal([]byte(text), &info) == nil && info.Name != "" {
-					m.packages[info.Name] = path.Dir(name)
+				var info struct {
+					Name, Main                                      string
+					Dependencies, DevDependencies, PeerDependencies map[string]any
+				}
+				if text, ok := m.now(name); ok && json.Unmarshal([]byte(text), &info) == nil {
+					if info.Name != "" {
+						m.packages[info.Name] = path.Dir(name)
+					}
+					m.mains[path.Dir(name)] = info.Main
+					for _, list := range []map[string]any{info.Dependencies, info.DevDependencies, info.PeerDependencies} {
+						for dep := range list {
+							m.needs[dep] = true
+						}
+					}
 				}
 			}
 		}
