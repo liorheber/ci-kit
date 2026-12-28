@@ -34,7 +34,7 @@ The CLI accepts `--summary` when `GITHUB_STEP_SUMMARY` is set. Existing `--comme
 
 ## Inline images
 
-To show a light or dark report in a sticky comment, enable image publishing on GitHub.com. Markdown comments and job summaries work without it. The starter workflows use v0.4.0, which predates this option. Pin a revision that includes the action input and use `version: source` to build the matching binary.
+To show a light or dark report in a sticky comment, enable image publishing on GitHub.com. Markdown comments and job summaries work without it. The starter workflows keep image publishing off. Pin a revision that includes the action input and use `version: source` to build the matching binary.
 
 ### Add a trusted publishing job
 

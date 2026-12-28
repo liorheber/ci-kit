@@ -43,7 +43,7 @@ export function ProveDemo() {
       <details className="prove-replay">
         <summary>Reproduce this comparison</summary>
         <p>
-          Use the <a href={proveGuide + "#replay-a-checkout-change"}>two sample commits</a> and a source build.
+          Use the <a href={proveGuide + "#replay-a-checkout-change"}>two sample commits</a> and ci-kit v0.5.0 or later.
           Save the selected call as <code>choices.jsonl</code>. Only use <code>--trust</code> for reviewed local code.
         </p>
         <CodeBlock title="Sample checkout only" code={`ci-kit prove --trust --base HEAD^ \\

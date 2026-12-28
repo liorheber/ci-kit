@@ -72,7 +72,7 @@ export function LocalStart({ checks }: { checks: Check[] }) {
     <div className="first-run cli-start">
       <div>
         <h3>Start with <code>ci-kit init</code></h3>
-        <p><a href="/docs/cli">Install the CLI</a> and run it from the target repository. Use a source build to generate the four-check workflow. Review the policy and workflow before committing.</p>
+        <p><a href="/docs/cli">Install the CLI</a> and run it from the target repository. Review the policy and workflow before committing.</p>
         <CodeBlock title="Target repository" code="ci-kit init" />
         <details className="local-checks">
           <summary>Review a committed diff</summary>
@@ -82,14 +82,14 @@ export function LocalStart({ checks }: { checks: Check[] }) {
       </div>
       <aside>
         <h4>Preview and switch modes</h4>
-        <p><b>Source build required.</b> The v0.4.0 installer predates this workflow and its preview options. With Go 1.22.2 or later, run this in the <a href="https://github.com/liorheber/ci-kit">ci-kit source checkout</a>.</p>
+        <p>Install <a href="/docs/cli#install-locally">v0.5.0 or later</a>. To build from a trusted <a href="https://github.com/liorheber/ci-kit">ci-kit checkout</a> instead, use Go 1.22.2 or later.</p>
         <CodeBlock title="ci-kit source checkout" code={sourceInstall} />
         <p>Return to your target repo. Use the newly installed binary. Check the schema, then preview without writing files.</p>
         <CodeBlock title="Target repository" code={"ci-kit schema init\nci-kit init --dry-run --json"} />
         <Preview />
         <p>Use <code>ci-kit init --ai</code> to opt into sharing changes with providers. Charges may apply. Use <code>ci-kit init --offline</code> to switch the stock workflow back.</p>
         <p>Plain init keeps existing AI settings. Customized workflows and legacy policies stay in place. <b>Warning</b> · <code>--force</code> can overwrite your work.</p>
-        <p>Plain lint discovers Gateway and TypeSafe. With the source build, <code>ci-kit lint --provider auto</code> also checks OpenAI and Anthropic. <a href="/docs/lint">Review provider settings</a></p>
+        <p>Plain lint discovers Gateway and TypeSafe. With v0.5.0 or later, <code>ci-kit lint --provider auto</code> also checks OpenAI and Anthropic. <a href="/docs/lint">Review provider settings</a></p>
       </aside>
     </div>
   );

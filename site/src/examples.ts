@@ -33,7 +33,7 @@ export const examples = [
     summary: "Replay a call on two commits",
     title: "What does price(20) return?",
     takeaway: "The same call returns $20 on the base and $18 on the head.",
-    description: "Compare checkout totals on two commits and replay a change with ci-kit Prove, available from source.",
+    description: "Compare checkout totals on two commits and replay a change with ci-kit Prove.",
   },
   {
     name: "license",

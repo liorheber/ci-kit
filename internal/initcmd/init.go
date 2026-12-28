@@ -171,12 +171,14 @@ func localProviders(doctor bool) map[string]string {
 
 // A mode switch can replace a stock template, never a customized workflow.
 func (r *Result) planPRUpdate(opt Options, current, existing string) string {
-	// Recognize only byte-identical two-check templates from #42. An explicit
+	// Recognize only exact earlier two-check and four-check templates. An explicit
 	// mode change can upgrade those files, but plain init still leaves them alone.
 	switch fmt.Sprintf("%x", sha256.Sum256([]byte(current))) {
-	case "a1c0e6d6934f3984437c4fab67aa79fcb471ac20ec675c87742ae195790c218f":
+	case "a1c0e6d6934f3984437c4fab67aa79fcb471ac20ec675c87742ae195790c218f",
+		"db8a108b02acaf099a2df4d75340d947a82ae883fe0be7ffce39d8dcb05b63eb":
 		current = offlineWorkflow
-	case "447c46344f7ee9b4c87c35272087e394b0ea456ebb62a33db1e63c978424959e":
+	case "447c46344f7ee9b4c87c35272087e394b0ea456ebb62a33db1e63c978424959e",
+		"e7bec86ca37e304d0525b0b8af1a66fa9de4d9d515bef926bac1af8fa4e40968":
 		current = aiWorkflow
 	}
 	switch current {

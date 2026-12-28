@@ -5,7 +5,7 @@ description: Set up ci-kit in a repository, suggest CI improvements, or run ci-k
 
 # ci-kit
 
-Choose a [verified executable](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) or build the current checkout with `go install ./cmd/ci-kit`.
+Choose a [verified executable](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) or build the current checkout with `go install ./cmd/ci-kit`.
 
 [Command guides](../../README.md#commands) · [Action setup](../../README.md#github-actions)
 
@@ -34,7 +34,7 @@ Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates an error
 
 ## Check dependency licenses
 
-Use the [License guide](../../docs/license.md) and a source build. Run `ci-kit schema license` and `ci-kit license --offline --json` from the target root. This scans the working tree, including local edits. For a PR, verify the checkout and base commit and add `--base <base-sha>`. Recheck the full inventory for policy changes or a release. Never install untrusted packages to fill a gap.
+Use the [License guide](../../docs/license.md) and v0.5.0 or later. Run `ci-kit schema license` and `ci-kit license --offline --json` from the target root. This scans the working tree, including local edits. For a PR, verify the checkout and base commit and add `--base <base-sha>`. Recheck the full inventory for policy changes or a release. Never install untrusted packages to fill a gap.
 
 1. Compare `manifests[]`, `summary.total` and `summary.checked` with the intended scope. Inspect `gaps[]` even on exit 0. Keep results on exit 1. Report `status` and `strict` separately. A review can be nonblocking.
 2. For each blocked or unresolved package, give its name, version, manifest and parent when known. Compare `change.previous_version` and `change.previous_license` when available. Follow `source` and verify `checks[]` against the license text. Separate required actions in `obligations[]` and `warnings[]` from violations. Cite missing evidence and propose the smallest verification step. Never add an approval simply to clear CI.

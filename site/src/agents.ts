@@ -58,13 +58,13 @@ export const toolPrompts = {
     '--base-png "$BEFORE" --head-png "$AFTER" --output-dir "$OUT"',
     "Inspect both images. Report changed text and measured shifts in pixels.",
   ),
-  license: `Review dependency licenses in my working tree. Use a current source build from https://ci-kit.com/docs/license.
+  license: `Review dependency licenses in my working tree. Use ci-kit v0.5.0 or later. See https://ci-kit.com/docs/license.
 ci-kit schema license
 ci-kit license --offline --json
 ${readReports} ${readOnly}
 Check the configured policy and summary.checked. Cite package, version, manifest and license source for each blocker. Separate missing evidence, review items and obligations. Report gaps and skipped decisions. Run no installs or model calls. Leave legal approval to a person.`,
   prove: `Preview behavior changes. ${prBase}
-Use a current source build. See https://ci-kit.com/docs/prove for setup.
+Use ci-kit v0.5.0 or later. See https://ci-kit.com/docs/prove for setup.
 ci-kit schema prove
 ci-kit prove --base "$BASE" --head HEAD --dry-run --json
 ${readReports} ${readOnly}
@@ -95,10 +95,10 @@ Set BASE to the PR target. Compare committed changes.
 - If storybook-head exists, preview affected stories with
   \`ci-kit visual-diff --base "$BASE" --head-dir storybook-head --dry-run --json\`.
   Report selected IDs. A dry run does not compare pixels.
-- With a source build, \`ci-kit prove --base "$BASE" --head HEAD --dry-run --json\`
+- With v0.5.0 or later, \`ci-kit prove --base "$BASE" --head HEAD --dry-run --json\`
   lists edits without executing code. Propose inputs from callers. Stop at preview.
 
-### Dependency licenses (source build)
+### Dependency licenses
 
 Run \`ci-kit license --offline --json\` on the working tree.
 Check summary.checked, dependencies[], gaps[] and decision.skip_reason.
@@ -166,13 +166,13 @@ ${toolPrompts.lint}
 ${toolPrompts["visual-diff"]}
 \`\`\`
 
-### Preview a behavior comparison (source build)
+### Preview a behavior comparison
 
 \`\`\`text
 ${toolPrompts.prove}
 \`\`\`
 
-### Check dependency licenses (source build)
+### Check dependency licenses
 
 \`\`\`text
 ${toolPrompts.license}
