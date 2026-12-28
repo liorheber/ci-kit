@@ -28,7 +28,7 @@ const sections: { title: string; blocks: Block[] }[] = [
     blocks: [
       "Vercel Inc., in the United States, hosts the site for me under its [data processing addendum](https://vercel.com/legal/dpa). It also uses some service data for its own purposes as a separate controller, as its [privacy notice](https://vercel.com/legal/privacy) explains. Vercel says it follows the EU-US Data Privacy Framework, its UK extension and the Swiss-US framework, and uses standard contractual clauses for transfers. Ask me if you want a copy of the safeguards.",
       "I can see recent request logs, normally for one day. They show the page, time and browser. I don’t export them. Vercel keeps its own records for as long as its notice describes.",
-      "If you contact me, I use your message and contact details to reply, based on my legitimate interest in answering you. I keep them only as long as I need to handle the conversation or meet a legal duty.",
+      "If you contact me, I use your message and contact details to reply, based on my legitimate interest in answering you. I keep them only as long as I need to handle the conversation or meet a legal duty. The [liorheber.com privacy notice](https://liorheber.com/privacy) covers the form itself.",
     ],
   },
   {

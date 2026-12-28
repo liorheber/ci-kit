@@ -18,7 +18,7 @@ function prepare(dir, width, height) {
     // exceeds the requested phone width.
     const html = `<!doctype html>
 <style>body {margin:0} iframe {border:0;display:block}</style>
-<script>localStorage.setItem("motion","off")</script>
+<script>localStorage.setItem("motion","off");sessionStorage.setItem("motion","off")</script>
 <iframe width="${width}" height="${height}" src="${url}"></iframe>
 <script>
   const frame = document.querySelector("iframe");
