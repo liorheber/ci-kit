@@ -56,11 +56,15 @@ func openRepository(cwd string) (repository, error) {
 
 var gitError = regexp.MustCompile(`(?m)^error: .*$`)
 
+// additions is what the change added to the Python code.
+type additions struct{ names, added, tests []string }
+
 type snapshot struct {
 	root, sha string
 	repo      repository
 	temp      string        // where this side's tests write temporary files
 	limit     time.Duration // for one command, or 0
+	fresh     *additions    // set on the old side
 }
 
 func (s snapshot) git(ctx context.Context, args ...string) error {

@@ -75,11 +75,11 @@ The reason is required and shows up in the report. Use `#` in Python. The commen
 | Go | `*_test.go`, including `Fuzz`, `Example` and testify suite methods | `go` on `PATH` |
 | Vitest, Jest | `*.test.*`, `*.spec.*` and `__tests__`, in a package that lists the runner | Installed packages |
 | `node:test` | The same names plus `test/` and `tests/`, for files that import `node:test` | Node.js 20 or later |
-| pytest | `test_*.py` and `*_test.py` | pytest in `.venv`, `venv`, the active environment or `python3` |
+| pytest | `test_*.py`, `*_test.py` and `tests.py` | pytest in `.venv`, `venv`, the active environment or `python3` |
 
 A test is selected when its own lines change, or when you edit a list of cases in the same file that it reads. Comments, formatting and tests that only moved between files are left out. A table test gets one verdict: `fails_before` means at least one of its cases failed on the old code. Changed fixtures, snapshots, mocks and helpers in test folders go onto the old code along with the tests. Go helpers count when they are `_test.go` files, import `testing`, sit in a folder such as `testdata` or `testutil`, or are `internal` packages that only tests import. Changed pytest and Vitest settings are copied too. Files named for tests, such as `test-utils.ts` or `mock_store.go`, count as helpers unless product code imports them. Code in a folder named `spec` stays behind, because it can be product code. `support_files[]` lists what was copied. Add more with `support` globs. A helper change on its own selects nothing.
 
-A fix often comes with something new, and tests for both sit in one file. A test of the new function can't run on the old code. The check removes only what the old code can't build or import, so the regression test beside it still counts.
+A fix often comes with something new, and tests for both sit in one file. A test of the new function can't run on the old code. In Go, the check removes only the tests and helpers that don't build. In Python and JavaScript, a new name becomes a stand-in that raises an error when a test uses it. Either way, the regression test beside it still counts.
 
 Vitest and Jest keep the variables, Node flags and `--config` from your `test` script. Filters and coverage options are dropped. Each side has its own temporary folder, and variables that point into the checkout, such as `GITHUB_WORKSPACE`, point at the copy.
 
@@ -152,6 +152,8 @@ This command executes tests and any `setup` or `command` from the policy. Treat 
 - On old code that hangs, a run stops after 30 seconds plus four times the new code's time. Tests that were still running are `not_comparable`.
 - An old-code error such as `Cannot read properties of undefined` in the test itself counts as `not_comparable`. The same error thrown inside your code counts as a failure.
 - New object fields and class members can't be told apart from wrong results. Read the old failure.
+- If shared Go test setup needs new code, such as `TestMain` or a method on a fake, every test in that package is `not_comparable`.
+- A test file that imports a new module only for its side effects can't be compared.
 - A changed snapshot or golden file selects no test by itself. The report names the file, and `--test` checks one test.
 - A product file that sits in `fixtures` or `testing` and is only imported by tests looks like a helper. Its new version goes onto the old code.
 - On macOS, a system program that a test starts in the background can outlive the run.

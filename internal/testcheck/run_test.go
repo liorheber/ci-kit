@@ -284,8 +284,8 @@ test('imports the fee', () => { fee() })
 		t.Fatalf("%+v", r.Skipped)
 	}
 	for _, test := range r.Tests {
-		if test.Name == "imports the fee" && !strings.Contains(test.Before.Message, "does not provide an export named 'fee'") {
-			t.Error(test.Before.Message)
+		if test.Name == "imports the fee" && test.Reason != notYet("fee") {
+			t.Error(test.Reason)
 		}
 	}
 	if scoped := f.run(Options{Cwd: filepath.Join(f.dir, "packages/price"), DryRun: true}); len(scoped.Tests) != 0 {
@@ -625,6 +625,12 @@ func TestOtherCausesAreNotProof(t *testing.T) {
 			map[string]string{"price.go": fixed, "fee/fee.go": "package fee\n\nfunc Fee() int { return 1 }\n", "fee/fee_test.go": "package fee\n\nimport \"testing\"\n\nfunc TestFee(t *testing.T) { Fee() }\n",
 				"a_test.go": "package m\n\nimport (\n\t\"testing\"\n\n\t\"m/fee\"\n)\n\nfunc TestNew(t *testing.T) { fee.Fee() }\n\nfunc TestPrice(t *testing.T) { if Price(20) != 18 { t.Fatal(1) } }\n"},
 			map[string]string{"a_test.go::TestNew": NotComparable, "a_test.go::TestPrice": FailsBefore, "fee/fee_test.go::TestFee": NotComparable}, "",
+		},
+		"a fake that loses a method": {
+			map[string]string{"price.go": price + "\nfunc Done(v any) bool { _, ok := v.(interface{ Close() int }); return ok }\n"},
+			map[string]string{"price.go": fixed + "\nfunc Done(v any) bool { _, ok := v.(interface{ Close() int }); return ok }\n\nfunc Fee() int { return 1 }\n",
+				"a_test.go": goTest(`type fake struct{}`, `func (fake) Close() int { return Fee() }`, `func TestDone(t *testing.T) { if !Done(fake{}) { t.Fatal("open") } }`)},
+			map[string]string{"a_test.go::TestDone": NotComparable}, "ran without it",
 		},
 		"a clean tree and tags": {
 			map[string]string{"price.go": price},

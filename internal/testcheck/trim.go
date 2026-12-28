@@ -16,7 +16,7 @@ import (
 // Go builds a package as a whole, so one test for a new function would keep
 // every test beside it from running on the old code.
 var (
-	goBlame  = regexp.MustCompile(`(?m)^\s*(?:vet: )?(?:\./)?([^\s/:]+\.go):(\d+)(?::\d+)?: (.+)$`)
+	goBlame  = regexp.MustCompile(`(?m)^\s*(?:vet: )?(?:\./)?([^\s:]+\.go):(\d+)(?::\d+)?: (.+)$`)
 	goImport = regexp.MustCompile(`(?m)\bimports (\S+): |^\S+\.go:\d+:\d+: (?:no required module provides package|cannot find module providing package|package) ([^\s;:]+)|^(\S+): no non-test Go files`)
 )
 
@@ -50,11 +50,13 @@ func (p *plan) trim(ctx context.Context, s snapshot, g *group, tests []*Test, b 
 		}
 		progress := false
 		for _, m := range goImport.FindAllStringSubmatch(text, -1) {
-			progress = dropImport(dir, m[1]+m[2]+m[3]) || progress
+			changed, matters := dropImport(dir, m[1]+m[2]+m[3])
+			progress, special = progress || changed, special || matters
 		}
 		byFile := map[string]map[int]string{}
 		for _, m := range goBlame.FindAllStringSubmatch(text, -1) {
-			if !strings.HasSuffix(m[1], "_test.go") {
+			// Helpers in other packages were copied too, and can need new code.
+			if !strings.HasSuffix(m[1], "_test.go") && !slices.Contains(p.overlay, g.absolute(filepath.ToSlash(m[1]))) {
 				continue
 			}
 			if byFile[m[1]] == nil {
@@ -81,7 +83,7 @@ func (p *plan) trim(ctx context.Context, s snapshot, g *group, tests []*Test, b 
 			}
 			for name, why := range removed {
 				blame(file, name, why)
-				special = special || name == "init" || name == "TestMain"
+				special = special || name == "init" || name == "TestMain" || strings.HasPrefix(name, ".")
 			}
 			if src != string(raw) {
 				progress = os.WriteFile(path, []byte(src), 0o600) == nil || progress
@@ -139,11 +141,26 @@ func withoutBroken(src string, errors map[int]string) (string, map[string]string
 			if why := hit(d); why != "" {
 				wipe(d)
 				removed[d.Name.Name] = why
+				// A type that loses a method can still build and act differently.
+				if d.Recv != nil && !strings.HasPrefix(d.Name.Name, "Test") {
+					removed["."+d.Name.Name] = why
+				}
 			}
 		case *ast.GenDecl:
 			for _, spec := range d.Specs {
-				if hit(spec) == "" {
+				why := hit(spec)
+				if why == "" {
 					continue
+				}
+				switch s := spec.(type) {
+				case *ast.ImportSpec:
+					if s.Name != nil && s.Name.Name == "_" {
+						removed["._"] = why
+					}
+				case *ast.ValueSpec:
+					if s.Names[0].Name == "_" && s.Type == nil {
+						removed["._"] = why
+					}
 				}
 				if !d.Lparen.IsValid() {
 					wipe(d)
@@ -158,9 +175,8 @@ func withoutBroken(src string, errors map[int]string) (string, map[string]string
 
 // dropImport removes a package the old code lacks from every test file here.
 // Whatever used it stops building next and is removed in turn.
-func dropImport(dir, name string) bool {
+func dropImport(dir, name string) (changed, special bool) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*_test.go"))
-	changed := false
 	for _, path := range files {
 		raw, err := os.ReadFile(path)
 		if err != nil || !strings.Contains(string(raw), strconv.Quote(name)) {
@@ -177,9 +193,10 @@ func dropImport(dir, name string) bool {
 				errors[fset.Position(spec.Pos()).Line] = "missing"
 			}
 		}
-		if src, _, ok := withoutBroken(string(raw), errors); ok && src != string(raw) {
+		if src, removed, ok := withoutBroken(string(raw), errors); ok && src != string(raw) {
 			changed = os.WriteFile(path, []byte(src), 0o600) == nil || changed
+			special = special || removed["._"] != ""
 		}
 	}
-	return changed
+	return changed, special
 }

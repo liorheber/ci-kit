@@ -173,6 +173,58 @@ class FakeClient:
         return True
 PY
   printf 'from price import fee\n\n\ndef test_import():\n    assert fee()\n' > tests/test_fee.py
+  # New names are fine to import and store. Only a test that uses one is held back.
+  cat > src/vat.py <<'PY'
+class VatError(ValueError):
+    pass
+PY
+  cat > tests/conftest.py <<'PY'
+import pytest
+from price import RATE, fee
+
+
+@pytest.fixture
+def paid():
+    return fee()
+
+
+@pytest.fixture(name="receipt")
+def make_receipt(paid):
+    return {"paid": paid}
+PY
+  cat > tests/test_beside.py <<'PY'
+import pytest
+from price import RATE, price
+from vat import VatError
+
+DEFAULTS = {"rate": RATE}
+
+
+class Custom(VatError):
+    pass
+
+
+def test_fix():
+    assert price(20) == 18, "RATE and fee"
+
+
+def test_chain(receipt):
+    assert receipt
+
+
+def test_stored():
+    assert "#1" and DEFAULTS["rate"] == 2
+
+
+def test_swallowed():
+    with pytest.raises(BaseException):
+        RATE + "1"
+
+
+def test_new_module():
+    with pytest.raises(VatError):
+        raise Custom()
+PY
   save head
   env -u VIRTUAL_ENV "$bin" test-check --json --base HEAD~1 > "$work/pytest.json"
 }
@@ -195,7 +247,8 @@ script = {
 table = {"labels ${n}": "fails_before"}
 want = {"vitest": script, "jest": script, "vitest-table": table, "jest-table": table, "pytest": {
     "test_discount": "fails_before", "test_small_order": "passes_before", "test_fee": "not_comparable", "test_import": "not_comparable",
-    "test_rate": "not_comparable", "test_rejects": "not_comparable", "Shared::test_shared": "fails_before", "FakeClient::test_connection": "skipped"}}
+    "test_rate": "not_comparable", "test_rejects": "not_comparable", "Shared::test_shared": "fails_before", "FakeClient::test_connection": "skipped",
+    "test_fix": "fails_before", "test_chain": "not_comparable", "test_stored": "not_comparable", "test_swallowed": "not_comparable", "test_new_module": "not_comparable"}}
 for name, verdicts in want.items():
     report = json.loads((work / (name + ".json")).read_text())
     got = {t["name"]: t["verdict"] for t in report["tests"]}

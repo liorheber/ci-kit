@@ -115,7 +115,7 @@ func language(p string) string {
 		return ""
 	case strings.HasSuffix(name, "_test.go"):
 		return "go"
-	case strings.HasSuffix(name, ".py") && (strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test.py")):
+	case strings.HasSuffix(name, ".py") && (strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test.py") || name == "tests.py"):
 		return "python"
 	case jsTestFile.MatchString(name):
 		return "javascript"
@@ -130,7 +130,7 @@ func hasDir(p string, names ...string) bool {
 }
 
 // Helpers named for tests sit next to product code too.
-var testSource = regexp.MustCompile(`(?i)^(test[-_.]?(utils?|helpers?|setup|support|fixtures?|factor(y|ies)|data)|(factor(y|ies)|fixtures?|fakes?|mocks?|stubs?)|setup[-_.]?tests?)\.([cm]?[jt]sx?|py)$|^(fake|mock|stub)s?(_\w+)?\.go$|_(fake|mock|stub)s?\.go$`)
+var testSource = regexp.MustCompile(`(?i)^(test[-_.]?(utils?|helpers?|setup|support|fixtures?|factor(y|ies)|data)|(fixtures?|fakes?|mocks?|stubs?)|setup[-_.]?tests?)\.([cm]?[jt]sx?|py)$|^(fake|mock|stub)s?(_\w+)?\.go$|_(fake|mock|stub)s?\.go$`)
 
 // loose support is only a guess from a name. Code that the product imports is
 // product code, whatever it is called.

@@ -29,17 +29,11 @@ func TestNewNamesReachOnlyTheirTests(t *testing.T) {
 		{"a.test.js", "let mod\nbeforeEach(async () => { mod = await import('./shop.js') })\ntest('a', () => { mod.fee() })\ntest('b', () => { mod.price() })", "fee,"},
 		{"a.test.js", "const shop = require('./shop')\nconst { fee } = shop\ntest('a', () => { fee() })\ntest('b', () => { shop.price() })", "fee,"},
 		{"a.test.js", "import { cart } from './cart'\ntest('a', () => { cart.fee() })", ""},
+		{"a.test.js", "import { fee } from './shop'\ntest('a', () => { go({ ...fee }) })\ntest('b', () => { go({ fee: 1 }) })", "fee,"},
+		{"a.test.js", "test('a', async () => { (await import('./shop')).fee })\ntest('b', () => { require('./shop').price })", "fee,"},
 		{"a.test.js", "import make from './fresh.js'\ntest('a', () => { make() })\ntest('b', () => {})", "make,"},
-		{"test_a.py", "import pytest\nfrom shop import fee\n\n@pytest.fixture\ndef paid():\n    return fee(1)\n\ndef test_a(paid):\n    pass\n\ndef test_b():\n    pass\n", "fee,"},
-		{"test_a.py", "import pytest\nfrom shop import fee\n\n@pytest.fixture(autouse=True)\ndef paid():\n    return fee(1)\n\ndef test_a():\n    pass\n", "fee"},
-		{"test_a.py", "from shop import fee\n\nclass TestA:\n    def setup_method(self):\n        self.f = fee(1)\n\n    def test_a(self):\n        pass\n\ndef test_b():\n    pass\n", "fee,"},
-		{"test_a.py", "from decimal import fee\n\ndef test_a():\n    fee()\n", ""},
-		{"test_a.py", "def test_a(monkeypatch):\n    monkeypatch.setattr(\"shop.fee\", 1)\n\ndef test_b(monkeypatch):\n    monkeypatch.setattr(\"other.fee\", 1)\n", "fee,"},
 	} {
 		lang := "javascript"
-		if isPython(c.file) {
-			lang = "python"
-		}
 		defs, _ := scan(lang, c.src, nil)
 		use, _, _ := novelty(c.file, c.src, defs, shopOffer("fee"))
 		got := []string{}
@@ -51,26 +45,27 @@ func TestNewNamesReachOnlyTheirTests(t *testing.T) {
 		}
 	}
 	// A helper hands its own names on.
-	_, passed, all := novelty("helpers.py", "from shop import fee\n\ndef paid():\n    return fee(1)\n\ndef plain():\n    return 1\n", nil, shopOffer("fee"))
-	if passed["paid"] != "fee" || passed["plain"] != "" || all != "" {
+	_, passed, all := novelty("helpers.js", "import { fee } from './shop'\nexport const paid = () => fee(1)\nexport const plain = () => 1\nexport default function make() {\n  return paid()\n}", nil, shopOffer("fee"))
+	if passed["paid"] != "fee" || passed["default"] != "fee" || passed["plain"] != "" || all != "" {
 		t.Error(passed, all)
 	}
 }
 
 func TestImportsOfNewCodeAreRemoved(t *testing.T) {
 	for _, c := range []struct{ file, src, want string }{
-		{"a.test.js", "import { fee, price as p } from './shop'\nx", "import { price as p } from './shop'; const fee = undefined\nx"},
-		{"a.test.js", "import {\n  fee,\n  price,\n} from './shop'\nx", "import { price } from './shop'; const fee = undefined\n\n\n\nx"},
-		{"a.test.js", "import make, { a } from './fresh.js'\nx", "const a = undefined; const make = undefined\nx"},
-		{"a.test.js", "const { a } = require('./fresh')\nx", "const { a } = ({})\nx"},
-		{"a.test.js", "const { fee } = require('./shop')\nx", "const { fee } = require('./shop')\nx"},
+		{"a.test.js", "import { fee, price as p } from './shop'\nx", "import { price as p } from './shop'; const fee = <fee>\nx"},
+		{"a.test.js", "import {\n  fee,\n  price,\n} from './shop'\nx", "import { price } from './shop'; const fee = <fee>\n\n\n\nx"},
+		{"a.test.js", "import make, { a } from './fresh.js'\nx", "const a = <a>; const make = <make>\nx"},
+		{"a.test.js", "const { a } = require('./fresh')\nx", "const { a } = ({ a: <a> })\nx"},
+		{"a.test.js", "const { fee } = require('./shop')\nx", "const { fee } = ({ fee: <fee>, ...(require('./shop')) })\nx"},
+		{"a.js", "export { fee, price } from './shop'\nx", "export { price as price } from './shop'; export const fee = <fee>\nx"},
 		{"a.test.js", "import { price } from './shop'\nx", "import { price } from './shop'\nx"},
-		{"test_a.py", "from shop import (\n    fee,  # new\n    price,\n)\nx\n", "from shop import price; fee = None\n\n\n\nx\n"},
-		{"test_a.py", "try:\n    from shop import fee as f\nexcept ImportError:\n    pass\n", "try:\n    f = None\nexcept ImportError:\n    pass\n"},
-		{"test_a.py", "import fresh\nfrom fresh import a\n", "fresh = None\na = None\n"},
-		{"test_a.py", "import os, shop\nfrom os import path\n", "import os, shop\nfrom os import path\n"},
 	} {
-		if got := withoutNew(c.file, c.src, shopOffer("fee")); got != c.want {
+		got := withoutNew(c.file, c.src, shopOffer("fee"))
+		for _, name := range []string{"fee", "a", "make"} {
+			got = strings.ReplaceAll(got, standIn(name, c.file), "<"+name+">")
+		}
+		if got != c.want {
 			t.Errorf("%s\ngot  %q\nwant %q", c.src, got, c.want)
 		}
 	}
@@ -101,7 +96,9 @@ func TestQuotedCrashesAreFailures(t *testing.T) {
 		"TypeError: Cannot read properties of undefined (reading 'a')\n    at /r/src/a.js:1:1":                                                      "fail",
 		"TypeError: x is not iterable\n    at /r/node_modules/lib/i.js:1:1\n    at /r/src/a.js:1:1":                                                 "fail",
 		"Error: expect(received).not.toThrow()\nError message: \"Cannot read properties of undefined (reading 'a')\"\n    at /r/a.test.js:1:1":      "fail",
-		"AssertionError: expected [Function] to not throw an error but 'TypeError: cart.fee is not a function' was thrown\n    at /r/a.test.js:1:1": "absent",
+		"AssertionError: expected [Function] to not throw an error but 'TypeError: cart.fee is not a function' was thrown\n    at /r/a.test.js:1:1": "fail",
+		"Error: ciKitNew MAX\n    at /r/src/a.js:1:1":                                                                                               "absent",
+		"Error: expected [Function ciKitNew MAX] to be 9\n    at /r/a.js:1:1":                                                                       "absent",
 	} {
 		if got := failure(message, "/r", "a.test.js"); got.state != want {
 			t.Errorf("%s: %s", message, got.state)
@@ -110,7 +107,7 @@ func TestQuotedCrashesAreFailures(t *testing.T) {
 }
 
 func TestSupportByName(t *testing.T) {
-	for name, want := range map[string]bool{"src/test-utils.tsx": true, "src/testUtils.js": true, "mail/fake.go": true, "mail/mock_sender.go": true, "app/factories.py": true, "src/tests.js": false, "src/fakery.js": false, "mail/mockingbird.go": false, "src/utils.js": false} {
+	for name, want := range map[string]bool{"src/test-utils.tsx": true, "src/testUtils.js": true, "mail/fake.go": true, "mail/mock_sender.go": true, "app/factories.py": false, "app/factory.ts": false, "app/test_factories.py": true, "src/tests.js": false, "src/fakery.js": false, "mail/mockingbird.go": false, "src/utils.js": false} {
 		if support(name, nil) != want {
 			t.Error(name)
 		}
@@ -148,6 +145,38 @@ func TestCasesOfAWholeGroup(t *testing.T) {
 		changed := []span{{start: 2, end: 2}}
 		if len(list) != 2 || !list[0].touched(changed) || list[1].touched(changed) {
 			t.Errorf("%+v", list)
+		}
+	}
+}
+
+// The old code calls onDone, so a crash on it is the bug. It has no refund.
+func TestQuotedNamesOfNewMethods(t *testing.T) {
+	t.Parallel()
+	needs(t, "node")
+	f := newFixture(t)
+	f.commit(map[string]string{"package.json": `{"type":"module"}`, "src/cart.js": "export class Cart {\n  save(onDone) { onDone() }\n}\n"})
+	f.commit(map[string]string{
+		"src/cart.js":      "export const LIMITS = { max: 3 }\nexport class Cart {\n  save(onDone) { onDone?.() }\n  refund() {}\n  limit(o) { return o.max }\n}\n",
+		"src/cart.test.js": "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { Cart, LIMITS } from './cart.js'\ntest('no callback', () => { assert.doesNotThrow(() => new Cart().save()) })\ntest('refund', () => { assert.doesNotThrow(() => new Cart().refund()) })\ntest('spread', () => { assert.deepEqual({ ...LIMITS }, { max: 3 }) })\n",
+	})
+	expect(t, f.run(Options{Repeat: 1}), map[string]string{
+		"src/cart.test.js::no callback": FailsBefore, "src/cart.test.js::refund": NotComparable, "src/cart.test.js::spread": NotComparable,
+	})
+}
+
+func TestAliasesFindTheNearestFile(t *testing.T) {
+	m := &modules{files: []string{"src/utils.ts", "src/features/cart/utils.ts", "packages/a/src/utils.ts", "lib/index.js", "index.js"}, packages: map[string]string{"@acme/lib": "lib", "app": "."}, change: map[string]bool{"lib/index.js": true}}
+	for _, c := range []struct{ file, module, want string }{
+		{"src/pages/a.test.ts", "@/utils", "src/utils.ts"},
+		{"src/features/cart/a.test.ts", "@/utils", "src/utils.ts"},
+		{"packages/a/test/a.test.ts", "@/utils", "packages/a/src/utils.ts"},
+		{"src/a.test.ts", "./utils.js", "src/utils.ts"},
+		{"test/a.test.js", "..", "index.js"},
+		{"test/a.test.js", "@acme/lib", "lib/index.js"},
+		{"test/a.test.js", "lodash", ""},
+	} {
+		if got := strings.Join(m.resolve(c.file, c.module), " "); got != c.want {
+			t.Errorf("%s from %s: %q", c.module, c.file, got)
 		}
 	}
 }

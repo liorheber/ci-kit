@@ -124,6 +124,7 @@ type outcome struct {
 	runs           int    // on the old code, when not 1
 	reason         string // replaces the usual explanation
 	full           string // everything a Go test printed
+	quoted         string // a missing function that an assertion mentions
 }
 
 type batch struct {
@@ -792,6 +793,7 @@ func (p *plan) compare(ctx context.Context, o Options) error {
 		// Run what ran on the new side, so tests that share state still do.
 		tests := slices.DeleteFunc(slices.Clone(g.tests), func(t *Test) bool { return len(heads[t.ID]) == 0 })
 		// Old code that hangs must not use up everyone's time.
+		before.fresh = p.additions()
 		before.limit = 30*time.Second + time.Duration(4*slowest[g]*float64(time.Second))
 		b := batch{problem: "The old code has no " + g.dir + " directory."}
 		if info, err := os.Stat(filepath.Join(before.root, filepath.FromSlash(g.dir))); err == nil && info.IsDir() {
@@ -857,7 +859,11 @@ func (p *plan) explain(t *Test, b *batch) {
 		return
 	}
 	if name := p.fresh(t); name != "" {
-		withdraw("The old code has no " + name + " yet.")
+		withdraw(notYet(name))
+		return
+	}
+	if o.quoted != "" && p.addedWord(o.quoted) {
+		withdraw(notYet(o.quoted))
 		return
 	}
 	body := ""
@@ -869,7 +875,8 @@ func (p *plan) explain(t *Test, b *batch) {
 	for _, text := range []string{body, p.sources[t.Path]} {
 		for _, file := range p.changed {
 			if isData(file) && slices.ContainsFunc(strings.Split(text, "\n"), func(line string) bool {
-				return strings.Contains(line, path.Base(file)) && !ownFile.MatchString(line)
+				at := strings.Index(line, path.Base(file))
+				return at == 0 || at > 0 && strings.IndexByte("/'\"` ", line[at-1]) >= 0 && !ownFile.MatchString(line)
 			}) {
 				withdraw(file + " changed too, and the old code kept its old version. If it only serves tests, copy it with --support.")
 				return
@@ -928,50 +935,77 @@ func (p *plan) testSettings(c change, old, current func(string) (string, bool)) 
 
 // fresh returns a name this test uses that the change added to the code.
 func (p *plan) fresh(t *Test) string {
-	if isPython(t.Path) == jsFile.MatchString(t.Path) || p.sources[t.Path] == "" {
+	if !jsFile.MatchString(t.Path) || p.sources[t.Path] == "" {
 		return ""
 	}
 	m := p.modules()
 	use := p.uses[t.Path]
 	if use == nil {
 		use, _, _ = novelty(t.Path, p.sources[t.Path], p.defs[t.Path], m.offer)
-		if isPython(t.Path) {
-			use = p.fixtures(t.Path, use)
-		}
 		p.uses[t.Path] = use
 	}
 	for _, f := range p.defs[t.Path] {
 		if f.name == t.Name {
-			return use(f)
+			if name := use(f); name != "" {
+				return name
+			}
+		}
+	}
+	// Runners load a setup file themselves, so no test imports it.
+	for _, name := range p.overlay {
+		if _, ok := inside(path.Dir(name), t.Path); ok && jsFile.MatchString(name) && language(name) == "" && strings.Contains(strings.ToLower(path.Base(name)), "setup") {
+			src, _ := m.now(name)
+			if _, _, all := novelty(name, src, nil, m.offer); all != "" {
+				return all
+			}
 		}
 	}
 	return ""
 }
 
-// fixtures adds what pytest passes in from conftest.py by name.
-func (p *plan) fixtures(file string, use func(found) string) func(found) string {
-	for dir := path.Dir(file); ; dir = path.Dir(dir) {
-		if o := p.modules().of(path.Join(dir, "conftest.py")); o.all || len(o.names) > 0 {
-			before := use
-			use = func(f found) string {
-				if name := before(f); name != "" {
-					return name
-				}
-				for name := range o.names {
-					if word(name, true).MatchString(f.body) {
-						return name
-					}
-				}
-				if o.all {
-					return "code that conftest.py uses"
-				}
-				return ""
-			}
+// addedWord reports a name that the changed code did not contain before.
+func (p *plan) addedWord(name string) bool {
+	m, is := p.modules(), word(name, true)
+	now := false
+	for _, file := range append(slices.Clone(p.changed), p.removed...) {
+		if before, ok := m.old(file); ok && jsFile.MatchString(file) && is.MatchString(before) {
+			return false
 		}
-		if dir == "." || dir == "/" {
-			return use
+		if after, ok := m.now(file); ok && jsFile.MatchString(file) && is.MatchString(after) {
+			now = true
 		}
 	}
+	return now
+}
+
+// additions lists what the pytest plugin has to stand in for.
+func (p *plan) additions() *additions {
+	a := &additions{}
+	m := p.modules()
+	names := map[string]string{}
+	for _, file := range p.changed {
+		if !isPython(file) {
+			continue
+		}
+		if m.added[file] {
+			a.added = append(a.added, file)
+		}
+		before, _ := m.old(file)
+		after, _ := m.now(file)
+		was := exported(file, before)
+		for name := range exported(file, after) {
+			if !was[name] {
+				names[name] = name
+			}
+		}
+	}
+	a.names = sortedKeys(names)
+	for _, file := range p.overlay {
+		if isPython(file) {
+			a.tests = append(a.tests, file)
+		}
+	}
+	return a
 }
 
 func (p *plan) modules() *modules {
@@ -984,12 +1018,18 @@ func (p *plan) modules() *modules {
 			return src, err == nil
 		}
 	}
-	m := &modules{old: at(p.report.Base), now: at(p.report.Head), change: map[string]bool{}, added: map[string]bool{}, helper: map[string]bool{}, novel: map[string]bool{}, seen: map[string]offer{}}
+	m := &modules{old: at(p.report.Base), now: at(p.report.Head), change: map[string]bool{}, added: map[string]bool{}, helper: map[string]bool{}, packages: map[string]string{}, seen: map[string]offer{}}
 	p.names, p.uses = m, map[string]func(found) string{}
 	if out, err := gitx.Run(p.repo.root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", p.report.Head); err == nil {
 		for _, name := range strings.Split(out, "\x00") {
-			if isPython(name) || jsFile.MatchString(name) {
+			if jsFile.MatchString(name) {
 				m.files = append(m.files, name)
+			}
+			if path.Base(name) == "package.json" && len(m.packages) < 500 {
+				var info struct{ Name string }
+				if text, ok := m.now(name); ok && json.Unmarshal([]byte(text), &info) == nil && info.Name != "" {
+					m.packages[info.Name] = path.Dir(name)
+				}
 			}
 		}
 	}
@@ -999,32 +1039,16 @@ func (p *plan) modules() *modules {
 	for _, name := range p.added {
 		m.added[name] = true
 	}
-	was := map[string]bool{}
 	for _, name := range append(slices.Clone(p.changed), p.removed...) {
 		m.change[name] = true
-		if !isPython(name) && !jsFile.MatchString(name) {
-			continue
-		}
-		before, _ := m.old(name)
-		for local := range exported(name, before) {
-			was[local] = true
-		}
-		after, _ := m.now(name)
-		for local := range exported(name, after) {
-			m.novel[local] = true
-		}
 	}
-	for local := range was {
-		delete(m.novel, local)
-	}
-	delete(m.novel, "default")
 	return m
 }
 
 // dropImports lets a file's other tests run when one of them is for new code.
 func (p *plan) dropImports(s snapshot) error {
 	for _, name := range p.overlay {
-		if !isPython(name) && !jsFile.MatchString(name) {
+		if !jsFile.MatchString(name) {
 			continue
 		}
 		file := filepath.Join(s.root, filepath.FromSlash(name))
@@ -1039,7 +1063,7 @@ func (p *plan) dropImports(s snapshot) error {
 		m := p.modules()
 		text := withoutNew(name, string(raw), func(from, module string) offer {
 			// A copied helper exists on the old side with all of its names.
-			paths, _ := m.resolve(from, module)
+			paths := m.resolve(from, module)
 			if len(paths) == 0 || slices.ContainsFunc(paths, func(name string) bool { return m.helper[name] }) {
 				return offer{}
 			}

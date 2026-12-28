@@ -135,13 +135,14 @@ func TestTitlesFindTheirDefinition(t *testing.T) {
 func TestMissingCodeIsNotAFailure(t *testing.T) {
 	for message, want := range map[string]string{
 		"AssertionError: expected [Function] to throw error including 'negative' but got '(0 , __vi_import_0__.check) is …'":         "absent",
-		"expect(received).toThrow(expected)\n\nExpected substring: \"negative\"\nReceived message: \"shop.check is not a function\"": "absent",
-		"TypeError: Cannot read properties of undefined (reading 'max')\n    at /snap/old/src/a.test.ts:4:9":                         "absent",
-		"TypeError: Cannot read properties of undefined (reading 'id')\n    at total (/snap/old/src/cart.ts:9:2)":                    "fail",
-		"Error: The property \"fee\" is not defined on the object.":                                                                  "absent",
-		"Property `fee` does not exist in the provided object":                                                                       "absent",
-		"test did not finish before its parent and was cancelled":                                                                    "absent",
-		"AssertionError: expected 20 to be 18\n    at is not a function (x.ts)":                                                      "fail",
+		"expect(received).toThrow(expected)\n\nExpected substring: \"negative\"\nReceived message: \"shop.check is not a function\"": "fail", // unless the change added check
+
+		"TypeError: Cannot read properties of undefined (reading 'max')\n    at /snap/old/src/a.test.ts:4:9":      "absent",
+		"TypeError: Cannot read properties of undefined (reading 'id')\n    at total (/snap/old/src/cart.ts:9:2)": "fail",
+		"Error: The property \"fee\" is not defined on the object.":                                               "absent",
+		"Property `fee` does not exist in the provided object":                                                    "absent",
+		"test did not finish before its parent and was cancelled":                                                 "absent",
+		"AssertionError: expected 20 to be 18\n    at is not a function (x.ts)":                                   "fail",
 	} {
 		if got := failure(message, "", "src/a.test.ts"); got.state != want {
 			t.Errorf("%q: %+v", message, got)

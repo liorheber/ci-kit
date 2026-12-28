@@ -10,10 +10,11 @@ import (
 // offer is what a module gives a test that the old code lacks.
 type offer struct {
 	names map[string]bool
-	all   bool // the module itself is new
+	types map[string]bool // erased before the test runs
+	all   bool            // the module itself is new
 }
 
-func (o offer) has(name string) bool { return o.all || o.names[name] }
+func (o offer) has(name string) bool { return (o.all || o.names[name]) && !o.types[name] }
 
 // lookup answers for the module that an import in file names.
 type lookup func(file, module string) offer
@@ -30,11 +31,8 @@ type binding struct {
 var (
 	jsBinding = regexp.MustCompile(`\bimport\s+([^;()'"]*?)\s*\bfrom\b|(?:\b(?:const|let|var)\s+)?(\{[^{}]*\}|[\w$]+)\s*=\s*((?:await\s+)?(?:require|import|(?:vi|jest)\.(?:importActual|requireActual))\s*(?:<[^()]*>)?\()`)
 	jsUnpack  = regexp.MustCompile(`\b(?:const|let|var)\s+(\{[^{}]*\})\s*=\s*([\w$]+)\s*[;\n]`)
-	pyFrom    = regexp.MustCompile(`(?m)^[ \t]*(from[ \t]+(\S+)[ \t]+import[ \t]+(\([^)]*\)|[^\n;]+))`)
-	pyImport  = regexp.MustCompile(`(?m)^[ \t]*(import[ \t]+([^\n;]+))`)
-	pyDotted  = regexp.MustCompile(`["']((?:\w+\.)+)(\w+)["']`)
-	pyHook    = regexp.MustCompile(`^(setUp|tearDown|asyncSetUp|asyncTearDown|setup|teardown|pytest_)\w*$`)
-	pyName    = regexp.MustCompile(`^\s*(?:async\s+)?(?:def|class)\s+(\w+)|^\s*(\w+)\s*(?::[^=]+)?=[^=]`)
+	jsInline  = regexp.MustCompile(`\b(?:require|import)\s*\(`)
+	jsForward = regexp.MustCompile(`\bexport\s*(\{[^{}]*\})\s*from\b`)
 	jsDefines = regexp.MustCompile(`^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:(?:function\s*\*?|class|const|let|var)\s+)([\w$]+)`)
 )
 
@@ -42,7 +40,10 @@ var (
 func pairs(list string) [][2]string {
 	names := [][2]string{}
 	for _, item := range strings.Split(strings.Trim(strings.TrimSpace(list), "{}()"), ",") {
-		item = strings.TrimPrefix(strings.TrimSpace(item), "type ")
+		item = strings.TrimSpace(item)
+		if strings.HasPrefix(item, "type ") {
+			continue
+		}
 		words := strings.Fields(strings.NewReplacer(":", " ", "=", " = ").Replace(item))
 		if len(words) == 0 || words[0] == "*" || strings.HasPrefix(words[0], "...") {
 			continue
@@ -59,21 +60,9 @@ func pairs(list string) [][2]string {
 }
 
 // bindings reads the imports of a test file or helper, and returns the source
-// with comments and strings blanked where that is safe.
-func bindings(file, src string) ([]binding, string) {
+// with comments and strings blanked.
+func bindings(src string) ([]binding, string) {
 	list := []binding{}
-	if isPython(file) {
-		code := pyLineComment.ReplaceAllStringFunc(src, func(s string) string { return strings.Repeat(" ", len(s)) })
-		for _, m := range pyFrom.FindAllStringSubmatchIndex(code, -1) {
-			list = append(list, binding{from: m[2], to: m[3], module: code[m[4]:m[5]], items: pairs(code[m[6]:m[7]]), call: -1})
-		}
-		for _, m := range pyImport.FindAllStringSubmatchIndex(code, -1) {
-			for _, item := range pairs(code[m[4]:m[5]]) {
-				list = append(list, binding{from: m[2], to: m[3], module: item[1], whole: item[:1], call: -1})
-			}
-		}
-		return list, code
-	}
 	code := blank(src)
 	for _, m := range jsBinding.FindAllStringSubmatchIndex(code, -1) {
 		b := binding{from: m[0], to: m[1], call: -1}
@@ -106,20 +95,13 @@ func bindings(file, src string) ([]binding, string) {
 	return list, code
 }
 
-func submodule(module, name string) string {
-	if strings.HasSuffix(module, ".") {
-		return module + name
-	}
-	return module + "." + name
-}
-
 type space struct {
 	name string
 	offer
 }
 
 func word(name string, member bool) *regexp.Regexp {
-	before := `(?:^|[^\w$.])`
+	before := `(?:^|\.\.\.|[^\w$.])`
 	if member {
 		before = `(?:^|[^\w$])`
 	}
@@ -131,7 +113,7 @@ func word(name string, member bool) *regexp.Regexp {
 // that import it: its own names that depend on new code, and a name that code
 // outside any definition uses.
 func novelty(file, src string, tests []found, find lookup) (func(found) string, map[string]string, string) {
-	list, code := bindings(file, src)
+	list, code := bindings(src)
 	direct, spaces := map[string]string{}, []space{}
 	masked := []byte(code)
 	for _, b := range list {
@@ -139,12 +121,6 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 		for _, item := range b.items {
 			if o.has(item[1]) {
 				direct[item[0]] = item[1]
-			} else if isPython(file) {
-				if sub := find(file, submodule(b.module, item[1])); sub.all {
-					direct[item[0]] = item[1]
-				} else if len(sub.names) > 0 {
-					spaces = append(spaces, space{item[0], sub})
-				}
 			}
 		}
 		for _, name := range b.whole {
@@ -165,7 +141,7 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 	for _, b := range list {
 		hide(b.from, b.to)
 	}
-	if !isPython(file) {
+	{
 		for _, m := range jsUnpack.FindAllStringSubmatchIndex(string(masked), -1) {
 			for _, s := range spaces {
 				if s.name != code[m[4]:m[5]] {
@@ -194,9 +170,27 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 	}
 	for _, s := range spaces {
 		q := regexp.QuoteMeta(s.name)
-		patterns = append(patterns, pattern{is: regexp.MustCompile(`(?:^|[^\w$.])` + q + `(?:\?)?\.([\w$]+)|(?:^|[^\w$.])` + q + `\s*,\s*["'](\w+)["']`), offer: s.offer, scope: everywhere})
+		patterns = append(patterns, pattern{is: regexp.MustCompile(`(?:^|\.\.\.|[^\w$.])` + q + `(?:\?)?\.([\w$]+)|(?:^|\.\.\.|[^\w$.])` + q + `\s*,\s*["'](\w+)["']`), offer: s.offer, scope: everywhere})
+	}
+	// (await import('./x')).name and require('./x').name
+	inline := map[int]string{}
+	for _, m := range jsInline.FindAllStringIndex(code, -1) {
+		at, end := skipSpace(code, m[1]), closing(code, m[1]-1)
+		if end < 0 || at >= len(src) || strings.IndexByte("'\"`", src[at]) < 0 {
+			continue
+		}
+		module, _ := literal(src, at)
+		if name := jsMember.FindStringSubmatch(code[end+1:]); name != nil && find(file, module).has(name[1]) {
+			inline[1+strings.Count(code[:m[0]], "\n")] = name[1]
+		}
 	}
 	uses := func(text string, at span) string {
+		for line := at.start; line <= at.end && len(inline) > 0; line++ {
+			if inline[line] != "" {
+				return inline[line]
+			}
+		}
+		text = jsKey.ReplaceAllString(text, "$1 $2")
 		for _, p := range patterns {
 			if at.end < p.scope.start || p.scope.end < at.start {
 				continue
@@ -210,13 +204,6 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 			for _, m := range p.is.FindAllStringSubmatch(text, -1) {
 				if p.offer.has(m[1] + m[2]) {
 					return m[1] + m[2]
-				}
-			}
-		}
-		if isPython(file) {
-			for _, m := range pyDotted.FindAllStringSubmatch(text, -1) {
-				if find(file, strings.TrimSuffix(m[1], ".")).has(m[2]) {
-					return m[2]
 				}
 			}
 		}
@@ -240,27 +227,14 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 		}
 		return span{start: i + 1, end: end + 1}
 	}
-	defines := func(i int) (string, bool) {
-		p := jsDefines
-		if isPython(file) {
-			p = pyName
+	defines := func(i int) string {
+		if m := jsDefines.FindStringSubmatch(lines[i]); m != nil {
+			return m[1]
 		}
-		m := p.FindStringSubmatch(lines[i])
-		if m == nil {
-			return "", false
-		}
-		name := strings.Join(m[1:], "")
-		hook := isPython(file) && pyHook.MatchString(name)
-		for j := i - 1; j >= 0 && strings.HasPrefix(strings.TrimSpace(lines[j]), "@"); j-- {
-			hook = hook || strings.Contains(lines[j], "autouse=True")
-		}
-		return name, hook
+		return ""
 	}
 	// owner climbs from a line to the definitions around it, by indentation.
 	owner := func(i int) ([]string, span) {
-		for strings.HasPrefix(strings.TrimSpace(lines[i]), "@") && i+1 < len(lines) {
-			i++
-		}
 		names, always := []string{}, false
 		for {
 			b := block(i)
@@ -270,9 +244,9 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 				}
 				return names, b
 			}
-			name, hook := defines(i)
+			name := defines(i)
 			// The outermost definition decides. A beforeEach has no name.
-			always = name == "" || hook
+			always = name == ""
 			if name != "" {
 				names = append(names, name)
 			}
@@ -312,6 +286,9 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 			for _, name := range names {
 				patterns = append(patterns, pattern{is: word(name, true), reason: reason, scope: scope})
 				passed[name] = reason
+				if m := regexp.MustCompile(`\bexport\s+default\s+(?:async\s+)?(?:function\s*\*?\s*|class\s+)?` + regexp.QuoteMeta(name) + `\b`); m.MatchString(code) {
+					passed["default"] = reason
+				}
 			}
 		}
 	}
@@ -334,57 +311,86 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 	}, passed, all
 }
 
-// withoutNew removes imports that the old code cannot satisfy, so the other
-// tests in the file still run. Line numbers stay the same. Tests that use a
-// removed name are reported as not comparable, whatever they then do.
+var (
+	jsMember = regexp.MustCompile(`^\s*\)?\s*\??\.\s*([\w$]+)`)
+	jsKey    = regexp.MustCompile(`(?m)((?:^|[{,])\s*)[\w$]+(\s*:)`)
+)
+
+// standIn is a value that can be stored and passed on, but throws once a test
+// uses it. Printing it in an assertion shows its name.
+func standIn(name, file string) string {
+	js := `new Proxy(function ciKitNew() {}, (u => ({ get: (t, k) => k === 'prototype' ? t.prototype : k === 'name' ? 'ciKitNew ` + name + `' : ` +
+		`typeof k === 'symbol' ? ([Symbol.toPrimitive, Symbol.iterator, Symbol.asyncIterator, Symbol.hasInstance].includes(k) ? u() : undefined) : ` +
+		`/^(\$\$typeof|asymmetricMatch|toJSON|nodeType|constructor|then|@@.*)$/.test(k) ? undefined : u(), ` +
+		`apply: u, construct: u, ownKeys: u, has: u, set: u }))(() => { throw new Error('ciKitNew ` + name + `') }))`
+	if strings.HasSuffix(file, "ts") || strings.HasSuffix(file, "tsx") {
+		js = "(" + js + " as any)"
+	}
+	return js
+}
+
+var jsNew = regexp.MustCompile(`ciKitNew(?: ([\w$]+))?`)
+
+// withoutNew swaps imports that the old code cannot satisfy for stand-ins, so
+// the other tests in the file still run. Line numbers stay the same.
 func withoutNew(file, src string, find lookup) string {
-	list, _ := bindings(file, src)
-	slices.SortFunc(list, func(a, b binding) int { return b.from - a.from })
-	for i, b := range list {
-		if i > 0 && list[i-1].from == b.from {
-			continue // import a, b names two modules
+	list, code := bindings(src)
+	type edit struct {
+		from, to int
+		text     string
+	}
+	edits := []edit{}
+	replace := func(from, to int, text string) {
+		edits = append(edits, edit{from, to, text + strings.Repeat("\n", strings.Count(src[from:to], "\n"))})
+	}
+	for _, m := range jsForward.FindAllStringSubmatchIndex(code, -1) {
+		at := skipSpace(code, m[1])
+		if at >= len(src) || strings.IndexByte("'\"", src[at]) < 0 {
+			continue
 		}
+		module, end := literal(src, at)
+		o, keep, gone := find(file, module), []string{}, []string{}
+		for _, item := range pairs(code[m[2]:m[3]]) {
+			if o.has(item[1]) && item[0] != "default" {
+				gone = append(gone, "export const "+item[0]+" = "+standIn(item[1], file))
+			} else {
+				keep = append(keep, item[1]+" as "+item[0])
+			}
+		}
+		if len(gone) == 0 || o.all && len(keep) > 0 {
+			continue
+		}
+		text := strings.Join(gone, "; ")
+		if len(keep) > 0 {
+			text = "export { " + strings.Join(keep, ", ") + " } from " + src[at:end] + "; " + text
+		}
+		replace(m[0], end, text)
+	}
+	for _, b := range list {
 		o := find(file, b.module)
-		lines := strings.Repeat("\n", strings.Count(src[b.from:b.to], "\n"))
-		if isPython(file) {
-			keep, gone := []string{}, []string{}
-			for _, item := range b.items {
-				if o.has(item[1]) || find(file, submodule(b.module, item[1])).all {
-					gone = append(gone, item[0]+" = None")
-				} else if item[0] != item[1] {
-					keep = append(keep, item[1]+" as "+item[0])
-				} else {
-					keep = append(keep, item[0])
-				}
-			}
-			if len(b.whole) == 1 && o.all && !strings.Contains(b.whole[0], ".") && !strings.Contains(src[b.from:b.to], ",") {
-				gone = append(gone, b.whole[0]+" = None")
-			}
-			if len(gone) == 0 {
-				continue
-			}
-			text := strings.Join(gone, "; ")
-			if len(keep) > 0 {
-				text = "from " + b.module + " import " + strings.Join(keep, ", ") + "; " + text
-			}
-			src = src[:b.from] + text + lines + src[b.to:]
-			continue
-		}
-		if b.call >= 0 {
-			if o.all {
-				src = src[:b.call] + "({})" + strings.Repeat("\n", strings.Count(src[b.call:b.to], "\n")) + src[b.to:]
-			}
-			continue
-		}
-		keep, gone := []string{}, []string{}
+		keep, gone, fields := []string{}, []string{}, []string{}
 		for _, item := range b.items {
 			if o.has(item[1]) {
-				gone = append(gone, "const "+item[0]+" = undefined")
+				gone = append(gone, "const "+item[0]+" = "+standIn(item[1], file))
+				fields = append(fields, item[1]+": "+standIn(item[1], file))
+			} else if o.types[item[1]] {
+				continue
 			} else if item[0] != item[1] {
 				keep = append(keep, item[1]+" as "+item[0])
 			} else {
 				keep = append(keep, item[0])
 			}
+		}
+		if b.call >= 0 {
+			switch {
+			case o.all && len(b.items) == 0:
+				replace(b.call, b.to, standIn(path.Base(b.module), file))
+			case o.all:
+				replace(b.call, b.to, "({ "+strings.Join(fields, ", ")+" })")
+			case len(fields) > 0:
+				replace(b.call, b.to, "({ "+strings.Join(fields, ", ")+", ...("+src[b.call:b.to]+") })")
+			}
+			continue
 		}
 		if len(gone) == 0 && !o.all {
 			continue
@@ -392,97 +398,118 @@ func withoutNew(file, src string, find lookup) string {
 		statement := src[b.from:b.to]
 		if o.all {
 			for _, name := range b.whole {
-				gone = append(gone, "const "+name+" = undefined")
+				gone = append(gone, "const "+name+" = "+standIn(name, file))
 			}
 			statement = ""
 		} else if open, shut := strings.IndexByte(statement, '{'), strings.IndexByte(statement, '}'); open >= 0 && shut > open {
-			// Type imports lose their marker, so keep them out of a value list.
-			if strings.Contains(statement[open:shut], "type ") {
-				continue
+			for _, item := range strings.Split(statement[open+1:shut], ",") {
+				if item = strings.TrimSpace(item); strings.HasPrefix(item, "type ") {
+					keep = append(keep, item)
+				}
 			}
 			statement = strings.Join(strings.Fields(statement[:open]+"{ "+strings.Join(keep, ", ")+" }"+statement[shut+1:]), " ") + "; "
 		}
-		src = src[:b.from] + statement + strings.Join(gone, "; ") + lines + src[b.to:]
+		replace(b.from, b.to, statement+strings.Join(gone, "; "))
+	}
+	slices.SortFunc(edits, func(a, b edit) int { return b.from - a.from })
+	for _, e := range edits {
+		src = src[:e.from] + e.text + src[e.to:]
 	}
 	return src
 }
 
 // modules resolves imports against the files of the new revision.
 type modules struct {
-	files  []string
-	old    func(string) (string, bool)
-	now    func(string) (string, bool)
-	change map[string]bool // paths outside tests that the change touched
-	added  map[string]bool
-	helper map[string]bool // paths copied onto the old code
-	novel  map[string]bool // every new name, for imports that cannot be resolved
-	seen   map[string]offer
+	files    []string
+	packages map[string]string // workspace package names and their folders
+	old      func(string) (string, bool)
+	now      func(string) (string, bool)
+	change   map[string]bool // paths outside tests that the change touched
+	added    map[string]bool
+	helper   map[string]bool // paths copied onto the old code
+	seen     map[string]offer
 }
 
 var (
-	jsStar   = regexp.MustCompile(`\bexport\s*\*\s*from\b`)
-	pyStar   = regexp.MustCompile(`(?m)^\s*from\s+\S+\s+import\s+\*`)
+	jsStar   = regexp.MustCompile(`\bexport\s*\*\s*from\s*['"]([^'"]+)['"]`)
+	jsType   = regexp.MustCompile(`\bexport\s+(?:declare\s+)?(?:interface|type)\s+([\w$]+)`)
 	jsAlias  = regexp.MustCompile(`^(?:[@~#$]\w*/|[@~#])`)
 	jsSuffix = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
-	jsOutput = regexp.MustCompile(`^(node:.*|vitest(/.*)?|jest|@jest/.*|chai|sinon|@testing-library/.*|react(-dom)?(/.*)?|assert(/strict)?|fs(/promises)?|path|os|util|url|child_process|crypto|events|stream|http|https|buffer|lodash(/.*)?)$`)
 )
 
-func (m *modules) resolve(file, module string) (paths []string, outside bool) {
-	matches := func(stem string, anywhere bool, endings ...string) {
+func (m *modules) resolve(file, module string) []string {
+	endings := []string{"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs"}
+	matches := func(stem string, anywhere bool) (paths []string) {
+		short := jsSuffix.ReplaceAllString(stem, "")
 		for _, name := range m.files {
-			for _, ending := range endings {
-				if name == strings.TrimPrefix(stem+ending, "/") || anywhere && strings.HasSuffix(name, "/"+stem+ending) {
-					paths = append(paths, name)
+			for i, ending := range endings {
+				for _, s := range []string{stem, short} {
+					// TypeScript imports name the output, ./price.js for price.ts.
+					if s == short && s != stem && i == 0 {
+						continue
+					}
+					if full := strings.TrimPrefix(s+ending, "./"); (name == full || anywhere && strings.HasSuffix(name, "/"+full)) && !slices.Contains(paths, name) {
+						paths = append(paths, name)
+					}
 				}
 			}
 		}
+		return paths
 	}
-	if isPython(file) {
-		rest := strings.TrimLeft(module, ".")
-		if dots := len(module) - len(rest); dots > 0 {
-			dir := path.Dir(file)
-			for ; dots > 1; dots-- {
-				dir = path.Dir(dir)
+	if strings.HasPrefix(module, ".") {
+		return matches(path.Join(path.Dir(file), module), false)
+	}
+	for name, dir := range m.packages {
+		if rest, ok := strings.CutPrefix(module, name); ok && (rest == "" || rest[0] == '/') {
+			paths := []string{}
+			for changed := range m.change {
+				if _, ok := inside(dir, changed); (ok || dir == ".") && jsFile.MatchString(changed) {
+					paths = append(paths, changed)
+				}
 			}
-			matches(path.Join(dir, strings.ReplaceAll(rest, ".", "/")), false, ".py", "/__init__.py")
-		} else {
-			matches(strings.ReplaceAll(rest, ".", "/"), true, ".py", "/__init__.py")
-		}
-		return paths, len(paths) == 0
-	}
-	if jsOutput.MatchString(module) {
-		return nil, true
-	}
-	endings := []string{"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs"}
-	stem, anywhere := path.Join(path.Dir(file), module), false
-	if !strings.HasPrefix(module, ".") {
-		stem, anywhere = jsAlias.ReplaceAllString(module, ""), true
-		if stem == module && !strings.Contains(module, "/") || strings.HasPrefix(module, "@") && !strings.HasPrefix(module, "@/") {
-			return nil, false // a package, perhaps from this workspace
+			return paths
 		}
 	}
-	matches(stem, anywhere, endings...)
-	if len(paths) == 0 {
-		// TypeScript imports name the output, ./price.js for price.ts.
-		matches(jsSuffix.ReplaceAllString(stem, ""), anywhere, endings[1:]...)
+	stem := jsAlias.ReplaceAllString(module, "")
+	if stem == module && !strings.HasPrefix(module, "src/") {
+		return nil // an installed package
 	}
-	return paths, false
+	// An alias such as @/utils points at a source root. The one closest to the
+	// importing file and to the top is the best guess.
+	paths := matches(stem, true)
+	best, rank := []string{}, -1<<30
+	for _, name := range paths {
+		common := 0
+		a, b := strings.Split(file, "/"), strings.Split(name, "/")
+		for common < min(len(a), len(b))-1 && a[common] == b[common] {
+			common++
+		}
+		root := strings.Count(strings.TrimSuffix(name, path.Ext(name)), "/") - strings.Count(stem, "/")
+		score := common*3 - root*2
+		switch dir := strings.TrimSuffix(jsSuffix.ReplaceAllString(name, ""), stem); path.Base(dir) {
+		case "src", "app", "lib", ".":
+			score += 20
+		}
+		if score > rank {
+			best, rank = []string{name}, score
+		} else if score == rank {
+			best = append(best, name)
+		}
+	}
+	return best
 }
 
 func (m *modules) offer(file, module string) offer {
-	paths, outside := m.resolve(file, module)
-	if outside {
-		return offer{}
-	}
-	if len(paths) == 0 {
-		return offer{names: m.novel}
-	}
-	sum := offer{names: map[string]bool{}}
+	paths := m.resolve(file, module)
+	sum := offer{names: map[string]bool{}, types: map[string]bool{}, all: len(paths) > 0}
 	for _, name := range paths {
 		o := m.of(name)
-		sum.all = sum.all || o.all
+		sum.all = sum.all && o.all
 		for k := range o.names {
 			sum.names[k] = true
+		}
+		for k := range o.types {
+			sum.types[k] = true
 		}
 	}
 	return sum
@@ -494,8 +521,14 @@ func (m *modules) of(name string) offer {
 		return o
 	}
 	m.seen[name] = offer{} // files can import each other
-	o := offer{names: map[string]bool{}}
+	o := offer{names: map[string]bool{}, types: map[string]bool{}}
 	src, _ := m.now(name)
+	values := exported(name, src)
+	for _, t := range jsType.FindAllStringSubmatch(blank(src), -1) {
+		if !values[t[1]] {
+			o.types[t[1]] = true
+		}
+	}
 	switch {
 	case m.helper[name]:
 		_, passed, all := novelty(name, src, nil, m.offer)
@@ -505,19 +538,24 @@ func (m *modules) of(name string) offer {
 		o.all = all != ""
 	case m.added[name]:
 		o.all = true
+		for local := range values {
+			o.names[local] = true
+		}
 	default:
 		if m.change[name] {
 			was, _ := m.old(name)
 			before := exported(name, was)
-			for local := range exported(name, src) {
+			for local := range values {
 				if !before[local] {
 					o.names[local] = true
 				}
 			}
 		}
-		if !isPython(name) && jsStar.MatchString(src) || isPython(name) && pyStar.MatchString(src) {
-			for local := range m.novel {
-				o.names[local] = true
+		for _, star := range jsStar.FindAllStringSubmatch(src, -1) {
+			for local := range m.offer(name, star[1]).names {
+				if local != "default" {
+					o.names[local] = true
+				}
 			}
 		}
 	}

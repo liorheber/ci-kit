@@ -14,11 +14,13 @@ import (
 var (
 	jsExport      = regexp.MustCompile(`(?m)\bexport\s+(?:declare\s+)?(?:async\s+)?(?:function\s*\*?|class|enum|const\s+enum|abstract\s+class)\s+([\w$]+)|\bexports\.([\w$]+)\s*=[^=]`)
 	jsExportVar   = regexp.MustCompile(`\bexport\s+(?:declare\s+)?(?:const|let|var)\s+`)
-	jsExportList  = regexp.MustCompile(`\bexport\s*\{([^}]*)\}|\bmodule\.exports\s*=\s*\{([^}]*)\}`)
+	jsExportList  = regexp.MustCompile(`\bexport\s*\{([^}]*)\}`)
+	jsExportAll   = regexp.MustCompile(`\bmodule\.exports\s*=\s*\{`)
 	jsDefault     = regexp.MustCompile(`\bexport\s+default\b|\bmodule\.exports\s*=`)
 	jsName        = regexp.MustCompile(`^[A-Za-z_$][\w$]*`)
 	pyExport      = regexp.MustCompile(`(?m)^(?:async\s+def|def|class)\s+(\w+)|^(\w+)\s*(?::[^=\n]+)?=[^=]`)
 	pyLineComment = regexp.MustCompile(`#[^\n]*`)
+	pyFrom        = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+(\S+)[ \t]+import[ \t]+(\([^)]*\)|[^\n;]+)`)
 )
 
 func isPython(name string) bool { return strings.HasSuffix(name, ".py") }
@@ -31,7 +33,7 @@ func exported(name, src string) map[string]bool {
 			names[m[1]+m[2]] = true
 		}
 		for _, m := range pyFrom.FindAllStringSubmatch(pyLineComment.ReplaceAllString(src, ""), -1) {
-			for _, item := range pairs(m[3]) {
+			for _, item := range pairs(m[2]) {
 				names[item[0]] = true
 			}
 		}
@@ -53,9 +55,23 @@ func exported(name, src string) map[string]bool {
 		for _, item := range pairs(m[1]) {
 			names[item[0]] = true
 		}
-		for _, item := range strings.Split(m[2], ",") {
-			if key := jsName.FindString(strings.TrimSpace(item)); key != "" {
+	}
+	for _, m := range jsExportAll.FindAllStringIndex(code, -1) {
+		// Keys sit at the top level of the object, after a brace or a comma.
+		for i := m[1]; i < len(code) && code[i] != '}'; i++ {
+			i = skipSpace(code, i)
+			if key := jsName.FindString(strings.TrimPrefix(code[min(i, len(code)):], "async ")); key != "" {
 				names[key] = true
+			}
+			for ; i < len(code) && code[i] != ',' && code[i] != '}'; i++ {
+				if strings.IndexByte("([{", code[i]) >= 0 {
+					if i = closing(code, i); i < 0 {
+						return names
+					}
+				}
+			}
+			if i < len(code) && code[i] == '}' {
+				break
 			}
 		}
 	}

@@ -213,8 +213,6 @@ func TestNewNames(t *testing.T) {
 		{"a.test.ts", "import { price, MAX as top } from './shop'\ntest('a', () => { expect(top).toBe(10) })\ntest('b', () => { expect(price(1)).toBe(1) })", "MAX,"},
 		{"a.test.js", "const shop = require('./shop')\ntest('a', () => { expect(shop.MAX).toBe(10) })\ntest('b', () => { expect(other.MAX).toBe(1) })", "MAX,"},
 		{"a.test.ts", "import * as shop from './shop'\nbeforeEach(() => shop.MAX)\ntest('a', () => {})\ntest('b', () => {})", "MAX,MAX"},
-		{"test_a.py", "import shop\n\ndef test_a(monkeypatch):\n    monkeypatch.setattr(shop, \"RATE\", 3)\n\ndef test_b():\n    assert shop.price(1)\n", "RATE,"},
-		{"test_a.py", "from shop import (\n    price,\n    RATE,\n)\n\ndef test_a():\n    assert RATE\n\ndef test_b():\n    # RATE\n    assert price(1)\n", "RATE,"},
 	} {
 		lang := "javascript"
 		if isPython(c.file) {

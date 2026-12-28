@@ -1011,7 +1011,7 @@ var shortened = regexp.MustCompile(`but got '\(0 ?, ?[^']*\) is`)
 // first stack line tells whether the test itself or the code failed.
 var missingValue = regexp.MustCompile(`is not a function|is not defined|is not a constructor|is not iterable|Cannot convert undefined|Cannot (read|set) propert(y|ies) .*of undefined|Cannot destructure .*undefined`)
 
-var missingCall = regexp.MustCompile(`is not a function|is not defined|is not a constructor`)
+var missingCall = regexp.MustCompile(`([\w$]+)(?:\(\.\.\.\))? is not (?:a function|defined|a constructor)`)
 
 var assertion = regexp.MustCompile(`^\s*(AssertionError|JestAssertionError|Error: (expect|promise)|expect\()`)
 
@@ -1038,6 +1038,9 @@ func failure(message, root, file string) outcome {
 		text = text[:at[0]]
 	}
 	o := outcome{state: "fail", message: firstLines(text, 3)}
+	if m := jsNew.FindStringSubmatch(raw); m != nil {
+		return outcome{state: "absent", reason: notYet(m[1])}
+	}
 	// The same error thrown inside the old product code is a bug it had.
 	inTest := frame == "" || strings.Contains(filepath.ToSlash(frame), file)
 	if m := framePath.FindString(filepath.ToSlash(frame)); m != "" && !inTest {
@@ -1047,7 +1050,11 @@ func failure(message, root, file string) outcome {
 	// An assertion such as not.toThrow() can quote the crash that was fixed.
 	missing := missingValue
 	if assertion.MatchString(text) {
-		missing = missingCall
+		// It can also quote a method the change added. The caller finds out.
+		missing = regexp.MustCompile(`$^`)
+		if m := missingCall.FindStringSubmatch(text); m != nil {
+			o.quoted = m[1]
+		}
 	}
 	if absent.MatchString(text) || shortened.MatchString(raw) || inTest && missing.MatchString(text) {
 		o.state = "absent"

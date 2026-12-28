@@ -226,7 +226,15 @@ func (r pytestRunner) run(ctx context.Context, s snapshot, g *group, tests []*Te
 				changed = append(changed, name)
 			}
 		}
-		list, _ := json.Marshal(map[string]any{"tests": wanted, "changed": changed})
+		config := map[string]any{"tests": wanted, "changed": changed}
+		if s.fresh != nil {
+			files := []string{}
+			for _, name := range s.fresh.tests {
+				files = append(files, filepath.Join(s.root, filepath.FromSlash(name)))
+			}
+			config["old"] = map[string]any{"root": s.root, "names": s.fresh.names, "added": s.fresh.added, "tests": files}
+		}
+		list, _ := json.Marshal(config)
 		if err := os.WriteFile(filepath.Join(plugin, "wanted.json"), list, 0o600); err != nil {
 			return batch{problem: err.Error()}
 		}
@@ -262,6 +270,16 @@ func (r pytestRunner) run(ctx context.Context, s snapshot, g *group, tests []*Te
 
 var pyAbsent = regexp.MustCompile(`^(ImportError|ModuleNotFoundError|NameError)\b|^AttributeError: (<|module|type object|Mock object|'[^']*' object has no attribute)|unexpected keyword argument|does not have the attribute|^AttributeError: 'module' object at|takes (from \d+ to )?\d+ positional arguments? but|takes no (keyword )?arguments|missing \d+ required|^fixture '`)
 
+// The stand-in for a new name, see ci_kit_report.py.
+var pyNew = regexp.MustCompile(`NotInOldCode(?:Error)?(?:: ([\w.]+))?`)
+
+func notYet(name string) string {
+	if name == "" {
+		return "The old code is missing something this test uses."
+	}
+	return "The old code has no " + name + " yet."
+}
+
 func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch {
 	b := batch{results: map[string]outcome{}, code: p.code, problem: p.trouble("python"), files: map[string]string{}}
 	ids := map[string]string{}
@@ -273,8 +291,8 @@ func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch 
 	in.Buffer(nil, maxOutput)
 	for in.Scan() {
 		var e struct {
-			Path, Name, When, Outcome, Message, Where string
-			Leaks                                     []string
+			Path, Name, When, Outcome, Message, Where, Touched string
+			Leaks                                              []string
 		}
 		if json.Unmarshal(in.Bytes(), &e) != nil {
 			continue
@@ -292,6 +310,9 @@ func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch 
 				skipped[file] = true
 			} else {
 				b.files[file] = firstLines(e.Message, 3)
+				if m := pyNew.FindStringSubmatch(e.Message); m != nil {
+					b.files[file] = notYet(m[1])
+				}
 			}
 			continue
 		}
@@ -303,14 +324,22 @@ func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch 
 		if id == "" {
 			continue
 		}
+		standIn := pyNew.FindStringSubmatch(e.Message)
+		if standIn != nil && e.Touched == "" {
+			e.Touched = standIn[1]
+		}
 		switch {
+		case e.Touched != "" || standIn != nil:
+			// Even when the test swallowed the error and passed.
+			b.merge(id, outcome{state: "absent", reason: notYet(e.Touched)})
 		case e.Outcome == "rerun":
 			b.merge(id, outcome{state: "retry", message: "Passed only after a rerun."})
 		case e.Outcome == "failed":
 			o := outcome{state: "fail", message: firstLines(e.Message, 3)}
 			// The same error raised inside the old product code is a bug it had.
 			rel, ok := inside(root, e.Where)
-			product := ok && !support(filepath.ToSlash(rel), nil) && !strings.Contains(rel, "site-packages") && !strings.HasPrefix(e.Message, "ImportError") && !strings.HasPrefix(e.Message, "ModuleNotFoundError")
+			product := ok && !support(filepath.ToSlash(rel), nil) && !strings.Contains(rel, "site-packages") && !strings.HasPrefix(e.Message, "ImportError") && !strings.HasPrefix(e.Message, "ModuleNotFoundError") ||
+				strings.Contains(e.Message, "None in sys.modules") // a test for a missing optional package
 			// An assertion can quote the crash that the change fixed.
 			quoted := strings.HasPrefix(e.Message, "AssertionError") && strings.Contains(e.Message, "required positional argument") && !strings.Contains(e.Message, "unexpected keyword")
 			if pyAbsent.MatchString(e.Message) && !quoted && !product && !strings.HasPrefix(e.Message, "AttributeError: 'NoneType'") {
