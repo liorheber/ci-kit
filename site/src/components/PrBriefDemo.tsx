@@ -101,7 +101,7 @@ function ReviewDetails() {
           ))}
         </div>
       </div>
-      <div className="demo-options" role="group" aria-label="Brief format">
+      <div className="demo-options segments" role="group" aria-label="Brief format">
         {(["Markdown", "JSON"] as const).map((item) => (
           <button key={item} aria-pressed={format === item} onClick={() => setFormat(item)}>
             {item}
@@ -127,7 +127,7 @@ export function PrBriefDemo({ compact = false }: { compact?: boolean }) {
         <div className="demo-panel">
           {!compact && <h3>10% loyalty discount</h3>}
           <p className="demo-hint">Sample PR · 1 changed file · 1 likely test gap</p>
-          <div className="brief-files" role="group" aria-label="Inspect the review target and related files">
+          <div className="brief-files choice-list" role="group" aria-label="Inspect the review target and related files">
             {stops.map((item, i) => (
               <button key={item.file.path} aria-pressed={i === index} onClick={() => setIndex(i)}>
                 <span className="mono" aria-hidden="true">
@@ -162,7 +162,7 @@ export function PrBriefDemo({ compact = false }: { compact?: boolean }) {
             <h3>{stop.question}</h3>
             <p>{stop.prompt}</p>
           </div>
-          <button className="brief-next" onClick={() => setIndex((index + 1) % stops.length)}>
+          <button className="button compact primary brief-next" onClick={() => setIndex((index + 1) % stops.length)}>
             {stop.action} <Arrow />
           </button>
         </div>

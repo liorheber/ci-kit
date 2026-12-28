@@ -58,7 +58,7 @@ export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
             {target ? <ToolIcon name={target} /> : <Terminal />}
             Get started
           </h2>
-          <div className="setup-methods" role="group" aria-label="Setup method">
+          <div className="setup-methods segments" role="group" aria-label="Setup method">
             {methods.map((name) => (
               <button key={name} aria-pressed={method === name} onClick={() => choose(name)}>
                 {name}

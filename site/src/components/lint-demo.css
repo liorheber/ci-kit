@@ -27,7 +27,7 @@
 .lint-demo .lint-source li { display: flex; padding-inline: 16px; }
 .lint-source li span { color: #b4c5dc; user-select: none; min-width: 2em; }
 .lint-demo .lint-source li code { white-space: pre-wrap; color: inherit; background: none; padding: 0; font-size: inherit; }
-.lint-source .lint-highlight { background: #542e47; color: #ffd2cf; box-shadow: inset 3px 0 #ff8d90; }
+.lint-source .lint-highlight { background: #542e47; color: #ffd2cf; }
 .lint-source .lint-highlight span { color: inherit; }
 .lint-demo legend { font-weight: 610; font-size: 14px; }
 .lint-fixes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
