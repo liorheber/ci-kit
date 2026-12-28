@@ -153,6 +153,8 @@ var goOutput = regexp.MustCompile(`(?mi)^\s*//\s*(unordered )?output:`)
 // goPlatform explains why this machine leaves a file out of its build, or "".
 func goPlatform(name, src string) string {
 	build := build.Default
+	// The copy still shares its slices with every other caller.
+	build.ReleaseTags, build.BuildTags = slices.Clone(build.ReleaseTags), slices.Clone(build.BuildTags)
 	for i := range 60 {
 		build.ReleaseTags = append(build.ReleaseTags, fmt.Sprintf("go1.%d", i))
 	}
@@ -169,27 +171,6 @@ func goPlatform(name, src string) string {
 		return ""
 	}
 	return "This file is for another platform or build tag. Set GOFLAGS=-tags=... to include it."
-}
-
-// goHelpers is what a test file gives the rest of its package.
-func goHelpers(src string) string {
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
-	if err != nil {
-		return src
-	}
-	parts := []string{}
-	for _, d := range file.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok && isGoTest(fn.Name.Name) {
-			continue
-		}
-		if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.IMPORT {
-			continue
-		}
-		parts = append(parts, bare(src[fset.Position(d.Pos()).Offset:fset.Position(d.End()).Offset], false))
-	}
-	slices.Sort(parts)
-	return strings.Join(parts, "\n")
 }
 
 // A method such as func (s *Suite) TestTotal() runs through a suite.
@@ -266,13 +247,6 @@ func scanGo(src string, suites *goSuites) ([]found, error) {
 	}
 	return finish(src, list, false), nil
 }
-
-// Build errors name the test file that needs something the old code lacks. A
-// missing package is sometimes named without the file that imports it.
-var (
-	goBlame  = regexp.MustCompile(`(?m)^\s*(?:vet: )?(?:\./)?(([^\s/:]+_test\.go):\d+(?::\d+)?: .+)$`)
-	goImport = regexp.MustCompile(`(?m)\bimports (\S+): `)
-)
 
 type goRunner struct{ program string }
 
@@ -462,17 +436,6 @@ func parseGo(p processResult, tests []*Test) batch {
 			b.problem = m
 		} else if p.code != 0 {
 			b.problem = firstLines(goNoise.ReplaceAllString(text, ""), 1)
-		}
-		if b.unbuilt {
-			b.blamed = map[string]string{}
-			for _, m := range goBlame.FindAllStringSubmatch(text, -1) {
-				if b.blamed[m[2]] == "" {
-					b.blamed[m[2]] = m[1]
-				}
-			}
-			for _, m := range goImport.FindAllStringSubmatch(text, -1) {
-				b.unimported = append(b.unimported, m[1])
-			}
 		}
 	}
 	return b

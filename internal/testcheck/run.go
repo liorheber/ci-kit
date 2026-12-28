@@ -136,8 +136,7 @@ type batch struct {
 	code     int
 	seconds  float64
 
-	blamed     map[string]string // Go test files that do not build, with the first error
-	unimported []string          // Go packages that are missing or empty
+	tests      map[string]string // why one Go test does not build
 	unfinished []string          // Go tests that were running when the process ended
 }
 
@@ -150,6 +149,9 @@ func (b *batch) merge(id string, o outcome) {
 }
 
 func (b batch) why(t *Test) string {
+	if b.tests[t.ID] != "" {
+		return b.tests[t.ID]
+	}
 	if b.files[t.Path] != "" {
 		return b.files[t.Path]
 	}
@@ -782,9 +784,7 @@ func (p *plan) compare(ctx context.Context, o Options) error {
 			b.scrub(before)
 			r.record("old", g, tests, b)
 			if b.unbuilt {
-				if err := p.isolate(ctx, before, g, tests, &b); err != nil {
-					return err
-				}
+				p.trim(ctx, before, g, tests, &b)
 			}
 			p.confirm(ctx, before, g, tests, ready[g], &b)
 		}
@@ -807,7 +807,7 @@ func (p *plan) confirm(ctx context.Context, s snapshot, g *group, tests, ready [
 	if b.leak != "" || b.timedOut || !slices.ContainsFunc(ready, failed) {
 		return
 	}
-	rest := slices.DeleteFunc(slices.Clone(tests), func(t *Test) bool { return b.files[t.Path] != "" })
+	rest := slices.DeleteFunc(slices.Clone(tests), func(t *Test) bool { return b.files[t.Path]+b.tests[t.ID] != "" })
 	again := g.runner.run(ctx, s, g, rest)
 	if ctx.Err() != nil {
 		return
@@ -968,81 +968,6 @@ func (p *plan) missing(o outcome) string {
 	return ""
 }
 
-// isolate drops the Go test files that do not build on the old code until the
-// rest of the package does. One new test that needs a new function would
-// otherwise stop every other test beside it, and shared helpers must stay.
-func (p *plan) isolate(ctx context.Context, s snapshot, g *group, tests []*Test, b *batch) error {
-	if b.files == nil {
-		b.files = map[string]string{}
-	}
-	dropped, swapped := map[string]int{}, false
-	for last := *b; last.unbuilt && ctx.Err() == nil; {
-		blamed := last.blamed
-		if len(blamed) == 0 {
-			blamed = importers(filepath.Join(s.root, filepath.FromSlash(g.dir)), last.unimported)
-		}
-		progress := false
-		for name, why := range blamed {
-			file := g.absolute(name)
-			if b.files[file] == "" {
-				b.files[file] = why
-			}
-			dropped[file]++
-			if dropped[file] > 2 {
-				continue
-			}
-			progress = true
-			// The old version may still hold helpers that other files use.
-			now, _ := gitx.ShowFile(p.repo.root, p.report.Head, file)
-			if was, err := gitx.ShowFile(p.repo.root, p.report.Base, file); err != nil {
-				swapped = swapped || strings.Contains(now, "func init(") || strings.Contains(now, "func TestMain(")
-			} else {
-				swapped = swapped || goHelpers(was) != goHelpers(now)
-			}
-			if dropped[file] == 1 && slices.Contains(p.overlay, file) {
-				if err := s.take(ctx, p.report.Base, []string{file}); err != nil {
-					return err
-				}
-			} else if err := os.Remove(filepath.Join(s.root, filepath.FromSlash(file))); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-		}
-		rest := slices.DeleteFunc(slices.Clone(tests), func(t *Test) bool { return b.files[t.Path] != "" })
-		if !progress || len(rest) == 0 {
-			break
-		}
-		last = g.runner.run(ctx, s, g, rest)
-		last.scrub(s)
-		p.report.record("old", g, rest, last)
-		for id, o := range last.results {
-			b.results[id] = o
-		}
-		b.problem, b.timedOut = last.problem, last.timedOut
-	}
-	if swapped {
-		for id, o := range b.results {
-			o.state, o.reason = "unclear", "The new test helpers don't build on the old code, so this ran with older ones."
-			b.results[id] = o
-		}
-	}
-	return nil
-}
-
-// importers finds the test files that import a package the old code lacks.
-func importers(dir string, packages []string) map[string]string {
-	blamed := map[string]string{}
-	files, _ := filepath.Glob(filepath.Join(dir, "*_test.go"))
-	for _, name := range files {
-		raw, _ := os.ReadFile(name)
-		for _, p := range packages {
-			if strings.Contains(string(raw), strconv.Quote(p)) {
-				blamed[filepath.Base(name)] = "The old code has no package " + p + "."
-			}
-		}
-	}
-	return blamed
-}
-
 // scrub removes the temporary location, which means nothing to a reader.
 func (b *batch) scrub(s snapshot) {
 	fix := func(text string) string {
@@ -1051,9 +976,6 @@ func (b *batch) scrub(s snapshot) {
 	b.problem = fix(b.problem)
 	for name, text := range b.files {
 		b.files[name] = fix(text)
-	}
-	for name, text := range b.blamed {
-		b.blamed[name] = fix(text)
 	}
 	for id, o := range b.results {
 		o.message, o.full = fix(o.message), fix(o.full)
@@ -1142,6 +1064,9 @@ func (t *Test) settleBefore(b batch) {
 	case !ok:
 		s.Message = b.why(t)
 		t.Reason = "The old code did not run this test."
+		if b.tests[t.ID] != "" {
+			t.Reason = "The old code can't build this test."
+		}
 		if s.Message == "" {
 			t.Reason = "The runner reported no result on the old code."
 		}

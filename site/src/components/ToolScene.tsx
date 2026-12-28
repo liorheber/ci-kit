@@ -175,6 +175,8 @@ export function Peaks({ before }: { before: "Passed" | "Failed" | "Can’t run" 
           <path fill={color} d="M-12 -18h24v6h6v24h-6v6h-24v-6h-6v-24h6z" />
           <path fill="white" opacity=".75" d="M-12 -12h10v6h-6v6h-4z" />
           <path className="tower-lights" fill="white" d="M-6 -6h12v12h-12z" />
+          <path fill="#101d37" d="M30 -18h64v36h-64z" />
+          <text x="62" y="8" fill="white" fontSize="24" fontWeight="650" textAnchor="middle">{i ? "New" : "Old"}</text>
         </g>
       ))}
     </ToolScene>

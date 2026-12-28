@@ -615,10 +615,16 @@ func TestOtherCausesAreNotProof(t *testing.T) {
 			map[string]string{"price.go": fixed, "samples/in.txt": "x", "a_test.go": goTest(`func TestRead(t *testing.T) { t.Log("a"); t.Log("b"); t.Log("c"); if _, err := os.Open("samples/in.txt"); err != nil { t.Fatal(err) } }`)},
 			map[string]string{"a_test.go::TestRead": NotComparable}, "samples/in.txt",
 		},
-		"older helpers stand in": {
+		"helpers stay beside a test that cannot build": {
 			map[string]string{"price.go": price, "a_test.go": goTest(`func limit() int { return 1 }`)},
-			map[string]string{"price.go": fixed + "\nfunc Fee() int { return 1 }\n", "a_test.go": goTest(`func limit() int { return 2 }`, `func TestFee(t *testing.T) { _ = Fee() }`), "b_test.go": goTest(`func TestLimit(t *testing.T) { if limit() != 2 { t.Fatal(limit()) } }`)},
-			map[string]string{"a_test.go::TestFee": NotComparable, "b_test.go::TestLimit": NotComparable}, "",
+			map[string]string{"price.go": fixed + "\nfunc Fee() int { return 1 }\n", "a_test.go": goTest(`func limit() int { return 2 }`, `func TestFee(t *testing.T) { _ = Fee() }`, `func TestSame(t *testing.T) { if Price(20) != 18 { t.Fatal("old price") } }`), "b_test.go": goTest(`func TestLimit(t *testing.T) { if limit() != 2 { t.Fatal(limit()) } }`)},
+			map[string]string{"a_test.go::TestFee": NotComparable, "a_test.go::TestSame": FailsBefore, "b_test.go::TestLimit": PassesBefore}, "",
+		},
+		"a new package beside old tests": {
+			map[string]string{"price.go": price},
+			map[string]string{"price.go": fixed, "fee/fee.go": "package fee\n\nfunc Fee() int { return 1 }\n", "fee/fee_test.go": "package fee\n\nimport \"testing\"\n\nfunc TestFee(t *testing.T) { Fee() }\n",
+				"a_test.go": "package m\n\nimport (\n\t\"testing\"\n\n\t\"m/fee\"\n)\n\nfunc TestNew(t *testing.T) { fee.Fee() }\n\nfunc TestPrice(t *testing.T) { if Price(20) != 18 { t.Fatal(1) } }\n"},
+			map[string]string{"a_test.go::TestNew": NotComparable, "a_test.go::TestPrice": FailsBefore, "fee/fee_test.go::TestFee": NotComparable}, "",
 		},
 		"a clean tree and tags": {
 			map[string]string{"price.go": price},

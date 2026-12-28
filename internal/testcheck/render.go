@@ -22,7 +22,7 @@ func clean(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-var order = []string{FailsAfter, Flaky, PassesBefore, NotRun, NotComparable, Accepted, Skipped, FailsBefore}
+var order = []string{FailsAfter, Flaky, PassesBefore, NotRun, FailsBefore, Accepted, NotComparable, Skipped}
 
 var labels = map[string]string{
 	FailsAfter: "fails now", Flaky: "flaky", PassesBefore: "passed before", NotRun: "did not run", NotComparable: "can't compare",
@@ -121,7 +121,11 @@ func (r Report) headline() string {
 	case "error":
 		return "No test ran on the new code"
 	case "inconclusive":
-		return fmt.Sprintf("%d of %s compared", s.FailsBefore+s.Accepted, n(s.Tests, "test", "tests"))
+		if s.FailsBefore == 0 {
+			return fmt.Sprintf("%d of %s compared", s.Accepted, n(s.Tests, "test", "tests"))
+		}
+		return fmt.Sprintf("%s before this change and %s now, %d not compared", n(s.FailsBefore, "test fails", "tests fail"),
+			map[bool]string{true: "passes", false: "pass"}[s.FailsBefore == 1], s.Tests-s.FailsBefore-s.Accepted)
 	}
 	parts := []string{}
 	if s.FailsAfter > 0 {

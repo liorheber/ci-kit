@@ -13,9 +13,10 @@ const samples = [
     verdict: "Doesn’t check the change",
     summary: "It already passed before the discount.",
     calls: ["total", "total * 0.9"],
+    setup: false,
     next: "Test a $20 cart instead",
     message: "price(0) returned 0",
-    note: "An empty cart costs $0 with or without the discount. ",
+    note: "An empty cart costs $0 with or without the discount.",
     exit: "Exit 0 with a warning. Exit 1 with --strict.",
     tip: "It may still be worth keeping. Add a comment that says what it protects.",
   },
@@ -26,9 +27,10 @@ const samples = [
     verdict: "Checks the change",
     summary: "It failed before the discount and passes now.",
     calls: ["total", "total * 0.9"],
+    setup: false,
     next: "See one the old code can’t run",
     message: "expected 20 to be 18",
-    note: "Without the discount the cart still costs $20, so this test fails if the discount goes missing.",
+    note: "Without the discount the cart still costs $20, so this test catches a missing discount.",
     exit: "Exit 0, also with --strict.",
     tip: "Check why it failed on the old code. A typo would fail there too.",
   },
@@ -39,7 +41,8 @@ const samples = [
     verdict: "Can’t compare",
     summary: "It uses code that didn’t exist yet.",
     calls: ["no discount()", "adds discount()"],
-    next: "Back to the empty cart",
+    setup: true,
+    next: "Set up Test Check",
     message: "discount is not a function",
     note: "The change adds discount(), so the old code has nothing to run. A failure there proves nothing.",
     exit: "Exit 0, also with --strict.",
@@ -69,27 +72,27 @@ export function TestCheckDemo() {
         <div className="demo-panel" aria-live="polite" aria-atomic="true">
           <h3 className="test-check-verdict" data-result={before}>{verdict}</h3>
           <p className="demo-hint">{summary}</p>
-          <div className="test-check-sides">
+          <div className="test-check-sides" data-result={before}>
             <div>
               Old code
               <strong>{before}</strong>
-              <code>{calls[0]}</code>
+              <code>{!selected.setup && <span>return </span>}{calls[0]}</code>
             </div>
             <div>
               New code
               <strong>Passed 3 runs</strong>
-              <code>{calls[1]}</code>
+              <code>{!selected.setup && <span>return </span>}{calls[1]}</code>
             </div>
           </div>
           <p className="test-check-message">On the old code<code>{message}</code></p>
-          <p>
-            {note}
+          <p className="test-check-note">{note}</p>
+          {selected.setup ? <a className="test-check-try" href="/#start/test-check">{next}</a> : (
             <button className="test-check-try" onClick={() => {
               const index = (samples.findIndex((item) => item === selected) + 1) % samples.length;
               select(samples[index]);
               tabs.current?.querySelectorAll("button")[index].focus({ preventScroll: true });
             }}>{next}</button>
-          </p>
+          )}
         </div>
         <Peaks before={before} />
       </div>
