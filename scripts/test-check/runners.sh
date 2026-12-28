@@ -133,7 +133,64 @@ python() {
   mkdir -p src tests
   printf '[project]\nname = "shop"\n\n[tool.pytest.ini_options]\naddopts = "--ff"\n' > pyproject.toml
   printf 'def price(n):\n    return n\n' > src/price.py
+  cat > src/order.py <<'PY'
+from enum import Enum
+
+
+class Status(Enum):
+    PAID = 1
+
+
+class Order:
+    """Orders have no refund."""
+
+    limit = 5
+
+    def ships(self, status):
+        return status is Status.PAID
+
+
+class Service:
+    def save(self, repo, order):
+        repo.save(order)
+        return order
+PY
+  printf 'import pytest\n\n\n@pytest.mark.skip\ndef test_skipped():\n    from price import price\n    assert price(20) == 18\n' > tests/test_skip.py
   save base
+  printf 'import pytest\n\n\ndef test_skipped():\n    from price import price\n    assert price(20) == 18\n' > tests/test_skip.py
+  python3 - <<'PY'
+import pathlib
+path = pathlib.Path("src/order.py")
+text = path.read_text().replace("    PAID = 1\n", "    PAID = 1\n    REFUNDED = 2\n").replace("repo.save(", "repo.upsert(")
+path.write_text(text.replace("limit = 5\n", "limit = 6\n\n    def refund(self, n):\n        if n < 0:\n            raise ValueError(n)\n"))
+PY
+  cat > tests/test_order.py <<'PY'
+import pytest
+from order import Order, Service, Status
+
+
+class FakeRepo:
+    def upsert(self, order):
+        self.order = order
+
+
+@pytest.mark.parametrize("status, ships", [(Status.PAID, True), (Status.REFUNDED, False)])
+def test_ships(status, ships):
+    assert Order().ships(status) is ships
+
+
+def test_limit():
+    assert Order.limit == 6
+
+
+def test_refund():
+    with pytest.raises(Exception):
+        Order().refund(-1)
+
+
+def test_save():
+    assert Service().save(FakeRepo(), 1) == 1
+PY
   printf 'def price(n):\n    return n - 2 if n >= 20 else n\n\n\nRATE = 2\n\n\ndef fee():\n    return 1\n' > src/price.py
   cat > tests/test_price.py <<'PY'
 import pytest
@@ -284,6 +341,7 @@ table = {"labels ${n}": "fails_before"}
 want = {"vitest": script, "jest": script, "vitest-table": table, "jest-table": table, "pytest": {
     "test_discount": "fails_before", "test_small_order": "passes_before", "test_fee": "not_comparable", "test_import": "not_comparable",
     "test_rate": "not_comparable", "test_rejects": "not_comparable", "Shared::test_shared": "fails_before", "FakeClient::test_connection": "skipped",
+    "test_skipped": "fails_before", "test_ships": "not_comparable", "test_limit": "fails_before", "test_refund": "not_comparable", "test_save": "not_comparable",
     "test_fix": "fails_before", "test_chain": "not_comparable", "test_stored": "not_comparable", "test_swallowed": "not_comparable", "test_new_module": "not_comparable",
     "test_present": "not_comparable", "test_double": "not_comparable", "test_rates": "not_comparable", "Errors::test_type": "not_comparable", "Errors::test_except": "not_comparable"}}
 for name, verdicts in want.items():

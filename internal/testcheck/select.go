@@ -16,6 +16,7 @@ import (
 type span struct {
 	start, end int
 	deletion   bool
+	decorator  bool // the deletion took only decorators
 }
 
 type change struct {
@@ -38,12 +39,18 @@ type found struct {
 func (f found) touched(spans []span) bool {
 	return slices.ContainsFunc(spans, func(s span) bool {
 		if s.deletion {
-			return f.start <= s.start && s.end <= f.end
+			// Removing a skip above a Python test edits that test.
+			return f.start <= s.start && s.end <= f.end || s.decorator && s.end == f.start
 		}
 		return f.start <= s.end && s.start <= f.end ||
 			slices.ContainsFunc(f.data, func(d span) bool { return d.start <= s.end && s.start <= d.end })
 	})
 }
+
+var (
+	pyDecorator = regexp.MustCompile(`(?m)^-\s*@`)
+	pyBlock     = regexp.MustCompile(`(?m)^-\s*(async\s+def|def|class)\b`)
+)
 
 var hunk = regexp.MustCompile(`(?m)^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
@@ -87,14 +94,20 @@ func changedSpans(root, base, head string, c change, exact bool) ([]span, error)
 		return nil, err
 	}
 	spans := []span{}
-	for _, m := range hunk.FindAllStringSubmatch(out, -1) {
+	at := hunk.FindAllStringIndex(out, -1)
+	for i, m := range hunk.FindAllStringSubmatch(out, -1) {
 		start, _ := strconv.Atoi(m[2])
 		count := 1
 		if m[3] != "" {
 			count, _ = strconv.Atoi(m[3])
 		}
 		if count == 0 {
-			spans = append(spans, span{start: start, end: start + 1, deletion: true})
+			text := out[at[i][1]:]
+			if i+1 < len(at) {
+				text = out[at[i][1]:at[i+1][0]]
+			}
+			spans = append(spans, span{start: start, end: start + 1, deletion: true,
+				decorator: isPython(c.path) && pyDecorator.MatchString(text) && !pyBlock.MatchString(text)})
 		} else {
 			spans = append(spans, span{start: start, end: start + count - 1})
 		}

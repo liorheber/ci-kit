@@ -58,7 +58,8 @@ var gitError = regexp.MustCompile(`(?m)^error: .*$`)
 
 // additions is what the change added to the Python code.
 type additions struct {
-	names        map[string][]string // by file
+	names        map[string][]string            // by file
+	members      map[string]map[string][]string // by file and class
 	added, tests []string
 }
 

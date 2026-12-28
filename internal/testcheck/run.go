@@ -872,8 +872,8 @@ func (p *plan) explain(t *Test, b *batch) {
 		withdraw(notYet(name))
 		return
 	}
-	if name := p.fake(t, o); name != "" {
-		withdraw("The old code calls " + name + ", which your test's own object no longer has.")
+	if reason := p.fake(t, o); reason != "" {
+		withdraw(reason)
 		return
 	}
 	// A test that lists config.json does not hold back the ones beside it.
@@ -987,18 +987,28 @@ func (p *plan) text(t *Test, src string) [2]string {
 	return [2]string{strings.Join(inside, "\n"), strings.Join(outside, "\n")}
 }
 
-// mentions tells whether the changed code had a name before and has it now.
-func (p *plan) mentions(name string, same func(string) bool) (before, after bool) {
-	m, is := p.modules(), word(name, true)
+// count finds a pattern in the changed code, before and after the change.
+// Comments and strings don't count.
+func (p *plan) count(is *regexp.Regexp, same func(string) bool) (before, after int) {
+	m := p.modules()
 	for _, file := range append(slices.Clone(p.changed), p.removed...) {
 		if !same(file) {
 			continue
 		}
 		was, _ := m.old(file)
 		now, _ := m.now(file)
-		before, after = before || is.MatchString(was), after || is.MatchString(now)
+		before += len(is.FindAllString(plain(file, was), -1))
+		after += len(is.FindAllString(plain(file, now), -1))
 	}
 	return before, after
+}
+
+// likeTest accepts files in the language of a test.
+func likeTest(t *Test) func(string) bool {
+	if isPython(t.Path) {
+		return isPython
+	}
+	return jsFile.MatchString
 }
 
 // stray finds a new export that reached the test on a path the imports don't
@@ -1018,7 +1028,8 @@ func (p *plan) stray(t *Test, o outcome) string {
 			bound[name] = true
 		}
 	}
-	body := jsKey.ReplaceAllString(p.text(t, code)[0], "$1 $2")
+	text := p.text(t, code)
+	body, outside := jsKey.ReplaceAllString(text[0], "$1 $2"), text[1]
 	for _, file := range p.changed {
 		if !jsFile.MatchString(file) || m.helper[file] {
 			continue
@@ -1027,7 +1038,7 @@ func (p *plan) stray(t *Test, o outcome) string {
 			if name == "default" {
 				continue
 			}
-			if !bound[name] && word(name, false).MatchString(body) && !jsTaken(body, name) || o.undefined && regexp.MustCompile(`\.`+regexp.QuoteMeta(name)+`(?:$|[^\w$])`).MatchString(body) {
+			if !bound[name] && word(name, false).MatchString(body) && !jsTaken(body, name) && !jsTaken(outside, name) || o.undefined && regexp.MustCompile(`\.`+regexp.QuoteMeta(name)+`(?:$|[^\w$])`).MatchString(body) {
 				return name
 			}
 		}
@@ -1042,9 +1053,42 @@ func jsTaken(code, name string) bool {
 	return declares(code, name) && !unpacked
 }
 
-// calls finds a method that the test itself calls and the old code lacks. An
-// assertion such as not.toThrow() only quotes the crash.
+var (
+	// Assertions about errors, which a missing method can satisfy or upset.
+	throwing = regexp.MustCompile(`(?i)\b(to|not|should) throw|tothrow|unwanted exception|instance of|reject|did not raise|not raised|regex pattern|does not match`)
+	callName = regexp.MustCompile(`\.\s*([\w$]+)\s*(?:\?\.)?\(`)
+	abstract = regexp.MustCompile(`Can't instantiate abstract class '?(\w+)`)
+	keyword  = regexp.MustCompile(`([\w<>]+)\(\) got an unexpected keyword argument '(\w+)'`)
+	lacks    = regexp.MustCompile(`^AttributeError: '[\w.]+' object has no attribute '(\w+)'|([\w$]+) is not a function`)
+	member   = regexp.MustCompile(`\bdef\s+(\w+)|([\w$]+)\s*(?::|=|\([^()]*\)\s*\{)`)
+)
+
+// method matches the definition of a method, not a call.
+func method(name string, python bool) *regexp.Regexp {
+	q := regexp.QuoteMeta(name)
+	if python {
+		return regexp.MustCompile(`\bdef\s+` + q + `\s*\(`)
+	}
+	return regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|static|async|override|get|set)\s+)*\*?\s*` + q + `\s*(?:<[^>\n]*>)?\([^)]*\)\s*(?::[^{;\n]+)?\{|\b` +
+		q + `\s*[:=]\s*(?:async\s*)?(?:function\b|\([^()]*\)\s*(?::[^=\n]+)?=>|[\w$]+\s*=>)`)
+}
+
+// calls finds a method that the test calls and the old code lacks. An assertion
+// about errors, such as toThrow(), takes the crash for the expected error or
+// only quotes it.
 func (p *plan) calls(t *Test, o outcome) string {
+	if p.sources[t.Path] == "" || !isPython(t.Path) && !jsFile.MatchString(t.Path) {
+		return ""
+	}
+	body := p.text(t, plain(t.Path, p.sources[t.Path]))[0]
+	if o.state == "pass" || throwing.MatchString(o.message) {
+		for _, m := range callName.FindAllStringSubmatch(body, -1) {
+			before, after := p.count(method(m[1], isPython(t.Path)), likeTest(t))
+			if before == 0 && after > 0 || after > before && throws.MatchString(body) {
+				return m[1]
+			}
+		}
+	}
 	if o.quoted == "" {
 		return ""
 	}
@@ -1057,54 +1101,59 @@ func (p *plan) calls(t *Test, o outcome) string {
 	if o.cut {
 		pattern += `[\w$]*`
 	}
-	body := p.text(t, blank(p.sources[t.Path]))[0]
 	if regexp.MustCompile(pattern + `\s*(?:\?\.)?\(`).MatchString(body) {
 		return name
 	}
-	if before, after := p.mentions(name, jsFile.MatchString); after && !before {
+	if before, after := p.count(word(name, true), jsFile.MatchString); after > 0 && before == 0 {
 		return name
 	}
 	return ""
 }
 
-var (
-	lacks  = regexp.MustCompile(`^AttributeError: '([\w.]+)' object has no attribute '(\w+)'|([\w$]+) is not a function`)
-	member = regexp.MustCompile(`([\w$]+)\s*(?::|=|\([^()]*\)\s*\{)`)
-)
+var throws = regexp.MustCompile(`\b(toThrow\w*|throws|doesNotThrow|rejects|raises|assertRaises\w*)\b`)
 
-// fake finds a method that the change stopped calling and that the test's own
-// object lacks. Renaming repo.save to repo.upsert fixes nothing.
+// fake finds a call that fails only because the test's own object follows the
+// new code. Renaming repo.save to repo.upsert fixes nothing.
 func (p *plan) fake(t *Test, o outcome) string {
-	m := lacks.FindStringSubmatch(o.message)
-	if m == nil || o.state != "fail" || p.sources[t.Path] == "" {
+	if o.state != "fail" || p.sources[t.Path] == "" {
 		return ""
 	}
-	same, name := isPython, m[2]
-	if m[3] != "" {
-		same, name = jsFile.MatchString, m[3]
-	}
-	if before, after := p.mentions(name, same); !before || after {
-		return ""
-	}
-	sources := []string{p.sources[t.Path]}
+	same := likeTest(t)
+	own := plain(t.Path, p.sources[t.Path])
 	for _, file := range p.overlay {
-		if same(file) {
+		if same(file) && file != t.Path {
 			src, _ := p.modules().now(file)
-			sources = append(sources, src)
+			own += "\n" + plain(file, src)
 		}
 	}
-	for _, src := range sources {
-		if m[1] != "" {
-			if regexp.MustCompile(`\bclass\s+`+regexp.QuoteMeta(m[1])+`\b`).MatchString(src) || m[1] == "types.SimpleNamespace" {
-				return name
-			}
-			continue
+	if m := abstract.FindStringSubmatch(o.message); m != nil {
+		if regexp.MustCompile(`\bclass\s+` + m[1] + `\b`).MatchString(own) {
+			return "The old code requires other methods on " + m[1] + ", a class in your tests."
 		}
-		// JavaScript doesn't name the object. Look for the new method on one.
-		for _, d := range member.FindAllStringSubmatch(blank(src), -1) {
-			if before, after := p.mentions(d[1], same); after && !before {
-				return name
-			}
+		return ""
+	}
+	const reason = "The old code uses %s, which your test's own object no longer accepts."
+	if m := keyword.FindStringSubmatch(o.message); m != nil {
+		before, after := p.count(regexp.MustCompile(`\b`+m[2]+`\s*=`), same)
+		if before > after && (strings.Contains(m[1], "<lambda>") || method(m[1][strings.LastIndex(m[1], ">")+1:], true).MatchString(own)) {
+			return fmt.Sprintf(reason, m[2])
+		}
+		return ""
+	}
+	m := lacks.FindStringSubmatch(o.message)
+	if m == nil {
+		return ""
+	}
+	reads := func(name string) *regexp.Regexp {
+		return regexp.MustCompile(`\.\s*` + regexp.QuoteMeta(name) + `\b`)
+	}
+	if before, after := p.count(reads(m[1]+m[2]), same); before <= after {
+		return ""
+	}
+	// The change must use something else that the test's object does have.
+	for _, d := range member.FindAllStringSubmatch(own, -1) {
+		if before, after := p.count(reads(d[1]+d[2]), same); after > before {
+			return fmt.Sprintf(reason, m[1]+m[2])
 		}
 	}
 	return ""
@@ -1114,7 +1163,7 @@ func (p *plan) fake(t *Test, o outcome) string {
 func (p *plan) additions() *additions {
 	a := &additions{}
 	m := p.modules()
-	a.names = map[string][]string{}
+	a.names, a.members = map[string][]string{}, map[string]map[string][]string{}
 	for _, file := range p.changed {
 		if !isPython(file) {
 			continue
@@ -1128,6 +1177,18 @@ func (p *plan) additions() *additions {
 		for name := range exported(file, after) {
 			if !was[name] {
 				a.names[file] = append(a.names[file], name)
+			}
+		}
+		had := members(file, before)
+		for owner, list := range members(file, after) {
+			for name := range list {
+				if had[owner] == nil || had[owner][name] {
+					continue
+				}
+				if a.members[file] == nil {
+					a.members[file] = map[string][]string{}
+				}
+				a.members[file][owner] = append(a.members[file][owner], name)
 			}
 		}
 	}
@@ -1149,7 +1210,7 @@ func (p *plan) modules() *modules {
 			return src, err == nil
 		}
 	}
-	m := &modules{old: at(p.report.Base), now: at(p.report.Head), change: map[string]bool{}, added: map[string]bool{}, helper: map[string]bool{}, packages: map[string]string{}, mains: map[string]string{}, needs: map[string]bool{}, seen: map[string]offer{}}
+	m := &modules{old: at(p.report.Base), now: at(p.report.Head), change: map[string]bool{}, added: map[string]bool{}, helper: map[string]bool{}, moved: map[string]string{}, packages: map[string]string{}, mains: map[string]string{}, needs: map[string]bool{}, seen: map[string]offer{}}
 	p.names, p.uses = m, map[string]func(found) string{}
 	if out, err := gitx.Run(p.repo.root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", p.report.Head); err == nil {
 		for _, name := range strings.Split(out, "\x00") {
@@ -1183,6 +1244,14 @@ func (p *plan) modules() *modules {
 	}
 	for _, name := range append(slices.Clone(p.changed), p.removed...) {
 		m.change[name] = true
+	}
+	// An import of ./cart finds cart.js, cart.ts and cart/index.ts alike.
+	for old := range m.change {
+		for name := range m.added {
+			if jsFile.MatchString(name) && jsFile.MatchString(old) && !slices.Contains(m.files, old) && stem(name) == stem(old) {
+				m.moved[name] = old
+			}
+		}
 	}
 	return m
 }

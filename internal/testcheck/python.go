@@ -232,7 +232,7 @@ func (r pytestRunner) run(ctx context.Context, s snapshot, g *group, tests []*Te
 			for _, name := range s.fresh.tests {
 				files = append(files, filepath.Join(s.root, filepath.FromSlash(name)))
 			}
-			config["old"] = map[string]any{"root": s.root, "names": s.fresh.names, "added": s.fresh.added, "tests": files}
+			config["old"] = map[string]any{"root": s.root, "names": s.fresh.names, "members": s.fresh.members, "added": s.fresh.added, "tests": files}
 		}
 		list, _ := json.Marshal(config)
 		if err := os.WriteFile(filepath.Join(plugin, "wanted.json"), list, 0o600); err != nil {
@@ -269,6 +269,7 @@ func (r pytestRunner) run(ctx context.Context, s snapshot, g *group, tests []*Te
 }
 
 var pyAbsent = regexp.MustCompile(`^(ImportError|ModuleNotFoundError|NameError)\b|^AttributeError: (<|module|type object|Mock object|'[^']*' object has no attribute)|unexpected keyword argument|does not have the attribute|^AttributeError: 'module' object at|takes (from \d+ to )?\d+ positional arguments? but|takes no (keyword )?arguments|missing \d+ required|^fixture '` +
+	`|^TypeError: .*(can't be used in 'await' expression|object can't be awaited)|^TypeError: '(int|float|str|bool|list|tuple|dict|set)' object is not callable` +
 	// A stand-in for a new exception class.
 	`|^TypeError: (catching classes that do not inherit from|exceptions must derive from) BaseException`)
 

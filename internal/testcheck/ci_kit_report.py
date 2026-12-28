@@ -159,6 +159,57 @@ class _OldModule(types.ModuleType):
         super().__setattr__(key, value)
 
 
+@functools.lru_cache(None)
+def _in_test(filename):
+    return os.path.realpath(filename) in _old["tests"]
+
+
+class _Later:
+    """A class member that the change added. Only tests see the stand-in."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def __get__(self, instance, owner=None):
+        if _in_test(sys._getframe(1).f_code.co_filename):
+            if _running:
+                _touched.append(self.name)
+            return NotInOldCode(self.name)
+        raise AttributeError("type object %r has no attribute %r" % (getattr(owner, "__name__", owner), self.name))
+
+
+def _widen(cls, names):
+    methods = {name[:-2] for name in names if name.endswith("()") and not hasattr(cls, name[:-2])}
+    for name in names:
+        if not name.endswith("()") and not name.startswith("__") and not hasattr(cls, name):
+            type.__setattr__(cls, name, _Later(name))
+    if not methods or hasattr(cls, "__getattr__"):
+        return
+
+    def missing(self, key):
+        if key in methods and _in_test(sys._getframe(1).f_code.co_filename):
+            if _running:
+                _touched.append(key)
+            return NotInOldCode(key)
+        raise AttributeError("%r object has no attribute %r" % (type(self).__name__, key))
+
+    type.__setattr__(cls, "__getattr__", missing)
+
+
+def _widen_classes():
+    for module in list(sys.modules.values()) if _old["members"] else []:
+        filename = isinstance(module, _OldModule) and module.__dict__.get("__file__")
+        if filename:
+            path = os.path.realpath(filename)[len(_old["root"]):].replace(os.sep, "/")
+            for owner, names in _old["members"].pop(path, {}).items():
+                cls = module.__dict__.get(owner)
+                if isinstance(cls, type):
+                    try:
+                        _widen(cls, names)
+                    except (AttributeError, TypeError):
+                        pass
+
+
 def _patch(module):
     if type(module) is types.ModuleType:
         name = getattr(module, "__file__", None) or (_folder(module) or [None])[0]
@@ -196,6 +247,9 @@ def _follow_imports():
             module = real(top, globals, locals, (), level)
         sweep()
         _patch(module)
+        # Every class is complete once an import in a test file returns.
+        if _in_test((globals or {}).get("__file__") or ""):
+            _widen_classes()
         return module
 
     builtins.__import__ = load
@@ -209,6 +263,15 @@ def _mentions(code, values):
     for inner in code.co_consts:
         if isinstance(inner, types.CodeType) and _mentions(inner, values):
             return _mentions(inner, values)
+    return ""
+
+
+def _given(item):
+    """A stand-in among a test's parameters. "status is PAID" never touches it."""
+    for value in getattr(getattr(item, "callspec", None), "params", {}).values():
+        for part in value if type(value) in (list, tuple) else [value]:
+            if type(part) is NotInOldCode:
+                return repr(part).split(": ")[1]
     return ""
 
 
@@ -283,7 +346,7 @@ def pytest_collection_modifyitems(config, items):
             _nodes[item.nodeid] = key
             function = inspect.unwrap(getattr(item, "function", None) or (lambda: None))
             if _old and isinstance(function, types.FunctionType):
-                _uses[item.nodeid] = _mentions(function.__code__, function.__globals__)
+                _uses[item.nodeid] = _mentions(function.__code__, function.__globals__) or _given(item)
             keep.append(item)
         else:
             drop.append(item)
@@ -302,7 +365,7 @@ def pytest_runtest_logreport(report):
         where = os.path.realpath(os.path.join(_root, where)) if where else ""
         touched = (_touched or [""])[0]
         if report.outcome == "passed":
-            # callable(new) and "new is not None" hold for a stand-in too.
+            # "status is PAID", callable(new) and "new is not None" hold for a stand-in too.
             touched = touched or _uses.get(report.nodeid, "")
         _write(path=key[0], name=key[1], when=report.when, outcome=report.outcome, message=message, where=where, touched=touched)
 
@@ -338,6 +401,6 @@ def pytest_sessionfinish(session):
 with open(os.environ["CI_KIT_WANTED"], encoding="utf-8") as _file:
     _data = json.load(_file).get("old")
 if _data:
-    _old.update(root=os.path.realpath(_data["root"]) + os.sep, names=_data["names"] or {}, every={name for names in (_data["names"] or {}).values() for name in names}, added=_data["added"] or [],
+    _old.update(root=os.path.realpath(_data["root"]) + os.sep, members=_data["members"] or {}, names=_data["names"] or {}, every={name for names in (_data["names"] or {}).values() for name in names}, added=_data["added"] or [],
                 tests={os.path.realpath(name) for name in _data["tests"] or []})
     _follow_imports()

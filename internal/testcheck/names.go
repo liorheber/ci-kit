@@ -10,8 +10,9 @@ import (
 // offer is what a module gives a test that the old code lacks.
 type offer struct {
 	names map[string]bool
-	types map[string]bool // erased before the test runs
-	all   bool            // the module itself is new
+	types map[string]bool     // erased before the test runs
+	all   bool                // the module itself is new
+	parts map[string][]string // new members of enums and objects that existed
 }
 
 func (o offer) has(name string) bool { return (o.all || o.names[name]) && !o.types[name] }
@@ -124,11 +125,23 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 	list, code := bindings(src)
 	direct, spaces := map[string]string{}, []space{}
 	masked := []byte(code)
+	parts := [][2]string{} // an expression and the new member it reads
 	for _, b := range list {
 		o := find(file, b.module)
 		for _, item := range b.items {
 			if o.has(item[1]) {
 				direct[item[0]] = item[1]
+				continue
+			}
+			for _, part := range o.parts[item[1]] {
+				parts = append(parts, [2]string{item[0], part})
+			}
+		}
+		for _, name := range b.whole {
+			for _, owner := range sortedKeys(o.parts) {
+				for _, part := range o.parts[owner] {
+					parts = append(parts, [2]string{name + "." + owner, part})
+				}
 			}
 		}
 		for _, name := range b.whole {
@@ -176,6 +189,10 @@ func novelty(file, src string, tests []found, find lookup) (func(found) string, 
 	patterns := []pattern{}
 	for _, local := range sortedKeys(direct) {
 		patterns = append(patterns, pattern{is: word(local, false), local: local, reason: direct[local], scope: everywhere})
+	}
+	for _, part := range parts {
+		is := regexp.MustCompile(`(?:^|\.\.\.|[^\w$.])` + regexp.QuoteMeta(part[0]) + `\s*\??\.\s*` + regexp.QuoteMeta(part[1]) + `(?:$|[^\w$])`)
+		patterns = append(patterns, pattern{is: is, reason: part[0] + "." + part[1], scope: everywhere})
 	}
 	for _, s := range spaces {
 		q := regexp.QuoteMeta(s.name)
@@ -477,6 +494,8 @@ type modules struct {
 	now      func(string) (string, bool)
 	change   map[string]bool // paths outside tests that the change touched
 	added    map[string]bool
+	moved    map[string]string // new files and the old one that imports found there
+	parts    map[string][]string
 	helper   map[string]bool // paths copied onto the old code
 	seen     map[string]offer
 }
@@ -559,6 +578,9 @@ func (m *modules) resolve(file, module string) []string {
 func (m *modules) offer(file, module string) offer {
 	paths := m.resolve(file, module)
 	sum := offer{names: map[string]bool{}, types: map[string]bool{}, all: len(paths) > 0}
+	if len(paths) > 0 {
+		sum.parts = m.fields()
+	}
 	for _, name := range paths {
 		o := m.of(name)
 		sum.all = sum.all && o.all
@@ -570,6 +592,43 @@ func (m *modules) offer(file, module string) offer {
 		}
 	}
 	return sum
+}
+
+// was reads the old version of a file, wherever the change moved it from.
+func (m *modules) was(name string) string {
+	if m.moved[name] != "" {
+		name = m.moved[name]
+	}
+	src, _ := m.old(name)
+	return src
+}
+
+// fields finds new members of enums, objects and classes in the changed code.
+func (m *modules) fields() map[string][]string {
+	if m.parts != nil {
+		return m.parts
+	}
+	m.parts = map[string][]string{}
+	for _, name := range sortedKeys(m.change) {
+		if !jsFile.MatchString(name) || m.helper[name] {
+			continue
+		}
+		now, _ := m.now(name)
+		before := members(name, m.was(name))
+		for owner, list := range members(name, now) {
+			for _, member := range sortedKeys(list) {
+				if before[owner] != nil && !before[owner][member] {
+					m.parts[owner] = append(m.parts[owner], member)
+				}
+			}
+		}
+	}
+	return m.parts
+}
+
+// stem is what an import of a file can leave out.
+func stem(name string) string {
+	return strings.TrimSuffix(jsSuffix.ReplaceAllString(name, ""), "/index")
 }
 
 // of compares both versions of one file.
@@ -593,15 +652,14 @@ func (m *modules) of(name string) offer {
 			o.names[local] = true
 		}
 		o.all = all != ""
-	case m.added[name]:
+	case m.added[name] && m.moved[name] == "":
 		o.all = true
 		for local := range values {
 			o.names[local] = true
 		}
 	default:
 		if m.change[name] {
-			was, _ := m.old(name)
-			before := exported(name, was)
+			before := exported(name, m.was(name))
 			for local := range values {
 				if !before[local] {
 					o.names[local] = true

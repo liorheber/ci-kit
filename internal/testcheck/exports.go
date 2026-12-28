@@ -82,25 +82,123 @@ func exported(name, src string) map[string]bool {
 		}
 	}
 	for _, m := range jsExportAll.FindAllStringIndex(code, -1) {
-		// Keys sit at the top level of the object, after a brace or a comma.
-		for i := m[1]; i < len(code) && code[i] != '}'; i++ {
-			i = skipSpace(code, i)
-			if key := jsName.FindString(strings.TrimPrefix(code[min(i, len(code)):], "async ")); key != "" {
-				names[key] = true
-			}
-			for ; i < len(code) && code[i] != ',' && code[i] != '}'; i++ {
-				if strings.IndexByte("([{", code[i]) >= 0 {
-					if i = closing(code, i); i < 0 {
-						return names
-					}
-				}
-			}
-			if i < len(code) && code[i] == '}' {
-				break
-			}
+		for _, key := range keys(code, m[1]) {
+			names[key] = true
 		}
 	}
 	return names
+}
+
+// keys lists the names at the top level of an object or enum, from just after
+// its opening brace.
+func keys(code string, i int) []string {
+	names := []string{}
+	for ; i < len(code) && code[i] != '}'; i++ {
+		// A name follows the brace or a comma.
+		i = skipSpace(code, i)
+		if key := jsName.FindString(strings.TrimPrefix(code[min(i, len(code)):], "async ")); key != "" {
+			names = append(names, key)
+		}
+		for ; i < len(code) && code[i] != ',' && code[i] != '}'; i++ {
+			if strings.IndexByte("([{", code[i]) >= 0 {
+				if i = closing(code, i); i < 0 {
+					return names
+				}
+			}
+		}
+		if i < len(code) && code[i] == '}' {
+			break
+		}
+	}
+	return names
+}
+
+var (
+	jsObject = regexp.MustCompile(`\benum\s+([\w$]+)\s*\{|\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]+)?=\s*(?:Object\.freeze\s*\(\s*)?\{`)
+	jsClass  = regexp.MustCompile(`\bclass\s+([\w$]+)[^{;]*\{`)
+	jsStatic = regexp.MustCompile(`\bstatic\s+(?:(?:readonly|async)\s+)*([\w$]+)`)
+	pyClass  = regexp.MustCompile(`^class\s+(\w+)`)
+	pyTokens = regexp.MustCompile(`(?s)""".*?"""|\'\'\'.*?\'\'\'|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*`)
+)
+
+// plain blanks comments and strings.
+func plain(name, src string) string {
+	if !isPython(name) {
+		return blank(src)
+	}
+	return pyTokens.ReplaceAllStringFunc(src, func(s string) string {
+		if s[0] != '#' {
+			return "''" + strings.Repeat("\n", strings.Count(s, "\n"))
+		}
+		return ""
+	})
+}
+
+// members lists what enums, constant objects and classes hold, by their name.
+// JavaScript gives undefined for a missing one, which can satisfy a test.
+func members(name, src string) map[string]map[string]bool {
+	list := map[string]map[string]bool{}
+	add := func(owner, member string) {
+		if list[owner] == nil {
+			list[owner] = map[string]bool{}
+		}
+		if member != "" {
+			list[owner][member] = true
+		}
+	}
+	code := plain(name, src)
+	if !isPython(name) {
+		for _, m := range jsObject.FindAllStringSubmatchIndex(code, -1) {
+			owner := ""
+			if m[2] >= 0 {
+				owner = code[m[2]:m[3]]
+			} else {
+				owner = code[m[4]:m[5]]
+			}
+			add(owner, "")
+			for _, key := range keys(code, m[1]) {
+				add(owner, key)
+			}
+		}
+		for _, m := range jsClass.FindAllStringSubmatchIndex(code, -1) {
+			owner, end := code[m[2]:m[3]], closing(code, m[1]-1)
+			add(owner, "")
+			if end < 0 {
+				continue
+			}
+			for _, s := range jsStatic.FindAllStringSubmatch(code[m[1]:end], -1) {
+				add(owner, s[1])
+			}
+		}
+		return list
+	}
+	owner, inner := "", 0
+	for _, line := range strings.Split(code, "\n") {
+		text := strings.TrimSpace(line)
+		if text == "" {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " \t"))
+		if indent == 0 {
+			owner, inner = "", 0
+			if m := pyClass.FindStringSubmatch(text); m != nil {
+				owner = m[1]
+				add(owner, "")
+			}
+			continue
+		}
+		if owner != "" && inner == 0 {
+			inner = indent
+		}
+		if m := pyExport.FindStringSubmatch(text); owner != "" && indent == inner && m != nil && !strings.Contains(m[1]+m[2], ",") {
+			member := m[1] + m[2]
+			if m[1] != "" {
+				member += "()" // instances have it too
+			}
+			add(owner, member)
+		}
+	}
+	return list
 }
 
 // declared reads the names in "a = 1, { b: c } = d" starting at i.

@@ -261,3 +261,66 @@ func TestNamespaceImportsKeepWhatExists(t *testing.T) {
 		}
 	}
 }
+
+func TestMembers(t *testing.T) {
+	show := func(name, src string) string {
+		list := []string{}
+		all := members(name, src)
+		for _, owner := range sortedKeys(all) {
+			list = append(list, owner+":"+strings.Join(sortedKeys(all[owner]), ","))
+		}
+		return strings.Join(list, " ")
+	}
+	js := "export enum Status { Draft = 'a, b', Paid }\nexport const ERRORS: Record<string, string> = Object.freeze({ locked: 'x', nested: { deep: 1 }, paid })\nclass Limits extends Base { static readonly MAX = 1; static of(a: number) { return a }\n  run() {} }\n"
+	if got := show("a.ts", js); got != "ERRORS:locked,nested,paid Limits:MAX,of Status:Draft,Paid" {
+		t.Error(got)
+	}
+	py := "class Status(Enum):\n    \"\"\"A = 1\"\"\"\n    DRAFT = \"draft\"  # B = 2\n    count: int = 0\n\n    def go(self):\n        local = 1\n\nMAX = 1\nclass Empty: pass\n"
+	if got := show("a.py", py); got != "Empty: Status:DRAFT,count,go()" {
+		t.Error(got)
+	}
+}
+
+func TestMethodDefinitions(t *testing.T) {
+	for src, want := range map[string]bool{
+		"class A {\n  async refund(a: number): Promise<void> {\n": true, "const a = {\n  refund: (x) => x,\n": true, "  refund = async () => {}": true,
+		"  this.refund(1)": false, "return refund(1)": false, "  refund(1)\n": false,
+	} {
+		if got := method("refund", false).MatchString(src); got != want {
+			t.Errorf("%q: %v", src, got)
+		}
+	}
+	if !method("refund", true).MatchString("    async def refund(self):") || method("refund", true).MatchString("a.refund()") {
+		t.Error("python")
+	}
+}
+
+// Errors on the old code that an assertion about errors, or undefined, hides.
+func TestNewMembersAreNotProof(t *testing.T) {
+	t.Parallel()
+	needs(t, "node")
+	f := newFixture(t)
+	f.commit(map[string]string{
+		"package.json":   `{"type":"module"}`,
+		"src/account.js": "export const Status = { paid: 1 }\nexport const ships = s => s === Status.paid\nexport class Account {\n  name() { return 'x' }\n}\n",
+		"src/save.js":    "// save with save()\nexport class Users {\n  save(repo, u) { repo.save(u); return u }\n}\n",
+	})
+	f.commit(map[string]string{
+		"src/account.js": "export const Status = { paid: 1, refunded: 2 }\nexport const ships = s => s === Status.paid\nexport class Account {\n  name() { return 'y' }\n  refund(n) {\n    if (n < 0) throw new RangeError('n')\n  }\n}\n",
+		"src/save.js":    "// save with save()\nexport class Users {\n  save(repo, u) { repo.upsert(u); return u }\n}\n",
+		"src/account.test.js": `import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Account, Status, ships } from './account.js'
+import { Users } from './save.js'
+const logger = { lines: [] }
+test('name', () => { assert.equal(new Account().name(), 'y', logger.lines.join()) })
+test('refuses', () => { assert.throws(() => new Account().refund(-1)) })
+test('refunded', () => { assert.equal(ships(Status.refunded), false) })
+test('saves', () => { assert.equal(new Users().save({ upsert() {} }, 1), 1) })
+`,
+	})
+	expect(t, f.run(Options{Repeat: 1}), map[string]string{
+		"src/account.test.js::name": FailsBefore, "src/account.test.js::refuses": NotComparable,
+		"src/account.test.js::refunded": NotComparable, "src/account.test.js::saves": NotComparable,
+	})
+}
