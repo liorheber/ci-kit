@@ -446,7 +446,7 @@ test("Prove previews from the release and leaves the starter workflow alone", as
   const guide = pageText("/docs/prove");
   for (const text of ["go install ./cmd/ci-kit", "ci-kit schema prove", "--sandbox", "--recorded-only",
     "changes[].replay", "coverage[]", "--gate", "--save-contract", "gate.status", "--ai-rounds", "ai.exercised_targets"]) assert.ok(guide.includes(text), text);
-  assert.match(toolPrompts.prove, /v0\.6\.0[\s\S]*--dry-run --json/);
+  assert.match(toolPrompts.prove, /v0\.5\.0[\s\S]*--dry-run --json/);
   assert.doesNotMatch(toolPrompts.prove, /--trust|--sandbox|v0\.4\.0/);
   const demo = pageText("/examples/prove");
   assert.match(demo, /"function":"price", "args":\[20\]/);
