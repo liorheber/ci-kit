@@ -477,4 +477,3 @@ func TestFactSummary(t *testing.T) {
 		}
 	}
 }
-
