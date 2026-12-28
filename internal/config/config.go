@@ -131,6 +131,7 @@ type VisualConfig struct {
 }
 
 type File struct {
+	License   LicensePolicy   `yaml:"license" json:"license,omitempty"`
 	Version   int             `yaml:"version" json:"version"`
 	Presets   []string        `yaml:"presets" json:"presets,omitempty"`
 	Disable   []string        `yaml:"disable" json:"disable,omitempty"`

@@ -116,7 +116,7 @@ export function AgentPrompt({ tool, copied, onCopy }: Props) {
           </div>
           <div className="prompt-actions">
             {more ? <span>More below <Arrow direction="down" /></span> :
-              <a href={tool.name === "prove" ? "/docs/prove#build-from-source" : "/docs/cli#install-locally"}>Install ci-kit <Arrow /></a>}
+              <a href={tool.name === "prove" || tool.name === "license" ? `/docs/${tool.name}#build-from-source` : "/docs/cli#install-locally"}>Install ci-kit <Arrow /></a>}
             <button className="copy-btn" onClick={manual ? selectPrompt : copyPrompt}>
               {manual ? "Select prompt" : copied ? "Copied!" : "Copy prompt"}
             </button>

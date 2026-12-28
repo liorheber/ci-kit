@@ -3,6 +3,13 @@ package rich
 // Static pixel art from site/src/components/Icons.tsx. Keep report rendering
 // independent of the website build and of any files in the target checkout.
 var icons = map[string]string{
+	"license": `<path d="M3 2h16v1h1v11h2v5h-2v4l-3-2-3 2v-3H3v-1H2V3h1z" />
+      <path fill="#ffc65a" d="M3 3h16v16H3z" />
+      <path fill="#fff6d1" d="M4 4h14v13H4z" />
+      <path fill="#9f523a" d="M6 6h10v2H6zm0 4h7v1H6zm0 3h5v1H6z" />
+      <path d="M14 11h6v1h1v1h1v5h-1v1h-2v1h-4v-1h-2v-1h-1v-5h1v-1h1z" />
+      <path fill="#ed5d4b" d="M15 12h4v1h1v1h1v3h-1v1h-1v1h-4v-1h-1v-1h-1v-3h1v-1h1z" />
+      <path fill="#ffbbb2" d="M15 13h3v1h-2v1h-2v-1h1z" />`,
 	"pr-brief": `<path d="M5 2h15v1h1v1h1v5h-5v11h-1v1h-1v1H2v-1H1v-5h3V4h1z"/>
       <path fill="#ff994c" d="M17 4h1V3h2v1h1v4h-4zM2 17h10v3h1v1H3v-1H2z"/>
       <path fill="#ffd283" d="M5 4h1V3h11v1h-1v16h-1v1h-1v-1h-1v-4H5z"/>

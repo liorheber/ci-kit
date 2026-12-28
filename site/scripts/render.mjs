@@ -66,7 +66,7 @@ try {
     "dist/llms.txt",
     `# ci-kit
 
-> One CLI for GitHub Actions failures, pull request reviews and release notes. These guides cover ${ACTION_REF} and source previews such as Prove.
+> One CLI for GitHub Actions failures, pull request reviews, dependency licenses and release notes. These guides cover ${ACTION_REF} and source builds for License and Prove.
 
 ## For coding agents
 

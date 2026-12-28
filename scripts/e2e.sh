@@ -68,6 +68,28 @@ cmp "$ROOT/internal/initcmd/templates/ci-kit-ai.yml" "$INITDIR/.github/workflows
 "$BIN" init --cwd "$INITDIR" --offline --json > "$WORK/offline.json"
 cmp "$ROOT/internal/initcmd/templates/ci-kit.yml" "$INITDIR/.github/workflows/ci-kit.yml"
 
+echo "== dependency license policy =="
+"$BIN" schema license | grep -q 'dependencies\[\].checks'
+licenses="$WORK/licenses"
+mkdir -p "$licenses"
+cat > "$licenses/package-lock.json" <<'JSON'
+{"lockfileVersion":3,"packages":{"":{"dependencies":{"font":"2.0.0"}},"node_modules/font":{"version":"2.0.0","license":"LicenseRef-Private"}}}
+JSON
+echo 'license: {deny: [LicenseRef-Private]}' > "$licenses/.ci-kit.yml"
+status=0
+"$BIN" license --cwd "$licenses" --offline --json > "$WORK/blocked.json" || status=$?
+[[ "$status" == 1 ]] || fail "license expected a policy block"
+python3 - "$WORK/blocked.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as f:
+    report = json.load(f)
+assert report["summary"]["blocked"] == 1
+assert report["dependencies"][0]["name"] == "font"
+assert report["decision"]["requests"] == 0
+PYTHON
+echo 'license: {allow: [LicenseRef-Private]}' > "$licenses/.ci-kit.yml"
+"$BIN" license --cwd "$licenses" --offline --strict --json > "$WORK/approved.json"
+
 echo "== fixture repo =="
 REPO="$WORK/repo"
 mkdir -p "$REPO/src/ui" "$REPO/src/api" "$REPO/src/auth" "$REPO/migrations" "$REPO/storybook-base" "$REPO/storybook-head"

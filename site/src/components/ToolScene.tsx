@@ -188,3 +188,31 @@ export function Spaceport({ ready }: { ready: boolean }) {
     </ToolScene>
   );
 }
+
+export function Harbor({ status }: { status: "Blocked" | "Review" | "Allowed" }) {
+  const lights = { Blocked: "#ff3c30", Review: "#ffbc00", Allowed: "#24e784" };
+  return (
+    <ToolScene tool="license">
+      <path className="water-glint" d="M376 694h64v4h-64zm568 16h52v4h-52zm474-19h62v4h-62z" />
+      <path className="water-glint" d="M724 687h46v4h-46zm440 13h64v4h-64zm618 6h46v4h-46z" />
+      {/* The channel markers frame the freighter and reflect the result. */}
+      {[724, 1436].map((x) => (
+        <g key={x} transform={`translate(${x} 681)`}>
+          <path fill="#007b9b" d="M-27 0h54v5h-54zm7 10h31v4h-31z" />
+          <path fill="#14284e" d="M-6 -42H6v16h5v10h7v5h5v7h-5v5h-36v-5h-5v-7h5v-5h7v-10h5z" />
+          <path fill="#ff6630" d="M-8 -23H8v8H-8zm-11 13h38v5h-38z" />
+          <path fill="#fff3bf" d="M-8 -17H8v5H-8zm-6 12h28v3h-28z" />
+          <path fill={lights[status]} d="M-3 -39H3v10h-6z" />
+          <path fill="#adf9fb" d="M-40 1h16v3h-16zm53 7h19v3h-19z" />
+        </g>
+      ))}
+      {[298, 1920].map((x) => (
+        <g key={x} transform={`translate(${x} 480)`}>
+          <path fill="#101d37" d="M-10 -15H10V5H-10z" />
+          <path fill={lights[status]} d="M-6 -11H6V1H-6z" />
+          <path className="tower-lights" fill="white" d="M-3 -8H3V-2H-3z" />
+        </g>
+      ))}
+    </ToolScene>
+  );
+}
