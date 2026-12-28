@@ -1,7 +1,6 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { providers } from "../doctor";
 import { providerHelp } from "../onboarding";
-import { archiveUrl, workflowPath } from "../setupArchive";
 import {
   defaults,
   policy,
@@ -14,8 +13,8 @@ import {
   type Options,
 } from "../workflows";
 import { BranchInput } from "./BranchInput";
-import { CodeBlock, Workflow } from "./CodeBlock";
-import { CopyButton } from "./CopyButton";
+import { CodeBlock } from "./CodeBlock";
+import { WorkflowFile } from "./WorkflowFile";
 import { Guide } from "./Guide";
 import { Arrow, ToolIcon } from "./Icons";
 import { ReleaseOptions } from "./ReleaseSetup";
@@ -69,36 +68,6 @@ function ProviderHelp() {
         <a href={providerHelp}>Settings → Secrets and variables → Actions</a> without editing the automatic workflow.
       </p>
     </details>
-  );
-}
-
-function WorkflowFile({ yaml, rule, ai }: { yaml: string; rule?: string; ai: boolean }) {
-  const [saved, setSaved] = useState<string>();
-  const url = useMemo(() => archiveUrl(yaml, rule), [yaml, rule]);
-  return (
-    <div className="workflow-file">
-      <code>{workflowPath}</code>
-      <div className="workflow-buttons">
-        <CopyButton value={yaml} label="Copy workflow" key={yaml} onCopy={() => setSaved(url)} />
-        <a href={url} download="ci-kit-setup.zip" onClick={() => setSaved(url)}>
-          <Arrow direction="down" />
-          Download ZIP
-        </a>
-      </div>
-      <div role="status" className="workflow-notice">
-        {saved && saved !== url && "Workflow changed. Copy or download the updated file."}
-      </div>
-      <details>
-        <summary>
-          View YAML <span>{ai ? "AI on trusted PRs" : "No model calls"}</span>
-        </summary>
-        <pre tabIndex={0} aria-label="Workflow YAML">
-          <code>
-            <Workflow code={yaml} />
-          </code>
-        </pre>
-      </details>
-    </div>
   );
 }
 
@@ -221,7 +190,7 @@ export function WorkflowStart({ initial, customize }: { initial: WorkflowCheck[]
               Use AI on trusted PRs
               <span aria-hidden="true">
                 {ai ? "On" : "Off"}
-                <i />
+                <i className="switch-track" />
               </span>
             </button>
             <p id="ai-disclosure">

@@ -1,4 +1,7 @@
 import { providerHelp } from "./onboarding";
+import { licenseDoc } from "./license";
+import { testCheckDoc } from "./testcheck";
+import { proveDoc } from "./prove";
 import { setupDocs } from "./setupDocs";
 import { ACTION_REF, SOURCE, RELEASE, REPO } from "./data";
 import {
@@ -18,10 +21,11 @@ import { releaseWorkflow } from "./release";
 export type Block =
   | { report: { command: string } }
   | string
-  | { example: "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
+  | { example: "test-check" | "license" | "prove" | "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
   | { code: string; title: string; disclosure?: string }
   | { headers: string[]; rows: string[][] }
-  | { list: string[] };
+  | { list: string[] }
+  | { image: string; alt: string; width: number; height: number };
 
 export type Doc = {
   id: string;
@@ -74,12 +78,28 @@ function sources(name: Check | "ci-doctor") {
   return `[Configure the action](/#start/${name}) · [CLI guide](${SOURCE}/docs/${name}.md) · [Workflow examples](${SOURCE}/actions/${name}/README.md) · [Action inputs](${SOURCE}/actions/${name}/action.yml)`;
 }
 
+// Keep navigation labels short while giving each guide a standalone title in search.
+export const guideTitles: Record<string, string> = {
+  start: "Set up pull request checks in GitHub Actions",
+  "visual-diff": "Visual regression testing for Storybook and PNGs",
+  lint: "Lint changed lines with repository rules",
+  "pr-brief": "Trace pull request changes to callers and tests",
+  prove: "Compare Git commits with Prove function replay",
+  "test-check": "Check that new tests fail without the change",
+  license: "Check Go and npm dependency licenses offline",
+  "ci-doctor": "Diagnose GitHub Actions failures with CI Doctor",
+  release: "Generate release notes from Git commits",
+  configuration: "Configure lint rules and Storybook checks",
+  cli: "Install the CLI and preview repository setup",
+  agents: "Review pull requests with coding agents",
+};
+
 export const docs: Doc[] = [
   {
     id: "start",
     title: "Getting started",
-    summary: "One GitHub Actions workflow reviews pull requests, previews releases and diagnoses failures. No local install or API key required.",
-    tip: "Save the workflow in .github/workflows/ci-kit.yml. The first run works even if your repository has no lint policy.",
+    summary: "Add one ci-kit workflow to GitHub Actions to review pull requests, preview release notes and diagnose failures. No local install or model key required.",
+    tip: "On your first PR, look for the review plan even if lint fails. PR Brief runs first, and release notes appear in a separate job.",
     sections: [
       {
         title: "Add the workflow",
@@ -87,6 +107,8 @@ export const docs: Doc[] = [
         blocks: [
           "Copy the file from [Setup](/#start) or expand the YAML below. Commit it on your branch and open a pull request. If a workflow already runs either check, merge the missing steps there to avoid duplicate reviews.",
           { title: ".github/workflows/ci-kit.yml", code: workflow(defaults), disclosure: "Show the default workflow" },
+          "Already have the [CLI](/docs/cli#install-locally)? Preview the workflow and policy from the repository root. A new repository shows `create` for both files. Existing custom files show `keep`.",
+          { title: "Optional local preview", code: "ci-kit init --dry-run --json" },
           "[PR Brief](/docs/pr-brief) runs first. Reviewers see a summary, priority files and tests to check, even when [Lint](/docs/lint) later flags a violation. Look for changed-line annotations and the run log. On trusted PRs, each action can update one comment.",
           "[Release](/docs/release) previews notes in a separate read-only job so a lint failure cannot skip the preview. It never publishes. Missing guidance and empty notes are advisory unless you enable the release check in Customize.",
           "[CI Doctor](/docs/ci-doctor) runs last on failure in each job. It reads available logs and adds a diagnosis to the job summary. Watching other workflows, recording history and automatic recovery require separate setup.",
@@ -108,7 +130,7 @@ export const docs: Doc[] = [
         title: "Show inline images in PR comments",
         aliases: "publish-assets light dark SVG rich reports permissions",
         blocks: [
-          "PR Brief, Lint, Release and Visual Diff can embed light and dark SVGs in their comments. The starter workflow uses Markdown. Its v0.4.0 actions predate image publishing.",
+          "PR Brief, Lint, Release and Visual Diff can embed light and dark SVGs in their comments. The starter workflow uses Markdown.",
           "Use a separate trusted job with pinned source actions, `version: source` and `publish-assets: \"true\"`. Enable comments and grant that job `contents: write` and `pull-requests: write`. Keep PR builds, forks and Dependabot outside the write job.",
           "Images stay in Git history on `ci-kit-reports`. In a public repository, anyone can see file names and screenshot crops. Check the `report-images` output if a comment falls back to Markdown.",
           `[Copy the publishing job](${REPO}/blob/main/docs/reports.md#inline-images) · [See ci-kit's workflow](${REPO}/blob/main/.github/workflows/pr-checks.yml)`,
@@ -151,6 +173,9 @@ export const docs: Doc[] = [
             ],
           },
           "[CI Doctor](/docs/ci-doctor) explains failures in the job summary. Add [repository memory](/docs/ci-doctor#repository-memory) to see which fixes worked.",
+          "To review terms for Go and npm dependencies, [set up License](/docs/license).",
+          "To see whether a pull request’s new tests can fail, [add Test Check](/docs/test-check).",
+          "To compare a specific function on two commits, [set up Prove](/docs/prove).",
           "Before you ship, [review release notes](/docs/release) for missing upgrade instructions. Start with a read-only PR preview or compare a range of commits locally.",
         ],
       },
@@ -159,8 +184,8 @@ export const docs: Doc[] = [
   {
     id: "visual-diff",
     title: "Visual Diff",
-    summary: "Compare PNGs or Storybook builds and see which pixels changed.",
-    tip: "Start with the biggest region. Check the full image too. The price change is much smaller than the button shift.",
+    summary: "Visual Diff compares two PNGs or Storybook builds, counts changed pixels and highlights the largest change in a focused screenshot.",
+    tip: "The checkout button moved 36 pixels to the right. Check the full image too. The price dropped from $60 to $54.",
     sections: [
       {
         title: "Compare two PNGs",
@@ -244,12 +269,13 @@ export const docs: Doc[] = [
   {
     id: "lint",
     title: "Lint",
-    summary: "Check changed lines against your repository’s rules and see which rules ran.",
-    tip: "A green result can include skipped checks. Use --explain to spot a glob that never matched.",
+    summary: "ci-kit Lint checks committed changes against your repository’s rules. Use --explain offline to see which rules ran and why Lint skipped others.",
+    tip: "The checkout rules catch two issues in price.ts. Line 2 logs the cart, and the new discount has no matching test update.",
     sections: [
       {
         title: "Flag a new debug log",
         blocks: [
+          "Use your PR target in place of `origin/main`. The [checkout rules](/docs#add-a-first-rule) flag debug logs and require a matching test change.",
           { title: "Terminal", code: firstRun.lint },
           "Start at the repository root with both commits available. The default head is `HEAD`. Lint compares from the merge base when possible, falling back to the supplied base. The [starter workflow](/docs#add-the-workflow) supplies a temporary policy if needed. The local CLI reads your working tree. If it finds no policy, use [init](/docs/cli#initialize-a-repository) or add [example rules](/docs#add-a-first-rule). A run with zero rules provides no policy coverage.",
           "Use `--config` to try a different policy against the same commits. Use `--offline --markdown` for a local preview. Offline skips model requests. An explicit `--comment` still contacts GitHub.",
@@ -282,8 +308,8 @@ export const docs: Doc[] = [
             title: "Terminal",
             code: "ci-kit lint --base origin/main --provider openai --api-key-env OPENAI_API_KEY --explain",
           },
-          "The [AI workflow](/docs#how-providers-are-chosen) resolves a concrete provider for the v0.4.0 action. Broader CLI discovery requires the [current source build](/docs/cli#initialize-a-repository). Use the next command only on trusted changes. It follows the same key order as the AI workflow.",
-          { title: "Source build only", code: "ci-kit lint --provider auto --base origin/main --explain" },
+          "The [AI workflow](/docs#how-providers-are-chosen) resolves a concrete provider for the action. The [v0.6.1 CLI](/docs/cli#install-locally) supports automatic discovery. Use the next command only on trusted changes. It follows the same key order as the AI workflow.",
+          { title: "Local CLI", code: "ci-kit lint --provider auto --base origin/main --explain" },
           "Keep `auto` in the trusted CLI command. It uses fixed endpoints and rejects `--api-key`, `--api-key-env` and `--base-url`. A failed request never triggers a provider switch.",
           "Custom means a compatible System One or Evaluate decision endpoint. Pass `--provider custom` with a trusted `--base-url` and its own `--api-key-env`. Keep credentials away from untrusted forks.",
           "This read-only step assumes a checked-in policy. Grant `contents: read` and check out with `fetch-depth: 0`. [Lint setup](/#start/lint) includes a temporary fallback policy and lets you [control sticky comments](/docs#control-comment-writes).",
@@ -315,14 +341,15 @@ export const docs: Doc[] = [
   {
     id: "pr-brief",
     title: "PR Brief",
-    summary: "Trace a risky change to its callers and the tests that cover it.",
-    tip: "Read the unchanged assertion as a clue. PR Brief doesn’t execute tests.",
+    summary: "PR Brief ranks changes for review and links each one to the callers and test assertions it finds. You can follow the evidence without running project code.",
+    tip: "The checkout test still expects price(20) to return 20. Follow the call from cart.ts and check whether guests get the discount too.",
     sections: [
       {
         title: "Preview a pull request",
         blocks: [
+          "Fetch both histories and replace `origin/main` with your PR target.",
           { title: "Terminal", code: firstRun["pr-brief"] },
-          "Fetch both histories. By default the comparison starts at the merge base of `origin/main` and `HEAD`, or the supplied base if needed. Only committed changes count. Select commits with `--base` and `--head`. Deletion-only hunks link to the base. Other links point to the selected head SHA.",
+          "By default the comparison starts at the merge base of `origin/main` and `HEAD`, or the supplied base if needed. Only committed changes count. Select commits with `--base` and `--head`. Deletion-only hunks link to the base. Other links point to the selected head SHA.",
           {
             title: "Markdown preview",
             code: "ci-kit pr-brief --base origin/main --head HEAD --repo OWNER/REPO --markdown",
@@ -334,7 +361,7 @@ export const docs: Doc[] = [
         title: "Plan the review",
         blocks: [
           { example: "pr-brief" },
-          "Check the calculation on line 3, follow `cart.ts:1` and replay the unchanged `price(20) → 20` case. Which customers should pay 18? Verify guests still pay 20, test rounding and run the suite yourself.",
+          "Check the calculation on line 3, follow `cart.ts:1` and replay the unchanged `price(20) → 20` case. Use [Prove](/docs/prove#compare-a-checkout-call) to compare the call on both commits. Verify guests still pay 20, test rounding and run the suite yourself.",
           "Terminal and Markdown show up to three ranked targets. The sample has one changed file. Here’s how the CLI ranked an expanded checkout example with changes to tax and cart logic too.",
           {
             headers: ["Target", "Reason", "Verify"],
@@ -373,11 +400,14 @@ export const docs: Doc[] = [
       ),
     ],
   },
+  proveDoc,
+  testCheckDoc,
+  licenseDoc,
   {
     id: "ci-doctor",
     title: "CI Doctor",
-    summary: "Find the failed step in GitHub Actions and check which fixes worked before.",
-    tip: "A registry 503 usually clears on retry. If two matching retries failed and none passed, I’ll ask you to investigate before trying again.",
+    summary: "CI Doctor finds the failed step in GitHub Actions logs and suggests a retry, code fix or manual review. The default check is read-only.",
+    tip: "A registry outage may clear on retry. If history shows two failed retries and none passed, I’ll ask you to investigate first.",
     sections: [
       {
         title: "Diagnose one job",
@@ -387,6 +417,17 @@ export const docs: Doc[] = [
           sources("ci-doctor"),
           "Open the job summary for the evidence and a suggested next step. Inline mode is read-only. It checks just this job, preserves its failure and never retries, opens a PR or writes history.",
           "Some logs may still be uploading. If the runner disappears, the last step can’t run at all. Use the [watchdog](/docs/ci-doctor#set-up-the-watchdog) for a complete view. Already have a run link? [Inspect it from your terminal](/docs/cli#investigate-a-run).",
+        ],
+      },
+      {
+        title: "Try it offline",
+        blocks: [
+          "Pipe in a failed test to see the assertion and a focused test command. A saved log counts as one failed step and stays offline unless you add `--ai`. It cannot change GitHub.",
+          {
+            title: "Terminal",
+            code: DOCTOR_OFFLINE,
+          },
+          "Expect `decision` to be `fix` and the CLI to exit with `1`. You can also pass a plain text file up to 8 MiB with `--log failed-step.log`. See [CLI exit codes](/docs/cli#handle-exit-codes) for the difference between a diagnosed failure and a command error.",
         ],
       },
       {
@@ -448,7 +489,7 @@ export const docs: Doc[] = [
       {
         title: "Set up the watchdog",
         blocks: [
-          "The [current source build](/docs/cli#initialize-a-repository) requires a named workflow to watch. If you see “no named workflows to watch”, set a top-level `name` in an existing workflow or add the [starter workflow](/docs#add-the-workflow). The v0.4.0 generator can produce a placeholder, so check the names before committing.",
+          "The [v0.6.1 CLI](/docs/cli#initialize-a-repository) requires a named workflow to watch. If you see “no named workflows to watch”, set a top-level `name` in an existing workflow or add the [starter workflow](/docs#add-the-workflow). The v0.4.0 generator can produce a placeholder, so check the names before committing.",
           "Start with a read-only watchdog. Run this at the target repository root to generate a workflow that investigates failures and timeouts without recording outcomes.",
           { title: "Read-only watchdog", code: "ci-kit init --ci-doctor" },
           "To record outcomes on a separate Git branch, use this command instead. If a watchdog already exists, review and merge the changes manually.",
@@ -505,23 +546,23 @@ ci-kit ci-doctor --repo OWNER/REPO --run 123 --history --json`,
       {
         title: "Read the diagnosis",
         blocks: [
-          "Compare [five sample failures](/#ci-doctor) with local rules and AI review. The `decision` field tells you what CI Doctor recommends.",
+          "Read `decision` for the recommendation. These five examples show how the failed step and previous attempts affect the result.",
           {
             headers: ["Decision", "Evidence", "Next step"],
             rows: [
               [
                 "`rerun`",
-                "All failures look temporary on the first attempt, such as a registry 503.",
+                "All failures look temporary on the first attempt, such as an [npm registry 503](/examples/ci-doctor).",
                 "Retry failed jobs and their dependents once.",
               ],
               [
                 "`fix`",
-                "A failed assertion, dependency error or formatting problem.",
+                "A [failed unit test](/examples/ci-doctor/test), dependency error or [Go formatting problem](/examples/ci-doctor/format).",
                 "Inspect the flagged line or file and prepare a fix.",
               ],
               [
                 "`review`",
-                "An ambiguous deployment, a repeated outage or missing evidence.",
+                "A [deployment timeout](/examples/ci-doctor/deploy), [repeated image pull failure](/examples/ci-doctor/recurring) or missing evidence.",
                 "Check the run and any side effects manually.",
               ],
               ["`none`", "The run passed.", "No action needed."],
@@ -558,29 +599,20 @@ ci-kit ci-doctor --repo OWNER/REPO --run 123 --history --json`,
           },
         ],
       },
-      {
-        title: "Try it offline",
-        blocks: [
-          "Pipe in a failed test to see the assertion and a focused test command. A saved log counts as one failed step and stays offline unless you add `--ai`. It cannot change GitHub.",
-          {
-            title: "Terminal",
-            code: DOCTOR_OFFLINE,
-          },
-          "Expect `decision` to be `fix` and the CLI to exit with `1`. You can also pass a plain text file up to 8 MiB with `--log failed-step.log`. See [CLI exit codes](/docs/cli#handle-exit-codes) for the difference between a diagnosed failure and a command error.",
-        ],
-      },
     ],
   },
   {
     id: "release",
     title: "Release",
-    summary: "Draft release notes from commits and find missing upgrade instructions.",
-    tip: "A short PR title can hide a big change. Check why sessions expire sooner and what people need to do next.",
+    summary: "ci-kit Release drafts notes from Git commits and links each entry to its evidence. Use --check to flag missing upgrade instructions.",
+    tip: "The example PR cuts session length from 30 days to 7. The check fails until the notes tell customers how to sign in again.",
     sections: [
       {
         title: "Resolve a blocker",
         blocks: [
-          "In this local example, seven commits produce three entries. Check the authentication change in PR 184 and try the verified instruction to see how the customer notes change.",
+          "Run this read-only check in a checkout with full history and tags. It reviews changes since the nearest version tag.",
+          { title: "Customer release check", code: "ci-kit release --audience customers --check --json" },
+          "In the sample report, seven commits produce three entries. Check the authentication change in PR 184 and try the verified instruction to see how the customer notes change.",
           { example: "release" },
           "The title says “simplify authentication middleware”. The evidence at `auth.ts:1` shows that `SESSION_DAYS` fell from 30 to 7. Confirm the new behavior with the team, then add a `Migration:` trailer at the end of the PR description. Preserve it in the merge commit for future range reviews.",
           {
@@ -691,8 +723,10 @@ export const route = (doc: Doc) => (doc.id === "start" ? "/docs" : "/docs/" + do
 export const slug = (heading: string) => heading.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 const catalog = docs.flatMap((doc) =>
-  doc.sections.map((section) => {
-    const terms = [doc.title, "ci-kit " + doc.id, section.title, section.aliases].join(" ").toLowerCase();
+  doc.sections.map((section, index) => {
+    const terms = [doc.title, "ci-kit " + doc.id, section.title, section.aliases, index === 0 ? guideTitles[doc.id] : ""]
+      .join(" ")
+      .toLowerCase();
     return {
       doc,
       title: section.title,

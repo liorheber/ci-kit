@@ -11,16 +11,7 @@
   line-height: 1.48;
 }
 .case-tools { padding: 16px var(--pad); }
-.case-tools .demo-options button {
-  flex: 1 1 auto;
-  min-height: 42px;
-  border-color: transparent;
-  color: var(--color-mute);
-}
-.case-tools .demo-options button[aria-pressed=true] {
-  background: var(--orchid);
-  color: var(--color-ink);
-}
+.case-tools .demo-options button { min-height: 42px; }
 .case-picker { display: none; }
 /* Only the investigation resets on a case change. Keep the animation timelines alive. */
 .case-stage {
@@ -67,12 +58,9 @@
   border-width: 4px 4px 0 0;
   transform: rotate(45deg);
 }
-/* Overlap variants so the longest wrapped example sizes each row even on narrow screens. */
-.case-variants { display: grid; grid-template-columns: minmax(0, 1fr); }
-.case-variants > * { grid-area: 1 / 1; }
-.case-variants > [aria-hidden="true"] { visibility: hidden; }
+.case-evidence { display: grid; grid-template-columns: minmax(0, 1fr); }
 .case-log, .case-result, .case-result [role="status"] > div { display: flex; flex-direction: column; }
-.case-log .case-variants, .case-result [role="status"] { flex: 1; }
+.case-log .case-evidence, .case-result [role="status"] { flex: 1; }
 .case-log .mono {
   align-self: center;
   padding-block: 13px 16px;
@@ -133,15 +121,17 @@
 .case-heading { padding: 12px var(--pad); border-block: 1px solid var(--color-line); }
 .case-findings > h4.case-credit { color: #533088; font-size: 13px; margin: 0 0 -8px; }
 .case-heading h3 { font-size: 19px; font-weight: 660; letter-spacing: -.03em; }
-.case-mode { display: flex; padding: 4px; gap: 4px; border-radius: 10px; background: #edf2fa; }
-.case-mode button { flex: auto; font-size: 14px; font-weight: 600; padding: 7px 14px; border-radius: 7px; }
-.case-mode button[aria-pressed=true] { background: var(--color-ink); color: white; }
-.case-mode button:not([aria-pressed=true]):hover { color: var(--color-signal); }
 .case-body { display: grid; grid-template-columns: minmax(220px, 30%) minmax(0,1fr); }
-.case-stages { display: flex; flex-direction: column; padding: 14px; border-right: 1px solid var(--color-line); }
-.case-stages button { text-align: left; border-radius: 10px; padding: 9px 13px; font-weight: 630; line-height: 1.4; }
-.case-stages button:hover { background: #eef5ff; }
-.case-stages button[aria-pressed=true] { background: #f1eafe; color: #442279; }
+.case-stages {
+  --choice-fill: var(--orchid);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-right: 1px solid var(--color-line);
+}
+.case-stages button { font-weight: 630; line-height: 1.4; padding: 7px 11px; }
+.case-stages button[aria-pressed=false] { border-color: transparent; box-shadow: none; translate: none; }
 .case-stages small { display: block; font-size: 13px; color: var(--color-mute); font-weight: 460; margin-top: 1px; }
 .case-detail { display:flex; flex-direction:column; gap:16px; background:#f5f9ff; padding:22px var(--pad); min-width:0; container-type:inline-size; }
 .case-findings { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; align-content:start; }
@@ -158,11 +148,9 @@
 .case-track { background:#dfe7f3; flex:auto; border-radius:3px; overflow:hidden; }
 .case-track i { display:block; height:10px; background:#008568; }
 .case-scores > div + div i { background:#7846c9; }
-.case-verdict { padding:14px; border-left:4px solid #9c70dd; background:#efe6ff; }
+.case-verdict { padding:14px; border-radius:10px; background:#efe6ff; }
 .case-actions { margin-top:auto; flex-wrap:nowrap; }
 .case-actions button { font-size:14px; font-weight:620; min-height:40px; border-radius:9px; }
-.case-actions button:last-child { display:flex; gap:8px; align-items:center; background:var(--color-ink); color:white; padding:7px 13px; }
-.case-actions button:last-child:hover { background:#273d65; }
 .case-actions button:last-child { margin-left: auto; }
 @media (max-width: 860px) {
   .examples[data-tool="ci-doctor"] .example-header :is(h1, h2) {
@@ -209,4 +197,3 @@
   .case-actions button { font-size: 13px; }
   .case-actions button:last-child { padding-inline: 9px; }
 }
-@container(max-width:310px) { .case-findings .demo-options button { flex:auto; } }

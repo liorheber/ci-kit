@@ -13,7 +13,7 @@ The terminal and Markdown show up to three review targets. Expand the Markdown d
 
 ## Follow the evidence
 
-For example, a change to a price calculation might show a cart that imports the module and an unchanged test expecting `price(20) → 20`. Replay that case. Check whether both eligible and ineligible customers still pay the expected amount. The expectation comes from the test file. Only a test run can tell you whether it passes.
+For example, a change to a price calculation might show a cart that imports the module and an unchanged test expecting `price(20) → 20`. Use [Prove’s checkout example](prove.md#replay-a-checkout-change) to compare that call on both commits. Check whether both eligible and ineligible customers still pay the expected amount. The expectation comes from the test file. Only a test run can tell you whether it passes. If the PR adds tests, [Test Check](test-check.md) runs them on the old code too.
 
 - The default comparison uses the merge base of `origin/main` and `HEAD`, falling back to the supplied base if no merge base is available. Fetch both histories first. Uncommitted edits and untracked files are ignored.
 - Source links use the selected commit SHA. Deletion-only hunks link to the base. Set `--repo OWNER/REPO` to override `GITHUB_REPOSITORY` or a GitHub origin for links. Other remotes still produce paths and line numbers.
@@ -21,6 +21,8 @@ For example, a change to a price calculation might show a cart that imports the 
 - Added SQL drops, workflow write permissions, access controls and migration paths get priority. Schema checks target SQL, Prisma and migration directories. Calculation checks target simple arithmetic returns containing a numeric literal. Removed tests, missing test updates and direct references also affect ordering. This is a heuristic. A path or matching line can be misleading, including in comments.
 
 For changed Go files the brief also checks for new uses of standard HTTP write methods. A retry scenario can help you investigate duplicate writes. A method argument alone cannot establish that a request ran. Tests in changed Go test files can link to the same package’s changed functions by name. The focused test command runs a related case in a trusted checkout. Inspect what it asserts before relying on it. A **Test via caller** link means the changed test appears to call a wrapper that calls the function containing the write. This lookup goes one level deep. Calls through a receiver or a different package may be missed. Recognized GitHub pull request API paths can suggest checking a denied artifact upload or retrying a review after a lost response. When the diff also enables PR comments in a workflow, check what happens if an older run finishes last. These checks use local evidence and still work when the model is unavailable. URL patterns, test names and wrapper names stay local.
+
+Review a dependency upgrade with [`ci-kit license --offline --base origin/main`](license.md#check-a-pull-request). Use the same base and check out the intended head first. License reads the working tree and can pick up local edits that PR Brief excludes.
 
 ## Agent contract
 

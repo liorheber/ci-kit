@@ -1,3 +1,4 @@
+import { findArticles, learnPath } from "../learn/catalog";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { docs, matchWords, route, slug, searchDocs, type Block, type Doc } from "../docs";
 import { ACTION_REF } from "../data";
@@ -5,27 +6,34 @@ import { ReleaseDemo } from "./ReleaseDemo";
 import { Arrow, Terminal, ToolIcon } from "./Icons";
 import { LintDemo } from "./LintDemo";
 import { MemoryExample } from "./DoctorMemory";
+import { LicenseDemo } from "./LicenseDemo";
+import { TestCheckDemo } from "./TestCheckDemo";
+import { ProveDemo } from "./ProveDemo";
 import { PrBriefDemo } from "./PrBriefDemo";
 import { VisualDiffDemo } from "./VisualDiffDemo";
 import { CodeBlock } from "./CodeBlock";
 import { Guide } from "./Guide";
 import "./docs.css";
 
-const demos: Record<string, string> = {
-  start: "start",
-  "visual-diff": "visual-diff",
-  lint: "lint",
-  "pr-brief": "pr-brief",
-  "ci-doctor": "ci-doctor",
-  release: "release",
-  configuration: "start",
-  cli: "start/cli",
-  agents: "start/agents",
+const demos: Record<string, [href: string, label: string]> = {
+  start: ["/#start", "Open workflow setup"],
+  "visual-diff": ["/examples/visual-diff", "Compare checkout screenshots"],
+  lint: ["/examples/lint", "Fix two checkout lint findings"],
+  "pr-brief": ["/examples/pr-brief", "Trace a discount to its callers"],
+  "ci-doctor": ["/examples/ci-doctor", "Diagnose an npm registry outage"],
+  prove: ["/examples/prove", "Replay a price calculation"],
+  "test-check": ["/examples/test-check", "Try three new tests"],
+  license: ["/examples/license", "Compare three font licenses"],
+  release: ["/examples/release", "Review a session timeout change"],
+  configuration: ["/#start", "Customize the workflow"],
+  cli: ["/#start/cli", "Choose local checks"],
+  agents: ["/#start/agents", "Build a review prompt"],
 };
 
 function rich(text: string) {
-  return text.split(/(`[^`]+`|\[[^\]]+\]\([^)]+\))/g).map((part, i) => {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g).map((part, i) => {
     if (part.startsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
+    if (part.startsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
     const link = part.match(/^\[(.+)\]\((.+)\)$/);
     return link ? (
       <a key={i} href={link[2]} download={link[2].startsWith("/checkout/") || undefined}>
@@ -41,22 +49,27 @@ function Example({ name }: { name: string }) {
   if (name === "ci-doctor") return <MemoryExample />;
   return (
     <figure className="doc-example">
-      {name !== "lint" && name !== "release" && (
+      {name !== "test-check" && name !== "license" && name !== "lint" && name !== "release" && (
         <figcaption>
           Sample PR <span>10% loyalty discount</span>
         </figcaption>
       )}
       {name === "visual-diff" && <VisualDiffDemo />}
       {name === "lint" && <LintDemo />}
+      {name === "prove" && <ProveDemo />}
+      {name === "test-check" && <TestCheckDemo />}
+      {name === "license" && <LicenseDemo />}
       {name === "release" && <ReleaseDemo />}
       {name === "pr-brief" && <PrBriefDemo compact />}
     </figure>
   );
 }
 
-function Content({ block }: { block: Block }) {
+export function Content({ block }: { block: Block }) {
   if (typeof block === "string") return <p>{rich(block)}</p>;
   if ("example" in block) return <Example name={block.example} />;
+  if ("image" in block)
+    return <img className="doc-image" src={block.image} alt={block.alt} width={block.width} height={block.height} loading="lazy" />;
   if ("report" in block)
     return (
       <details className="doc-report">
@@ -87,7 +100,7 @@ function Content({ block }: { block: Block }) {
         <thead>
           <tr>
             {block.headers.map((item) => (
-              <th key={item}>{rich(item)}</th>
+              <th scope="col" key={item}>{rich(item)}</th>
             ))}
           </tr>
         </thead>
@@ -95,7 +108,7 @@ function Content({ block }: { block: Block }) {
           {block.rows.map((row) => (
             <tr key={row[0]}>
               {row.map((cell, i) => (
-                <td key={i}>{rich(cell)}</td>
+                <td key={i} data-label={block.headers[i]}>{rich(cell)}</td>
               ))}
             </tr>
           ))}
@@ -108,12 +121,12 @@ function Content({ block }: { block: Block }) {
 function DocIcon({ id }: { id: string }) {
   if (id === "cli") return <Terminal />;
   if (id === "visual-diff" || id === "lint" || id === "pr-brief" || id === "ci-doctor" ||
-      id === "release" || id === "start" || id === "agents" || id === "configuration")
+      id === "test-check" || id === "license" || id === "prove" || id === "release" || id === "start" || id === "agents" || id === "configuration")
     return <ToolIcon name={id} />;
   return <ToolIcon name="search" />;
 }
 
-function Outline({ doc }: { doc: Doc }) {
+export function Outline({ doc }: { doc: Pick<Doc, "sections"> }) {
   const [active, setActive] = useState("");
   useEffect(() => {
     const headings = doc.sections.map((section) => document.getElementById(slug(section.title))!);
@@ -153,7 +166,7 @@ export function Docs({ path, ask, motion }: { path: string; ask: () => void; mot
   const index = docs.indexOf(doc);
   const prev = docs[index - 1],
     next = docs[index + 1];
-  const demo = demos[doc.id];
+  const [href, label] = demos[doc.id];
   return (
     <main className="docs" id="main">
       <aside className="docs-side">
@@ -189,11 +202,11 @@ export function Docs({ path, ask, motion }: { path: string; ask: () => void; mot
         </div>
         <h1>{doc.title}</h1>
         <p className="doc-summary">{doc.summary}</p>
-        <a className="text-link doc-demo" href={"/#" + demo}>
+        <a className="text-link doc-demo" href={href}>
           <svg width="17" height="17" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
             <path d="M3 1l13 8-13 8z" />
           </svg>
-          {demo.startsWith("start") ? "Open setup" : "Try the interactive example"}
+          {label}
         </a>
         <Guide topic={doc.id} message={doc.tip} />
         {doc.sections.map(({ title, blocks }) => (
@@ -254,6 +267,24 @@ const contextual: Record<string, Question> = {
     "Read the review plan",
     "/docs/pr-brief#plan-the-review",
   ],
+  "test-check": [
+    "Is a test bad if it already passed?",
+    "Not always. It may protect behavior you want to keep. It just can’t show that this change works. Assert what changed, or add a test-check: allow comment with the reason.",
+    "Keep a test that passes on both",
+    "/docs/test-check#keep-a-test-that-passes-on-both",
+  ],
+  license: [
+    "Why does a license need review?",
+    "A missing license or an unanswered requirement needs a person to check the terms. Inspect the dependency’s source and the report gaps. Use --strict to block unresolved reviews in CI.",
+    "Read the license report",
+    "/docs/license#read-the-json",
+  ],
+  prove: [
+    "Does the new total mean the discount is wrong?",
+    "The same call dropped from $20 to $18. Check whether guests can reach it. The report tells you what changed, and the caller tells you who is affected.",
+    "Read the comparison",
+    "/docs/prove#read-the-json",
+  ],
   release: [
     "Why is the release blocked?",
     "PR 184 shortens sessions to seven days. Check auth.ts line 1, confirm the sign-in instructions with the team and include them in a Migration trailer. Rerun the check before sharing the notes.",
@@ -268,7 +299,7 @@ const contextual: Record<string, Question> = {
   ],
   cli: [
     "Why is the setup preview missing?",
-    "The v0.4.0 download supports the pasted workflows. To preview setup, build the current ci-kit source, then run ci-kit init --dry-run --json in your target repository.",
+    "Install ci-kit v0.5.0 or later, then run ci-kit init --dry-run --json in your target repository to preview setup.",
     "Check your CLI version",
     "/docs/cli#initialize-a-repository",
   ],
@@ -280,7 +311,7 @@ const contextual: Record<string, Question> = {
   ],
   configuration: [
     "What happens to an existing config?",
-    "The one-file workflow uses your checked-in policy. The current source installer preserves legacy policies and custom workflows. Preview its plan before making changes.",
+    "The one-file workflow uses your checked-in policy. The CLI preserves legacy policies and custom workflows. Preview its plan before making changes.",
     "Choose a config",
     "/docs/configuration#choose-a-config-file",
   ],
@@ -320,7 +351,7 @@ const questions: Question[] = [
     "Why did my GitHub Actions run fail?",
     "ci-doctor looks for clues in failed steps and recommends a retry, a fix or manual review. With memory enabled, it also shows what happened on similar runs in your repository.",
     "Investigate a sample failure",
-    "/#ci-doctor",
+    "/examples/ci-doctor",
   ],
   [
     "Where does CI Doctor keep its memory?",
@@ -342,15 +373,15 @@ const questions: Question[] = [
   ],
   [
     "Do I need an API key?",
-    "All five tools work without a model key. GitHub log access and private PR lookups need a GitHub token. You can review a local release range offline.",
+    "All eight tools work without a model key. GitHub log access and private PR lookups need a GitHub token. You can review a local release range offline.",
     "Try a local rule",
-    "/#lint",
+    "/examples/lint",
   ],
   [
     "How do I catch a UI regression?",
     "Build Storybook for the base branch and the PR. I’ll show you which stories to compare and where the pixels changed. Look at the focus crop to decide if a change was intentional.",
     "Compare screenshots",
-    "/#visual-diff",
+    "/examples/visual-diff",
   ],
   [
     "Can I run this without GitHub?",
@@ -391,6 +422,7 @@ export function Help({
   const input = useRef<HTMLInputElement>(null);
   const matches = matchWords(query);
   const results = searchDocs(query);
+  const lessons = query.trim() ? findArticles(matches) : [];
   const featured = contextual[topic ?? ""];
   const suggestions = featured ? [featured, ...questions] : questions;
   const matchingQuestions = suggestions.filter((item) => matches(item[0].toLowerCase()));
@@ -398,7 +430,7 @@ export function Help({
   useLayoutEffect(() => {
     content.current!.scrollTop = 0;
   }, [query, answer]);
-  const matchesFound = results.length + matchingQuestions.length;
+  const matchesFound = results.length + matchingQuestions.length + lessons.length;
   const message =
     answer?.[1] ??
     (!query.trim()
@@ -438,7 +470,7 @@ export function Help({
       <div>
         <div className="help-title">
           <h2 id="ask-title">Ask Kit</h2>
-          <button onClick={() => dialog.current?.close()} aria-label="Close">
+          <button className="dialog-close" onClick={() => dialog.current?.close()} aria-label="Close">
             ×
           </button>
         </div>
@@ -485,6 +517,13 @@ export function Help({
                     {item[0]}
                     <Arrow />
                   </button>
+                ))}
+                {lessons.map(item => (
+                  <a key={item.slug} href={learnPath(item)} onClick={() => dialog.current?.close()}>
+                    <ToolIcon name={item.tool} />
+                    <span><small>Learn</small>{item.title}</span>
+                    <Arrow />
+                  </a>
                 ))}
                 {results.map((item) => (
                   <a key={item.href} href={item.href} onClick={() => dialog.current?.close()}>

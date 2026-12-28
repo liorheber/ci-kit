@@ -34,7 +34,7 @@ jobs:
           cd /tmp/base
           npm ci
           npm run build-storybook -- --output-dir "$GITHUB_WORKSPACE/storybook-base"
-      - uses: liorheber/ci-kit/actions/visual-diff@v0.4.0
+      - uses: liorheber/ci-kit/actions/visual-diff@v0.6.1
         with:
           base-dir: storybook-base
           head-dir: storybook-head

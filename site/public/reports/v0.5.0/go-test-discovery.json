@@ -1,0 +1,166 @@
+{
+  "version": "ci-kit 0.5.0 (e863c1246edaaaa440564e5347946db725864e55)",
+  "roots": {
+    "liorheber/ci-kit": "e863c1246edaaaa440564e5347946db725864e55",
+    "google/uuid": "0f11ee6918f41a04c201eceeadf612a377bc7fbc"
+  },
+  "selection": "First five non-merge commits per first-parent history, newest first, changing exactly one Go source file and one Go test file. Ignore non-Go files.",
+  "totals": {
+    "miss": 1,
+    "direct": 8,
+    "nearby_only": 1
+  },
+  "runs": [
+    {
+      "commit": "https://github.com/liorheber/ci-kit/commit/d43f15d28b17fc834f89e78209f3756d6c39dbdb",
+      "base": "48c3577d0aa3a14f987ba1094162c4f604023dff",
+      "head": "d43f15d28b17fc834f89e78209f3756d6c39dbdb",
+      "source": "internal/initcmd/init.go",
+      "changed_test": "internal/initcmd/workflow_test.go",
+      "filename_pair": false,
+      "test_status": "unchanged",
+      "tests": [
+        "internal/initcmd/init_test.go"
+      ],
+      "nearby_test": null,
+      "scan_limited": false,
+      "result": "miss"
+    },
+    {
+      "commit": "https://github.com/liorheber/ci-kit/commit/0d3872eec261077f6f05441bd2c50e5c78dbb192",
+      "base": "2eda90f00541e3bd1bfd9ef87d29404500c76412",
+      "head": "0d3872eec261077f6f05441bd2c50e5c78dbb192",
+      "source": "internal/jevlint/lint.go",
+      "changed_test": "internal/jevlint/lint_test.go",
+      "filename_pair": true,
+      "test_status": "changed",
+      "tests": [
+        "internal/jevlint/lint_test.go"
+      ],
+      "nearby_test": null,
+      "scan_limited": false,
+      "result": "direct"
+    },
+    {
+      "commit": "https://github.com/liorheber/ci-kit/commit/b5ea6d2dd2ad7707b1e6a5b8affdc47e4f88a985",
+      "base": "8bf859985bd8010c2318f2dc6c01d0ebf536b1a4",
+      "head": "b5ea6d2dd2ad7707b1e6a5b8affdc47e4f88a985",
+      "source": "internal/prbrief/analyze.go",
+      "changed_test": "internal/prbrief/analyze_test.go",
+      "filename_pair": true,
+      "test_status": "changed",
+      "tests": [
+        "internal/prbrief/analyze_test.go"
+      ],
+      "nearby_test": null,
+      "scan_limited": false,
+      "result": "direct"
+    },
+    {
+      "commit": "https://github.com/liorheber/ci-kit/commit/8bf859985bd8010c2318f2dc6c01d0ebf536b1a4",
+      "base": "6c83d6dc23ca0fefdd4735c8256db9f7ffe20db7",
+      "head": "8bf859985bd8010c2318f2dc6c01d0ebf536b1a4",
+      "source": "internal/visualdiff/stories.go",
+      "changed_test": "internal/visualdiff/stories_test.go",
+      "filename_pair": true,
+      "test_status": "changed",
+      "tests": [
+        "internal/visualdiff/stories_test.go"
+      ],
+      "nearby_test": null,
+      "scan_limited": false,
+      "result": "direct"
+    },
+    {
+      "commit": "https://github.com/liorheber/ci-kit/commit/5b8bac9b9921e857ebd9e0872bff9de7e01858b0",
+      "base": "7b5d9a155d4fd190bee8d0e2ea3cf6733ce15639",
+      "head": "5b8bac9b9921e857ebd9e0872bff9de7e01858b0",
+      "source": "internal/pngdiff/pngdiff.go",
+      "changed_test": "internal/pngdiff/pngdiff_test.go",
+      "filename_pair": true,
+      "test_status": "changed",
+      "tests": [
+        "internal/cli/cli_test.go",
+        "internal/cli/human_test.go",
+        "internal/pngdiff/pngdiff_test.go",
+        "internal/visualdiff/run_test.go"
+      ],
+      "nearby_test": null,
+      "scan_limited": false,
+      "result": "direct"
+    },
+    {
+      "commit": "https://github.com/google/uuid/commit/a2b2b32373ff0b1a312b7fdf6d38a977099698a6",
+      "base": "c58770eb495f55fe2ced6284f93c5158a62e53e3",
+      "head": "a2b2b32373ff0b1a312b7fdf6d38a977099698a6",
+      "source": "version7.go",
+      "changed_test": "uuid_test.go",
+      "filename_pair": false,
+      "test_status": "no_match",
+      "tests": [],
+      "nearby_test": "uuid_test.go",
+      "scan_limited": false,
+      "result": "nearby_only"
+    },
+    {
+      "commit": "https://github.com/google/uuid/commit/9ee7366e66c9ad96bab89139418a713dc584ae29",
+      "base": "b35aa6a595277504b1ec94c520d4091ec050b9d5",
+      "head": "9ee7366e66c9ad96bab89139418a713dc584ae29",
+      "source": "uuid.go",
+      "changed_test": "uuid_test.go",
+      "filename_pair": true,
+      "test_status": "changed",
+      "tests": [
+        "uuid_test.go"
+      ],
+      "nearby_test": null,
+      "scan_limited": false,
+      "result": "direct"
+    },
+    {
+      "commit": "https://github.com/google/uuid/commit/cd5fbbdd02f3e3467ac18940e07e062be1f864b4",
+      "base": "47f5b3936c94efb365bdfc62716912ed9e66326f",
+      "head": "cd5fbbdd02f3e3467ac18940e07e062be1f864b4",
+      "source": "uuid.go",
+      "changed_test": "uuid_test.go",
+      "filename_pair": true,
+      "test_status": "changed",
+      "tests": [
+        "uuid_test.go"
+      ],
+      "nearby_test": null,
+      "scan_limited": false,
+      "result": "direct"
+    },
+    {
+      "commit": "https://github.com/google/uuid/commit/ae25fc6a8e2fa9c3a72fc325117330736fe729f6",
+      "base": "655bf50db9d265813a26b0fe2a5d1e80fb9e3c6b",
+      "head": "ae25fc6a8e2fa9c3a72fc325117330736fe729f6",
+      "source": "null.go",
+      "changed_test": "null_test.go",
+      "filename_pair": true,
+      "test_status": "changed",
+      "tests": [
+        "null_test.go"
+      ],
+      "nearby_test": null,
+      "scan_limited": false,
+      "result": "direct"
+    },
+    {
+      "commit": "https://github.com/google/uuid/commit/512b657a42880af87e9f0d863aa6dccf3540d4ba",
+      "base": "bfb86fa49a73e4194d93bea18d7acfe3694438ce",
+      "head": "512b657a42880af87e9f0d863aa6dccf3540d4ba",
+      "source": "uuid.go",
+      "changed_test": "uuid_test.go",
+      "filename_pair": true,
+      "test_status": "changed",
+      "tests": [
+        "uuid_test.go"
+      ],
+      "nearby_test": null,
+      "scan_limited": false,
+      "result": "direct"
+    }
+  ]
+}

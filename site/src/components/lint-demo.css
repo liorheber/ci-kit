@@ -27,7 +27,7 @@
 .lint-demo .lint-source li { display: flex; padding-inline: 16px; }
 .lint-source li span { color: #b4c5dc; user-select: none; min-width: 2em; }
 .lint-demo .lint-source li code { white-space: pre-wrap; color: inherit; background: none; padding: 0; font-size: inherit; }
-.lint-source .lint-highlight { background: #542e47; color: #ffd2cf; box-shadow: inset 3px 0 #ff8d90; }
+.lint-source .lint-highlight { background: #542e47; color: #ffd2cf; }
 .lint-source .lint-highlight span { color: inherit; }
 .lint-demo legend { font-weight: 610; font-size: 14px; }
 .lint-fixes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
@@ -45,7 +45,6 @@
   border-radius: 9px;
   cursor: pointer;
 }
-.lint-fixes input { width: 16px; height: 16px; cursor: pointer; accent-color: #076344; }
 .lint-fixes label:hover { background: var(--color-panel); border-color: var(--color-ink); }
 .lint-fixes label:has(:checked) { background: #d5f9e6; color: #075237; border-color: #218663; }
 .lint-verdict, .lint-demo dt {
@@ -101,8 +100,3 @@
 .doc-example .lint-demo .demo-panel:first-child { background: white; border-bottom: 1px solid var(--color-line); }
 .lint-coverage { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 3px; }
 .lint-coverage span { padding: 4px 9px; border-radius: 6px; font-size: 13px; font-weight: 590; color: var(--status, #344763); background: var(--surface, #e1eaf5); }
-@media (forced-colors: none) {
-  .lint-fixes input { appearance: none; border: 1px solid #6a7f9b; border-radius: 4px; }
-  .lint-fixes input:checked { background: #076344; border-color: #076344; }
-  .lint-fixes input:checked::after { content: ""; display: block; width: 6px; height: 10px; margin: 1px auto; border: solid white; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-}

@@ -103,7 +103,11 @@ func (r Report) MarshalJSON() ([]byte, error) {
 	}})
 }
 
-var buildState = BuildState
+var (
+	buildState      = BuildState
+	maybeComment    = githubx.MaybeComment
+	postLintComment = postLint
+)
 
 func Run(opt Options) (Report, error) {
 	if opt.Cwd == "" {
@@ -198,7 +202,7 @@ func Run(opt Options) (Report, error) {
 		return report, err
 	}
 
-	report.DeterministicRules = len(report.Trace)
+	report.DeterministicRules = len(cfg.Forbidden) + len(cfg.Tokens) + len(cfg.Layers) + len(cfg.Limits) + len(cfg.Pairs)
 	var ep Endpoint
 	if !opt.Offline {
 		ep, err = ResolveEndpoint(ResolveInput{
@@ -211,12 +215,13 @@ func Run(opt Options) (Report, error) {
 			Config:            cfg.Jev,
 		})
 		if err != nil {
-			return report, err
+			report.Error = err.Error()
 		}
 	}
 	report.JevProvider, report.JevWire, report.JevModel = ep.Provider, ep.Wire, ep.Model
 	var decisions []Finding
 	switch {
+	case report.Error != "":
 	case len(allRules) == 0:
 		report.SkipReason = "no_rules"
 		report.JevSkipReason = "no Jev rules configured"
@@ -246,7 +251,8 @@ func Run(opt Options) (Report, error) {
 			group.Rules = batch.rules
 			result, err := EvaluateEndpoint(group, state, ep, opt.Client)
 			if err != nil {
-				return report, err
+				report.Error = err.Error()
+				break
 			}
 			report.JevRequests += result.Requests
 			report.JevResults = append(report.JevResults, result.Results...)
@@ -259,7 +265,7 @@ func Run(opt Options) (Report, error) {
 			}
 			decisions = append(decisions, result.Findings...)
 		}
-		if report.DecisionRules == 0 {
+		if report.Error == "" && report.DecisionRules == 0 {
 			report.SkipReason = "partial_diff"
 			report.JevSkipReason = "diff truncated; rules require full diff"
 		}
@@ -286,12 +292,15 @@ func Run(opt Options) (Report, error) {
 			githubx.Annotate(f.Severity, f.File, f.Line, "["+f.RuleID+"] "+f.Message)
 		}
 	}
+	if opt.Annotate && report.Error != "" {
+		githubx.Annotate("error", "", 0, clean(report.Error))
+	}
 	report.Errors = errors
 	report.Warnings = warnings
-	report.OK = errors == 0 && !(opt.FailOnWarning && warnings > 0)
+	report.OK = errors == 0 && !(opt.FailOnWarning && warnings > 0) && report.Error == ""
 
 	if opt.Comment && report.Command == "jev-lint" {
-		report.Comment = githubx.MaybeComment("jev-lint", githubx.WrapSticky("jev-lint", Markdown(report)), opt.Token)
+		report.Comment = maybeComment("jev-lint", githubx.WrapSticky("jev-lint", Markdown(report)), opt.Token)
 	} else if opt.Comment || opt.Output.Dir != "" || opt.Output.Summary {
 		body := Markdown(report)
 		block, err := opt.Output.Write(opt.Cwd, opt.Token, report.Head, report.View(), body)
@@ -299,7 +308,7 @@ func Run(opt Options) (Report, error) {
 			return report, err
 		}
 		if opt.Comment {
-			report.Comment = postLint(report, diffs, opt.Token, block)
+			report.Comment = postLintComment(report, diffs, opt.Token, block)
 		}
 	}
 	// Comments use coverage even when CLI output omits the trace.
@@ -315,10 +324,18 @@ func Markdown(report Report) string {
 	}
 	var b strings.Builder
 	b.WriteString("## Jev lint\n\n")
-	if report.Errors == 0 && report.Warnings == 0 {
-		b.WriteString("No rule violations in changed files.\n")
-	} else {
+	switch {
+	case report.Errors > 0 || report.Warnings > 0:
 		fmt.Fprintf(&b, "%d error(s), %d warning(s) in changed files.\n", report.Errors, report.Warnings)
+	case report.Error != "":
+		b.WriteString("Lint run encountered a provider error.\n")
+	case report.DeterministicRules+report.DecisionRules == 0 && report.SkipReason != "out_of_scope" && len(report.JevResults) == 0:
+		b.WriteString("No lint rules configured.\n")
+	default:
+		b.WriteString("No rule violations in changed files.\n")
+	}
+	if report.Error != "" {
+		fmt.Fprintf(&b, "\n**Error:** %s\n", githubx.EscapeMarkdownInline(clean(report.Error)))
 	}
 	if report.JevSkipped {
 		reason := report.JevSkipReason

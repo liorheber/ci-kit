@@ -20,7 +20,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/release@v0.4.0
+      - uses: liorheber/ci-kit/actions/release@v0.6.1
         id: release
         with:
           audience: developers
@@ -31,7 +31,7 @@ The action reads the PR number from the event, checks the committed changes and 
 To classify trusted PRs, set `pull-requests: write`, add `labels: "true"` and optionally enable Jev. For a trusted workflow, replace the release step with the following. Keep fork runs read-only and secret-free. Avoid running untrusted code with a privileged token.
 
 ```yaml
-      - uses: liorheber/ci-kit/actions/release@v0.4.0
+      - uses: liorheber/ci-kit/actions/release@v0.6.1
         if: github.event.pull_request.head.repo.full_name == github.repository
         with:
           labels: "true"
@@ -70,7 +70,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/release@v0.4.0
+      - uses: liorheber/ci-kit/actions/release@v0.6.1
         id: release
         with:
           tag: ${{ vars.NEXT_RELEASE_TAG }}

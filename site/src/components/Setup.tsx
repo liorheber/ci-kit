@@ -1,6 +1,9 @@
 import { useLayoutEffect, useState } from "react";
 import { defaults, localChecks, methods, tools, workflowTools, type Method, type WorkflowCheck } from "../workflows";
 import { DoctorSetup } from "./DoctorSetup";
+import { LicenseSetup } from "./LicenseSetup";
+import { ProveSetup } from "./ProveSetup";
+import { TestCheckSetup } from "./TestCheckSetup";
 import { ReleaseSetup } from "./ReleaseSetup";
 import { WorkflowStart } from "./WorkflowStart";
 import { AgentStart, LocalStart } from "./LocalSetup";
@@ -8,25 +11,27 @@ import { Arrow, Terminal, ToolIcon } from "./Icons";
 import "./setup.css";
 
 const modes = ["", "cli", "agents"];
+type SetupTool = WorkflowCheck | "prove" | "license" | "test-check";
+const setupTools: SetupTool[] = [...workflowTools.map(({ name }) => name), "prove", "license", "test-check"];
 const anchors = [
   "cli", "agents", "jev-lint",
-  ...workflowTools.flatMap(({ name }) => [name, name + "/cli", name + "/agents"]),
+  ...setupTools.flatMap((name) => [name, name + "/cli", name + "/agents"]),
 ];
 
-function route(method: Method, tool?: WorkflowCheck) {
+function route(method: Method, tool?: SetupTool) {
   return ["#start", tool, modes[methods.indexOf(method)]].filter(Boolean).join("/");
 }
 
-export function Setup({ preferredTool }: { preferredTool?: WorkflowCheck }) {
+export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
   const [method, setMethod] = useState<Method>("GitHub Actions");
-  const [target, setTarget] = useState<WorkflowCheck>();
+  const [target, setTarget] = useState<SetupTool>();
 
   useLayoutEffect(() => {
     function fromHash() {
       const [base, name, variant] = location.hash.replace(/^#start\/jev-lint$/, "#start/lint").split("/");
       if (base !== "#start") return;
-      const tool = workflowTools.find((item) => item.name === name);
-      setTarget(tool?.name);
+      const tool = setupTools.find((item) => item === name);
+      setTarget(tool);
       setMethod(methods[modes.indexOf(tool ? variant : name)] ?? methods[0]);
     }
     fromHash();
@@ -54,7 +59,7 @@ export function Setup({ preferredTool }: { preferredTool?: WorkflowCheck }) {
             {target ? <ToolIcon name={target} /> : <Terminal />}
             Get started
           </h2>
-          <div className="setup-methods" role="group" aria-label="Setup method">
+          <div className="setup-methods segments" role="group" aria-label="Setup method">
             {methods.map((name) => (
               <button key={name} aria-pressed={method === name} onClick={() => choose(name)}>
                 {name}
@@ -62,7 +67,13 @@ export function Setup({ preferredTool }: { preferredTool?: WorkflowCheck }) {
             ))}
           </div>
         </div>
-        {target === "ci-doctor" ? (
+        {target === "test-check" ? (
+          <TestCheckSetup key={method} method={method} />
+        ) : target === "license" ? (
+          <LicenseSetup method={method} />
+        ) : target === "prove" ? (
+          <ProveSetup key={method} method={method} />
+        ) : target === "ci-doctor" ? (
           <DoctorSetup key={method} method={method} />
         ) : target === "release" && !actions ? (
           <ReleaseSetup method={method} />
@@ -81,6 +92,24 @@ export function Setup({ preferredTool }: { preferredTool?: WorkflowCheck }) {
             }}>
               <Terminal />
               {actions ? "Use the full workflow" : "Set up ci-kit"} <Arrow />
+            </a>
+          )}
+          {target !== "test-check" && (
+            <a href={route(method, "test-check")}>
+              <ToolIcon name="test-check" />
+              Check new tests <Arrow />
+            </a>
+          )}
+          {target !== "license" && (
+            <a href={route(method, "license")}>
+              <ToolIcon name="license" />
+              Check dependency licenses <Arrow />
+            </a>
+          )}
+          {target !== "prove" && (
+            <a href={route(method, "prove")}>
+              <ToolIcon name="prove" />
+              Compare behavior <Arrow />
             </a>
           )}
           {target !== "ci-doctor" && (

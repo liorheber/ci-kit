@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/liorheber/ci-kit/main/internal/config/ci-kit.schema.json",
   "title": "ci-kit repository policy",
-  "description": "Configure lint and visual-diff. Run ci-kit lint --validate-config for preset resolution, regular expressions and cross-field checks.",
+  "description": "Configure license, lint, test-check and visual-diff. Run ci-kit lint --validate-config for preset resolution, regular expressions and cross-field checks.",
   "type": "object",
   "additionalProperties": false,
   "not": { "required": ["decision", "jev"] },
@@ -44,6 +44,43 @@
     "decision_rules": { "$ref": "#/definitions/decisions" },
     "jev": { "$ref": "#/definitions/provider" },
     "jev_rules": { "$ref": "#/definitions/decisions" },
+    "license": {
+      "type": "object",
+      "description": "Review dependency license terms against this product's distribution model.",
+      "additionalProperties": false,
+      "properties": {
+        "context": { "type": "string", "maxLength": 2048 },
+        "allow": { "$ref": "#/definitions/licenseIds", "description": "Exact preapprovals for configured requirements. Obligations still apply." },
+        "deny": { "$ref": "#/definitions/licenseIds", "description": "Exact license identifiers or expressions that block CI." },
+        "unknown": { "enum": ["review", "fail"], "default": "review" },
+        "requirements": {
+          "type": "array", "uniqueItems": true, "maxItems": 16,
+          "items": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" }
+        },
+        "obligations": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "attribution": { "$ref": "#/definitions/obligation" },
+            "include_license": { "$ref": "#/definitions/obligation" },
+            "disclose_modifications": { "$ref": "#/definitions/obligation" }
+          }
+        }
+      }
+    },
+    "test_check": {
+      "type": "object",
+      "description": "Run added and edited tests on the code from before the change.",
+      "additionalProperties": false,
+      "dependencies": { "command": ["tests"], "tests": ["command"] },
+      "properties": {
+        "strict": { "type": "boolean", "default": false, "description": "Exit 1 on tests that passed before, flaky tests, failures and tests that did not run." },
+        "repeat": { "type": "integer", "minimum": 1, "maximum": 20, "default": 3, "description": "Runs on the new code." },
+        "setup": { "$ref": "#/definitions/text", "description": "Shell command that prepares each copy, such as npm ci. Replaces borrowed node_modules." },
+        "command": { "type": "string", "pattern": "\\{files\\}", "description": "Shell command for another test runner. Use {files} for the test file and {report} for a JUnit XML path." },
+        "tests": { "$ref": "#/definitions/paths", "description": "Test files for command." },
+        "support": { "$ref": "#/definitions/paths", "description": "Extra helpers or fixtures to copy onto the old code with the tests." }
+      }
+    },
     "visual_diff": {
       "type": "object",
       "additionalProperties": false,
@@ -70,6 +107,11 @@
     }
   },
   "definitions": {
+    "licenseIds": {
+      "type": "array", "uniqueItems": true,
+      "items": { "type": "string", "maxLength": 256, "pattern": "^\\S(.*\\S)?$" }
+    },
+    "obligation": { "enum": ["allow", "warn", "deny"] },
     "text": { "type": "string", "pattern": "\\S" },
     "strings": { "type": "array", "items": { "$ref": "#/definitions/text" } },
     "glob": { "type": "string", "pattern": "\\S", "maxLength": 4096 },

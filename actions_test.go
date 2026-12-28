@@ -214,8 +214,16 @@ func TestCompositeActionsPreventShellInjection(t *testing.T) {
 			}
 			ctx[tc.injectedKey] = marker
 
-			renderedEnv := make([]string, 0, len(step.Env)+2)
-			renderedEnv = append(renderedEnv, "PATH="+os.Getenv("PATH"))
+			absActionPath, err := filepath.Abs(tc.actionPath)
+			if err != nil {
+				t.Fatalf("abs %s: %v", tc.actionPath, err)
+			}
+
+			renderedEnv := make([]string, 0, len(step.Env)+3)
+			renderedEnv = append(renderedEnv,
+				"PATH="+os.Getenv("PATH"),
+				"GITHUB_ACTION_PATH="+filepath.Dir(absActionPath),
+			)
 			for k, v := range step.Env {
 				renderedEnv = append(renderedEnv, k+"="+substituteGHAExpressions(v, ctx))
 			}

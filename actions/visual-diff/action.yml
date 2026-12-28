@@ -162,7 +162,6 @@ runs:
       id: diff
       shell: bash
       env:
-        CI_KIT_VERSION: ${{ inputs.version }}
         INPUT_REPORT_DIR: ${{ inputs.report-dir }}
         INPUT_PUBLISH_ASSETS: ${{ inputs.publish-assets }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
@@ -186,7 +185,7 @@ runs:
         INPUT_FAIL_ON_NO_TARGETS: ${{ inputs.fail-on-no-targets }}
         INPUT_ALL: ${{ inputs.all }}
         INPUT_BASE: ${{ inputs.base }}
-        INPUT_HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
+        INPUT_HEAD: ${{ inputs.head }}
         AI: ${{ inputs.ai }}
         LLM: ${{ inputs.llm }}
         MODEL: ${{ inputs.model }}
@@ -198,18 +197,24 @@ runs:
         AI_GATEWAY_API_KEY: ${{ inputs.ai-gateway-api-key }}
         INPUT_INCLUDE_AA: ${{ inputs.include-aa }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
+        source "${GITHUB_ACTION_PATH}/../../scripts/action-common.sh"
+        ci_kit_require_bool publish-assets "$INPUT_PUBLISH_ASSETS"
+        ci_kit_require_bool fail-on-diff "$INPUT_FAIL_ON_DIFF"
+        ci_kit_require_bool fail-on-no-targets "$INPUT_FAIL_ON_NO_TARGETS"
+        ci_kit_require_bool all "$INPUT_ALL"
+        ci_kit_require_bool ai "$AI"
+        ci_kit_require_bool include-aa "$INPUT_INCLUDE_AA"
         args=(visual-diff --comment --output-dir "$INPUT_OUTPUT_DIR")
         if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
-        if [[ "$INPUT_PUBLISH_ASSETS" == true ]]; then args+=(--publish-assets); fi
-        case "$AI" in
-          true) args+=(--ai --llm "$LLM" --model "$MODEL" --decision-provider "$DECISION_PROVIDER" --decision-model "$DECISION_MODEL") ;;
-          false) ;;
-          *) echo "ai must be true or false" >&2; exit 2 ;;
-        esac
+        if [[ "$INPUT_PUBLISH_ASSETS" == "true" ]]; then args+=(--publish-assets); fi
+        if [[ "$AI" == "true" ]]; then
+          args+=(--ai --llm "$LLM" --model "$MODEL" --decision-provider "$DECISION_PROVIDER" --decision-model "$DECISION_MODEL")
+        fi
         if [[ "$INPUT_INCLUDE_AA" == "true" ]]; then args+=(--include-aa); fi
-        if [[ -n "$GITHUB_STEP_SUMMARY" && ( -z "$CI_KIT_VERSION" || "$CI_KIT_VERSION" == source ) ]]; then args+=(--summary); fi
+        ci_kit_append_summary "$CI_KIT_BIN" visual-diff
         if [[ -n "$INPUT_BASE_DIR" ]]; then args+=(--base-dir "$INPUT_BASE_DIR"); fi
         if [[ -n "$INPUT_HEAD_DIR" ]]; then args+=(--head-dir "$INPUT_HEAD_DIR"); fi
         if [[ -n "$INPUT_BASE_URL" ]]; then args+=(--base-url "$INPUT_BASE_URL"); fi
@@ -225,13 +230,13 @@ runs:
         args+=(--viewport-height "$INPUT_VIEWPORT_HEIGHT")
         args+=(--wait-ms "$INPUT_WAIT_MS")
         args+=(--max-stories "$INPUT_MAX_STORIES")
-        if [[ "$INPUT_FAIL_ON_DIFF" != "true" ]]; then args+=(--fail-on-diff=false); fi
-        if [[ "$INPUT_FAIL_ON_NO_TARGETS" != "true" ]]; then args+=(--fail-on-no-targets=false); fi
+        if [[ "$INPUT_FAIL_ON_DIFF" == "false" ]]; then args+=(--fail-on-diff=false); fi
+        if [[ "$INPUT_FAIL_ON_NO_TARGETS" == "false" ]]; then args+=(--fail-on-no-targets=false); fi
         if [[ "$INPUT_ALL" == "true" ]]; then args+=(--all); fi
         if [[ -n "$INPUT_BASE" ]]; then
           args+=(--base "$INPUT_BASE")
         elif [[ -n "$PR_BASE_SHA" ]]; then
           args+=(--base "$PR_BASE_SHA")
         fi
-        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        ci_kit_append_head "$INPUT_HEAD" "$PR_HEAD_SHA"
         "$CI_KIT_BIN" "${args[@]}"

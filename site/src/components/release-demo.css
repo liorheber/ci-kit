@@ -21,8 +21,7 @@
 .release-diff ins { color: #86f3c6; }
 .release-demo strong { font-weight: 650; }
 .release-evidence p { margin-top: 3px; }
-.release-apply { display: block; background: var(--color-ink); color: white; border-radius: 9px; font-size: 14px; font-weight: 590; padding: 11px 17px; margin-top: 14px; }
-.release-apply:hover { background: #273d65; }
+.release-apply { margin-top: 14px; }
 .release-notes { border-left: 1px solid var(--color-line); background: #f4f8ff; }
 .release-title strong { font-size: 13px; padding: 5px 9px; border-radius: 7px; background: #ffe4e7; color: #99203e; }
 .release-title strong[data-ready=true], .release-instruction { background: #cdf5e5; color: #105842; }

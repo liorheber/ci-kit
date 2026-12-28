@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.22"
@@ -23,6 +24,46 @@ jobs:
       - run: go build -o ci-kit ./cmd/ci-kit
       - run: ./ci-kit version
       - run: ./ci-kit schema >/dev/null
+      - name: Test offline project staging and shadow reports
+        run: |
+          python3 -B -m unittest discover -s scripts/actions-data
+          python3 -B -m unittest discover -s scripts/prove-ai-trial
+          python3 -B -m unittest discover -s scripts/prove-record
+          python3 -B -m unittest discover -s scripts/prove-runtime
+          python3 -B -m unittest discover -s scripts/prove-shadow
+      - name: Check isolated comparisons and replay on synthetic commits
+        timeout-minutes: 5
+        run: |
+          runtime=python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+          docker pull "$runtime"
+          image=$(docker image inspect --format '{{.Id}}' "$runtime")
+          bash scripts/prove-shadow/smoke.sh "$PWD/ci-kit" "$image"
+      - name: Check native fx feedback without a model or external network
+        timeout-minutes: 3
+        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --location --silent --show-error --retry 2 --max-time 30 \
+            https://github.com/vercel-labs/fx/releases/download/v0.0.21/fx-linux-x86_64.tar.gz -o "$tmp/fx.tar.gz"
+          echo "60aed37d851e524c262187e4b7a3403ed6a85581f0dbf735a1f71b01467a22b1  $tmp/fx.tar.gz" | sha256sum --check
+          tar -xzf "$tmp/fx.tar.gz" -C "$tmp" fx
+          CGO_ENABLED=0 go test -c -o "$tmp/prove.test" ./internal/prove
+          chmod 755 "$tmp/fx" "$tmp/prove.test"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,size=128m --memory 512m --pids-limit 128 \
+            -v "$tmp/fx:/bin/fx:ro" -v "$tmp/prove.test:/prove.test:ro" -e CI_KIT_TEST_FX=/bin/fx \
+            python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 \
+            /prove.test -test.run '^TestFXNative$' -test.timeout 45s -test.v
+      - name: Replay JS, TS and Go changes in isolated runtimes
+        timeout-minutes: 5
+        run: |
+          node_runtime=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+          go_runtime=golang:1.25-alpine@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59
+          docker pull "$node_runtime"
+          docker pull "$go_runtime"
+          node_image=$(docker image inspect --format '{{.Id}}' "$node_runtime")
+          go_image=$(docker image inspect --format '{{.Id}}' "$go_runtime")
+          bash scripts/prove-shadow/languages.sh "$PWD/ci-kit" "$node_image" "$go_image"
       - name: Cross-compile
         run: |
           GOOS=linux GOARCH=amd64 go build -o /tmp/ci-kit-linux-amd64 ./cmd/ci-kit
@@ -31,6 +72,9 @@ jobs:
           GOOS=darwin GOARCH=arm64 go build -o /tmp/ci-kit-darwin-arm64 ./cmd/ci-kit
       - name: End-to-end binary
         run: ./scripts/e2e.sh
+      - name: Check new-test verdicts with Vitest, Jest and pytest
+        timeout-minutes: 5
+        run: ./scripts/test-check/runners.sh "$PWD/ci-kit"
       - name: Install script checksum verification
         run: ./scripts/test-install.sh
 
@@ -62,7 +106,42 @@ jobs:
         shell: pwsh
         run: |
           $bin = Join-Path $env:RUNNER_TEMP 'ci-kit-bin/ci-kit.exe'
-          foreach ($tool in 'lint', 'pr-brief', 'visual-diff', 'ci-doctor', 'release') {
+          foreach ($tool in 'lint', 'pr-brief', 'visual-diff', 'ci-doctor', 'release', 'test-check') {
             $schema = & $bin schema $tool | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or !$schema) { throw "Cannot read schema for $tool" }
           }
+
+  # Run the packaged action on a small change with a known answer.
+  test-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.22"
+      - name: Write a sample change
+        shell: bash
+        run: |
+          python -m pip install -q pytest==9.2.0
+          scripts/test-check/sample.sh "$RUNNER_TEMP/sample"
+      - name: Check its tests
+        id: check
+        uses: ./actions/test-check
+        with:
+          version: source
+          base: HEAD~1
+          head: HEAD
+          working-directory: ${{ runner.temp }}/sample
+      - name: Compare with the known answer
+        shell: bash
+        env:
+          GOT: ${{ steps.check.outputs.status }} ${{ steps.check.outputs.fails-before }} ${{ steps.check.outputs.passes-before }} ${{ steps.check.outputs.not-comparable }}
+        run: |
+          echo "$GOT"
+          [[ "$GOT" == "review 3 3 3" ]]

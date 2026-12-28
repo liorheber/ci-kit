@@ -15,27 +15,7 @@
 .demo-panel h3 { font-size: 18px; font-weight: 650; letter-spacing: -.025em; }
 .demo-panel strong { font-weight: 630; }
 .demo-hint { font-size: 14px; color: var(--color-mute); }
-.demo-options { display: flex; flex-wrap: wrap; gap: 6px; }
-.demo-options button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 38px;
-  padding: 6px 12px;
-  background: white;
-  color: var(--color-ink);
-  font-size: 14px;
-  font-weight: 570;
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  transition: background-color 120ms, color 120ms;
-}
-.demo-options button:hover { background: #e7effb; }
-.demo-options button[aria-pressed="true"] {
-  color: white;
-  border-color: var(--color-ink);
-  background: var(--color-ink);
-}
+.demo-options { flex-wrap: wrap; }
 @container (max-width: 410px) {
   .demo-options button { font-size: 13px; padding-inline: 7px; flex: auto; }
 }

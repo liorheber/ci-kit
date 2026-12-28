@@ -9,10 +9,10 @@
   pointer-events: none;
 }
 [data-scene="ci-doctor"] { --panorama: url(/alpine-lake.webp); }
-.scene-ground[data-case="test"] { --panorama: url(/invoice-market.webp); }
+[data-scene="prove"], .scene-ground[data-case="test"] { --panorama: url(/invoice-market.webp); }
 .scene-ground[data-case="format"] { --panorama: url(/tulip-rows.webp); }
-.scene-ground[data-case="deploy"] { --panorama: url(/container-port.webp); }
-.scene-ground[data-case="recurring"] { --panorama: url(/relay-peaks.webp); }
+[data-scene="license"], .scene-ground[data-case="deploy"] { --panorama: url(/container-port.webp); }
+[data-scene="test-check"], .scene-ground[data-case="recurring"] { --panorama: url(/relay-peaks.webp); }
 [data-scene="visual-diff"] { --panorama: url(/twin-coast.webp); }
 [data-scene="lint"] { --panorama: url(/bug-garden.webp); }
 [data-scene="pr-brief"] { --panorama: url(/review-rail.webp); }
@@ -49,6 +49,7 @@
   background: linear-gradient(#5ad9fa, #affcf6 80%);
   border-bottom: 2px solid var(--color-ink);
 }
+.demo .test-check-demo .demo-grid { padding-bottom: max(72px, 14.6cqw); }
 .demo .release-review {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 6cqw;
@@ -67,7 +68,10 @@
   .demo .release-review { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 540px) {
+  [data-scene="license"] .scene-ground { min-width: 110%; }
+  [data-scene="test-check"] .scene-ground { min-width: 640px; }
   .demo :is(.demo-grid, .release-review) { padding-inline: 10px; }
+  .demo .test-check-demo .demo-grid { padding-bottom: 122px; }
   .demo :is(.demo-grid, .release-review) > :is(.demo-panel, .release-evidence, .release-notes) { padding: 12px; }
 }
 @media (prefers-reduced-motion: no-preference) {

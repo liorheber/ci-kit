@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://ci-kit.com/sitemap.xml
+Sitemap: https://www.ci-kit.com/sitemap.xml

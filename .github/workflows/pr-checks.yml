@@ -37,6 +37,11 @@ jobs:
         run: ./ci-kit release --summary --pr "$PR_NUMBER"
       - name: Lint
         run: ./ci-kit lint --summary --offline --explain --annotate --base "$BASE_SHA" --head "$HEAD_SHA"
+      - name: Check new tests
+        # Site tests read the built pages, so each copy needs its own build.
+        run: >-
+          ./ci-kit test-check --summary --timeout 15m --base "$BASE_SHA" --head "$HEAD_SHA"
+          --setup 'cd site && npm ci --ignore-scripts --no-audit --no-fund && npm run build'
 
   # Analyze the checkout as data. Only run pinned actions in the write job.
   # Advance the three ci-kit pins together after reviewing publisher changes.

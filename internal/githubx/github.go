@@ -444,10 +444,13 @@ func upsertStickyCommentWithRetry(client *http.Client, retryCfg retryConfig, api
 
 func MaybeComment(markerID, body, token string) string {
 	token = Token(token)
+	if token == "" {
+		return "skipped (missing token)"
+	}
 	pr := ReadPullRequest()
 	repo := ReadRepo()
-	if token == "" || pr == nil || repo == nil || pr.Number == 0 {
-		return "skipped"
+	if pr == nil || repo == nil || pr.Number <= 0 {
+		return "skipped (no pull request context)"
 	}
 	return commentStatus(UpsertStickyComment(token, repo.Owner, repo.Name, pr.Number, markerID, body))
 }
@@ -455,8 +458,11 @@ func MaybeComment(markerID, body, token string) string {
 func commentStatus(status string, err error) string {
 	if err != nil {
 		msg := singleLine(err.Error())
-		if strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403") {
-			return "skipped"
+		if strings.Contains(msg, "HTTP 401") {
+			return "skipped (HTTP 401)"
+		}
+		if strings.Contains(msg, "HTTP 403") {
+			return "skipped (HTTP 403)"
 		}
 		return "error: " + msg
 	}

@@ -131,6 +131,7 @@ type VisualConfig struct {
 }
 
 type File struct {
+	License   LicensePolicy   `yaml:"license" json:"license,omitempty"`
 	Version   int             `yaml:"version" json:"version"`
 	Presets   []string        `yaml:"presets" json:"presets,omitempty"`
 	Disable   []string        `yaml:"disable" json:"disable,omitempty"`
@@ -144,6 +145,7 @@ type File struct {
 	Jev       JevConfig       `yaml:"jev" json:"jev"`
 	JevRules  []JevRule       `yaml:"jev_rules" json:"jev_rules,omitempty"`
 	Visual    VisualConfig    `yaml:"visual_diff" json:"visual_diff"`
+	TestCheck TestCheck       `yaml:"test_check" json:"test_check,omitempty"`
 }
 
 var DefaultPaths = []string{

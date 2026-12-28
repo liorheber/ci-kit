@@ -4,15 +4,14 @@ import { illustrations } from "./Icons";
 import type { Tool } from "../examples";
 import "./sprites.css";
 
-// A lifted paw reveals the row of keys underneath it. Keep the keys fixed
-// to the keyboard while the toes curl and come back down on the next key.
+// Cover the resting paws in fox.webp with fur and keyboard shadows.
+// Only the paws move, leaving the original keys visible below them.
 function Typing() {
   return (
     <g fill="#0c1034">
       <g className="far-paw">
-        <path d="M1342 552h62v20h4v13h-64z" />
-        <path fill="#293e60" d="M1344 575h59v9h-59z" />
-        <path fill="#8ab5df" d="M1344 574h16v6h-16zm23 0h15v6h-15zm22 0h14v6h-14z" />
+        <path d="M1337 565h50v-9h18v27h-61v-7h-7z" />
+        <path fill="#99203a" d="M1374 567h33v11h-33z" />
         <g className="paw-lift">
           <path d="M1331 543h7v-9h8v-7h9v-8h21v-6h13v7h8v7h8v8h6v23h-7v9h-17v6h-43v-7h-7v-11h-6z" />
           <path fill="#291933" d="M1337 543h7v-8h8v-8h29v-7h8v6h9v8h8v21h-9v6h-16v6h-33v-6h-11z" />
@@ -23,11 +22,10 @@ function Typing() {
         </g>
       </g>
       <g className="near-paw">
-        <path fill="#ce3631" d="M1474 556h28v32h-28z" />
-        <path d="M1423 560h41v15h38v19h-14v8h-35v-4h-25z" />
-        <path fill="#284467" d="M1427 581h69v12h-69z" />
-        <path fill="#80acd9" d="M1429 581h15v7h-15zm22 0h16v7h-16zm24 0h18v7h-18z" />
-        <path fill="#b2dffc" d="M1451 581h9v7h-9z" />
+        <path fill="#df3a3b" d="M1463 556h39v28h-39z" />
+        <path d="M1427 568h36v12h12v4h21v10h-69z" />
+        <path fill="#233c65" d="M1427 587h34v7h14v8h-38v-8h-10z" />
+        <path fill="#4d77a8" d="M1437 594h15v8h-15z" />
         <g className="paw-lift">
           <path d="M1419 552h7v-8h7v-9h10v-7h9v-7h24v7h13v6h9v9h5v15h-6v8h-9v6h-19v8h-38v-7h-12z" />
           <path fill="#2b1935" d="M1426 553h7v-10h8v-8h11v-7h25v6h12v7h8v15h-8v6h-20v6h-9v6h-24v-7h-10z" />

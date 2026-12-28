@@ -20,7 +20,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/pr-brief@v0.4.0
+      - uses: liorheber/ci-kit/actions/pr-brief@v0.6.1
         id: brief
 ```
 
@@ -39,7 +39,7 @@ Full history allows the tool to compare the PR head with its merge base, even wh
 Add these inputs in a trusted job to use one Vercel AI Gateway secret for advice and Jev priority scoring.
 
 ```yaml
-      - uses: liorheber/ci-kit/actions/pr-brief@v0.4.0
+      - uses: liorheber/ci-kit/actions/pr-brief@v0.6.1
         id: brief
         with:
           ai: 'true'

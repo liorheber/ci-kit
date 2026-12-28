@@ -50,6 +50,9 @@ ${provider === "auto" ? "" : "decision:\n  provider: " + provider + "\n"}decisio
 
 export const firstRun = {
   "pr-brief": "ci-kit pr-brief --base origin/main",
+  license: "ci-kit license --offline --json",
+  "test-check": "ci-kit test-check --dry-run --base origin/main",
+  prove: "ci-kit prove --dry-run --base origin/main --head HEAD --json",
   lint: "ci-kit lint --base origin/main --offline --explain",
   "visual-diff": "ci-kit visual-diff --base-png before.png --head-png after.png",
 };

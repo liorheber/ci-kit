@@ -88,3 +88,18 @@ func TestReviewLimitAndCompactStatus(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+func TestPostLintSkipReasons(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("INPUT_GITHUB_TOKEN", "")
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_REPOSITORY", "")
+	t.Setenv("GITHUB_EVENT_PATH", "")
+
+	if got := postLint(Report{}, nil, "", ""); got != "skipped (missing token)" {
+		t.Fatalf("missing token got %q", got)
+	}
+	if got := postLint(Report{}, nil, "tok", ""); got != "skipped (no pull request context)" {
+		t.Fatalf("missing PR context got %q", got)
+	}
+}
