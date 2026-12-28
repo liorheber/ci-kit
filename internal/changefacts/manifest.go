@@ -86,7 +86,7 @@ func parseManifest(file, src string) ([]declaration, bool) {
 				continue
 			}
 			if m := module.FindStringSubmatch(line); m != nil {
-				decls = append(decls, declaration{"dependency", m[1], m[2], i + 1})
+				decls = append(decls, declaration{kind: "dependency", name: m[1], value: m[2], line: i + 1})
 			}
 		}
 		return decls, true
@@ -118,7 +118,7 @@ func parseManifest(file, src string) ([]declaration, bool) {
 				if !version.MatchString(ver) {
 					ver = ""
 				}
-				decls = append(decls, declaration{"dependency", k.Value, ver, k.Line})
+				decls = append(decls, declaration{kind: "dependency", scope: key, name: k.Value, value: ver, line: k.Line})
 			} else if v.Kind == yaml.MappingNode {
 				def := ""
 				for t := 0; t < len(v.Content); t += 2 {
@@ -126,7 +126,7 @@ func parseManifest(file, src string) ([]declaration, bool) {
 						def = v.Content[t+1].Value
 					}
 				}
-				decls = append(decls, declaration{"input", k.Value, def, k.Line})
+				decls = append(decls, declaration{kind: "input", name: k.Value, value: def, line: k.Line})
 			}
 		}
 	}
