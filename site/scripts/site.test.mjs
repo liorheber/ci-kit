@@ -22,6 +22,7 @@ test("each guide is available at its own URL with no client rendering required",
     "/docs/lint",
     "/docs/pr-brief",
     "/docs/prove",
+    "/docs/test-check",
     "/docs/license",
     "/docs/ci-doctor",
     "/docs/release",
@@ -94,10 +95,10 @@ test("both one-file workflows match the merged templates, ZIP and prerendered ex
   }
 });
 
-test("the seven demos and CI Doctor setup are linked in prerendered HTML", () => {
+test("the eight demos and CI Doctor setup are linked in prerendered HTML", () => {
   const home = pages.get("/");
   assert.match(home, /href="https:\/\/github.com\/liorheber\/ci-kit" aria-label="Star us on GitHub"/);
-  for (const id of ["visual-diff", "lint", "jev-lint", "pr-brief", "ci-doctor", "prove", "license", "release"]) {
+  for (const id of ["visual-diff", "lint", "jev-lint", "pr-brief", "ci-doctor", "prove", "test-check", "license", "release"]) {
     assert.ok(home.includes(`id="${id}"`));
     assert.ok(home.includes(`id="start/${id}"`));
   }
@@ -234,7 +235,7 @@ test("legacy lint links serve canonical content and preserve bookmarks", () => {
       /octo\/checkout|file:\/\/|\/Users\/|ci-kit schema jev-lint|ci-kit jev-lint|actions\/jev-lint@/,
     );
     for (const [, action, ref] of content.matchAll(/liorheber\/ci-kit\/actions\/([\w-]+)@([\w.-]+)/g))
-      assert.ok(action === "license" || action === "prove" ? ref === actionPin : ref === "v0.5.0" || ref === actionPin, ref);
+      assert.ok(action === "test-check" ? ref === "v0.6.0" : action === "license" || action === "prove" ? ref === actionPin : ref === "v0.5.0" || ref === actionPin, ref);
   }
 });
 
@@ -404,7 +405,7 @@ test("search leads with the command guide and keeps legacy migration results", a
   const {
     module: { searchDocs },
   } = await runnerImport("./src/docs.ts");
-  for (const name of ["lint", "pr-brief", "visual-diff", "ci-doctor", "prove", "license", "release"])
+  for (const name of ["lint", "pr-brief", "visual-diff", "ci-doctor", "prove", "test-check", "license", "release"])
     assert.equal(searchDocs("ci-kit " + name)[0].doc.id, name);
   assert.ok(searchDocs("jev-lint").some((item) => item.href === "/docs/lint#migration"));
 });
@@ -476,12 +477,12 @@ test("sample reports are copyable without links to a fictional repository", () =
   }
 });
 
-test("the Examples disclosure links to all seven demos from every page", () => {
+test("the Examples disclosure links to all eight demos from every page", () => {
   for (const [path, page] of pages) {
     const header = page.match(/<header\b.*?<\/header>/s)?.[0] ?? "";
     assert.match(header, /aria-expanded="false" aria-controls="example-links"/, path);
     const links = header.match(/id="example-links"[^>]*>(.*?)<\/div>/s)?.[1] ?? "";
-    for (const id of ["ci-doctor", "lint", "pr-brief", "visual-diff", "prove", "license", "release"]) {
+    for (const id of ["ci-doctor", "lint", "pr-brief", "visual-diff", "prove", "test-check", "license", "release"]) {
       assert.ok(links.includes(`href="/examples/${id}"`), path + " " + id);
       assert.equal(header.split(`href="/examples/${id}"`).length, 2, path + " " + id);
     }
@@ -493,7 +494,7 @@ test("setup starts offline with no required choices and preserves setup links", 
   assert.match(home, /role="switch" aria-checked="false"/);
   assert.match(home, /<details class="customize">/);
   assert.doesNotMatch(home, /<(select|datalist)\b/);
-  for (const mode of ["cli", "agents", "jev-lint", "visual-diff", "lint", "pr-brief", "ci-doctor", "prove", "license", "release"])
+  for (const mode of ["cli", "agents", "jev-lint", "visual-diff", "lint", "pr-brief", "ci-doctor", "prove", "test-check", "license", "release"])
     assert.ok(home.includes('id="start/' + mode + '"'));
   const example = JSON.parse(readFileSync("src/init-preview.json", "utf8"));
   assert.equal(example.dry_run, true);
@@ -583,9 +584,9 @@ test("one workflow previews releases independently and diagnoses failed jobs wit
   assert.doesNotMatch(workflow(["pr-brief", "lint"]), /actions: read|ci-doctor|\/release@/);
 });
 
-test("all eleven documentation links use pixel art in the sidebar", () => {
+test("all twelve documentation links use pixel art in the sidebar", () => {
   const sidebar = pages.get("/docs").match(/<nav[^>]*id="chapters"[^>]*>(.*?)<\/nav>/s)[1];
-  assert.equal((sidebar.match(/shape-rendering="crispEdges"/g) ?? []).length, 11);
+  assert.equal((sidebar.match(/shape-rendering="crispEdges"/g) ?? []).length, 12);
 });
 
 test("shared examples open the selected case and carry their own social preview", async () => {
@@ -614,7 +615,7 @@ test("shared examples open the selected case and carry their own social preview"
       assert.ok(page.includes('aria-pressed="true">' + sample.label + '</button>'));
     }
   }
-  assert.equal(images.size, cases.length + 6);
+  assert.equal(images.size, cases.length + 7);
 });
 
 test("the header and project README both link to Buy Me a Coffee", async () => {
@@ -667,6 +668,49 @@ test("License examples cover the policy, package evidence and offline limits", a
   assert.match(toolPrompts.license, /ci-kit license --offline --json/);
   assert.doesNotMatch(toolPrompts.license, /--notices|--ai|v0\.4\.0/);
   for (const ai of [true, false]) assert.doesNotMatch(template(ai), /ci-kit license|actions\/license@/);
+});
+
+test("Test Check workflows stay read-only for every language and match the action guide", async () => {
+  const { module: { stacks, testCheckWorkflow } } = await runnerImport("./src/testcheck.ts");
+  const { module: { archiveUrl, testCheckPath } } = await runnerImport("./src/setupArchive.ts");
+  const example = readFileSync("../actions/test-check/README.md", "utf8").split("```yaml\n")[1].split("```")[0];
+  assert.equal(testCheckWorkflow(), example);
+  assert.ok(pageText("/docs/test-check").includes(example.trim()));
+  const seen = new Set();
+  for (const stack of Object.keys(stacks)) for (const strict of [true, false]) {
+    const yaml = testCheckWorkflow(stack, strict);
+    seen.add(yaml);
+    checkZip(archiveUrl(yaml, undefined, testCheckPath), yaml, ".github/workflows/test-check.yml");
+    const { on, permissions, jobs } = parse(yaml);
+    assert.equal(on, "pull_request");
+    assert.deepEqual(permissions, { contents: "read" });
+    const [checkout, setup, ...rest] = jobs["test-check"].steps;
+    assert.deepEqual(checkout.with, {
+      "fetch-depth": 0, "persist-credentials": false, ref: "${{ github.event.pull_request.head.sha }}",
+    });
+    assert.match(setup.uses, new RegExp("^actions/setup-" + stack + "@[a-f0-9]{40}$"));
+    const action = rest.at(-1);
+    assert.equal(action.uses, "liorheber/ci-kit/actions/test-check@v0.6.0");
+    assert.deepEqual(action.with, strict ? { strict: "true" } : undefined);
+    assert.doesNotMatch(yaml, /secrets\.|pull_request_target|write/);
+  }
+  assert.equal(seen.size, 6);
+});
+
+test("Test Check examples preview before running code and explain every verdict", async () => {
+  const { module: { testCheckCommands } } = await runnerImport("./src/testcheck.ts");
+  const { module: { toolPrompts } } = await runnerImport("./src/agents.ts");
+  const guide = pageText("/docs/test-check");
+  for (const text of ["fails_before", "passes_before", "flaky", "fails_after", "not_comparable", "not_run", "skipped", "accepted",
+    "v0.6.0", "test-check: allow", "skipped_files", "--strict", "pull_request_target"]) assert.ok(guide.includes(text), text);
+  assert.match(testCheckCommands.preview.code, /--dry-run/);
+  const prompt = toolPrompts["test-check"];
+  assert.match(prompt, /ci-kit test-check --base "\$BASE" --dry-run --json/);
+  assert.match(prompt, /Ask before you drop --dry-run/);
+  const demo = pageText("/examples/test-check");
+  for (const text of ["Pick one of three new tests", "Doesn’t check the change", "Passed 3 runs", "Test a $20 cart instead"])
+    assert.ok(demo.includes(text), text);
+  for (const ai of [true, false]) assert.doesNotMatch(template(ai), /test-check/);
 });
 
 test("every sitemap page is reachable from home through prerendered links", () => {

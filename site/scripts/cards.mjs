@@ -23,9 +23,9 @@ try {
     .brand img { width: 58px; }
     .hero-copy { display: grid; height: 555px; padding: 88px 0 0; align-content: center; gap: 36px; }
     .hero-copy h1 { font-size: 88px; line-height: 1.025; letter-spacing: -.04em; }
-    .card-suite { display: flex; gap: 12px; }
-    .card-suite div { display: grid; justify-items: center; gap: 7px; font-size: 18px; font-weight: 620; letter-spacing: -.02em; }
-    .card-suite svg { width: 52px; height: 52px; }
+    .card-suite { display: grid; grid-template-columns: repeat(4, max-content); gap: 12px 15px; }
+    .card-suite div { display: flex; align-items: center; gap: 7px; font-size: 17px; font-weight: 620; letter-spacing: -.02em; }
+    .card-suite svg { width: 34px; height: 34px; }
     .hero-copy:has(.question) { height: 508px; padding-top: 122px; gap: 22px; }
     .hero-copy h1.question { font-size: 67px; line-height: 1.04; width: 560px; }
     .hero-copy .card-answer { display: block; width: 495px; font-size: 32px; font-weight: 535;
@@ -37,7 +37,7 @@ try {
   });
   await page.evaluate(async () => {
     const headline = document.createElement("h1");
-    headline.append("Seven CI tools.", document.createElement("br"), "One CLI.");
+    headline.append("Eight CI tools.", document.createElement("br"), "One CLI.");
     const suite = document.createElement("div");
     suite.className = "card-suite";
     for (const tool of document.querySelectorAll(".toolkit .tool")) {

@@ -164,6 +164,23 @@ export function Market() {
   );
 }
 
+// Two relay towers, one for each commit. Their lamps show how the test did there.
+export function Peaks({ before }: { before: "Passed" | "Failed" | "Can’t run" }) {
+  const lamps = [{ Passed: "#ffbc00", Failed: "#ff3c30", "Can’t run": "#a9c2dd" }[before], "#24e784"];
+  return (
+    <ToolScene tool="test-check">
+      {lamps.map((color, i) => (
+        <g key={i} transform={`translate(${694 + i * 782} 468) scale(1.3)`}>
+          <path fill="#101d37" d="M-12 -24h24v4h8v8h4v24h-4v8h-8v4h-24v-4h-8v-8h-4v-24h4v-8h8z" />
+          <path fill={color} d="M-12 -18h24v6h6v24h-6v6h-24v-6h-6v-24h6z" />
+          <path fill="white" opacity=".75" d="M-12 -12h10v6h-6v6h-4z" />
+          <path className="tower-lights" fill="white" d="M-6 -6h12v12h-12z" />
+        </g>
+      ))}
+    </ToolScene>
+  );
+}
+
 export function Spaceport({ ready }: { ready: boolean }) {
   return (
     <ToolScene tool="release">

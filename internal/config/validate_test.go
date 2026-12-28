@@ -29,7 +29,7 @@ func TestPolicySchema(t *testing.T) {
 		}
 	}
 	// Keep the copyable policy examples executable.
-	for _, guide := range []string{"lint", "license"} {
+	for _, guide := range []string{"lint", "license", "test-check"} {
 		doc, err := os.ReadFile("../../docs/" + guide + ".md")
 		if err != nil {
 			t.Fatal(err)

@@ -436,12 +436,8 @@ h1 {
   .hero-copy h1 { font-size: clamp(43px,13.7vw,76px); }
   .header nav { gap: 0; }
   .standalone { padding-top: 100px; }
-  .toolkit { display: grid; grid-template-columns: 1.18fr 1.25fr .65fr 1fr .8fr .97fr .98fr; gap: clamp(2px, 1vw, 6px); }
-  .standalone .toolkit {
-    margin-inline: -2.25vw;
-    grid-template-columns: 1.17fr 1.24fr .62fr 1fr .81fr 1.02fr 1.01fr;
-  }
-  .tool { flex-direction: column; gap: 4px; padding: 7px 0; font-size: clamp(10px,3vw,14px); }
+  .toolkit { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .tool { flex-direction: column; gap: 4px; padding: 7px 0; font-size: clamp(12px,3.3vw,14px); }
   .tool svg { width: 28px; }
   .example-header { margin-bottom: 18px; }
   .share-example { padding: 8px; }
@@ -483,15 +479,17 @@ h1 {
 }
 .scene + .playground .tool svg { width: 34px; }
 .tool:focus-visible { outline-offset: 1px; z-index: 1; }
-@media (min-width: 821px) and (max-width: 920px) {
-  .scene + .playground .tool { gap: 6px; padding-inline: 7px; }
-  .scene + .playground .tool svg { width: 28px; }
+/* Eight labels beside their icons need more room than a tablet has. */
+@media (min-width: 821px) and (max-width: 1120px) {
+  .toolkit .tool, .scene + .playground .tool { flex-direction: column; gap: 3px; padding: 7px 10px; font-size: 14px; }
+  .toolkit .tool svg, .scene + .playground .tool svg { width: 30px; }
 }
 @media (max-width: 820px) {
-  .scene + .playground .toolkit { width: min(94vw, 556px); gap: clamp(2px, .8vw, 4px); padding: 4px; }
-  .scene + .playground .tool { padding: 7px 0; font-size: clamp(10px, 3vw, 14px); gap: 3px; }
+  .scene + .playground .toolkit { width: min(94vw, 556px); gap: 3px; padding: 5px; }
+  .scene + .playground .tool { padding: 6px 0; font-size: clamp(12px, 3.3vw, 14px); gap: 3px; }
+  .scene + .playground .examples { padding-top: 98px; }
   .scene + .playground .tool svg { width: 28px; }
-  .scene .motion-toggle { bottom: 52px; right: 12px; }
+  .scene .motion-toggle { bottom: 84px; right: 12px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .rotation {
@@ -515,6 +513,7 @@ h1 {
 .tool[data-tool="lint"][aria-current] { background: #b7f6d7; }
 .tool[data-tool="pr-brief"][aria-current] { background: #ffe599; }
 .tool[data-tool="prove"][aria-current] { background: #a6f5eb; }
+.tool[data-tool="test-check"][aria-current] { background: #d3ef9f; }
 .tool[data-tool="license"][aria-current] { background: #ffdaa9; }
 .tool[data-tool="release"][aria-current] { background: #ffd2d8; }
 .example-next { display: grid; align-items: center; grid-template-columns: auto 1fr auto; gap: 24px; margin-top: 24px; }

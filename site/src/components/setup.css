@@ -337,3 +337,4 @@ section.setup { position: relative; background: white; padding-block: 72px; }
 .advanced-setup > a > svg:last-child { margin-left: auto; }
 .advanced-setup > details, .advanced-setup > a { border-bottom: 1px solid var(--color-line); }
 .advanced-setup > details[open] { padding-bottom: 24px; }
+.setup-steps > h3 { font-size: clamp(21px, 2vw, 28px); font-weight: 670; line-height: 1.2; letter-spacing: -.035em; }

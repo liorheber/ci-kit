@@ -1,0 +1,26 @@
+.test-check-demo { font-size: 15px; line-height: 1.5; }
+.test-check-demo .demo-options { margin-block: 16px; }
+.test-check-demo .demo-options button { flex: 1; }
+.test-check-demo .snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.test-check-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block: 14px; }
+.test-check-sides div { padding: 14px; border-radius: 10px; background: #e8f0ff; font-size: 14px; font-weight: 570; }
+.test-check-sides div + div { background: #d3f7f0; }
+.test-check-verdict { width: fit-content; margin-bottom: 6px; border-radius: 7px; padding: 4px 11px; margin-left: -2px; }
+.test-check-verdict[data-result="Passed"] { background: #ffe184; }
+.test-check-verdict[data-result="Failed"] { background: #aef3d2; }
+.test-check-verdict[data-result="Can’t run"] { background: #dde6f2; }
+.test-check-sides strong { display: block; margin-block: 4px; font-size: clamp(19px, 5.5cqw, 29px); line-height: 1.2; letter-spacing: -.04em; }
+.test-check-sides code { font-size: 13px; font-weight: 480; }
+.test-check-message { font-size: 14px; color: var(--color-mute); }
+.test-check-message code { display: block; margin: 2px 0 8px; font-size: 17px; font-weight: 620; color: var(--color-ink); overflow-wrap: anywhere; }
+.test-check-try { display: block; margin-top: 8px; color: var(--color-signal); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.test-check-try:hover { text-decoration-thickness: 2px; }
+.test-check-detail { background: white; padding: 14px clamp(14px, 2vw, 24px); }
+.test-check-detail summary { cursor: pointer; font-weight: 610; color: var(--color-signal); }
+.test-check-detail a { color: var(--color-signal); text-decoration: underline; }
+.test-check-detail p, .test-check-detail .snippet { margin-top: 12px; }
+@container (max-width: 380px) {
+  .test-check-sides { gap: 8px; }
+  .test-check-sides div { padding: 10px; }
+  .test-check-sides code { font-size: 12px; letter-spacing: -.06em; }
+}

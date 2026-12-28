@@ -291,7 +291,7 @@ export function Walkthrough({
         </div>
       </div>
       <p className="walk-summary">
-        ci-kit combines seven tools in one open-source CLI. Review pull requests and diagnose failed runs in
+        ci-kit combines eight tools in one open-source CLI. Review pull requests and diagnose failed runs in
         GitHub Actions, or check changes locally without a model key.
       </p>
       <div className="walk" ref={container} role="region" aria-label="ci-kit walkthrough">

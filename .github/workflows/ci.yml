@@ -72,6 +72,9 @@ jobs:
           GOOS=darwin GOARCH=arm64 go build -o /tmp/ci-kit-darwin-arm64 ./cmd/ci-kit
       - name: End-to-end binary
         run: ./scripts/e2e.sh
+      - name: Check new-test verdicts with Vitest, Jest and pytest
+        timeout-minutes: 5
+        run: ./scripts/test-check/runners.sh "$PWD/ci-kit"
       - name: Install script checksum verification
         run: ./scripts/test-install.sh
 
@@ -103,7 +106,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Join-Path $env:RUNNER_TEMP 'ci-kit-bin/ci-kit.exe'
-          foreach ($tool in 'lint', 'pr-brief', 'visual-diff', 'ci-doctor', 'release') {
+          foreach ($tool in 'lint', 'pr-brief', 'visual-diff', 'ci-doctor', 'release', 'test-check') {
             $schema = & $bin schema $tool | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or !$schema) { throw "Cannot read schema for $tool" }
           }

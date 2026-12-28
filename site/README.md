@@ -1,6 +1,6 @@
 # ci-kit site
 
-[ci-kit.com](https://www.ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage, eleven command guides, eleven shareable examples the Learn library and the [public workflow report](https://www.ci-kit.com/data) are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
+[ci-kit.com](https://www.ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage, twelve command guides, twelve shareable examples, the Learn library and the [public workflow report](https://www.ci-kit.com/data) are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
 
 ## Develop and test
 
@@ -25,6 +25,7 @@ The [collector](../scripts/actions-data/README.md) stores monthly aggregate coun
 - Edit customized workflows and sample rules in `src/workflows.ts`. Keep Storybook scripts separate from any privileged comparison. The ci-doctor setup lives in `src/doctor.ts` and Release previews use `src/release.ts`. Verify all five actions before updating `ACTION_REF` in `src/data.ts`.
 - The pinned workflows and downloads use v0.5.0. The License workflow supports a custom reviewed action SHA with a matching source build.
 - The License example uses fictional license terms and simulated Jev decisions in `src/components/LicenseDemo.tsx`. Keep the setup read-only and offline. The source action needs a reviewed SHA in `src/templates/license.yml` before use. Keep its sample aligned with [the action guide](../actions/license/README.md).
+- The Test Check example in `src/components/TestCheckDemo.tsx` uses results recorded with Vitest on a two-commit sample. Keep `src/templates/test-check.yml` identical to the [action example](../actions/test-check/README.md#pull-requests). It pins the first release that includes the action.
 - Keep the example checkout changes consistent across the walkthrough, tool demos and guides. The Prove demo shows [sample calls](../docs/prove.md#replay-a-checkout-change) without executing project code. The Prove setup downloads a separate `.github/workflows/prove.yml` for isolated runners. Keep `src/templates/prove.yml` identical to the [action example](../actions/prove/README.md#workflow). Update the source pin and `provePin` in `scripts/site.test.mjs` together. Leave discovery off by default. The lint and brief demos use client-side examples. The CI Doctor walkthrough uses fictional evidence, model responses and history in `src/components/doctor-cases.ts` and `src/components/DoctorMemory.tsx`. Keep it offline and free of real credentials. The visual demo uses screenshots and measurements captured by ci-kit.
 
 The local Release example uses a v0.4.0 customer report in `src/release-sample.json` with the sample repository removed. Keep source references inside the review. The resolved customer notes should match a second run with the verified migration instruction.
