@@ -37,9 +37,9 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 <rect x="13" y="14" width="4" height="30" rx="2" fill="#285cc4"/>
 <text x="28" y="35" fill="#285cc4" font-size="15" font-weight="650">Added</text>
 <text x="151" y="24" fill="#102238" font-size="17" font-weight="650">CLI option --strict · default false</text>
-<text x="151" y="45" fill="#486078" font-size="15">exit 1 on tests that passed before, flaky tests, failures and tests that did</text><text x="151" y="64" fill="#486078" font-size="15">not run</text></svg><svg x="22" y="311" width="836" height="59"><title>cli/testcheck.go references Run in testcheck/run.go · go test ./internal/testcheck -run &#39;^TestSharedCodeNoteNeedsAnUnselectedUser$&#39;</title>
+<text x="151" y="45" fill="#486078" font-size="15">exit 1 on tests that passed before, flaky tests, failures and tests that did</text><text x="151" y="64" fill="#486078" font-size="15">not run</text></svg><svg x="22" y="311" width="836" height="59"><title>cli/testcheck.go references Run in testcheck/run.go · go test ./internal/testcheck -run &#39;^TestMethodDefinitions$&#39;</title>
 <rect x="1" y="1" width="834" height="57" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="13" y="14" width="4" height="30" rx="2" fill="#285cc4"/>
 <text x="28" y="35" fill="#285cc4" font-size="15" font-weight="650">Consumer</text>
 <text x="151" y="24" fill="#102238" font-size="17" font-weight="650">cli/testcheck.go references Run in testcheck/run.go</text>
-<text x="151" y="45" fill="#486078" font-size="15">go test ./internal/testcheck -run &#39;^TestSharedCodeNoteNeedsAnUnselectedUser$&#39;</text></svg></svg>
+<text x="151" y="45" fill="#486078" font-size="15">go test ./internal/testcheck -run &#39;^TestMethodDefinitions$&#39;</text></svg></svg>
