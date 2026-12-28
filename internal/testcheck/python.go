@@ -22,6 +22,7 @@ var pytestReporter []byte
 var (
 	pyDefinition = regexp.MustCompile(`^(\s*)(?:async\s+)?(def|class)\s+(\w+)`)
 	pyFixture    = regexp.MustCompile(`^@(?:\w+\.)*fixture\b`)
+	pyTable      = regexp.MustCompile(`^(\w+)\s*(?::[^=]+)?=\s*[\[(]`)
 	pyCloser     = regexp.MustCompile(`^\s*[)\]}]`)
 )
 
@@ -82,7 +83,26 @@ func scanPython(src string) []found {
 	}
 	closeTo(0)
 	slices.SortFunc(list, func(a, b found) int { return a.start - b.start })
-	return finish(src, list)
+	// Cases for parametrize often sit in a module list above the test.
+	for i, line := range lines {
+		m := pyTable.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		end := i + 1
+		for j := i + 1; j < len(lines) && (strings.TrimSpace(lines[j]) == "" || strings.HasPrefix(lines[j], " ") || strings.HasPrefix(lines[j], "\t") || pyCloser.MatchString(lines[j])); j++ {
+			if strings.TrimSpace(lines[j]) != "" {
+				end = j + 1
+			}
+		}
+		name := regexp.MustCompile(`\b` + m[1] + `\b`)
+		for k := range list {
+			if f := &list[k]; f.start > end && name.MatchString(strings.Join(lines[f.start-1:f.end], "\n")) {
+				f.data = append(f.data, span{start: i + 1, end: end})
+			}
+		}
+	}
+	return finish(src, list, true)
 }
 
 func tripleQuote(line, open string) string {
@@ -196,16 +216,25 @@ func (r pytestRunner) run(ctx context.Context, s snapshot, g *group, tests []*Te
 		for _, t := range tests {
 			wanted = append(wanted, [2]string{filepath.Join(s.root, filepath.FromSlash(t.Path)), t.Name})
 		}
-		list, _ := json.Marshal(wanted)
+		changed := []string{}
+		for _, name := range s.repo.changed {
+			if isPython(name) {
+				changed = append(changed, name)
+			}
+		}
+		list, _ := json.Marshal(map[string]any{"tests": wanted, "changed": changed})
 		if err := os.WriteFile(filepath.Join(plugin, "wanted.json"), list, 0o600); err != nil {
 			return batch{problem: err.Error()}
 		}
 		dir := filepath.Join(s.root, filepath.FromSlash(g.dir))
-		env := environment(s.repo.root, s.root)
+		env := append(environment(s), "PYTHONDONTWRITEBYTECODE=1")
 		// Editable installs name the checkout. Paths listed here are searched first.
 		search := []string{plugin, dir}
 		if info, err := os.Stat(filepath.Join(dir, "src")); err == nil && info.IsDir() {
-			search = append(search, filepath.Join(dir, "src"))
+			// When src is itself a package, its types.py would hide Python's own.
+			if _, err := os.Stat(filepath.Join(dir, "src/__init__.py")); err != nil {
+				search = append(search, filepath.Join(dir, "src"))
+			}
 		}
 		search = append(search, r.editable(ctx, s, dir, env)...)
 		for i := len(env) - 1; i >= 0; i-- {
@@ -214,10 +243,10 @@ func (r pytestRunner) run(ctx context.Context, s snapshot, g *group, tests []*Te
 				env = slices.Delete(env, i, i+1)
 			}
 		}
-		env = append(env, "PYTHONPATH="+strings.Join(search, string(os.PathListSeparator)), "PYTHONDONTWRITEBYTECODE=1",
+		env = append(env, "PYTHONPATH="+strings.Join(search, string(os.PathListSeparator)),
 			"CI_KIT_REPORT="+report, "CI_KIT_WANTED="+filepath.Join(plugin, "wanted.json"), "CI_KIT_CHECKOUT="+s.repo.root)
-		args := append([]string{"-m", "pytest", "-q", "-p", "ci_kit_report", "-p", "no:cacheprovider", "--continue-on-collection-errors", "--maxfail=0", "--"}, relativeFiles(g, tests)...)
-		p := execute(ctx, dir, env, r.program, args...)
+		args := append([]string{"-m", "pytest", "-q", "-p", "ci_kit_report", "-o", "cache_dir=" + filepath.Join(plugin, "cache"), "--continue-on-collection-errors", "--maxfail=0", "--"}, relativeFiles(g, tests)...)
+		p := s.run(ctx, dir, env, r.program, args...)
 		raw, _ := os.ReadFile(report)
 		b := parsePytest(p, raw, s.root, tests)
 		if strings.Contains(b.problem, "No module named pytest") {
@@ -227,7 +256,7 @@ func (r pytestRunner) run(ctx context.Context, s snapshot, g *group, tests []*Te
 	})
 }
 
-var pyAbsent = regexp.MustCompile(`^(ImportError|ModuleNotFoundError|NameError)\b|^AttributeError: (module|type object|'[^']*' object has no attribute)|unexpected keyword argument|does not have the attribute|^AttributeError: 'module' object at|takes (from \d+ to )?\d+ positional arguments? but|takes no (keyword )?arguments|missing \d+ required|^fixture '`)
+var pyAbsent = regexp.MustCompile(`^(ImportError|ModuleNotFoundError|NameError)\b|^AttributeError: (<|module|type object|Mock object|'[^']*' object has no attribute)|unexpected keyword argument|does not have the attribute|^AttributeError: 'module' object at|takes (from \d+ to )?\d+ positional arguments? but|takes no (keyword )?arguments|missing \d+ required|^fixture '`)
 
 func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch {
 	b := batch{results: map[string]outcome{}, code: p.code, problem: p.trouble("python"), files: map[string]string{}}
@@ -240,8 +269,8 @@ func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch 
 	in.Buffer(nil, maxOutput)
 	for in.Scan() {
 		var e struct {
-			Path, Name, When, Outcome, Message string
-			Leaks                              []string
+			Path, Name, When, Outcome, Message, Where string
+			Leaks                                     []string
 		}
 		if json.Unmarshal(in.Bytes(), &e) != nil {
 			continue
@@ -263,6 +292,10 @@ func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch 
 			continue
 		}
 		id := ids[file+"::"+e.Name]
+		if id != "" && e.When == "uncollected" {
+			b.merge(id, outcome{state: "skip", reason: "pytest does not collect this as a test."})
+			continue
+		}
 		if id == "" {
 			continue
 		}
@@ -271,7 +304,10 @@ func parsePytest(p processResult, raw []byte, root string, tests []*Test) batch 
 			b.merge(id, outcome{state: "retry", message: "Passed only after a rerun."})
 		case e.Outcome == "failed":
 			o := outcome{state: "fail", message: firstLines(e.Message, 3)}
-			if pyAbsent.MatchString(e.Message) && !strings.HasPrefix(e.Message, "AttributeError: 'NoneType'") {
+			// The same error raised inside the old product code is a bug it had.
+			rel, ok := inside(root, e.Where)
+			product := ok && !support(filepath.ToSlash(rel), nil) && !strings.Contains(rel, "site-packages") && !strings.HasPrefix(e.Message, "ImportError") && !strings.HasPrefix(e.Message, "ModuleNotFoundError")
+			if pyAbsent.MatchString(e.Message) && !product && !strings.HasPrefix(e.Message, "AttributeError: 'NoneType'") {
 				o.state = "absent"
 			}
 			b.merge(id, o)

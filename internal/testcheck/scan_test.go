@@ -10,6 +10,9 @@ import (
 func describe(list []found) string {
 	out := []string{}
 	for _, f := range list {
+		if f.lost {
+			continue
+		}
 		out = append(out, fmt.Sprintf("%s:%d-%d", f.name, f.start, f.end))
 	}
 	return strings.Join(out, "\n")
@@ -32,7 +35,7 @@ func TestS(t *testing.T) { suite.Run(t, new(S)) }
 func (s *S) TestOne() {
 }
 func (o *Other) TestTwo() {}
-`, "TestA:6-8\nExampleA:9-9\nFuzzB:10-10\nTestS:12-12\nTestS/TestOne:13-14"},
+`, "TestA:6-8\nFuzzB:10-10\nTestS:12-12\nTestS/TestOne:13-14"},
 		{"python", "python", `import pytest
 
 def helper():
@@ -88,7 +91,7 @@ other.test('no', () => {})
 latest('no', () => {})
 test(name, () => {})
 test('last', { timeout: 5 }, () => {})
-`, "cart > keeps the ) total:5-7\ncart > nested > deep:9-11\ncart > adds %i to $b:13-18\ntable $a:20-21\nlocal:22-22\nlast:26-26"},
+`, "cart > keeps the ) total:5-7\ncart > nested > deep:9-11\ncart > adds %i to $b:13-18\ntable $a:20-21\nlocal:22-22\n${name}:25-25\nlast:26-26"},
 		{"javascript text and types", "javascript", `const myTest = test.extend({ db: {} })
 test('link', () => {
   const view = (() => { return <b>see http://x.test (now</b>; })()

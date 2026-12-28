@@ -143,7 +143,7 @@ func TestMissingCodeIsNotAFailure(t *testing.T) {
 		"test did not finish before its parent and was cancelled":                                                                    "absent",
 		"AssertionError: expected 20 to be 18\n    at is not a function (x.ts)":                                                      "fail",
 	} {
-		if got := failure(message, "src/a.test.ts"); got.state != want {
+		if got := failure(message, "", "src/a.test.ts"); got.state != want {
 			t.Errorf("%q: %+v", message, got)
 		}
 	}

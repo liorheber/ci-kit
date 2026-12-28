@@ -78,7 +78,7 @@ Flags:
 			o.Progress = func(s string) { fmt.Fprintln(stderr, s) }
 		}
 		// Stop child processes and delete both copies when a run is cancelled.
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer stop()
 		r, err := testcheck.Run(ctx, o)
 		if err != nil {

@@ -41,12 +41,19 @@ Fails before, passes now
 | `passes_before` | It already passed on the old code. | Make it assert what changed, or [say why it is there](#keep-a-test-that-passes-on-both). |
 | `flaky` | It passed and failed on the same new code. | Look for shared state, time, order or network use. |
 | `fails_after` | It failed every run on the new code. | Check whether it needs a service, a build step or a secret. |
-| `not_comparable` | The old code cannot run it, often because it calls a function you just added. | Nothing to fix. This is **not** proof that the test works. |
+| `not_comparable` | The old code cannot run it, often because it uses something you just added. | Nothing to fix. This is **not** proof that the test works. Read `reason`. |
 | `not_run` | The runner gave no result on the new code. | Read `reason`. A missing install or build step is common. |
-| `skipped` | The test skips itself here. | Check the condition. |
+| `skipped` | The test skips itself, or this machine leaves its file out of the build. | Check the condition. |
 | `accepted` | It passed before and a comment in the test says why. | Review the reason with the diff. |
 
-An import or build error on the old code never counts as a failing test. In 12 commits from ci-kit's own history, about half of the changed Go test groups fell into that case. Expect the same for changes that mostly add new functions.
+A failure counts only when the changed code is the likely cause. These never count:
+
+- An import or build error, or a test that uses a name the old code doesn't export.
+- A failure that doesn't happen again when the old code runs a second time.
+- A test that reads a data file the change also edited, such as `cases/orders.json`. Copy the file with `--support` if it only serves tests.
+- Any failure in a change that only touches tests and docs.
+
+In 12 commits from ci-kit's own history, about half of the changed Go test groups fell into that case. Expect the same for changes that mostly add new functions.
 
 ## Keep a test that passes on both
 
@@ -70,9 +77,11 @@ The reason is required and shows up in the report. Use `#` in Python. The commen
 | `node:test` | The same names plus `test/` and `tests/`, for files that import `node:test` | Node.js 20 or later |
 | pytest | `test_*.py` and `*_test.py` | pytest in `.venv`, `venv`, the active environment or `python3` |
 
-Only tests whose own lines changed are selected. Formatting changes and tests that moved between files are left out. Changed fixtures, snapshots, mocks and helpers in test folders go onto the old code along with the tests. Go helpers count when they are `_test.go` files or sit in `testdata`, `testutil` or `fixtures`. Code in a folder named `spec` stays behind, because it can be product code. `support_files[]` lists what was copied. Add more with `support` globs. A helper change on its own selects nothing.
+A test is selected when its own lines change, or when you edit a list of cases in the same file that it reads. Comments, formatting and tests that only moved between files are left out. A table test gets one verdict: `fails_before` means at least one of its cases failed on the old code. Changed fixtures, snapshots, mocks and helpers in test folders go onto the old code along with the tests. Go helpers count when they are `_test.go` files, import `testing`, sit in a folder such as `testdata` or `testutil`, or are `internal` packages that only tests import. Changed pytest and Vitest settings are copied too. Code in a folder named `spec` stays behind, because it can be product code. `support_files[]` lists what was copied. Add more with `support` globs. A helper change on its own selects nothing.
 
-Installed `node_modules` are borrowed from your checkout. Workspace packages point at the matching commit instead, so the old side really is old. For Python, the check stops trusting a result if the old run loads a module from your checkout. With pnpm, a pass on the old side is not used if an installed package links back to code you changed. Set `setup` to install packages in each copy.
+Vitest and Jest keep the variables, Node flags and `--config` from your `test` script. Filters and coverage options are dropped. Each side has its own temporary folder, and variables that point into the checkout, such as `GITHUB_WORKSPACE`, point at the copy.
+
+Installed `node_modules` are borrowed from your checkout. Workspace packages point at the matching commit instead, so the old side really is old. For Python, the check stops trusting a result if the old run loads a module from your checkout or from an installed copy of it. With pnpm, a pass on the old side is not used if an installed package links back to code you changed. Set `setup` to install packages in each copy.
 
 ### Prepare each copy
 
@@ -135,9 +144,12 @@ This command executes tests and any `setup` or `command` from the policy. Treat 
 - Uncommitted changes are not included. The report warns about uncommitted test files.
 - Partial clones are refused, because files can be missing from the old code. Use a full clone without `--filter`.
 - With npm or Yarn, an installed package that imports one of your workspace packages can still load it from your checkout. Use `setup` there.
-- Submodules and Git LFS files are not fetched into the copies.
-- Titles built at run time may not match. Those tests end up as `not_run`, or as `not_comparable` when two tests share a title and disagree.
-- An old-code error such as `Cannot read properties of undefined` in the test itself counts as `not_comparable`. It can mean a missing export or the bug you fixed.
+- Submodules are not fetched into the copies. Git LFS files stay pointers.
+- A title built at run time, such as `test(row.name, ...)`, is matched by its place in the file. When two tests could own a result and disagree, both are `not_comparable`.
+- Both sides share your home folder. A cache there can carry results from one side to the other.
+- On old code that hangs, a run stops after 30 seconds plus four times the new code's time. Tests that were still running are `not_comparable`.
+- An old-code error such as `Cannot read properties of undefined` in the test itself counts as `not_comparable`. The same error thrown inside your code counts as a failure.
+- New object fields and class members can't be told apart from wrong results. Read the old failure.
 - Playwright, Bun, Mocha and other runners need `command`.
 
 ## Agent contract

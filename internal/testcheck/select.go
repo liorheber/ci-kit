@@ -29,8 +29,10 @@ type found struct {
 	start, end int
 	allow      string // the reason given in a "test-check: allow" comment
 	body       string
-	quoted     string // text inside quotes, where spaces matter
+	bare       string // without comments and formatting
 	parent     string // Go suite entry point
+	lost       bool   // a suite method whose entry point was not found
+	data       []span // case tables this test reads
 }
 
 func (f found) touched(spans []span) bool {
@@ -38,7 +40,8 @@ func (f found) touched(spans []span) bool {
 		if s.deletion {
 			return f.start <= s.start && s.end <= f.end
 		}
-		return f.start <= s.end && s.start <= f.end
+		return f.start <= s.end && s.start <= f.end ||
+			slices.ContainsFunc(f.data, func(d span) bool { return d.start <= s.end && s.start <= d.end })
 	})
 }
 
@@ -75,7 +78,7 @@ func changedSpans(root, base, head string, c change, exact bool) ([]span, error)
 	if c.old != "" {
 		paths = append(paths, c.old)
 	}
-	args := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M", "-U0"}
+	args := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M", "-U0", "--inter-hunk-context=0"}
 	if !exact {
 		args = append(args, "-w", "--ignore-blank-lines")
 	}
@@ -128,8 +131,8 @@ func hasDir(p string, names ...string) bool {
 
 // support finds helpers, fixtures and snapshots a test needs alongside it.
 func support(p string, globs []string) bool {
-	if language(p) != "" || toolConfig.MatchString(path.Base(p)) || globx.MatchAny(p, globs) ||
-		hasDir(p, "testdata", "testutil", "testutils", "test-utils", "test_utils", "fixtures", "__tests__", "__mocks__", "__fixtures__", "__snapshots__") {
+	if language(p) != "" || toolConfig.MatchString(path.Base(p)) || strings.HasSuffix(p, ".golden") || globx.MatchAny(p, globs) ||
+		hasDir(p, "testdata", "golden", "goldens", "testutil", "testutils", "testing", "test-helpers", "test_helpers", "test-utils", "test_utils", "fixtures", "__tests__", "__mocks__", "__fixtures__", "__snapshots__") {
 		return true
 	}
 	// Product code can live here too, such as a parser in internal/spec. Copying
@@ -169,9 +172,7 @@ func allowed(lines []string, start, end int) string {
 	return ""
 }
 
-var quotedText = regexp.MustCompile("\"[^\"\\n]*\"|'[^'\\n]*'|`[^`\\n]*`")
-
-func finish(src string, list []found) []found {
+func finish(src string, list []found, python bool) []found {
 	lines := strings.Split(src, "\n")
 	for i := range list {
 		f := &list[i]
@@ -179,14 +180,17 @@ func finish(src string, list []found) []found {
 		f.allow = allowed(lines, f.start, f.end)
 		text := strings.Join(lines[f.start-1:f.end], "\n")
 		f.body = strings.Join(strings.Fields(text), " ")
-		f.quoted = strings.Join(quotedText.FindAllString(text, -1), "\n")
+		f.bare = bare(text, python)
+		if strings.HasPrefix(f.name, "Example") {
+			f.bare = f.body // its comment holds the expected output
+		}
 	}
 	return list
 }
 
 // scan reads the tests in one file. Go suites can start in another file of the
 // package, so their entry points are passed in.
-func scan(lang, src string, suites map[string]string) ([]found, error) {
+func scan(lang, src string, suites *goSuites) ([]found, error) {
 	switch strings.TrimSuffix(lang, "?") {
 	case "go":
 		return scanGo(src, suites)

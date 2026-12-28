@@ -118,17 +118,23 @@ type Execution struct {
 	Problem  string  `json:"problem,omitempty"`
 }
 
-type outcome struct{ state, message string }
+type outcome struct {
+	state, message string
+	runs           int    // on the old code, when not 1
+	reason         string // replaces the usual explanation
+	full           string // everything a Go test printed
+}
 
 type batch struct {
-	results map[string]outcome
-	files   map[string]string // why a whole file gave no results
-	problem string            // why the run gave no results
-	leak    string            // a checkout file the old revision loaded
-	shared  string            // workspace source an installed package links to
-	unbuilt bool
-	code    int
-	seconds float64
+	results  map[string]outcome
+	files    map[string]string // why a whole file gave no results
+	problem  string            // why the run gave no results
+	leak     string            // a checkout file the old revision loaded
+	shared   string            // workspace source an installed package links to
+	unbuilt  bool
+	timedOut bool
+	code     int
+	seconds  float64
 
 	blamed     map[string]string // Go test files that do not build, with the first error
 	unimported []string          // Go packages that are missing or empty
@@ -230,7 +236,12 @@ type plan struct {
 	added   []string // the ones among them that the old code does not have
 	setup   string
 	support []string
-	flags   string // options a replay needs to give the same answer
+	flags   string             // options a replay needs to give the same answer
+	sources map[string]string  // test files on the new side
+	defs    map[string][]found // the tests in them
+	removed []string           // paths the change deleted or renamed away
+	novel   map[string]bool    // names that only the new code exports
+	uses    map[string]func(found) string
 }
 
 func Run(ctx context.Context, o Options) (Report, error) {
@@ -299,10 +310,11 @@ func prepare(o Options) (*plan, error) {
 		return nil, errors.New("the custom command needs {files} where the test files go")
 	}
 
-	p := &plan{setup: o.Setup, support: o.Support, flags: flags}
+	p := &plan{setup: o.Setup, support: o.Support, flags: flags, sources: map[string]string{}, defs: map[string][]found{}}
 	if p.repo, err = openRepository(o.Cwd); err != nil {
 		return nil, err
 	}
+	p.repo.keyEnv = cfg.Jev.APIKeyEnv
 	root := p.repo.root
 	base, err := gitx.ResolveSHA(root, o.Base)
 	if err != nil {
@@ -378,41 +390,61 @@ func (p *plan) selectTests(o Options) error {
 			list = append(list, change{path: file, status: "="})
 		}
 	}
-	suites := map[string]map[string]string{}
+	suites := map[string]*goSuites{}
 	read := func(lang, file, src string) ([]found, error) {
 		if lang != "go" || !goMethod.MatchString(src) {
 			return scan(lang, src, nil)
 		}
 		dir := path.Dir(file)
 		if suites[dir] == nil {
-			suites[dir] = map[string]string{}
+			suites[dir] = newGoSuites()
 			out, _ := gitx.Run(root, "ls-tree", "-z", "--name-only", "--full-tree", r.Head, "--", dir+"/")
 			for _, name := range strings.Split(out, "\x00") {
-				text, ok := "", false
-				if strings.HasSuffix(name, "_test.go") {
-					text, ok = current(path.Clean(name))
-				}
-				if !ok || !strings.Contains(text, "suite.Run(") {
+				if !strings.HasSuffix(name, "_test.go") {
 					continue
 				}
-				if file, err := parser.ParseFile(token.NewFileSet(), "", text, parser.SkipObjectResolution); err == nil {
-					for suite, entry := range goSuites(file) {
-						suites[dir][suite] = entry
+				if text, ok := current(path.Clean(name)); ok {
+					if file, err := parser.ParseFile(token.NewFileSet(), "", text, parser.SkipObjectResolution); err == nil {
+						suites[dir].add(file)
 					}
 				}
 			}
 		}
 		return scan(lang, src, suites[dir])
 	}
+	// Go refuses to run a moved test under its old import path, so another
+	// package makes it a different test.
+	movedKey := func(lang, file string, f found) string {
+		if lang == "go" {
+			return path.Dir(file) + "\x00" + f.name + "\x00" + f.body
+		}
+		return f.name + "\x00" + f.body
+	}
+	// A package that imports testing exists for tests, whatever its folder.
+	helper := func(name string) bool {
+		if support(name, p.support) || custom(name) {
+			return true
+		}
+		if !strings.HasSuffix(name, ".go") {
+			return false
+		}
+		src, ok := current(name)
+		if !ok {
+			src, ok = old(name)
+		}
+		return ok && regexp.MustCompile(`(?m)^(import)?\s*"testing"$`).MatchString(src) || p.onlyTestsImport(name)
+	}
 
 	// A definition that only moved to another file is not new evidence.
 	moved := map[string]bool{}
 	installed := false
 	for _, c := range list {
-		if c.old != "" && (support(c.old, p.support) || custom(c.old)) {
+		if c.old != "" && helper(c.old) {
 			p.overlay = append(p.overlay, c.old)
+		} else if c.old != "" {
+			p.removed = append(p.removed, c.old)
 		}
-		if support(c.path, p.support) || custom(c.path) {
+		if helper(c.path) || p.testSettings(c, old, current) {
 			if c.status != "=" {
 				p.overlay = append(p.overlay, c.path)
 			}
@@ -430,7 +462,7 @@ func (p *plan) selectTests(o Options) error {
 				after, _ := read(lang, c.path, now)
 				for _, f := range before {
 					if !slices.ContainsFunc(after, func(g found) bool { return g.name == f.name }) {
-						moved[f.name+"\x00"+f.body] = true
+						moved[movedKey(lang, previous, f)] = true
 					}
 				}
 			}
@@ -448,7 +480,7 @@ func (p *plan) selectTests(o Options) error {
 			installed = true
 		}
 	}
-	installedRunner := false
+	installedRunner, relocated, outside := false, 0, []string{}
 	for _, c := range list {
 		if c.status == "D" || !strings.HasPrefix(c.path, p.repo.prefix) {
 			continue
@@ -483,23 +515,32 @@ func (p *plan) selectTests(o Options) error {
 			r.Skipped = append(r.Skipped, File{c.path, "Could not read this test file: " + firstLines(err.Error(), 1)})
 			continue
 		}
+		p.sources[c.path], p.defs[c.path] = src, defs
 		spans, err := changedSpans(root, r.Base, r.Head, c, false)
 		if err != nil {
 			return err
 		}
 		exact := []span{}
-		names, quoted := map[string]bool{}, map[string]string{}
+		names := map[string][]string{}
 		if existed && !custom(c.path) {
 			previous, _ := read(lang, oldPath, before)
 			for _, f := range previous {
-				names[f.name], quoted[f.name] = true, f.quoted
+				names[f.name] = append(names[f.name], f.bare)
 			}
 			if exact, err = changedSpans(root, r.Base, r.Head, c, true); err != nil {
 				return err
 			}
 		}
 		touched := func(f found) bool {
-			return f.touched(spans) || names[f.name] && f.quoted != quoted[f.name] && f.touched(exact)
+			if slices.Contains(names[f.name], f.bare) {
+				f.start, f.end = 0, 0 // only its case table can have changed
+				return f.touched(spans)
+			}
+			return f.touched(spans) || f.touched(exact)
+		}
+		platform := ""
+		if lang == "go" {
+			platform = goPlatform(path.Base(c.path), src)
 		}
 		peers := []string{}
 		for _, f := range defs {
@@ -508,7 +549,7 @@ func (p *plan) selectTests(o Options) error {
 		selected := 0
 		for _, f := range defs {
 			t := &Test{ID: c.path + "::" + f.name, Path: c.path, Name: f.name, Line: f.start, Change: "edited", Runner: run.label(), Allowed: f.allow, peers: peers}
-			if !names[f.name] && !(custom(c.path) && existed) {
+			if len(names[f.name]) == 0 && !(custom(c.path) && existed) {
 				t.Change = "added"
 			}
 			if len(o.Only) > 0 {
@@ -518,7 +559,16 @@ func (p *plan) selectTests(o Options) error {
 				if c.status == "=" || !touched(f) {
 					t.Change = "unchanged"
 				}
-			} else if !custom(c.path) && !touched(f) || t.Change == "added" && moved[f.name+"\x00"+f.body] {
+			} else if !custom(c.path) && !touched(f) {
+				continue
+			} else if t.Change == "added" && moved[movedKey(lang, c.path, f)] {
+				relocated++
+				continue
+			}
+			if f.lost {
+				if strings.Contains(src, "/suite\"") {
+					r.Skipped = append(r.Skipped, File{c.path, f.name + " belongs to a suite that no test in this package seems to run."})
+				}
 				continue
 			}
 			if slices.ContainsFunc(r.Tests, func(other *Test) bool { return other.ID == t.ID }) {
@@ -527,6 +577,10 @@ func (p *plan) selectTests(o Options) error {
 			t.Replay = "ci-kit test-check --base " + r.Base[:12] + " --head " + r.Head[:12] + p.flags + " --test " + quote(t.ID)
 			r.Tests = append(r.Tests, t)
 			selected++
+			if platform != "" {
+				t.Verdict, t.Reason = Skipped, platform
+				continue
+			}
 			i := slices.IndexFunc(p.groups, func(g *group) bool { return g.runner.label() == run.label() && g.dir == dir })
 			if i < 0 {
 				i = len(p.groups)
@@ -534,14 +588,26 @@ func (p *plan) selectTests(o Options) error {
 			}
 			p.groups[i].tests = append(p.groups[i].tests, t)
 		}
-		if selected == 0 && len(o.Only) == 0 && len(spans) > 0 {
+		if len(o.Only) == 0 && len(spans) > 0 && !custom(c.path) {
 			if len(defs) > 0 {
-				r.Notes = append(r.Notes, c.path+" changed outside its test functions, so none were selected.")
+				if selected < len(defs) && looseChange(src, defs, spans) {
+					outside = append(outside, c.path)
+				}
 			} else if lang == "javascript" || lang == "go" && goMethod.MatchString(src) {
-				r.Notes = append(r.Notes, "No tests could be read from "+c.path+", so it was not checked.")
+				r.Skipped = append(r.Skipped, File{c.path, "No tests could be read from this file."})
 			}
 		}
 		installedRunner = installedRunner || selected > 0 && lang != "go"
+	}
+	if len(outside) > 0 {
+		names := strings.Join(outside[:min(len(outside), 3)], ", ")
+		if len(outside) > 3 {
+			names += fmt.Sprintf(" and %d more", len(outside)-3)
+		}
+		r.Notes = append(r.Notes, "Shared code changed in "+names+". Tests that only use it were not selected.")
+	}
+	if relocated > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("Left out tests that only moved to another file: %d.", relocated))
 	}
 	for _, id := range o.Only {
 		if !slices.ContainsFunc(r.Tests, func(t *Test) bool { return t.ID == id }) {
@@ -552,7 +618,7 @@ func (p *plan) selectTests(o Options) error {
 		r.Notes = append(r.Notes, "Dependencies changed. The old code runs with the packages installed now, not the ones it was locked to.")
 	}
 	if head, err := gitx.ResolveSHA(root, "HEAD"); err == nil && head == r.Head {
-		if out, err := gitx.Run(root, "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all"); err == nil {
+		if out, err := gitx.Run(root, "-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all"); err == nil {
 			for _, entry := range strings.Split(out, "\x00") {
 				if len(entry) > 3 && language(entry[3:]) != "" {
 					r.Notes = append(r.Notes, "Uncommitted test changes are not included. Commit them first, for example "+entry[3:]+".")
@@ -563,6 +629,7 @@ func (p *plan) selectTests(o Options) error {
 	}
 	slices.Sort(p.overlay)
 	p.overlay = slices.Compact(p.overlay)
+	p.repo.changed = p.changed
 	r.Summary.Tests = len(r.Tests)
 	return nil
 }
@@ -615,7 +682,7 @@ func (p *plan) compare(ctx context.Context, o Options) error {
 		}
 		o.Progress("Setting up the " + name + " code")
 		dir := filepath.Join(s.root, filepath.FromSlash(p.repo.prefix))
-		run := execute(ctx, dir, environment(p.repo.root, s.root), "sh", "-c", p.setup)
+		run := execute(ctx, dir, environment(s), "sh", "-c", p.setup)
 		if text := run.trouble("sh"); text != "" {
 			return s, fmt.Errorf("set up the %s code: %s", name, text)
 		}
@@ -631,13 +698,14 @@ func (p *plan) compare(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	heads := map[string][]outcome{}
+	heads, slowest := map[string][]outcome{}, map[*group]float64{}
 	headBatch := map[string]batch{}
 	for _, g := range p.groups {
 		for i := range r.Repeat {
 			o.Progress(fmt.Sprintf("New code, run %d of %d · %s in %s", i+1, r.Repeat, g.runner.label(), g.dir))
 			b := g.runner.run(ctx, after, g, g.tests)
 			b.scrub(after)
+			slowest[g] = max(slowest[g], b.seconds)
 			r.record("new", g, g.tests, b)
 			for _, t := range g.tests {
 				if res, ok := b.results[t.ID]; ok {
@@ -665,11 +733,21 @@ func (p *plan) compare(ctx context.Context, o Options) error {
 	if count == 0 {
 		return nil
 	}
+	if !slices.ContainsFunc(append(slices.Clone(p.changed), p.removed...), func(name string) bool { return !prose.MatchString(name) }) {
+		for _, tests := range ready {
+			for _, t := range tests {
+				t.Verdict, t.Reason = NotComparable, "Only tests changed, so there is no older code to compare with."
+			}
+		}
+		return nil
+	}
 	// A server left over from the new code must not answer for the old code.
 	stopDetached(tmp)
 	before, err := open("old", r.Base)
 	if err == nil {
 		if err = before.take(ctx, r.Head, p.overlay); err != nil {
+			err = fmt.Errorf("copy the tests onto the old code: %w", err)
+		} else if err = before.settle(ctx); err != nil {
 			err = fmt.Errorf("copy the tests onto the old code: %w", err)
 		}
 	}
@@ -694,42 +772,195 @@ func (p *plan) compare(ctx context.Context, o Options) error {
 			continue
 		}
 		o.Progress(fmt.Sprintf("Old code · %s in %s", g.runner.label(), g.dir))
+		// Run what ran on the new side, so tests that share state still do.
+		tests := slices.DeleteFunc(slices.Clone(g.tests), func(t *Test) bool { return len(heads[t.ID]) == 0 })
+		// Old code that hangs must not use up everyone's time.
+		before.limit = 30*time.Second + time.Duration(4*slowest[g]*float64(time.Second))
 		b := batch{problem: "The old code has no " + g.dir + " directory."}
 		if info, err := os.Stat(filepath.Join(before.root, filepath.FromSlash(g.dir))); err == nil && info.IsDir() {
-			b = g.runner.run(ctx, before, g, ready[g])
+			b = g.runner.run(ctx, before, g, tests)
 			b.scrub(before)
-			r.record("old", g, ready[g], b)
+			r.record("old", g, tests, b)
 			if b.unbuilt {
-				if err := p.isolate(ctx, before, g, ready[g], &b); err != nil {
+				if err := p.isolate(ctx, before, g, tests, &b); err != nil {
 					return err
 				}
 			}
+			p.confirm(ctx, before, g, tests, ready[g], &b)
 		}
 		switch g.runner.(type) {
 		case moduleRunner, nodeRunner:
 			b.shared = shared
 		}
 		for _, t := range ready[g] {
-			file := p.missing(b.results[t.ID])
-			if file != "" {
-				b.results[t.ID] = outcome{state: "absent", message: b.results[t.ID].message}
-			}
+			p.explain(t, &b)
 			t.settleBefore(b)
-			if file != "" {
-				t.Reason = "The old code has no " + file + ". If it only serves tests, copy it with --support."
-			}
 		}
 	}
 	return nil
+}
+
+// confirm repeats the old run when something failed. A failure that comes and
+// goes on the same code is no proof.
+func (p *plan) confirm(ctx context.Context, s snapshot, g *group, tests, ready []*Test, b *batch) {
+	failed := func(t *Test) bool { return b.results[t.ID].state == "fail" }
+	if b.leak != "" || b.timedOut || !slices.ContainsFunc(ready, failed) {
+		return
+	}
+	rest := slices.DeleteFunc(slices.Clone(tests), func(t *Test) bool { return b.files[t.Path] != "" })
+	again := g.runner.run(ctx, s, g, rest)
+	if ctx.Err() != nil {
+		return
+	}
+	again.scrub(s)
+	p.report.record("old", g, rest, again)
+	for _, t := range ready {
+		o := b.results[t.ID]
+		if !failed(t) {
+			continue
+		}
+		o.runs = 2
+		if again.results[t.ID].state != "fail" {
+			o.state, o.reason = "unclear", "It failed once on the old code and not the second time, so the failure proves nothing."
+		}
+		b.results[t.ID] = o
+	}
+}
+
+// explain withdraws a result that has another cause than the changed behavior.
+func (p *plan) explain(t *Test, b *batch) {
+	o, ok := b.results[t.ID]
+	if !ok || o.state != "fail" && o.state != "pass" {
+		return
+	}
+	withdraw := func(reason string) {
+		o.state, o.reason = "absent", reason
+		b.results[t.ID] = o
+	}
+	if file := p.missing(o); file != "" {
+		withdraw("The old code has no " + file + ". If it only serves tests, copy it with --support.")
+		return
+	}
+	if name := p.fresh(t); name != "" {
+		withdraw("The old code has no " + name + " yet.")
+		return
+	}
+	body := ""
+	for _, f := range p.defs[t.Path] {
+		if f.name == t.Name {
+			body = f.body
+		}
+	}
+	for _, text := range []string{body, p.sources[t.Path]} {
+		for _, file := range p.changed {
+			if isData(file) && strings.Contains(text, path.Base(file)) {
+				withdraw(file + " changed too, and the old code kept its old version. If it only serves tests, copy it with --support.")
+				return
+			}
+		}
+	}
+}
+
+// onlyTestsImport finds helpers such as internal/harness. Nothing outside the
+// repository can use an internal package, so it has no other purpose.
+func (p *plan) onlyTestsImport(file string) bool {
+	dir := path.Dir(file)
+	if !hasDir(file, "internal") {
+		return false
+	}
+	out, err := gitx.Run(p.repo.root, "grep", "-lF", dir[strings.LastIndex("/"+dir, "/internal/"):]+"\"", p.report.Head, "--", "*.go")
+	if err != nil {
+		return false
+	}
+	users := strings.Fields(out)
+	return len(users) > 0 && !slices.ContainsFunc(users, func(name string) bool {
+		_, name, _ = strings.Cut(name, ":")
+		// Its own external tests are no sign of a helper.
+		return !strings.HasSuffix(name, "_test.go") || path.Dir(name) == dir
+	})
+}
+
+var pytestSection = regexp.MustCompile(`(?ms)^\[(?:tool[.:])?pytest[^\n]*\n.*?(?:^\[|\z)`)
+
+// testSettings reports a project file whose test settings changed. A test that
+// needs them must not fail on the old code for lack of them.
+func (p *plan) testSettings(c change, old, current func(string) (string, bool)) bool {
+	base := path.Base(c.path)
+	settings, vite := base == "pyproject.toml" || base == "setup.cfg" || base == "tox.ini", strings.HasPrefix(base, "vite.config.")
+	if !settings && !vite || c.status == "D" || c.status == "=" {
+		return false
+	}
+	now, _ := current(c.path)
+	if vite {
+		return strings.Contains(now, "test:")
+	}
+	was, _ := old(c.path)
+	return strings.Join(pytestSection.FindAllString(was, -1), "") != strings.Join(pytestSection.FindAllString(now, -1), "")
+}
+
+// fresh returns a name this test uses that the change added to the code.
+func (p *plan) fresh(t *Test) string {
+	if p.uses == nil {
+		p.uses = map[string]func(found) string{}
+		was, now := map[string]bool{}, map[string]bool{}
+		for _, file := range append(slices.Clone(p.changed), p.removed...) {
+			if !isPython(file) && !jsFile.MatchString(file) {
+				continue
+			}
+			for sha, names := range map[string]map[string]bool{p.report.Base: was, p.report.Head: now} {
+				if src, err := gitx.ShowFile(p.repo.root, sha, file); err == nil {
+					for name := range exported(file, src) {
+						names[name] = true
+					}
+				}
+			}
+		}
+		p.novel = map[string]bool{}
+		for name := range now {
+			if !was[name] {
+				p.novel[name] = true
+			}
+		}
+	}
+	if len(p.novel) == 0 || isPython(t.Path) == jsFile.MatchString(t.Path) {
+		return ""
+	}
+	use := p.uses[t.Path]
+	if use == nil {
+		src := p.sources[t.Path]
+		use = novelty(t.Path, src, p.defs[t.Path], p.novel)
+		// A changed helper can be what reads the new name.
+		for _, file := range p.overlay {
+			stem := strings.TrimSuffix(path.Base(file), path.Ext(file))
+			if file == t.Path || p.sources[file] != "" || !isPython(file) && !jsFile.MatchString(file) || stem != "conftest" && !strings.Contains(src, stem) {
+				continue
+			}
+			if text, err := gitx.ShowFile(p.repo.root, p.report.Head, file); err == nil {
+				if name := novelty(file, text, nil, p.novel)(found{start: 1, end: 1}); name != "" {
+					use = func(found) string { return name }
+				}
+			}
+		}
+		p.uses[t.Path] = use
+	}
+	for _, f := range p.defs[t.Path] {
+		if f.name == t.Name {
+			if name := use(f); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
 }
 
 var noFile = regexp.MustCompile(`(?i)no such file or directory|ENOENT|FileNotFoundError|cannot find the (file|path)`)
 
 // missing names a file the change added that a failed test could not open.
 func (p *plan) missing(o outcome) string {
-	if o.state == "fail" && noFile.MatchString(o.message) {
+	text := o.message + "\n" + o.full
+	if o.state == "fail" && noFile.MatchString(text) {
 		for _, file := range p.added {
-			if strings.Contains(filepath.ToSlash(o.message), path.Base(file)) {
+			if strings.Contains(filepath.ToSlash(text), path.Base(file)) {
 				return file
 			}
 		}
@@ -744,7 +975,7 @@ func (p *plan) isolate(ctx context.Context, s snapshot, g *group, tests []*Test,
 	if b.files == nil {
 		b.files = map[string]string{}
 	}
-	dropped := map[string]int{}
+	dropped, swapped := map[string]int{}, false
 	for last := *b; last.unbuilt && ctx.Err() == nil; {
 		blamed := last.blamed
 		if len(blamed) == 0 {
@@ -762,6 +993,12 @@ func (p *plan) isolate(ctx context.Context, s snapshot, g *group, tests []*Test,
 			}
 			progress = true
 			// The old version may still hold helpers that other files use.
+			now, _ := gitx.ShowFile(p.repo.root, p.report.Head, file)
+			if was, err := gitx.ShowFile(p.repo.root, p.report.Base, file); err != nil {
+				swapped = swapped || strings.Contains(now, "func init(") || strings.Contains(now, "func TestMain(")
+			} else {
+				swapped = swapped || goHelpers(was) != goHelpers(now)
+			}
 			if dropped[file] == 1 && slices.Contains(p.overlay, file) {
 				if err := s.take(ctx, p.report.Base, []string{file}); err != nil {
 					return err
@@ -780,7 +1017,13 @@ func (p *plan) isolate(ctx context.Context, s snapshot, g *group, tests []*Test,
 		for id, o := range last.results {
 			b.results[id] = o
 		}
-		b.problem = last.problem
+		b.problem, b.timedOut = last.problem, last.timedOut
+	}
+	if swapped {
+		for id, o := range b.results {
+			o.state, o.reason = "unclear", "The new test helpers don't build on the old code, so this ran with older ones."
+			b.results[id] = o
+		}
 	}
 	return nil
 }
@@ -813,7 +1056,7 @@ func (b *batch) scrub(s snapshot) {
 		b.blamed[name] = fix(text)
 	}
 	for id, o := range b.results {
-		o.message = fix(o.message)
+		o.message, o.full = fix(o.message), fix(o.full)
 		b.results[id] = o
 	}
 }
@@ -837,6 +1080,7 @@ func (t *Test) settleAfter(runs []outcome, missing batch, repeat int) bool {
 			s.Passed++
 		case "skip":
 			skips++
+			t.Reason = o.reason
 		case "retry":
 			s.Passed++
 			s.Failed++
@@ -867,14 +1111,16 @@ func (t *Test) settleAfter(runs []outcome, missing batch, repeat int) bool {
 		t.Reason = "Fails on the new code in a clean copy."
 	case s.Passed == 0:
 		s.Result, t.Verdict = "skip", Skipped
-		t.Reason = "The test skips itself here."
+		if t.Reason == "" {
+			t.Reason = "The test skips itself here."
+		}
 	case len(runs) < repeat:
 		s.Result, t.Verdict = "partial", NotRun
 		if t.Reason = missing.why(t); t.Reason == "" {
 			t.Reason = fmt.Sprintf("Only %d of %d runs gave a result.", len(runs), repeat)
 		}
 	default:
-		s.Result = "pass"
+		s.Result, t.Reason = "pass", ""
 		return true
 	}
 	if (t.Verdict == NotRun || t.Verdict == FailsAfter) && noFile.MatchString(t.Reason+s.Message) {
@@ -887,12 +1133,12 @@ func (t *Test) settleBefore(b batch) {
 	o, ok := b.results[t.ID]
 	s := &Side{Result: "none", Message: o.message}
 	if ok {
-		s.Runs = 1
+		s.Runs = max(o.runs, 1)
 	}
 	t.Before, t.Verdict = s, NotComparable
 	switch {
 	case b.leak != "":
-		t.Reason = "The old run loaded " + b.leak + " from your checkout, so it did not test the old code."
+		t.Reason = "The old run loaded " + b.leak + " from your checkout or an installed copy, so it did not test the old code."
 	case !ok:
 		s.Message = b.why(t)
 		t.Reason = "The old code did not run this test."
@@ -912,7 +1158,7 @@ func (t *Test) settleBefore(b batch) {
 		s.Result = "skip"
 		t.Reason = "The test skips itself on the old code."
 	case o.state == "fail":
-		s.Result, s.Failed = "fail", 1
+		s.Result, s.Failed = "fail", s.Runs
 		t.Verdict, t.Reason = FailsBefore, "Fails on the old code and passes on the new code."
 	case b.shared != "":
 		s.Result, s.Passed = "pass", 1
@@ -923,6 +1169,9 @@ func (t *Test) settleBefore(b batch) {
 		if t.Allowed != "" {
 			t.Verdict, t.Reason = Accepted, "Passes on the old code, as its comment explains."
 		}
+	}
+	if ok && o.reason != "" {
+		t.Reason = o.reason
 	}
 }
 
@@ -979,3 +1228,25 @@ func removeAll(root string) {
 	})
 	_ = os.RemoveAll(root)
 }
+
+// looseChange reports a change to code that tests share, such as a helper.
+// Imports, comments and formatting don't count.
+func looseChange(src string, defs []found, spans []span) bool {
+	lines := strings.Split(src, "\n")
+	for _, s := range spans {
+		if s.deletion {
+			continue
+		}
+		for n := s.start; n <= s.end && n <= len(lines); n++ {
+			line := span{start: n, end: n}
+			text := strings.TrimSpace(lines[n-1])
+			if len(text) < 4 || importLine.MatchString(text) || slices.ContainsFunc(defs, func(f found) bool { return f.touched([]span{line}) }) {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+var importLine = regexp.MustCompile(`^(import|from|package|//|/?\*|#|"[^"]*"$|\w+ "[^"]*"$|[\w$]+,?$|\} from|describe|suite|context|class |@)|\brequire\(`)

@@ -112,7 +112,7 @@ func needs(t *testing.T, program string) {
 }
 
 func goTest(bodies ...string) string {
-	return "package shop\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nvar _ = os.Args\n\n" + strings.Join(bodies, "\n\n") + "\n"
+	return "package shop\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\nvar _, _, _ = os.Args, exec.ErrDot, filepath.Separator\n\n" + strings.Join(bodies, "\n\n") + "\n"
 }
 
 const kept = `func TestKept(t *testing.T) {
@@ -170,7 +170,7 @@ func TestStable(t *testing.T) {
 	for _, test := range r.Tests {
 		switch test.Name {
 		case "TestDiscount":
-			if test.Before.Message != "price_test.go:16: got 20, want 18" || test.After.Passed != 3 || test.Line != 15 {
+			if test.Before.Message != "price_test.go:18: got 20, want 18" || test.After.Passed != 3 || test.Line != 17 {
 				t.Errorf("%+v %+v", test, test.Before)
 			}
 		case "TestFee":
@@ -378,7 +378,7 @@ func TestTimeLimitKeepsNewResults(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.commit(map[string]string{"a": ""})
-	f.commit(map[string]string{"spec/a": "x\n"})
+	f.commit(map[string]string{"spec/a": "x\n", "code": "x\n"})
 	// Setup is quick on the new code and hangs on the old code.
 	o := Options{Setup: "[ -e spec/a ] || sleep 60", Command: "true {files}", Tests: []string{"spec/*"}, Repeat: 1, Timeout: 4 * time.Second}
 	r := f.run(o)
@@ -467,7 +467,7 @@ func TestNewFilesAndReplay(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.commit(map[string]string{"go.mod": "module shop\n\ngo 1.22\n", "price.go": "package shop\n"})
-	f.commit(map[string]string{"data/in.txt": "x\n", "read_test.go": goTest("func TestRead(t *testing.T) {\n\tif _, err := os.ReadFile(\"data/in.txt\"); err != nil { t.Fatal(err) }\n}")})
+	f.commit(map[string]string{"price.go": "package shop\n\nvar x = 1\n", "data/in.txt": "x\n", "read_test.go": goTest("func TestRead(t *testing.T) {\n\tif _, err := os.ReadFile(\"data/in.txt\"); err != nil { t.Fatal(err) }\n}")})
 	r := f.run(Options{Repeat: 1})
 	expect(t, r, map[string]string{"read_test.go::TestRead": NotComparable})
 	if !strings.Contains(r.Tests[0].Reason, "data/in.txt") {
@@ -484,7 +484,7 @@ func TestMissingBuildOutputSuggestsSetup(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.commit(map[string]string{"go.mod": "module shop\n\ngo 1.22\n", "price.go": "package shop\n", ".gitignore": "dist\n"})
-	f.commit(map[string]string{"dist_test.go": goTest("func TestDist(t *testing.T) {\n\tif _, err := os.ReadFile(\"dist/a\"); err != nil { t.Fatal(err) }\n}")})
+	f.commit(map[string]string{"price.go": "package shop\n\nvar x = 1\n", "dist_test.go": goTest("func TestDist(t *testing.T) {\n\tif _, err := os.ReadFile(\"dist/a\"); err != nil { t.Fatal(err) }\n}")})
 	r := f.run(Options{Repeat: 1})
 	expect(t, r, map[string]string{"dist_test.go::TestDist": FailsAfter})
 	if !strings.Contains(r.Tests[0].Reason, "--setup") {
@@ -586,4 +586,115 @@ def test_small():
 	expect(t, f.run(Options{Repeat: 1}), map[string]string{
 		dir + "test_price.py::Contract::test_shared": NotRun, dir + "test_price.py::test_discount": FailsBefore, dir + "test_price.py::test_small": PassesBefore, dir + "test_extra.py::test_extra": Skipped,
 	})
+}
+
+const goModule = "module m\n\ngo 1.22\n"
+
+// Each of these failed on the old code for a reason other than the change.
+func TestOtherCausesAreNotProof(t *testing.T) {
+	t.Parallel()
+	needs(t, "go")
+	price, fixed := "package m\n\nfunc Price(n int) int { return n }\n", "package m\n\nfunc Price(n int) int { return n - 2 }\n"
+	for name, c := range map[string]struct {
+		base, head map[string]string
+		want       map[string]string
+		reason     string
+	}{
+		"only tests changed": {
+			map[string]string{"price.go": price, "golden/names.txt": "old"},
+			map[string]string{"golden/names.txt": "new", "README.md": "docs", "a_test.go": goTest(`func TestNames(t *testing.T) { b, _ := os.ReadFile("golden/names.txt"); if string(b) != "new" { t.Fatal(string(b)) } }`)},
+			map[string]string{"a_test.go::TestNames": NotComparable}, "Only tests changed",
+		},
+		"expected data outside a test folder": {
+			map[string]string{"price.go": price, "cases/names.txt": "old"},
+			map[string]string{"price.go": fixed, "cases/names.txt": "new", "a_test.go": goTest(`func TestNames(t *testing.T) { b, _ := os.ReadFile("cases/names.txt"); if string(b) != "new" { t.Fatal(string(b)) } }`)},
+			map[string]string{"a_test.go::TestNames": NotComparable}, "names.txt changed too",
+		},
+		"log lines before a missing file": {
+			map[string]string{"price.go": price},
+			map[string]string{"price.go": fixed, "samples/in.txt": "x", "a_test.go": goTest(`func TestRead(t *testing.T) { t.Log("a"); t.Log("b"); t.Log("c"); if _, err := os.Open("samples/in.txt"); err != nil { t.Fatal(err) } }`)},
+			map[string]string{"a_test.go::TestRead": NotComparable}, "samples/in.txt",
+		},
+		"older helpers stand in": {
+			map[string]string{"price.go": price, "a_test.go": goTest(`func limit() int { return 1 }`)},
+			map[string]string{"price.go": fixed + "\nfunc Fee() int { return 1 }\n", "a_test.go": goTest(`func limit() int { return 2 }`, `func TestFee(t *testing.T) { _ = Fee() }`), "b_test.go": goTest(`func TestLimit(t *testing.T) { if limit() != 2 { t.Fatal(limit()) } }`)},
+			map[string]string{"a_test.go::TestFee": NotComparable, "b_test.go::TestLimit": NotComparable}, "",
+		},
+		"a clean tree and tags": {
+			map[string]string{"price.go": price},
+			map[string]string{"price.go": fixed, "a_test.go": goTest(`func TestClean(t *testing.T) { out, err := exec.Command("git", "status", "--porcelain").Output(); if err != nil || len(out) > 0 { t.Fatal(string(out)) } }`)},
+			map[string]string{"a_test.go::TestClean": PassesBefore}, "",
+		},
+		"one name in two packages": {
+			map[string]string{"price.go": price},
+			map[string]string{"price.go": fixed, "a_test.go": goTest(`func TestP(t *testing.T) {}`), "b_test.go": "package m_test\n\nimport (\n\t\"testing\"\n\t\"m\"\n)\n\nfunc TestP(t *testing.T) { if m.Price(20) != 18 { t.Fatal(1) } }\n"},
+			map[string]string{"a_test.go::TestP": NotComparable, "b_test.go::TestP": NotComparable}, "called TestP",
+		},
+		"another platform and a compiled example": {
+			map[string]string{"price.go": price},
+			map[string]string{"price.go": fixed, "a_test.go": goTest(`func ExamplePrice() { Price(1) }`, `func TestP(t *testing.T) { if Price(20) != 18 { t.Fatal(1) } }`), "b_plan9_test.go": goTest(`func TestNine(t *testing.T) {}`)},
+			map[string]string{"a_test.go::TestP": FailsBefore, "b_plan9_test.go::TestNine": Skipped}, "",
+		},
+		"a failure that comes and goes": {
+			map[string]string{"price.go": price},
+			map[string]string{"price.go": fixed, "a_test.go": goTest(`func TestOnce(t *testing.T) { if Price(20) == 18 { return }; name := filepath.Join(os.TempDir(), "seen"); if _, err := os.Stat(name); err != nil { os.WriteFile(name, nil, 0o600); t.Fatal("first") } }`)},
+			map[string]string{"a_test.go::TestOnce": NotComparable}, "second time",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			c.base["go.mod"] = goModule
+			f.commit(c.base)
+			for name, text := range c.head {
+				c.head[name] = strings.Replace(text, "package shop", "package m", 1)
+			}
+			f.commit(c.head)
+			r := f.run(Options{Repeat: 1})
+			expect(t, r, c.want)
+			if !strings.Contains(r.Tests[0].Reason, c.reason) {
+				t.Error(r.Tests[0].Reason)
+			}
+		})
+	}
+}
+
+func TestSidesDoNotShareState(t *testing.T) {
+	needs(t, "go")
+	f := newFixture(t)
+	f.commit(map[string]string{"go.mod": goModule, "conf.txt": "old", "price.go": "package m\n"})
+	f.commit(map[string]string{"conf.txt": "new", "price.go": "package m\n\nvar x = 1\n", "a_test.go": strings.Replace(goTest(
+		`func TestConf(t *testing.T) { b, _ := os.ReadFile(filepath.Join(os.Getenv("GITHUB_WORKSPACE"), "conf" + ".txt")); if string(b) != "new" { t.Fatal(string(b)) } }`,
+		`func TestCache(t *testing.T) { name := filepath.Join(os.TempDir(), "cache"); if b, _ := os.ReadFile("conf" + ".txt"); string(b) == "new" { os.WriteFile(name, nil, 0o600) }; if _, err := os.Stat(name); err != nil { t.Fatal("no cache") } }`),
+		"package shop", "package m", 1)})
+	t.Setenv("GITHUB_WORKSPACE", f.dir)
+	expect(t, f.run(Options{Repeat: 1}), map[string]string{"a_test.go::TestConf": FailsBefore, "a_test.go::TestCache": FailsBefore})
+}
+
+func TestHungOldCodeDoesNotStopTheRest(t *testing.T) {
+	s := snapshot{root: t.TempDir(), limit: 200 * time.Millisecond}
+	start := time.Now()
+	if p := s.run(context.Background(), s.root, os.Environ(), "sleep", "30"); !p.timedOut || time.Since(start) > 10*time.Second {
+		t.Fatalf("%+v", p)
+	}
+	b := parseGo(processResult{code: -1, timedOut: true, stdout: []byte("{\"Action\":\"run\",\"Test\":\"TestA\"}\n{\"Action\":\"pass\",\"Test\":\"TestA\"}\n{\"Action\":\"run\",\"Test\":\"TestB\"}\n")}, cases("a_test.go::TestA", "a_test.go::TestB"))
+	if len(b.results) != 1 || len(b.unfinished) != 1 || !b.timedOut {
+		t.Fatalf("%+v", b)
+	}
+}
+
+func TestLongOutputKeepsBothEnds(t *testing.T) {
+	var l limited
+	chunk := []byte(strings.Repeat("x", 1<<20-1) + "\n")
+	_, _ = l.Write([]byte("first\n"))
+	for range 80 {
+		if n, err := l.Write(chunk); n != len(chunk) || err != nil {
+			t.Fatal(n, err)
+		}
+	}
+	_, _ = l.Write([]byte("last\n"))
+	out := string(l.bytes())
+	if !strings.HasPrefix(out, "first\n") || !strings.HasSuffix(out, "\nlast\n") || len(out) > maxOutput+10 || cap(l.tail) > 2*maxOutput {
+		t.Fatal(len(out), cap(l.tail))
+	}
 }

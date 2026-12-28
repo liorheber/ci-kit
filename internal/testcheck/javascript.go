@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/liorheber/ci-kit/internal/term"
@@ -20,10 +21,14 @@ import (
 var nodeReporter []byte
 
 var (
-	jsCall    = regexp.MustCompile(`^([A-Za-z_$][\w$]*)((?:\.[a-zA-Z]+)*)\s*`)
+	jsCall    = regexp.MustCompile(`^([A-Za-z_$][\w$]*)((?:\s*\.\s*[a-zA-Z]+)*)\s*`)
+	jsMembers = regexp.MustCompile(`^(?:\s*\.\s*[a-zA-Z]+)*\s*`)
+	jsHook    = regexp.MustCompile(`\.\s*(before|after|extend|step|use|configure|describe|mock|info|override|scoped)`)
+	jsTakes   = regexp.MustCompile(`\.\s*(each|for|\w+If)\s*$`)
 	jsNext    = regexp.MustCompile(`(?m)^[ \t]*(?:describe|suite|context|test|it)\b[.(<\x60]`)
 	jsRename  = regexp.MustCompile(`\b(test|it|describe|suite)\s+as\s+([\w$]+)|\b(?:const|let|var)\s+([\w$]+)\s*=\s*([^\n;]*)`)
 	jsKeyword = regexp.MustCompile(`(?:^|[^\w$.])(?:return|typeof|case|in|of|delete|void|throw|new|else|do|await|yield)$`)
+	jsEscape  = regexp.MustCompile(`^(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))`)
 	jsLetter  = regexp.MustCompile(`[A-Za-z0-9]$`)
 	jsWord    = regexp.MustCompile(`[\w$.]$`)
 	jsVar     = regexp.MustCompile(`\$\{[^}]*\}|%[a-zA-Z%#$]|\$#|\$[a-zA-Z_][\w.]*`)
@@ -209,19 +214,17 @@ func testFunctions(code string) map[string]string {
 			}
 		}
 	}
+	for _, m := range jsOwn.FindAllStringSubmatch(code, -1) {
+		delete(kinds, m[1])
+	}
 	return kinds
 }
 
-// title reads the first argument when it is a plain string or template.
-func title(src string, i int) string {
-	for i < len(src) && strings.IndexByte(" \t\r\n", src[i]) >= 0 {
-		i++
-	}
-	if i >= len(src) || strings.IndexByte("'\"`", src[i]) < 0 {
-		return ""
-	}
+// literal reads a plain string or template at i and returns the offset after it.
+func literal(src string, i int) (string, int) {
 	var b strings.Builder
-	for quote, j := src[i], i+1; j < len(src) && src[j] != quote; j++ {
+	quote, j := src[i], i+1
+	for ; j < len(src) && src[j] != quote; j++ {
 		if src[j] == '\\' && j+1 < len(src) {
 			j++
 			switch src[j] {
@@ -233,11 +236,156 @@ func title(src string, i int) string {
 				continue
 			case '\n':
 				continue
+			case 'u', 'x':
+				if m := jsEscape.FindStringSubmatch(src[j:min(len(src), j+10)]); m != nil {
+					if n, err := strconv.ParseInt(m[1]+m[2]+m[3], 16, 32); err == nil {
+						b.WriteRune(rune(n))
+						j += len(m[0]) - 1
+						continue
+					}
+				}
 			}
 		}
 		b.WriteByte(src[j])
 	}
+	return b.String(), j + 1
+}
+
+func skipSpace(s string, i int) int {
+	for i < len(s) && strings.IndexByte(" \t\r\n", s[i]) >= 0 {
+		i++
+	}
+	return i
+}
+
+// title reads the first argument of the call opened at open. Parts computed at
+// run time become placeholders, as in "reads ${kind} files".
+func title(src, code string, open int) string {
+	var b strings.Builder
+	computed := false
+	i := skipSpace(src, open+1)
+	for i < len(src) {
+		start, text, plain := i, "", false
+		if strings.IndexByte("'\"`", src[i]) >= 0 {
+			text, i = literal(src, i)
+			i = skipSpace(src, i)
+			plain = i >= len(src) || strings.IndexByte("+,)", src[i]) >= 0
+		}
+		if !plain {
+			for ; i < len(code) && strings.IndexByte("+,)", code[i]) < 0; i++ {
+				if strings.IndexByte("([{", code[i]) >= 0 {
+					if i = closing(code, i); i < 0 {
+						return ""
+					}
+				}
+			}
+			if i >= len(code) {
+				return ""
+			}
+			expression := strings.Join(strings.Fields(strings.NewReplacer("{", "", "}", "").Replace(src[start:i])), " ")
+			if expression == "" {
+				return ""
+			}
+			text, computed = "${"+expression[:min(len(expression), 60)]+"}", true
+		}
+		b.WriteString(text)
+		if i >= len(src) || src[i] != '+' {
+			break
+		}
+		i = skipSpace(src, i+1)
+	}
+	if computed {
+		// Any function can be called test. A title and a callback make it one.
+		end := closing(code, open)
+		if end < i || code[i] != ',' || !jsCallback.MatchString(code[i:end]) {
+			return ""
+		}
+	}
 	return b.String()
+}
+
+var (
+	jsCallback = regexp.MustCompile(`=>|\bfunction\b|^,\s*[A-Za-z_$][\w$.]*\s*,?\s*$`)
+	jsOwn      = regexp.MustCompile(`\bfunction\s+(test|it|describe|suite|context)\s*\(`)
+	jsTable    = regexp.MustCompile(`\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=\n]+)?=\s*\[`)
+	jsFunction = regexp.MustCompile(`\bfunction\s*\*?\s*$`)
+)
+
+// enclosing returns the offset of the bracket that i sits in, or -1.
+func enclosing(code string, i int, open, shut byte) int {
+	for depth := 0; i > 0; {
+		i--
+		if code[i] == shut {
+			depth++
+		} else if code[i] == open {
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+	}
+	return -1
+}
+
+// chain returns where a call chain or loop that starts at i ends, including the
+// callback or body that follows it.
+func chain(code string, i int) int {
+	for {
+		j := skipSpace(code, i)
+		if j < len(code) && code[j] == '.' {
+			for j++; j < len(code) && jsWord.MatchString(code[j:j+1]); j++ {
+			}
+			j = skipSpace(code, j)
+		}
+		if j >= len(code) || code[j] != '(' && code[j] != '{' {
+			return i
+		}
+		end := closing(code, j)
+		if end < 0 {
+			return i
+		}
+		i = end + 1
+		if code[j] == '{' {
+			return i
+		}
+	}
+}
+
+// javascriptTables links an array of cases to the tests that loop over it or
+// name it. offsets holds the start and end of each test.
+func javascriptTables(code string, list []found, offsets [][2]int) {
+	within := func(i int) bool {
+		return slices.ContainsFunc(offsets, func(o [2]int) bool { return o[0] <= i && i <= o[1] })
+	}
+	for _, m := range jsTable.FindAllStringSubmatchIndex(code, -1) {
+		end := closing(code, m[1]-1)
+		if end < 0 || within(m[0]) {
+			continue
+		}
+		lines := span{start: 1 + strings.Count(code[:m[0]], "\n"), end: 1 + strings.Count(code[:end], "\n")}
+		stop := len(code)
+		if block := enclosing(code, m[0], '{', '}'); block >= 0 {
+			if e := closing(code, block); e >= 0 {
+				stop = e
+			}
+		}
+		if stop < end {
+			continue
+		}
+		name := regexp.MustCompile(`(?:^|[^\w$.])(` + regexp.QuoteMeta(code[m[2]:m[3]]) + `)(?:$|[^\w$])`)
+		for _, use := range name.FindAllStringSubmatchIndex(code[end:stop], -1) {
+			from, to := end+use[2], chain(code, end+use[3])
+			// for (const x of cases) {...} and describe.each(cases)('...', fn)
+			if group := enclosing(code, from, '(', ')'); group > end {
+				to = max(to, chain(code, group))
+			}
+			for i, o := range offsets {
+				if o[0] <= from && from <= o[1] || from <= o[0] && o[1] <= to {
+					list[i].data = append(list[i].data, lines)
+				}
+			}
+		}
+	}
 }
 
 func scanJavaScript(src string) []found {
@@ -247,7 +395,7 @@ func scanJavaScript(src string) []found {
 		end   int
 	}
 	kinds := testFunctions(code)
-	stack, list := []block{}, []found{}
+	stack, list, offsets := []block{}, []found{}, [][2]int{}
 	for i := 0; i < len(code); i++ {
 		if i > 0 && jsWord.MatchString(code[i-1:i]) {
 			continue
@@ -257,34 +405,34 @@ func scanJavaScript(src string) []found {
 			continue
 		}
 		kind, members := kinds[m[1]], m[2]
-		if kind == "" {
+		if kind == "" || jsFunction.MatchString(code[max(0, i-20):i]) {
 			i += len(m[1]) - 1
 			continue
 		}
-		open := generic(code, i+len(m[0]))
-		if open >= len(code) || code[open] != '(' && code[open] != '`' {
+		if jsHook.MatchString(members) {
 			continue
 		}
-		if strings.Contains(members, ".each") || strings.Contains(members, ".for") || strings.HasSuffix(members, "If") {
-			// test.each(table)(title, fn), test.each`table`(title, fn) or test.skipIf(x)(title, fn)
+		// test.each(table)(title, fn), test.each`table`(title, fn) and
+		// test.skipIf(x).each(table)(title, fn) take other arguments first.
+		open := generic(code, i+len(m[0]))
+		for open < len(code) && jsTakes.MatchString(members) {
 			end := -1
 			if code[open] == '(' {
 				end = closing(code, open)
-			} else if j := strings.IndexByte(code[open+1:], '`'); j >= 0 {
+			} else if j := strings.IndexByte(code[open+1:], '`'); code[open] == '`' && j >= 0 {
 				end = open + 1 + j
 			}
 			if end < 0 {
-				continue
+				open = len(code)
+				break
 			}
-			next := strings.IndexByte(code[end+1:], '(')
-			if next < 0 || strings.TrimSpace(code[end+1:end+1+next]) != "" {
-				continue
-			}
-			open = end + 1 + next
-		} else if code[open] != '(' {
+			members = jsMembers.FindString(code[end+1:])
+			open = generic(code, end+1+len(members))
+		}
+		if open >= len(code) || code[open] != '(' {
 			continue
 		}
-		name := title(src, open+1)
+		name := title(src, code, open)
 		if name == "" {
 			continue
 		}
@@ -315,10 +463,12 @@ func scanJavaScript(src string) []found {
 		}
 		list = append(list, found{name: strings.Join(names, " > "),
 			start: 1 + strings.Count(src[:i], "\n"), end: 1 + strings.Count(src[:end], "\n")})
+		offsets = append(offsets, [2]int{i, end})
 		// node:test allows subtests. The outer test already reports for them.
 		i = end
 	}
-	return finish(src, list)
+	javascriptTables(code, list, offsets)
+	return finish(src, list, false)
 }
 
 // matcher turns a title with placeholders into a pattern for generated names.
@@ -368,11 +518,11 @@ func javascriptRunner(read func(string) (string, bool), file, src string) (r run
 				return nil, dir, "Bun tests need test_check.command."
 			case imports["vitest"], !imports["@jest/globals"] && pkg.has("vitest"):
 				if pkg.has("vitest") {
-					return moduleRunner{name: "vitest"}, dir, ""
+					return newModuleRunner("vitest", pkg.Scripts), dir, ""
 				}
 			case imports["@jest/globals"], pkg.has("jest"):
 				if pkg.has("jest") {
-					return moduleRunner{name: "jest"}, dir, ""
+					return newModuleRunner("jest", pkg.Scripts), dir, ""
 				}
 			}
 		}
@@ -390,16 +540,98 @@ func javascriptRunner(read func(string) (string, bool), file, src string) (r run
 }
 
 // moduleRunner starts Vitest or Jest from the project's installed packages.
-type moduleRunner struct{ name string }
+type moduleRunner struct {
+	name            string
+	env, node, args []string // taken from the project's test script
+}
+
+// Options that decide whether a test can run at all. Filters, reporters and
+// coverage stay out.
+var (
+	settings = map[string][]string{
+		"jest":   {"--config", "--rootDir", "--env", "--testEnvironment", "--testTimeout"},
+		"vitest": {"--config", "--root", "--environment", "--pool", "--testTimeout"},
+	}
+	switches = map[string][]string{"jest": {"--runInBand"}, "vitest": {"--globals", "--no-file-parallelism", "--no-isolate"}}
+)
+
+var assignment = regexp.MustCompile(`^[A-Za-z_]\w*=[^$]*$`)
+
+// newModuleRunner keeps the variables, Node flags and config file from the
+// project's own test script, or from a script that one calls.
+func newModuleRunner(name string, scripts map[string]string) moduleRunner {
+	r := moduleRunner{name: name}
+	queue := []string{"test"}
+	for n := 0; n < len(queue) && n < 10; n++ {
+		for _, part := range regexp.MustCompile(`&&|\|\||;`).Split(scripts[queue[n]], -1) {
+			words := strings.Fields(part)
+			for i := range words {
+				words[i] = strings.Trim(words[i], `"'`)
+			}
+			at := slices.IndexFunc(words, func(w string) bool {
+				base := path.Base(w)
+				return base == name || strings.HasPrefix(base, name+".") && jsFile.MatchString(base) && !strings.Contains(base, "config")
+			})
+			if at < 0 {
+				for _, w := range words {
+					if _, ok := scripts[w]; ok && !slices.Contains(queue, w) {
+						queue = append(queue, w)
+					}
+				}
+				continue
+			}
+			afterNode := false
+			for _, w := range words[:at] {
+				switch {
+				case w == "node":
+					afterNode = true
+				case afterNode && strings.HasPrefix(w, "--") && !strings.Contains(w, "$"):
+					r.node = append(r.node, w)
+				case !afterNode && assignment.MatchString(w):
+					r.env = append(r.env, w)
+				}
+			}
+			for i := at + 1; i < len(words); i++ {
+				flag, value, joined := strings.Cut(words[i], "=")
+				if long := map[string]string{"-c": "--config", "-r": "--root", "-i": "--runInBand"}[flag]; long != "" {
+					flag = long
+				}
+				if slices.Contains(switches[name], flag) {
+					r.args = append(r.args, words[i])
+				}
+				if !slices.Contains(settings[name], flag) {
+					continue
+				}
+				if !joined && i+1 < len(words) {
+					i++
+					value = words[i]
+				}
+				if value != "" && !strings.Contains(value, "$") {
+					r.args = append(r.args, flag, value)
+				}
+			}
+			return r
+		}
+	}
+	return r
+}
 
 func (r moduleRunner) label() string { return r.name }
 
 func (r moduleRunner) command(g *group, tests []*Test) string {
 	files := shellFiles(relativeFiles(g, tests))
-	if r.name == "jest" {
-		return "npx jest --ci --runTestsByPath " + files
+	words := append(slices.Clone(r.env), "npx", r.name)
+	if len(r.node) > 0 {
+		words = append(slices.Clone(r.env), append(append([]string{"node"}, r.node...), "node_modules/.bin/"+r.name)...)
 	}
-	return "npx vitest run --retry=0 " + files
+	if r.name == "vitest" {
+		words = append(words, "run")
+	}
+	words = append(words, r.args...)
+	if r.name == "jest" {
+		return strings.Join(words, " ") + " --ci --runTestsByPath " + files
+	}
+	return strings.Join(words, " ") + " --retry=0 " + files
 }
 
 // entry finds the script behind a package's command in the closest node_modules.
@@ -435,14 +667,15 @@ func (r moduleRunner) run(ctx context.Context, s snapshot, g *group, tests []*Te
 			return batch{problem: err.Error()}
 		}
 		defer done()
-		args := []string{entry}
+		args := append(slices.Clone(r.node), entry)
 		if r.name == "jest" {
-			args = append(args, "--ci", "--json", "--outputFile="+report, "--coverage=false", "--runTestsByPath")
+			args = append(append(args, r.args...), "--ci", "--json", "--outputFile="+report, "--coverage=false", "--bail=0", "--forceExit", "--runTestsByPath")
 		} else {
-			args = append(args, "run", "--reporter=json", "--outputFile="+report, "--coverage.enabled=false", "--retry=0")
+			args = append(append(append(args, "run"), r.args...), "--reporter=json", "--outputFile="+report, "--coverage.enabled=false", "--retry=0", "--bail=0")
 		}
 		dir := filepath.Join(s.root, filepath.FromSlash(g.dir))
-		p := execute(ctx, dir, environment(s.repo.root, s.root, "CI=true", "NO_COLOR=1"), "node", append(args, relativeFiles(g, tests)...)...)
+		env := environment(s, append([]string{"CI=true", "NO_COLOR=1"}, r.env...)...)
+		p := s.run(ctx, dir, env, "node", append(args, relativeFiles(g, tests)...)...)
 		raw, _ := os.ReadFile(report)
 		return parseJest(p, raw, r.name, s.root, tests)
 	})
@@ -490,7 +723,7 @@ func parseJest(p processResult, raw []byte, name, root string, tests []*Test) ba
 				if hook {
 					o = outcome{state: "absent", message: "A setup hook failed before this test ran."}
 					if file.Message != "" {
-						o = failure(file.Message, rel)
+						o = failure(file.Message, root, rel)
 					}
 				}
 			case "passed":
@@ -499,7 +732,7 @@ func parseJest(p processResult, raw []byte, name, root string, tests []*Test) ba
 					o = outcome{state: "retry", message: "Passed only after a retry."}
 				}
 			case "failed":
-				o = failure(strings.Join(a.FailureMessages, "\n"), rel)
+				o = failure(strings.Join(a.FailureMessages, "\n"), root, rel)
 			}
 			c.add(rel, append(a.AncestorTitles, a.Title), o)
 		}
@@ -533,7 +766,7 @@ func nodeFlags(script string) []string {
 				flags = append(flags, strings.Trim(words[i], `"'`))
 			}
 		default:
-			if strings.HasPrefix(name, "--experimental-") && !strings.Contains(name, "coverage") {
+			if strings.HasPrefix(name, "--test-force-exit") || strings.HasPrefix(name, "--test-isolation=") || strings.HasPrefix(name, "--experimental-") && !strings.Contains(name, "coverage") {
 				flags = append(flags, w)
 			}
 		}
@@ -558,7 +791,7 @@ func (r nodeRunner) run(ctx context.Context, s snapshot, g *group, tests []*Test
 		}
 		args := append(append([]string{}, r.flags...), "--test", "--test-reporter="+fileURL(reporter), "--test-reporter-destination="+report)
 		dir := filepath.Join(s.root, filepath.FromSlash(g.dir))
-		p := execute(ctx, dir, environment(s.repo.root, s.root, "CI=true", "NO_COLOR=1"), "node", append(args, relativeFiles(g, tests)...)...)
+		p := s.run(ctx, dir, environment(s, "CI=true", "NO_COLOR=1"), "node", append(args, relativeFiles(g, tests)...)...)
 		raw, _ := os.ReadFile(report)
 		return parseNode(p, raw, s.root, tests)
 	})
@@ -608,7 +841,7 @@ func parseNode(p processResult, raw []byte, root string, tests []*Test) batch {
 		if e.Skip {
 			o.state = "skip"
 		} else if e.Event == "fail" {
-			o = failure(e.Message+"\n"+e.Stack, rel)
+			o = failure(e.Message+"\n"+e.Stack, root, rel)
 			if e.Nesting == 0 && filepath.Base(e.Name) == path.Base(rel) {
 				b.files[rel] = firstLines(e.Message, 3)
 				if m := thrown.FindString(printed[rel]); m != "" {
@@ -646,7 +879,7 @@ func closest(names []string, title string) (owners []string, alsoPattern bool) {
 		if name == title {
 			continue
 		}
-		if !jsVar.MatchString(name) || !matcher(name).MatchString(title) {
+		if !jsVar.MatchString(name) || !matches(name, title) {
 			continue
 		}
 		n := len(jsVar.ReplaceAllString(name, ""))
@@ -661,6 +894,21 @@ func closest(names []string, title string) (owners []string, alsoPattern bool) {
 		return []string{title}, len(owners) > 0
 	}
 	return owners, false
+}
+
+// matches compares title by title. A placeholder never reaches into the next
+// describe, or a bare "%s" would claim every test in the file.
+func matches(name, title string) bool {
+	want, got := strings.Split(name, " > "), strings.Split(title, " > ")
+	if len(want) != len(got) {
+		return false
+	}
+	for i := range want {
+		if want[i] != got[i] && !matcher(want[i]).MatchString(got[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func lastTitle(name string) string {
@@ -717,7 +965,9 @@ func (c collector) assign(b *batch, tests []*Test) {
 		}
 		titles := []string{}
 		for title := range open {
-			titles = append(titles, title)
+			if jsVar.ReplaceAllString(title, "") != "" {
+				titles = append(titles, title)
+			}
 		}
 		for _, r := range loose {
 			owners := []string{}
@@ -746,7 +996,7 @@ func (c collector) assign(b *batch, tests []*Test) {
 // These mean the old code has no such export yet. They say nothing about
 // whether the test's own expectation would have failed. An assertion can quote
 // them, as expect(fn).toThrow does.
-var absent = regexp.MustCompile(`is not a function|is not defined|is not a constructor|does not provide an export|Cannot find (module|package)|Failed to (resolve import|load url)|ERR_MODULE_NOT_FOUND` +
+var absent = regexp.MustCompile(`does not provide an export|No "[^"]+" export is defined on the|Cannot find (module|package)|Failed to (resolve import|load url)|ERR_MODULE_NOT_FOUND` +
 	`|does not exist in the provided object|did not finish before its parent|Element type is invalid.*undefined`)
 
 // Vitest cuts long errors in assertions: but got '(0 , module.name) is …'.
@@ -754,7 +1004,7 @@ var shortened = regexp.MustCompile(`but got '\(0 ?, ?[^']*\) is`)
 
 // Reading a missing export and hitting a bug in the old code look the same. The
 // first stack line tells whether the test itself or the code failed.
-var undefinedValue = regexp.MustCompile(`Cannot (read|set) propert(y|ies) .*of undefined|Cannot destructure .*undefined`)
+var missingValue = regexp.MustCompile(`is not a function|is not defined|is not a constructor|is not iterable|Cannot convert undefined|Cannot (read|set) propert(y|ies) .*of undefined|Cannot destructure .*undefined`)
 
 var stackLine = regexp.MustCompile(`(?m)^\s*(at |❯ ).*$`)
 
@@ -763,15 +1013,23 @@ var thrown = regexp.MustCompile(`(?m)^(?:Uncaught )?(?:\w*Error\b|node: ).*$`)
 // Transformed imports appear as (0, module.name) in errors.
 var importedCall = regexp.MustCompile(`\(0 ?, ?[\w$]+\.([\w$]+)\)`)
 
-func failure(message, file string) outcome {
+func failure(message, root, file string) outcome {
 	raw := term.StripANSI(message)
 	text, frame := importedCall.ReplaceAllString(raw, "$1"), ""
 	if at := stackLine.FindStringIndex(text); at != nil {
 		text, frame = text[:at[0]], text[at[0]:at[1]]
 	}
 	o := outcome{state: "fail", message: firstLines(text, 3)}
-	if absent.MatchString(text) || shortened.MatchString(raw) || undefinedValue.MatchString(text) && (frame == "" || strings.Contains(filepath.ToSlash(frame), file)) {
+	// The same error thrown inside the old product code is a bug it had.
+	inTest := frame == "" || strings.Contains(filepath.ToSlash(frame), file)
+	if m := framePath.FindString(filepath.ToSlash(frame)); m != "" && !inTest {
+		_, rest, ok := strings.Cut(m, strings.TrimSuffix(filepath.ToSlash(root), "/")+"/")
+		inTest = !ok || strings.Contains("/"+rest, "/node_modules/") || support(rest, nil)
+	}
+	if absent.MatchString(text) || shortened.MatchString(raw) || inTest && missingValue.MatchString(text) {
 		o.state = "absent"
 	}
 	return o
 }
+
+var framePath = regexp.MustCompile(`[^\s()]+\.[cm]?[jt]sx?`)

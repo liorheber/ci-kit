@@ -50,7 +50,7 @@ func (r commandRunner) run(ctx context.Context, s snapshot, g *group, tests []*T
 			}
 			defer done()
 			line := strings.ReplaceAll(r.command(g, []*Test{t}), "{report}", quote(filepath.ToSlash(report)))
-			p := execute(ctx, filepath.Join(s.root, filepath.FromSlash(g.dir)), environment(s.repo.root, s.root), "sh", "-c", line)
+			p := s.run(ctx, filepath.Join(s.root, filepath.FromSlash(g.dir)), environment(s), "sh", "-c", line)
 			b := batch{results: map[string]outcome{}, code: p.code, problem: p.trouble("sh")}
 			if b.problem != "" {
 				return b

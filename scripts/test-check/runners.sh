@@ -46,8 +46,8 @@ import * as shop from './price'"
   fi
   echo "$module n" > src/price.js
   save base
-  fee="exports.fee = () => 1"
-  [[ "$1" == vitest ]] && fee="export const fee = () => 1"
+  fee="exports.fee = () => 1; exports.LIMIT = 9"
+  [[ "$1" == vitest ]] && fee="export const fee = () => 1; export const LIMIT = 9"
   printf '%s\n%s\n' "$module (n >= 20 ? n - 2 : n)" "$fee" > src/price.js
   cat > src/price.test.js <<JS
 $header
@@ -58,6 +58,8 @@ describe('orders', () => {
   test.each([[20, 18], [30, 28]])('price %i is %i', (a, b) => { expect(shop.price(a)).toBe(b) })
   test('adds a fee', () => { expect(shop.fee()).toBe(1) })
   test('matches its snapshot', () => { expect({ total: shop.price(40) }).toMatchSnapshot() })
+  test('has a limit', () => { expect(shop.LIMIT).toBe(9) })
+  test('rejects', () => { expect(() => shop.fee()()).toThrow() })
   test('sometimes fails', () => {
     const file = process.env.FIXTURE_COUNTER
     fs.appendFileSync(file, 'x')
@@ -76,14 +78,58 @@ JS
   FIXTURE_COUNTER="$work/$1.count" "$bin" test-check --json --base HEAD~1 > "$work/$1.json"
 }
 
+# A new case in a table, computed titles, and options that only the test script has.
+table() { # runner
+  local script="TZ=Asia/Tokyo $1 --config tools/$1.config.js" imports="" module="exports.label = n =>"
+  start "$1-table"
+  ln -s "$installs/$1/node_modules" node_modules
+  mkdir -p src tools
+  if [[ "$1" == vitest ]]; then
+    script="TZ=Asia/Tokyo vitest run --config tools/vitest.config.js"
+    module="export const label = n =>"
+    imports="import { test, expect } from 'vitest'
+import { label } from './label'"
+    echo '{"type":"module","scripts":{"test":"npm run unit","unit":"'"$script"'"},"devDependencies":{"vitest":"5.1.2"}}' > package.json
+    echo "export default { test: { root: '.', setupFiles: ['./tools/setup.js'] } }" > tools/vitest.config.js
+  else
+    imports="const { label } = require('./label')"
+    echo '{"scripts":{"test":"npm run unit","unit":"'"$script"'"},"devDependencies":{"jest":"30.5.2"}}' > package.json
+    echo "module.exports = { rootDir: '..', setupFiles: ['<rootDir>/tools/setup.js'] }" > tools/jest.config.js
+  fi
+  echo "globalThis.zone = 'set by the config file'" > tools/setup.js
+  suite() { # extra case
+    cat > src/label.test.js <<JS
+$imports
+const cases = [
+  [1, '1 item'],$1
+]
+for (const [n, want] of cases) {
+  test('labels ' + n, () => {
+    expect(globalThis.zone + process.env.TZ).toBe('set by the config fileAsia/Tokyo')
+    expect(label(n)).toBe(want)
+  })
+}
+test('is a string', () => { expect(typeof label(1)).toBe('string') })
+JS
+  }
+  echo "$module n + ' item'" > src/label.js
+  suite ""
+  save base
+  echo "$module n + (n === 1 ? ' item' : ' items')" > src/label.js
+  suite "
+  [2, '2 items'],"
+  save head
+  "$bin" test-check --json --base HEAD~1 > "$work/$1-table.json"
+}
+
 python() {
   start pytest
   ln -s "$installs/py/.venv" .venv
   mkdir -p src tests
-  touch pyproject.toml
+  printf '[project]\nname = "shop"\n\n[tool.pytest.ini_options]\naddopts = "--ff"\n' > pyproject.toml
   printf 'def price(n):\n    return n\n' > src/price.py
   save base
-  printf 'def price(n):\n    return n - 2 if n >= 20 else n\n\n\ndef fee():\n    return 1\n' > src/price.py
+  printf 'def price(n):\n    return n - 2 if n >= 20 else n\n\n\nRATE = 2\n\n\ndef fee():\n    return 1\n' > src/price.py
   cat > tests/test_price.py <<'PY'
 import pytest
 
@@ -101,6 +147,30 @@ def test_small_order():
 
 def test_fee():
     assert price.fee() == 1
+
+
+def test_rate(monkeypatch):
+    monkeypatch.setattr(price, "RATE", 3)
+    assert price.RATE == 3
+
+
+def test_rejects():
+    with pytest.raises(Exception):
+        price.fee(1)
+
+
+class Shared:
+    def test_shared(self):
+        assert price.price(self.total) == self.total - 2
+
+
+class TestLarge(Shared):
+    total = 40
+
+
+class FakeClient:
+    def test_connection(self):
+        return True
 PY
   printf 'from price import fee\n\n\ndef test_import():\n    assert fee()\n' > tests/test_fee.py
   save head
@@ -111,16 +181,21 @@ PY
 (javascript jest) & b=$!
 (python) & c=$!
 wait "$a"; wait "$b"; wait "$c"
+(table vitest) & a=$!
+(table jest) & b=$!
+wait "$a"; wait "$b"
 
 python3 - "$work" <<'PY'
 import json, pathlib, sys
 work = pathlib.Path(sys.argv[1])
 script = {
     "orders > discounts large orders": "fails_before", "orders > keeps small orders": "passes_before", "orders > price %i is %i": "fails_before",
-    "orders > adds a fee": "not_comparable", "orders > matches its snapshot": "fails_before", "orders > sometimes fails": "flaky",
+    "orders > adds a fee": "not_comparable", "orders > has a limit": "not_comparable", "orders > rejects": "not_comparable", "orders > matches its snapshot": "fails_before", "orders > sometimes fails": "flaky",
 }
-want = {"vitest": script, "jest": script, "pytest": {
-    "test_discount": "fails_before", "test_small_order": "passes_before", "test_fee": "not_comparable", "test_import": "not_comparable"}}
+table = {"labels ${n}": "fails_before"}
+want = {"vitest": script, "jest": script, "vitest-table": table, "jest-table": table, "pytest": {
+    "test_discount": "fails_before", "test_small_order": "passes_before", "test_fee": "not_comparable", "test_import": "not_comparable",
+    "test_rate": "not_comparable", "test_rejects": "not_comparable", "Shared::test_shared": "fails_before", "FakeClient::test_connection": "skipped"}}
 for name, verdicts in want.items():
     report = json.loads((work / (name + ".json")).read_text())
     got = {t["name"]: t["verdict"] for t in report["tests"]}

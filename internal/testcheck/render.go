@@ -33,6 +33,13 @@ func (t *Test) urgent() bool {
 	return t.Verdict == FailsAfter || t.Verdict == Flaky || t.Verdict == PassesBefore
 }
 
+func (t *Test) cause() string {
+	if t.Before != nil {
+		return t.Reason + t.Before.Message
+	}
+	return t.Reason
+}
+
 func (r Report) prioritized() []*Test {
 	list := slices.Clone(r.Tests)
 	slices.SortStableFunc(list, func(a, b *Test) int { return slices.Index(order, a.Verdict) - slices.Index(order, b.Verdict) })
@@ -168,8 +175,9 @@ func (r Report) Render(markdown bool) string {
 		}
 		return s
 	}
-	for i, t := range list {
-		if i >= 20 || b.Len() > 30000 {
+	for i, shown := 0, 0; i < len(list); i, shown = i+1, shown+1 {
+		t := list[i]
+		if shown >= 20 || b.Len() > 30000 {
 			fmt.Fprintf(&b, "\n%d more tests. Use --json for all of them.\n", len(list)-i)
 			break
 		}
@@ -195,11 +203,29 @@ func (r Report) Render(markdown bool) string {
 			}
 			last, explained = t.Verdict, ""
 		}
-		fmt.Fprintf(&b, "%s%s\n%s%s · %s\n", bullet, text(t.Name), indent, text(fmt.Sprintf("%s:%d", t.Path, t.Line)), t.Change)
-		// One missing function can hold back a whole file. Explain it once.
-		cause := t.Reason
-		if t.Before != nil {
-			cause += t.Before.Message
+		// One missing function or package can hold back many tests. Explain it once.
+		cause, same := t.cause(), 1
+		for t.Verdict == NotRun || t.Verdict == NotComparable {
+			if i+same == len(list) || list[i+same].Verdict != t.Verdict || list[i+same].cause() != cause {
+				break
+			}
+			same++
+		}
+		if same > 2 {
+			files := []string{}
+			for _, other := range list[i : i+same] {
+				if !slices.Contains(files, other.Path) {
+					files = append(files, other.Path)
+				}
+			}
+			where := files[0]
+			if len(files) > 1 {
+				where = fmt.Sprintf("%s and %d more", files[0], len(files)-1)
+			}
+			fmt.Fprintf(&b, "%s%d tests in %s\n", bullet, same, text(where))
+			i += same - 1
+		} else {
+			fmt.Fprintf(&b, "%s%s\n%s%s · %s\n", bullet, text(t.Name), indent, text(fmt.Sprintf("%s:%d", t.Path, t.Line)), t.Change)
 		}
 		if (t.Verdict == NotRun || t.Verdict == NotComparable) && cause == explained {
 			continue

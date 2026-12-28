@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/liorheber/ci-kit/internal/gitx"
 )
@@ -16,6 +17,8 @@ import (
 // repository describes the checkout. Nothing here writes to it.
 type repository struct {
 	root, prefix, objects, shallow, format string
+	keyEnv                                 string   // the policy's own name for a model key
+	changed                                []string // paths outside tests that the change touched
 }
 
 func openRepository(cwd string) (repository, error) {
@@ -56,11 +59,16 @@ var gitError = regexp.MustCompile(`(?m)^error: .*$`)
 type snapshot struct {
 	root, sha string
 	repo      repository
+	temp      string        // where this side's tests write temporary files
+	limit     time.Duration // for one command, or 0
 }
 
 func (s snapshot) git(ctx context.Context, args ...string) error {
-	full := append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "advice.detachedHead=false", "--literal-pathspecs"}, args...)
-	r := execute(ctx, s.root, environment(s.repo.root, s.root, "GIT_TERMINAL_PROMPT=0"), "git", full...)
+	full := append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "advice.detachedHead=false", "-c", "core.fsmonitor=false",
+		// Git LFS files stay pointers. A missing git-lfs must not stop the check.
+		"-c", "filter.lfs.smudge=", "-c", "filter.lfs.clean=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false",
+		"-c", "user.name=ci-kit", "-c", "user.email=ci-kit@localhost", "-c", "commit.gpgSign=false", "--literal-pathspecs"}, args...)
+	r := execute(ctx, s.root, environment(s, "GIT_TERMINAL_PROMPT=0"), "git", full...)
 	switch {
 	case r.err != nil:
 		return r.err
@@ -80,9 +88,11 @@ func (s snapshot) git(ctx context.Context, args ...string) error {
 // original objects. Tests that call Git keep working and no worktree, index,
 // ref or hook in the checkout changes.
 func newSnapshot(ctx context.Context, repo repository, sha, root string) (snapshot, error) {
-	s := snapshot{root: root, sha: sha, repo: repo}
-	if err := os.Mkdir(root, 0o700); err != nil {
-		return s, err
+	s := snapshot{root: root, sha: sha, repo: repo, temp: root + "-tmp"}
+	for _, dir := range []string{root, s.temp} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return s, err
+		}
 	}
 	if err := s.git(ctx, "init", "--quiet", "--template=", "--object-format="+repo.format, "."); err != nil {
 		return s, err
@@ -100,10 +110,23 @@ func newSnapshot(ctx context.Context, repo repository, sha, root string) (snapsh
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return s, err
 	}
-	if err := s.git(ctx, "checkout", "--quiet", "--detach", sha); err != nil {
-		return s, err
+	// Version tests call git describe.
+	if _, err := os.Stat(filepath.Join(root, ".git/reftable")); err != nil {
+		if tags, err := gitx.Run(repo.root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/tags"); err == nil && tags != "" {
+			if err := os.WriteFile(filepath.Join(root, ".git/packed-refs"), []byte(tags), 0o600); err != nil {
+				return s, err
+			}
+		}
 	}
-	return s, nil
+	return s, s.git(ctx, "checkout", "--quiet", "--detach", sha)
+}
+
+// settle commits the copied tests, so a test that needs a clean tree has one.
+func (s snapshot) settle(ctx context.Context) error {
+	if err := s.git(ctx, "add", "--update"); err != nil {
+		return err
+	}
+	return s.git(ctx, "commit", "--quiet", "--no-verify", "--allow-empty", "-m", "Tests from the change")
 }
 
 // take gives the listed paths the content they have in another revision.
