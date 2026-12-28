@@ -41,7 +41,7 @@ test("all internal links and fragments resolve in the exported pages", () => {
   for (const [path, page] of pages) {
     for (const [, href] of page.matchAll(/<a\s[^>]*?href="([/#][^"]*)"/g)) {
       const target = new URL(href, "https://www.ci-kit.com" + path);
-      if (target.pathname.startsWith("/checkout/")) {
+      if (target.pathname.startsWith("/checkout/") || target.pathname.startsWith("/reports/")) {
         assert.ok(readFileSync("dist" + target.pathname).length > 0);
         continue;
       }
@@ -724,4 +724,57 @@ test("sitemap, social cards, canonical tags and structured data agree on the pro
   }
   assert.equal(titles.size, pages.size);
   assert.equal(descriptions.size, pages.size);
+});
+
+test("Learn articles are linked from the library and agent index, with real section targets", async () => {
+  const { module: { groups, articles, learnPath } } = await runnerImport("./src/learn/catalog.ts");
+  const index = pages.get("/learn");
+  const llms = readFileSync("dist/llms.txt", "utf8");
+  assert.ok(pages.get("/").includes('href="/learn"'));
+  assert.deepEqual(groups.map(group => group.articles.length), [6, 3, 2, 1]);
+  assert.equal(new Set(articles.map(learnPath)).size, articles.length);
+  for (const item of articles) {
+    const path = learnPath(item);
+    const html = pages.get(path);
+    assert.ok(index.includes(`href="${path}"`), path);
+    assert.ok(llms.includes(`](https://www.ci-kit.com${path})`), path);
+    assert.ok(html.includes(`<h1>${item.title}</h1>`));
+    assert.ok(html.includes('href="/docs/' + item.tool + '"'));
+    assert.equal(new Set([...html.matchAll(/<section id="([^"]+)"/g)].map(m => m[1])).size, item.sections.length);
+    assert.ok(html.includes("field-report.md"));
+  }
+  assert.ok(readFileSync("../.github/ISSUE_TEMPLATE/field-report.md", "utf8").includes("Field report"));
+});
+
+test("the Go study totals match its ten published observations", () => {
+  const { runs, totals } = JSON.parse(readFileSync("dist/reports/v0.5.0/go-test-discovery.json", "utf8"));
+  assert.equal(runs.length, 10);
+  assert.equal(new Set(runs.map(row => row.head)).size, runs.length);
+  const counts = { direct: 0, nearby_only: 0, miss: 0 };
+  for (const row of runs) {
+    const actual = row.tests.includes(row.changed_test) ? "direct"
+      : row.nearby_test === row.changed_test ? "nearby_only" : "miss";
+    assert.equal(actual, row.result);
+    assert.equal(row.filename_pair, actual === "direct");
+    assert.equal(row.scan_limited, false);
+    counts[actual]++;
+  }
+  assert.deepEqual(counts, totals);
+  assert.deepEqual(counts, { direct: 8, nearby_only: 1, miss: 1 });
+});
+
+test("Learn searches include terms found only in article bodies and tables", async () => {
+  const { module: { matchWords } } = await runnerImport("./src/docs.ts");
+  const { module: { findArticles, matchExcerpt } } = await runnerImport("./src/learn/catalog.ts");
+  assert.equal(findArticles(matchWords("Percy"))[0].slug, "ci-kit-vs-chromatic-vs-percy");
+  assert.ok(!findArticles(matchWords("releases/tag")).length);
+  assert.equal(findArticles(matchWords("blocks")).length, 1);
+  assert.equal(findArticles(matchWords("zzzzzzz")).length, 0);
+  for (const word of ["Windows", "JavaScript", "release"]) {
+    const reference = findArticles(matchWords(word)).find(article => article.slug === "compatibility");
+    assert.ok(matchExcerpt(reference, word).toLowerCase().includes(word.toLowerCase()));
+  }
+  for (const [query, slug] of [["Windows", "compatibility"], ["JavaScript", "compatibility"],
+    ["Storybook", "local-visual-regression-testing"], ["release", "compatibility"]])
+    assert.ok(findArticles(matchWords(query)).some(article => article.slug === slug), query);
 });

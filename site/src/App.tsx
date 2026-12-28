@@ -9,6 +9,7 @@ import { PrBriefDemo } from "./components/PrBriefDemo";
 import { VisualDiffDemo } from "./components/VisualDiffDemo";
 import { Walkthrough } from "./components/Walkthrough";
 import { AskKit } from "./components/Guide";
+import { Learn } from "./learn/Learn";
 import { Docs, Help } from "./components/Docs";
 import { Setup } from "./components/Setup";
 import { LicenseDemo } from "./components/LicenseDemo";
@@ -179,7 +180,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
             onClick={closeNavigation}
             href={
               "/#start" +
-              (!docs
+              (path.startsWith("/learn") ? "" : !docs
                 ? "/" + tool.name
                 : path === "/docs/agents" ? "/agents" : tools.some((t) => path === "/docs/" + t.name)
                   ? "/" + path.split("/")[2]
@@ -189,6 +190,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
           >
             Setup
           </a>
+          <a onClick={closeNavigation} href="/learn" aria-current={path.startsWith("/learn") ? "page" : undefined}>Learn</a>
           <a onClick={closeNavigation} href="/docs" aria-current={docs && path !== "/docs/agents" ? "page" : undefined}>
             Docs
           </a>
@@ -558,6 +560,8 @@ export default function App({ path = "/" }: { path?: string }) {
         <Header tool={example.tool} path={path} ask={() => ask(isDocs ? (path.split("/")[2] ?? "start") : undefined)} />
         {isDocs ? (
           <Docs path={path} ask={() => ask()} motion={control} />
+        ) : path.startsWith("/learn") ? (
+          <Learn path={path} />
         ) : shared ? (
           <main id="main">
             <Examples example={example} setExample={setExample} standalone />

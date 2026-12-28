@@ -63,6 +63,8 @@ try {
   const { agentMarkdown } = await server.ssrLoadModule("/src/agents.ts");
   const { ACTION_REF } = await server.ssrLoadModule("/src/data.ts");
   const { docs, route } = await server.ssrLoadModule("/src/docs.ts");
+  const lessons = pages.filter(page => page.path.startsWith("/learn")).map(page =>
+    `- [${page.title.replace(" | ci-kit", "")}](${pageUrl(page.path)}): ${page.description}`);
   const guides = docs.map((doc) => `- [${doc.title}](${pageUrl(route(doc))}): ${doc.summary}`);
   const { examplePages } = await server.ssrLoadModule("/src/examples.ts");
   const examples = examplePages.map((page) => `- [${page.searchTitle}](${pageUrl(page.path)}): ${page.takeaway}`);
@@ -82,6 +84,10 @@ Run \`ci-kit schema <command>\` before parsing reports. Use \`--json\`. Keep std
 ## Guides
 
 ${guides.join("\n")}
+
+## Learn
+
+${lessons.join("\n")}
 
 ## Worked examples
 
