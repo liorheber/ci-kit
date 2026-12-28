@@ -1,4 +1,6 @@
 import { articles, learnPath, learnSummary } from "./learn/catalog";
+import { Research } from "./research/Research";
+import { report } from "./research/metadata";
 import { StrictMode } from "react";
 import { renderToString } from "react-dom/server";
 import App from "./App";
@@ -9,6 +11,7 @@ import { exampleMetadata, guideBreadcrumbs, learnBreadcrumbs } from "./metadata"
 export const pages = [
   ...examplePages.map(exampleMetadata),
   { path: "/" },
+  report,
   { path: "/learn", title: "CI tutorials, tool comparisons and field reports | ci-kit", description: learnSummary,
     structuredData: learnBreadcrumbs("/learn", "Learn") },
   ...articles.map(article => ({
@@ -28,7 +31,7 @@ export const pages = [
 export function render(path: string) {
   return renderToString(
     <StrictMode>
-      <App path={path} />
+      <App path={path}>{path === report.path ? <Research /> : null}</App>
     </StrictMode>,
   );
 }

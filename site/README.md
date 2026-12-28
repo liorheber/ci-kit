@@ -1,6 +1,6 @@
 # ci-kit site
 
-[ci-kit.com](https://www.ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage, eleven command guides, eleven shareable examples and the Learn library are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
+[ci-kit.com](https://www.ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage, eleven command guides, eleven shareable examples the Learn library and the [public workflow report](https://www.ci-kit.com/data) are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
 
 ## Develop and test
 
@@ -12,6 +12,10 @@ npm run dev
 ```
 
 `npm test` builds the site, checks the exported routes and fragments, and compares both starter workflows with the repository templates. Run tests in the repository checkout so the parity check can read `../internal/initcmd/templates/`. The production build uses bundled files and needs no GitHub connection. Use `npm run preview` to inspect the production output.
+
+## Monthly research
+
+The [collector](../scripts/actions-data/README.md) stores monthly aggregate counts under `src/research/snapshots/`. The production build renders the newest report at `/data` and all dated citations at `/data#YYYY-MM`. It also writes CSV and JSON files under `/reports/actions/` and includes each download in the Dataset metadata. Keep published snapshots intact. The report does not require analytics, a database or access to a GitHub account at page load.
 
 ## Update the site
 

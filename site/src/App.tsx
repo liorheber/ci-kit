@@ -180,7 +180,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
             onClick={closeNavigation}
             href={
               "/#start" +
-              (path.startsWith("/learn") ? "" : !docs
+              (path.startsWith("/learn") || path === "/data" ? "" : !docs
                 ? "/" + tool.name
                 : path === "/docs/agents" ? "/agents" : tools.some((t) => path === "/docs/" + t.name)
                   ? "/" + path.split("/")[2]
@@ -461,7 +461,7 @@ function Support() {
   );
 }
 
-export default function App({ path = "/" }: { path?: string }) {
+export default function App({ path = "/", children }: { path?: string; children?: React.ReactNode }) {
   const isDocs = path.startsWith("/docs");
   const shared = examplePages.find((item) => item.path === path);
   const [example, setExample] = useState(shared ?? examplePages[0]);
@@ -558,7 +558,7 @@ export default function App({ path = "/" }: { path?: string }) {
       </a>
       <AskKit value={ask}>
         <Header tool={example.tool} path={path} ask={() => ask(isDocs ? (path.split("/")[2] ?? "start") : undefined)} />
-        {isDocs ? (
+        {children ?? (isDocs ? (
           <Docs path={path} ask={() => ask()} motion={control} />
         ) : path.startsWith("/learn") ? (
           <Learn path={path} />
@@ -589,9 +589,10 @@ export default function App({ path = "/" }: { path?: string }) {
             <Setup preferredTool={example.tool.name} />
             <Support />
           </main>
-        )}
+        ))}
         <footer className="wrap footer-links">
           <Brand />
+          <a href="/data">CI statistics</a>
           <a href="https://liorheber.com">
             liorheber.com <Arrow direction="out" />
           </a>

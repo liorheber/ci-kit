@@ -2,7 +2,7 @@
 
 Review pull requests, compare behavior and screenshots, check repository rules and dependency licenses, prepare release notes and diagnose GitHub Actions failures. All seven tools work without a model key.
 
-[Website](https://www.ci-kit.com) · [Learn](https://www.ci-kit.com/learn) · [Compatibility](https://www.ci-kit.com/learn/compatibility) · [Download v0.5.0](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
+[Website](https://www.ci-kit.com) · [Learn](https://www.ci-kit.com/learn) · [CI statistics](https://www.ci-kit.com/data) · [Compatibility](https://www.ci-kit.com/learn/compatibility) · [Download v0.5.0](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
 ## Add PR checks in one paste
 
