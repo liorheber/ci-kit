@@ -55,7 +55,12 @@
   .research h1 { font-size: clamp(30px,8.5vw,46px); }
   .research-hero .wrap { padding-block: 24px 30px; }
   .research-hero p { margin-block: 16px 20px; max-width: none; }
-  .research-hero nav { gap: 10px 16px; font-size: 14px; }
+  .research-hero nav { gap: 0 16px; font-size: 14px; margin-block: -9px; }
+  .research-hero a, .data-month h3 a, .repo-bars a, .report-body h2 a {
+    display: inline-flex; align-items: center; min-height: 44px;
+  }
+  .report-learn { margin-block: -10px 4px; }
+  .report-heading select, .measure-switch button { min-height: 44px; }
   .report-body { padding-block: 30px 60px; }
   .report-body section + section { margin-top: 46px; }
   .report-body p { font-size: 16px; }
@@ -63,7 +68,7 @@
   .data-files { gap: 8px; font-size: 14px; }
   .report-steps { display: block; padding: 0; }
   .report-steps > div { position: relative; border: 0; border-top: 1px solid var(--color-line); padding: 17px 0; }
-  .report-steps a { gap: 6px; font-size: 15px; }
+  .report-steps a { gap: 6px; min-height: 44px; margin-block: -10px; font-size: 15px; }
   .report-steps svg { width: 24px; height: 24px; }
   .report-steps dt, .report-steps dd span { margin-right: 32%; }
   .report-steps dd span { font-size: 14px; padding-top: 3px; }
@@ -72,7 +77,7 @@
   .measure-switch button { padding: 9px 4px; flex: auto; }
   .repo-bars { font-size: 15px; }
   .repo-bars thead { position: absolute; clip-path: inset(50%); }
-  .repo-bars tr { grid-template-columns: minmax(0,1fr) auto; gap: 5px 10px; }
+  .repo-bars tr { grid-template-columns: minmax(0,1fr) auto; gap: 0 10px; padding-block: 3px 12px; }
   .repo-bars td:nth-child(2) { grid-row: 2; grid-column: 1/-1; font-weight: 600; }
   .repo-bars td:last-child { font-size: 14px; }
 }
