@@ -15,6 +15,7 @@
 .library-list section + section { margin-top: 48px; }
 .library-list h2 { font-size: clamp(28px,2.4vw,38px); margin-bottom: 12px; }
 .learn-link { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 16px; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--color-line); font-size: clamp(17px,1.45vw,22px); font-weight: 560; letter-spacing: -.024em; line-height: 1.35; }
+.learn-link small { display: block; margin-top: 6px; color: var(--color-mute); font-size: 15px; font-weight: 400; line-height: 1.5; letter-spacing: normal; overflow-wrap: anywhere; }
 .learn-link svg:first-child { width: 34px; height: auto; }
 .learn-link svg:last-child { color: var(--color-signal); }
 .library-content a:hover, .reader .docs-side nav a:hover { color: var(--color-signal); text-decoration: underline; text-underline-offset: .2em; }

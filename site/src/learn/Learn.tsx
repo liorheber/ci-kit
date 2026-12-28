@@ -3,7 +3,7 @@ import { Content, Outline } from "../components/Docs";
 import { Arrow, ToolIcon } from "../components/Icons";
 import { matchWords, slug } from "../docs";
 import { REPO } from "../data";
-import { articles, findArticles, groups, learnPath } from "./catalog";
+import { articles, findArticles, groups, learnPath, matchExcerpt } from "./catalog";
 import type { Article } from "./types";
 import "./learn.css";
 
@@ -39,8 +39,8 @@ function Library() {
           <a href="/docs">Command docs <Arrow /></a>
         </nav>
         <div className="library-list">
-          <div role="status" className={query ? "result-count" : "sr-only"}>
-            {query && (results.length ? count + (count === 1 ? " matching article" : " matching articles") : "No results. Try “GitHub Actions” or “license”.")}
+          <div role="status" className={query.trim() ? "result-count" : "sr-only"}>
+            {query.trim() && (count ? count + (count === 1 ? " matching article" : " matching articles") : "No results. Try “GitHub Actions” or “license”.")}
           </div>
           {count > 0 && results.map(group => (
             <section key={group.id} id={group.id}>
@@ -48,7 +48,7 @@ function Library() {
               {group.articles.map(item => (
                 <a className="learn-link" key={item.slug} href={learnPath(item)}>
                   <ToolIcon name={item.tool} />
-                  <span>{item.title}</span>
+                  <span>{item.title}{query.trim() && <small>{matchExcerpt(item, query)}</small>}</span>
                   <Arrow />
                 </a>
               ))}

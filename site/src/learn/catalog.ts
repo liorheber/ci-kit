@@ -94,13 +94,30 @@ export const articles = groups.flatMap(group => group.articles);
 export const learnPath = (article: Article) => "/learn/" + article.slug;
 export const learnSummary = "Diagnose failed GitHub Actions runs, review pull requests and compare CI tools with hands-on guides, reproducible benchmarks and real failure reports.";
 
-// Include code, table rows and link text in both the Learn search and Ask Kit.
-const searchIndex = groups.flatMap(group => group.articles.map(item => ({
-  item,
-  text: [group.label, item.title, item.summary, item.tool, JSON.stringify(item.sections).replace(/\]\([^)]+\)/g, "]")].join(" ").toLowerCase(),
-})));
+// Search visible text, excluding object keys and Markdown link destinations.
+function visibleText(value: unknown): string {
+  if (typeof value === "string") return value.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
+  if (value && typeof value === "object") return Object.values(value).map(visibleText).join(" ");
+  return "";
+}
+
+const searchIndex = groups.flatMap(group => group.articles.map(item => {
+  const body = visibleText([group.label, item.summary, item.sections]).replace(/\s+/g, " ");
+  return { item, body, text: (item.title + " " + body).toLowerCase() };
+}));
 
 export function findArticles(matches: (text: string) => boolean) {
   return searchIndex.filter(entry => matches(entry.text)).map(entry => entry.item)
     .sort((a, b) => Number(matches(b.title.toLowerCase())) - Number(matches(a.title.toLowerCase())));
+}
+
+export function matchExcerpt(article: Article, query: string) {
+  const body = searchIndex.find(entry => entry.item === article)!.body;
+  const words = query.toLowerCase().split(/[\s?.,!]+/).filter(Boolean);
+  const term = words.find(word => !article.title.toLowerCase().includes(word));
+  if (!term) return article.summary;
+  const index = body.toLowerCase().indexOf(term);
+  const start = index > 54 ? body.lastIndexOf(" ", index - 40) + 1 : 0;
+  const end = body.indexOf(" ", Math.max(start + 128, index + term.length));
+  return (start ? "…" : "") + body.slice(start, end < 0 ? undefined : end) + (end < 0 ? "" : "…");
 }
