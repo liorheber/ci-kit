@@ -28,15 +28,17 @@ func TestPolicySchema(t *testing.T) {
 			t.Errorf("%s: %v", raw, err)
 		}
 	}
-	// Keep the copyable policy examples in the lint guide executable.
-	doc, err := os.ReadFile("../../docs/lint.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, block := range strings.Split(string(doc), "```yaml\n")[1:] {
-		text, _, _ := strings.Cut(block, "```")
-		if err := validate([]byte(text)); err != nil {
-			t.Errorf("invalid docs/lint.md example: %v\n%s", err, text)
+	// Keep the copyable policy examples executable.
+	for _, guide := range []string{"lint", "license"} {
+		doc, err := os.ReadFile("../../docs/" + guide + ".md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, block := range strings.Split(string(doc), "```yaml\n")[1:] {
+			text, _, _ := strings.Cut(block, "```")
+			if err := validate([]byte(text)); err != nil {
+				t.Errorf("invalid docs/%s.md example: %v\n%s", guide, err, text)
+			}
 		}
 	}
 }

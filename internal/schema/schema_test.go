@@ -16,6 +16,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/initcmd"
 	"github.com/liorheber/ci-kit/internal/jevlint"
 	"github.com/liorheber/ci-kit/internal/jsonout"
+	"github.com/liorheber/ci-kit/internal/license"
 	"github.com/liorheber/ci-kit/internal/pngdiff"
 	"github.com/liorheber/ci-kit/internal/prbrief"
 	"github.com/liorheber/ci-kit/internal/prove"
@@ -26,7 +27,7 @@ import (
 )
 
 func TestForKnownAndUnknown(t *testing.T) {
-	wantCommands := []string{"prove", "visual-diff", "lint", "jev-lint", "pr-brief", "release", "ci-doctor", "init", "version", "schema", "error"}
+	wantCommands := []string{"license", "prove", "visual-diff", "lint", "jev-lint", "pr-brief", "release", "ci-doctor", "init", "version", "schema", "error"}
 	for _, cmd := range wantCommands {
 		got, err := For(cmd)
 		if err != nil {
@@ -258,7 +259,72 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 		After: map[string]any{"total": 42},
 	}
 
+	licenseConfidence := 0.91
 	populated := map[string]any{
+		"license": license.Report{
+			Command:          "license",
+			OK:               true,
+			Status:           "review",
+			Config:           ".ci-kit.yml",
+			Base:             "abc123",
+			PolicyConfigured: true,
+			Strict:           false,
+			Manifests:        []string{"go.mod"},
+			Summary: license.Summary{
+				Total:    2,
+				Checked:  1,
+				Allowed:  0,
+				Blocked:  0,
+				Review:   1,
+				Warnings: 1,
+			},
+			Dependencies: []license.Result{{
+				Dependency: license.Dependency{
+					Change: &license.Change{
+						Kind:            "version",
+						PreviousVersion: "v1.0.0",
+						PreviousLicense: "MIT",
+					},
+					Ecosystem:  "go",
+					Name:       "example.com/pkg",
+					Version:    "v1.1.0",
+					Manifest:   "go.mod",
+					Path:       "vendor/example.com/pkg",
+					Direct:     true,
+					Via:        "example.com/root",
+					License:    "Apache-2.0",
+					Source:     "vendor/example.com/pkg/LICENSE",
+					Issue:      "review needed",
+					Unverified: true,
+				},
+				Status:  "review",
+				Reasons: []string{"No matching approval."},
+				Checks: []license.Check{{
+					Requirement: "Commercial use is permitted",
+					Result:      "satisfied",
+					Confidence:  &licenseConfidence,
+					Evidence:    "Permission is hereby granted",
+					Line:        3,
+				}},
+				Obligations: []string{"include_notice"},
+				Warnings:    []string{"Required obligation: include_notice"},
+			}},
+			Gaps: []string{"go.work: check workspace overrides separately"},
+			Decision: license.Decision{
+				Planned:    1,
+				Provider:   "typesafe",
+				Model:      "jev-latest",
+				Requests:   1,
+				Reused:     0,
+				Errors:     0,
+				SkipReason: "none",
+			},
+			Notices: &license.Notices{
+				Path:     "THIRD_PARTY_NOTICES.md",
+				Included: 1,
+				Missing:  0,
+			},
+		},
 		"prove": prove.Report{
 			SavedContract: 1,
 			Gate: &prove.Gate{
@@ -1057,6 +1123,17 @@ func TestEmptySlicesMarshalAsEmptyArraysNotNull(t *testing.T) {
 		t.Fatalf("prove.Run: %v", err)
 	}
 	assertNoNullsAndValidArrays(t, "prove", proveReport)
+
+	// 9. license offline with no manifests
+	licenseReport, err := license.Run(license.Options{
+		Cwd:         repo,
+		Offline:     true,
+		MaxRequests: 10,
+	})
+	if err != nil {
+		t.Fatalf("license.Run: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "license", licenseReport)
 }
 
 func assertNoNullsAndValidArrays(t *testing.T, cmd string, payload any) {

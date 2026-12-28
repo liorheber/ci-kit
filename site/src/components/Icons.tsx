@@ -135,6 +135,17 @@ export const illustrations = {
       <path className="check" d="M7 10h2v1h1v1h1v-1h1v-1h1V9h1V8h1V7h2v3h-1v1h-1v1h-1v1h-1v1h-1v1h-2v-1H9v-1H8v-1H7z"/>
     </>
   ),
+  license: (
+    <>
+      <path d="M3 2h16v1h1v11h2v5h-2v4l-3-2-3 2v-3H3v-1H2V3h1z" />
+      <path fill="#ffc65a" d="M3 3h16v16H3z" />
+      <path fill="#fff6d1" d="M4 4h14v13H4z" />
+      <path fill="#9f523a" d="M6 6h10v2H6zm0 4h7v1H6zm0 3h5v1H6z" />
+      <path d="M14 11h6v1h1v1h1v5h-1v1h-2v1h-4v-1h-2v-1h-1v-5h1v-1h1z" />
+      <path fill="#ed5d4b" d="M15 12h4v1h1v1h1v3h-1v1h-1v1h-4v-1h-1v-1h-1v-3h1v-1h1z" />
+      <path fill="#ffbbb2" d="M15 13h3v1h-2v1h-2v-1h1z" />
+    </>
+  ),
   prove: (
     <>
       <path d="M3 2h7v2H9v8h1v2h1v2h1v5h-1v1H2v-1H1v-5h1v-2h1v-2h1V4H3zm11 0h7v2h-1v8h1v2h1v2h1v5h-1v1h-9v-1h-1v-5h1v-2h1v-2h1V4h-1z" />

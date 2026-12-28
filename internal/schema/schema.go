@@ -10,6 +10,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/initcmd"
 	"github.com/liorheber/ci-kit/internal/jevlint"
 	"github.com/liorheber/ci-kit/internal/jsonout"
+	"github.com/liorheber/ci-kit/internal/license"
 	"github.com/liorheber/ci-kit/internal/prbrief"
 	"github.com/liorheber/ci-kit/internal/prove"
 	"github.com/liorheber/ci-kit/internal/release"
@@ -61,6 +62,62 @@ type CommandSchema struct {
 }
 
 var fieldDocs = map[string]map[string]string{
+	"license": {
+		"command":                              "command name (license)",
+		"ok":                                   "whether the CI gate passed, not legal clearance",
+		"status":                               "passed, blocked or review",
+		"config":                               "policy path when present",
+		"base":                                 "optional resolved base commit compared with working tree",
+		"policy_configured":                    "at least one approval, denial, requirement or obligation is configured",
+		"strict":                               "true for --strict or license.unknown set to fail",
+		"manifests":                            "Go and npm input paths",
+		"summary":                              "total before base filtering, checked, allowed, blocked, review and warnings",
+		"summary.total":                        "total discovered dependencies before base filtering",
+		"summary.checked":                      "number of dependencies evaluated against policy",
+		"summary.allowed":                      "number of allowed dependencies",
+		"summary.blocked":                      "number of blocked dependencies",
+		"summary.review":                       "number of dependencies requiring review",
+		"summary.warnings":                     "total count of obligation warnings across evaluated dependencies",
+		"dependencies":                         "name, version, ecosystem, manifest, installation path, direct, optional via, license, source and issue",
+		"dependencies[].change":                "with --base, kind (added, replaced, version, metadata or evidence) and optional previous_version and previous_license from the base manifest",
+		"dependencies[].change.kind":           "dependency change kind (added, replaced, version, metadata, or evidence)",
+		"dependencies[].change.previous_version": "previous dependency version from the base manifest when available",
+		"dependencies[].change.previous_license": "previous dependency license from the base manifest when available",
+		"dependencies[].ecosystem":             "dependency ecosystem (go or npm)",
+		"dependencies[].name":                  "module or package name",
+		"dependencies[].version":               "resolved dependency version",
+		"dependencies[].manifest":              "repository-relative manifest or lockfile path",
+		"dependencies[].path":                  "local installation or module path",
+		"dependencies[].direct":                "true for direct dependencies",
+		"dependencies[].via":                   "parent dependency path for transitive dependencies when known",
+		"dependencies[].license":               "detected SPDX or declared license identifier when known",
+		"dependencies[].source":                "file or metadata source for the detected license",
+		"dependencies[].issue":                 "inventory or evidence issue requiring review when present",
+		"dependencies[].unverified":            "true when local license text differs from the recognized form",
+		"dependencies[].status":                "allowed, blocked or review. See reasons, obligations and warnings",
+		"dependencies[].reasons":               "human-readable reasons explaining the dependency status",
+		"dependencies[].checks":                "Jev requirement and result (satisfied, violated, uncertain or required, not_required for obligations), optional confidence, evidence excerpt and source line",
+		"dependencies[].checks[].requirement":  "requirement text or obligation key evaluated by Jev",
+		"dependencies[].checks[].result":       "evaluation result (satisfied, violated, uncertain, required, or not_required)",
+		"dependencies[].checks[].confidence":   "optional model confidence score in [0, 1]",
+		"dependencies[].checks[].evidence":     "optional supporting excerpt from the license text",
+		"dependencies[].checks[].line":         "optional 1-based line number in the license source",
+		"dependencies[].obligations":           "required license obligations detected for this dependency",
+		"dependencies[].warnings":              "warning messages for configured obligations",
+		"gaps":                                 "inventory coverage limitations requiring review",
+		"decision":                             "planned distinct requests before limits (including offline), provider, model, requests, reused evaluations, errors and optional skip_reason",
+		"decision.planned":                     "number of distinct decision requests planned before limits",
+		"decision.provider":                    "decision-model provider name when used",
+		"decision.model":                       "decision model id when used",
+		"decision.requests":                    "number of decision requests executed",
+		"decision.reused":                      "number of cached decision evaluations reused",
+		"decision.errors":                      "number of decision request errors",
+		"decision.skip_reason":                 "reason decision checks were skipped when applicable",
+		"notices":                              "optional draft path and included and missing counts",
+		"notices.path":                         "output path of the generated third-party notices draft",
+		"notices.included":                     "number of dependencies with license text included in notices",
+		"notices.missing":                      "number of dependencies missing usable local license text",
+	},
 	"prove": {
 		"saved_contract":                               "confirmed calls with base expectations written by --save-contract, when any",
 		"gate":                                         "optional base contract path, blob, scope (listed_calls or contract+discovery), status (preview, passed, blocked, incomplete), required, verified and cases",
@@ -836,7 +893,7 @@ func For(command string) (any, error) {
 	}
 	s, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use prove, visual-diff, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, schema, or error", command)
+		return nil, fmt.Errorf("unknown command %q; use prove, visual-diff, license, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, schema, or error", command)
 	}
 	return s, nil
 }
@@ -855,6 +912,13 @@ func All() map[string]CommandSchema {
 		"2": "invalid config or runtime error",
 	}
 	return map[string]CommandSchema{
+		"license": {
+			Command:   "license",
+			Docs:      "https://github.com/liorheber/ci-kit/blob/main/docs/license.md",
+			Example:   "ci-kit license --json --offline",
+			ExitCodes: map[string]string{"0": "no blocking findings, review status may still need attention", "1": "blocked dependency or strict review", "2": "invalid arguments, policy, inventory or output error"},
+			Fields:    fieldsFromStruct(license.Report{}, fieldDocs["license"]),
+		},
 		"prove": {
 			Command:   "prove",
 			Docs:      "https://github.com/liorheber/ci-kit/blob/main/docs/prove.md",

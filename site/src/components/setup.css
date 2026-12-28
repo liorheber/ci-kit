@@ -419,3 +419,14 @@ section.setup { position: relative; background: white; padding-block: 72px; }
 .advanced-setup > a > svg:last-child { margin-left: auto; }
 .advanced-setup > details, .advanced-setup > a { border-bottom: 1px solid var(--color-line); }
 .advanced-setup > details[open] { padding-bottom: 24px; }
+.license-sha {
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: 10px;
+  background: white;
+  min-width: 0;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+.license-sha[aria-invalid=true] { border-color: #ac2037; }

@@ -75,6 +75,8 @@ func newCommand(name string, global globalFlags) commandSpec {
 		return newVersion(global)
 	case "init":
 		return newInit(global)
+	case "license":
+		return newLicense(global)
 	case "prove":
 		return newProve(global)
 	case "visual-diff":
@@ -167,7 +169,7 @@ func wantsJSON(defaultJSON bool, args []string) bool {
 }
 
 func usage() string {
-	return `ci-kit — CI tools for visual diffs, policy checks, PR briefs, release notes and CI diagnosis
+	return `ci-kit — CI tools for visual diffs, license and policy checks, PR briefs, release notes and CI diagnosis
 
 Usage:
   ci-kit <command> [flags]
@@ -175,6 +177,7 @@ Usage:
 Commands:
   prove         Compare trusted revisions on recorded and generated calls
   visual-diff   Locate changed regions in affected stories or a PNG pair
+  license       Check Go and npm dependencies against license requirements
   lint          Check changed lines and explain policy decisions (alias jev-lint)
   pr-brief      Prioritize changed lines, affected callers and test gaps
   release       Prepare release notes, check migrations and manage drafts

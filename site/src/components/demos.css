@@ -72,3 +72,10 @@
 .flow-window[data-decision="rerun"] h3 { background: #adf3ce; }
 .flow-window[data-decision="review"] h3 { background: #ffe575; }
 .flow-window[data-decision="fix"] h3 { background: #e5d6ff; }
+
+:is(.lint-fixes, .license-header) input { width: 16px; height: 16px; cursor: pointer; accent-color: #076344; }
+@media (forced-colors: none) {
+  :is(.lint-fixes, .license-header) input { appearance: none; border: 1px solid #6a7f9b; border-radius: 4px; }
+  :is(.lint-fixes, .license-header) input:checked { background: #076344; border-color: #076344; }
+  :is(.lint-fixes, .license-header) input:checked::after { content: ""; display: block; width: 6px; height: 10px; margin: 1px auto; border: solid white; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+}
