@@ -199,14 +199,24 @@ export function Heart() {
   );
 }
 
-export function FailureIcon() {
+const statusIcons = {
+  failed: { shade: "#b12b40", face: "#f44e50", shine: "#ffaba1",
+    mark: "M5 5h2v1h1v1h1v1h2V7h1V6h1V5h2v2h-1v1h-1v1h-1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1H9v1H8v1H7v1H5v-2h1v-1h1v-1h1V9H7V8H6V7H5z" },
+  rerun: { shade: "#2053ae", face: "#438bf5", shine: "#a1dfff",
+    mark: "M4 4h2v2h1V5h2V4h4v1h2v2h1v5h-1v2h-2v1H8v-1H6v-2h3v1h3v-1h1v-1h1V8h-1V7h-1V6H9v1H8v1h2v2H4z" },
+  passed: { shade: "#0a8069", face: "#0bb287", shine: "#84efc7",
+    mark: "M4 9h3v2h2V9h2V7h2V5h3v3h-2v2h-2v2h-2v2H7v-1H6v-1H4z" },
+};
+
+export function StatusIcon({ status }: { status: keyof typeof statusIcons }) {
+  const { shade, face, shine, mark } = statusIcons[status];
   return (
-    <svg className="failed-icon" aria-hidden="true" viewBox="0 0 20 20" shapeRendering="crispEdges">
+    <svg className={status === "failed" ? "failed-icon" : undefined} aria-hidden="true" viewBox="0 0 20 20" shapeRendering="crispEdges">
       <path fill="currentColor" d="M5 0h10v1h2v2h2v2h1v10h-1v2h-2v2h-2v1H5v-1H3v-2H1v-2H0V5h1V3h2V1h2z"/>
-      <path fill="#b12b40" d="M5 1h10v1h2v2h1v1h1v10h-2v2h-2v2H5v-2H3v-2H1V5h1V4h2V2h1z"/>
-      <path fill="#f44e50" d="M5 1h10v1h2v2h1v9h-1v2h-2v1H5v-1H3v-2H1V5h1V4h2V2h1z"/>
-      <path fill="#ffaba1" d="M5 1h10v1H5zM3 3h2V2H3zM2 4h1v3H2z"/>
-      <path fill="white" d="M5 5h2v1h1v1h1v1h2V7h1V6h1V5h2v2h-1v1h-1v1h-1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1H9v1H8v1H7v1H5v-2h1v-1h1v-1h1V9H7V8H6V7H5z"/>
+      <path fill={shade} d="M5 1h10v1h2v2h1v1h1v10h-2v2h-2v2H5v-2H3v-2H1V5h1V4h2V2h1z"/>
+      <path fill={face} d="M5 1h10v1h2v2h1v9h-1v2h-2v1H5v-1H3v-2H1V5h1V4h2V2h1z"/>
+      <path fill={shine} d="M5 1h10v1H5zM3 3h2V2H3zM2 4h1v3H2z"/>
+      <path fill="white" d={mark}/>
     </svg>
   );
 }

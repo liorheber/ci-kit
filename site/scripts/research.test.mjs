@@ -43,3 +43,22 @@ test("report rates weight individual runs and distinguish missing observations f
   assert.equal(percent(0, 0), "N/A");
   assert.equal(percent(0, 1), "0.0%");
 });
+
+test("the report renders its picker, outcome controls and proportional meters before hydration", () => {
+  const html = readFileSync("dist/data/index.html", "utf8");
+  const section = html.split('<section id="repositories"')[1].split("</section>")[0];
+  assert.match(section, /Report month<\/div><button [^>]*role="combobox"/);
+  assert.match(section, /role="group" aria-label="Compare outcomes"/);
+  assert.deepEqual([...section.matchAll(/aria-pressed="(true|false)"/g)].map(m => m[1]), ["true", "false", "false"]);
+
+  const rows = section.split('<tr>').slice(2);
+  const file = readdirSync("src/research/snapshots").filter(name => name.endsWith(".json")).sort().at(-1);
+  const { repositories } = JSON.parse(readFileSync("src/research/snapshots/" + file));
+  assert.equal(rows.length, repositories.length);
+  for (const row of rows) {
+    const { initialFailures, runs } = repositories.find(({ repo }) => row.includes(">" + repo + "</a>"));
+    const meter = row.match(/class="report-bar" aria-hidden="true"([^>]*)><span style="width:([\d.]+)%"/);
+    assert.equal(meter[1].includes("data-unavailable"), runs === 0);
+    assert.equal(Number(meter[2]), runs ? (initialFailures / runs) * 100 : 0);
+  }
+});
