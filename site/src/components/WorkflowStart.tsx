@@ -190,7 +190,7 @@ export function WorkflowStart({ initial, customize }: { initial: WorkflowCheck[]
               Use AI on trusted PRs
               <span aria-hidden="true">
                 {ai ? "On" : "Off"}
-                <i />
+                <i className="switch-track" />
               </span>
             </button>
             <p id="ai-disclosure">

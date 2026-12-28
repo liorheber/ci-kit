@@ -21,7 +21,7 @@ export function ProveDemo() {
         <div className="demo-panel">
           <h3>Choose a checkout call</h3>
           <p className="demo-hint">Sample results · src/checkout/price.ts</p>
-          <div className="demo-options" role="group" aria-label="Checkout call">
+          <div className="demo-options segments" role="group" aria-label="Checkout call">
             {calls.map((item) => (
               <button key={item.total} aria-pressed={call === item} onClick={() => select(item)}>
                 <code>price({item.total})</code>

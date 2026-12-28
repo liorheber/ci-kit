@@ -108,7 +108,7 @@ export function AgentPrompt({ tool, copied, onCopy }: Props) {
           <div className="prompt-header">
             <ToolIcon name={tool.name} />
             <h2 id="prompt-title">{tool.label} prompt</h2>
-            <button aria-label="Close prompt" onClick={() => dialog.current?.close()}>×</button>
+            <button className="dialog-close" aria-label="Close prompt" onClick={() => dialog.current?.close()}>×</button>
           </div>
           {manual && <p role="alert">Clipboard blocked. Copy the selected text into your agent.</p>}
           <div className="prompt-body" ref={preview} tabIndex={0} onScroll={checkScroll}>

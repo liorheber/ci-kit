@@ -456,7 +456,7 @@ export function Help({
       <div>
         <div className="help-title">
           <h2 id="ask-title">Ask Kit</h2>
-          <button onClick={() => dialog.current?.close()} aria-label="Close">
+          <button className="dialog-close" onClick={() => dialog.current?.close()} aria-label="Close">
             ×
           </button>
         </div>

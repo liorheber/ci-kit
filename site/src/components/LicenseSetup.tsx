@@ -32,7 +32,7 @@ function LicenseActions() {
         <div className="action-options">
           <label className="provider-field">
             Custom commit SHA (optional)
-            <input className="license-sha" placeholder="Use v0.5.0" value={sha} autoComplete="off"
+            <input className="text-input" placeholder="Use v0.5.0" value={sha} autoComplete="off"
               aria-invalid={invalid} spellCheck={false} onChange={(event) => setSha(event.target.value.trim())} />
           </label>
           <p className="base-help" role="status">

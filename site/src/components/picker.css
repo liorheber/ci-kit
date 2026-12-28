@@ -1,16 +1,4 @@
-.picker-trigger, .picker-popup, .branch-input input {
-  --tint: #b7f6d7;
-  --hover: #e2f4ff;
-  font-size: 15px;
-  line-height: 1.35;
-  font-weight: 600;
-  letter-spacing: -.015em;
-  color: var(--color-ink);
-  background: white;
-  border: 2px solid var(--color-ink);
-  border-radius: 10px;
-  box-shadow: 0 2px var(--color-ink);
-}
+.picker-trigger, .picker-popup { --tint: #b7f6d7; --hover: #e2f4ff; }
 :is(.picker-trigger, .picker-popup)[data-doctor] {
   --tint: #e5d6ff;
   --hover: #f3edff;
@@ -22,13 +10,8 @@
   gap: 10px;
   min-width: 0;
 }
-.picker-trigger, .branch-input input {
-  min-height: 46px;
-  padding: 8px 12px;
-}
 .picker-trigger:hover { background: var(--hover); }
 .picker-trigger[data-popup-open] { background: var(--hover); box-shadow: none; }
-.picker-trigger:focus-visible, .branch-input input:focus-visible { outline-offset: 3px; }
 .picker-text { flex: 1; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; }
 .picker-detail {
   font-size: 12px;
@@ -61,25 +44,10 @@
 .picker-item[data-highlighted]:focus-visible,
 .branch-input .picker-item[data-highlighted] { outline: 2px solid var(--color-ink); outline-offset: -2px; }
 
-/* Use the same pixel check for native checkboxes and both kinds of listbox. */
-.setup input[type=checkbox]:checked::before, .picker-item[aria-selected=true]::after {
-  content: "";
-  width: 14px;
-  height: 12px;
-  background: currentColor;
-  clip-path: path("M0 4h4v2h2V4h2V2h2V0h4v4h-2v2h-2v2H8v2H6v2H4v-2H2V8H0z");
-}
-
 .branch-input { position: relative; min-width: 0; }
 .branch-input > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
-.branch-input input { width: 100%; padding-left: 40px; font: 500 15px var(--font-mono); }
-.branch-input input::placeholder { font-family: var(--font-sans); color: var(--color-mute); opacity: 1; }
-.branch-input input:hover:not(:focus) { background: var(--color-panel); }
-.branch-input input[aria-invalid=true] { border-color: #ac2037; box-shadow: 0 2px #ac2037; outline-color: #ac2037; }
+.branch-input input { padding-left: 40px; }
 .branch-input .picker-popup { position: absolute; z-index: 2; inset: calc(100% + 8px) 0 auto; }
-@media (max-width: 820px) {
-  .branch-input input { font-size: 16px; }
-}
 @media (forced-colors: active) {
   .picker-item[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; }
   .picker-item[aria-selected=true]::after { forced-color-adjust: none; background: CanvasText; }
