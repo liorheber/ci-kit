@@ -29,8 +29,9 @@ const demos: Record<string, [href: string, label: string]> = {
 };
 
 function rich(text: string) {
-  return text.split(/(`[^`]+`|\[[^\]]+\]\([^)]+\))/g).map((part, i) => {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g).map((part, i) => {
     if (part.startsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
+    if (part.startsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
     const link = part.match(/^\[(.+)\]\((.+)\)$/);
     return link ? (
       <a key={i} href={link[2]} download={link[2].startsWith("/checkout/") || undefined}>
@@ -64,6 +65,8 @@ function Example({ name }: { name: string }) {
 export function Content({ block }: { block: Block }) {
   if (typeof block === "string") return <p>{rich(block)}</p>;
   if ("example" in block) return <Example name={block.example} />;
+  if ("image" in block)
+    return <img className="doc-image" src={block.image} alt={block.alt} width={block.width} height={block.height} loading="lazy" />;
   if ("report" in block)
     return (
       <details className="doc-report">

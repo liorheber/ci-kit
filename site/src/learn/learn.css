@@ -26,6 +26,11 @@
 .reader h1 { font-size: clamp(36px,3.25vw,52px); }
 .learn-byline { display: flex; align-items: center; gap: 8px; margin-top: 20px; color: var(--color-mute); font-size: 14px; font-weight: 520; }
 .learn-byline svg { width: 26px; height: auto; }
+.essay-tools { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+.essay-cover { width: 100%; height: auto; margin-top: 28px; border: 2px solid var(--color-ink); border-radius: 14px; }
+.reader .essay-intro { margin-top: 28px; }
+.reader .doc-image { width: 100%; height: auto; border: 1px solid var(--color-line); border-radius: 12px; }
+.reader li strong { color: var(--color-ink); font-weight: 650; }
 .reader .doc-table { overflow: auto; }
 .reader .doc-table table { min-width: min-content; }
 .reader .doc-table th { overflow-wrap: normal; }

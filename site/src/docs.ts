@@ -23,7 +23,8 @@ export type Block =
   | { example: "license" | "prove" | "visual-diff" | "lint" | "pr-brief" | "ci-doctor" | "release" }
   | { code: string; title: string; disclosure?: string }
   | { headers: string[]; rows: string[][] }
-  | { list: string[] };
+  | { list: string[] }
+  | { image: string; alt: string; width: number; height: number };
 
 export type Doc = {
   id: string;

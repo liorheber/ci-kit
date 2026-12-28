@@ -6,5 +6,7 @@ export type Article = {
   title: string;
   summary: string;
   tool: keyof typeof illustrations;
+  searchTitle?: string;
+  essay?: { author: string; cover: string; coverAlt: string; share: string; intro: Block[] };
   sections: { title: string; blocks: Block[] }[];
 };
