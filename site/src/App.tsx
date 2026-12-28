@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CookieSettings } from "./components/CookieSettings";
 import { COFFEE, REPO } from "./data";
 import { updateExampleHead } from "./metadata";
 import { CodeBlock } from "./components/CodeBlock";
@@ -606,6 +607,7 @@ export default function App({ path = "/", children }: { path?: string; children?
           <Brand />
           <a href="/data">CI statistics</a>
           <a href="/privacy">Privacy</a>
+          <CookieSettings />
           <a href="https://liorheber.com">
             liorheber.com <Arrow direction="out" />
           </a>

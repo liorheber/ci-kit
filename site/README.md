@@ -48,7 +48,9 @@ Kit’s six pixel-art poses are drawn in `scripts/kit-sprites.mjs`. Run `npm run
 
 ## Privacy
 
-`src/Privacy.tsx` holds the notice at `/privacy`. The site sets no cookies and loads nothing from other hosts. The only stored value is the animation choice, kept in session storage. `scripts/privacy.test.mjs` fails if a page or bundle adds a third-party resource, cookie or lasting storage. Before adding analytics, forms, embeds or a log drain, update the notice and check whether visitors must consent first.
+`src/Privacy.tsx` holds the notice at `/privacy`. The site sets no cookies. It stores the animation choice for the current tab and remembers either analytics choice in local storage for 180 days. Bump the key version in `src/components/CookieSettings.tsx` if the purpose changes.
+
+With Chrome installed, `npm test` exercises consent and withdrawal across tabs using a local stand-in for the remote script. Only production builds load Vercel Web Analytics, and only after **Allow**. Keep the script behind that check. Unmounting the React component leaves Vercel’s script running, so `beforeSend` also checks consent on every event. To verify on a deployment with Web Analytics enabled, open a clean browser profile and check the Network panel. Expect no analytics requests before consent or after **Decline**. Choose **Allow** under **Cookie settings** in the footer, check for a page view, then decline and navigate again. The site should remain usable throughout.
 
 ## Agent and social previews
 
