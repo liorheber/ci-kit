@@ -34,18 +34,22 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_COMMAND: ${{ inputs.command }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         CHECK_ID: ${{ job.check_run_id }}
         RUN_ID: ${{ github.event.workflow_run.id }}
       run: |
+        source "${GITHUB_ACTION_PATH}/scripts/action-common.sh"
         if [[ "$INPUT_COMMAND" == release ]]; then
-          args=(release --json --summary)
+          args=(release --json)
+          ci_kit_append_summary "$CI_KIT_BIN" release
           if [[ -n "$PR_NUMBER" ]]; then args+=(--pr "$PR_NUMBER"); fi
           exec "$CI_KIT_BIN" "${args[@]}"
         fi
         if [[ "$INPUT_COMMAND" == ci-doctor ]]; then
-          args=(ci-doctor --json --summary --repo "$GITHUB_REPOSITORY")
+          args=(ci-doctor --json --repo "$GITHUB_REPOSITORY")
+          ci_kit_append_summary "$CI_KIT_BIN" ci-doctor
           if [[ -n "$RUN_ID" ]]; then
             args+=(--run "$RUN_ID")
           else
@@ -57,7 +61,9 @@ runs:
           exit 0
         fi
         args=("$INPUT_COMMAND" --json --comment)
+        ci_kit_append_summary "$CI_KIT_BIN" "$INPUT_COMMAND"
         if [[ -n "$PR_BASE_SHA" ]]; then
           args+=(--base "$PR_BASE_SHA")
         fi
+        ci_kit_append_head "" "$PR_HEAD_SHA"
         "$CI_KIT_BIN" "${args[@]}"

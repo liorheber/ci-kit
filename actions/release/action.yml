@@ -144,16 +144,18 @@ runs:
         DECISION: ${{ inputs.decision-provider }}
         DECISION_MODEL: ${{ inputs.decision-model }}
       run: |
-        args=(release --summary --audience "$AUDIENCE")
+        source "${GITHUB_ACTION_PATH}/../../scripts/action-common.sh"
+        ci_kit_require_bool comment "$INPUT_COMMENT"
+        ci_kit_require_bool publish-assets "$INPUT_PUBLISH_ASSETS"
+        ci_kit_require_bool ai "$AI"
+        ci_kit_require_bool check "$CHECK"
+        ci_kit_require_bool labels "$LABELS"
+        ci_kit_require_bool draft "$DRAFT"
+        args=(release --audience "$AUDIENCE")
+        ci_kit_append_summary "$BIN" release
         if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
-        if [[ "$INPUT_COMMENT" == true ]]; then args+=(--comment); fi
-        if [[ "$INPUT_PUBLISH_ASSETS" == true ]]; then args+=(--publish-assets); fi
-        for value in "$AI" "$CHECK" "$LABELS" "$DRAFT"; do
-          if [[ "$value" != true && "$value" != false ]]; then
-            echo "Use true or false for ai, check, labels and draft." >&2
-            exit 2
-          fi
-        done
+        if [[ "$INPUT_COMMENT" == "true" ]]; then args+=(--comment); fi
+        if [[ "$INPUT_PUBLISH_ASSETS" == "true" ]]; then args+=(--publish-assets); fi
         case "$MEMORY" in
           off) ;;
           read) args+=(--history) ;;
@@ -164,10 +166,10 @@ runs:
         if [[ -n "$SINCE" ]]; then args+=(--since "$SINCE"); fi
         if [[ -n "$HEAD_REF" ]]; then args+=(--head "$HEAD_REF"); fi
         if [[ -n "$TAG" ]]; then args+=(--tag "$TAG"); fi
-        if [[ "$CHECK" == true ]]; then args+=(--check); fi
-        if [[ "$LABELS" == true ]]; then args+=(--labels); fi
-        if [[ "$DRAFT" == true ]]; then args+=(--draft); fi
-        if [[ "$AI" == true ]]; then args+=(--ai); fi
+        if [[ "$CHECK" == "true" ]]; then args+=(--check); fi
+        if [[ "$LABELS" == "true" ]]; then args+=(--labels); fi
+        if [[ "$DRAFT" == "true" ]]; then args+=(--draft); fi
+        if [[ "$AI" == "true" ]]; then args+=(--ai); fi
         if [[ -n "$LLM" ]]; then args+=(--llm "$LLM"); fi
         if [[ -n "$MODEL" ]]; then args+=(--model "$MODEL"); fi
         if [[ -n "$DECISION" ]]; then args+=(--decision-provider "$DECISION"); fi
