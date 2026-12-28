@@ -63,7 +63,7 @@ export const tutorials: Article[] = [
   },
   {
     slug: "flaky-tests-and-retries",
-    title: "How to detect flaky tests and decide when to retry CI",
+    title: "Detect flaky tests and decide when to retry CI",
     tool: "ci-doctor",
     summary: "A test that passes on retry may depend on test order. Run it alone, then after a suspected neighbor on the same revision. Change one input at a time.",
     sections: [
@@ -130,7 +130,7 @@ ci-kit ci-doctor --log failed.log --json`,
   },
   {
     slug: "local-visual-regression-testing",
-    title: "How to run visual regression tests without a hosted service",
+    title: "Run Storybook visual regression tests locally",
     tool: "visual-diff",
     summary: "Compare two PNGs locally with ci-kit. Use the full diff and a focused crop to separate an intentional price change from a 36-pixel button shift.",
     sections: [
@@ -257,7 +257,7 @@ ci-kit lint --base "$base" --offline --explain --json`,
   },
   {
     slug: "npm-license-review",
-    title: "How to check npm dependency licenses for commercial use",
+    title: "Check npm dependency licenses for commercial use",
     tool: "license",
     summary: "Start with the exact npm versions you ship. Compare their license evidence with your team’s policy, and send unresolved terms for review before you release.",
     sections: [

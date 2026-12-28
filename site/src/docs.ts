@@ -82,7 +82,7 @@ export const guideTitles: Record<string, string> = {
   "visual-diff": "Visual regression testing for Storybook and PNGs",
   lint: "Lint changed lines with repository rules",
   "pr-brief": "Trace pull request changes to callers and tests",
-  prove: "Compare function results across Git commits with Prove",
+  prove: "Compare Git commits with Prove function replay",
   license: "Check Go and npm dependency licenses offline",
   "ci-doctor": "Diagnose GitHub Actions failures with CI Doctor",
   release: "Generate release notes from Git commits",

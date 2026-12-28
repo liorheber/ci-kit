@@ -9,7 +9,7 @@ export const examples = [
     summary: "Compare two screenshots",
     title: "What moved at checkout?",
     takeaway: "The total dropped $6. The button shifted 36 px.",
-    searchTitle: "How to catch visual regressions with a screenshot diff",
+    searchTitle: "Catch visual regressions with a screenshot diff",
     description: "Visual Diff compares two PNGs pixel by pixel. In this checkout, the price drops by $6 and the payment button shifts 36 pixels to the right.",
   },
   {
@@ -36,7 +36,7 @@ export const examples = [
     summary: "Replay a call on two commits",
     title: "What does price(20) return?",
     takeaway: "The same call returns $20 on the base and $18 on the head.",
-    searchTitle: "How to compare a function’s output across Git commits",
+    searchTitle: "Compare function outputs across Git commits",
     description: "Prove replays the same call on two commits. In this example, price(20) returns $20 on the base commit and $18 on the pull request.",
   },
   {
@@ -45,7 +45,7 @@ export const examples = [
     summary: "Check dependency licenses",
     title: "Can we ship this font?",
     takeaway: "The new font license rules out commercial use.",
-    searchTitle: "How to check a dependency license for commercial use",
+    searchTitle: "Check a dependency license for commercial use",
     description: "The sample font’s new license rules out commercial use. Compare the terms across three versions to see which one meets the project’s policy.",
   },
   {
@@ -54,7 +54,7 @@ export const examples = [
     summary: "Check upgrade instructions",
     title: "What changed for customers?",
     takeaway: "Sessions expire after 7 days instead of 30.",
-    searchTitle: "How to spot missing migration steps in release notes",
+    searchTitle: "Spot missing migration steps in release notes",
     description: "Sessions now expire after 7 days instead of 30. Trace the change to its source and add the missing upgrade instructions before publishing.",
   },
 ] as const;
@@ -79,7 +79,7 @@ const caseTitles = {
   test: "How to debug a failing Go test in GitHub Actions",
   format: "How to fix a gofmt failure in GitHub Actions",
   deploy: "Should you retry a timed-out Kubernetes rollout?",
-  recurring: "How to investigate repeated Docker pull failures in CI",
+  recurring: "Debug repeated Docker pull failures in CI",
 };
 
 const questions = {

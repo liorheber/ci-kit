@@ -16,7 +16,7 @@
 .report-body p a, .research a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .report-body svg { display: inline; vertical-align: middle; }
 .data-files { display: flex; gap: 16px; font-weight: 620; color: var(--color-signal); }
-.data-files a { display: inline-flex; gap: 3px; align-items: center; padding-block: 7px; }
+.data-files a { display: inline-flex; gap: 3px; align-items: center; min-height: 44px; padding-inline: 4px; }
 .report-steps { display: grid; grid-template-columns: repeat(3,1fr); margin-block: 24px; border-block: 1px solid #b9cee7; padding-block: 26px; }
 .report-steps > div { padding-inline: clamp(16px,2vw,36px); border-left: 1px solid #b9cee7; }
 .report-steps > div:first-child { border: 0; padding-left: 0; }
@@ -43,7 +43,7 @@
 .data-month:target, .report-steps > div:target { background: #f1f8ff; }
 .data-month p { margin-block: 8px 14px; }
 .data-month .report-heading:last-child { color: var(--color-mute); font-size: 14px; }
-.data-month .copy-btn { color: var(--color-signal); border-color: #b2c6de; font-size: 14px; }
+.data-month .copy-btn { color: var(--color-signal); border-color: #b2c6de; min-height: 44px; font-size: 14px; }
 .data-month .copy-btn:hover { background: var(--color-panel); }
 #method h3 { margin-top: 32px; }
 @media (min-width: 821px) and (max-width: 1280px), (min-width: 1750px) {
@@ -60,7 +60,7 @@
   .report-body section + section { margin-top: 46px; }
   .report-body p { font-size: 16px; }
   .report-heading { gap: 8px 12px; }
-  .data-files { gap: 10px; font-size: 14px; }
+  .data-files { gap: 8px; font-size: 14px; }
   .report-steps { display: block; padding: 0; }
   .report-steps > div { position: relative; border: 0; border-top: 1px solid var(--color-line); padding: 17px 0; }
   .report-steps a { gap: 6px; font-size: 15px; }

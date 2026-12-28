@@ -63,13 +63,15 @@ def verify_branch(month, sha):
             and prepared(parent, sha)):
         raise ValueError("missing trusted monthly workflow provenance")
 
-    tree = api(f"git/trees/{sha}?recursive=1")
+    tree = api(f"git/trees/{commit['commit']['tree']['sha']}?recursive=1")
     entry, = [item for item in tree["tree"] if item["path"] == path]
     if not (tree["truncated"] is False and entry["mode"] == "100644"
             and entry["type"] == "blob" and entry["size"] <= 65536
             and entry["sha"] == diff["files"][0]["sha"]):
         raise ValueError("expected a small, regular snapshot file")
     blob = api(f"git/blobs/{entry['sha']}")
+    if blob["sha"] != entry["sha"] or blob["encoding"] != "base64":
+        raise ValueError("unexpected snapshot blob")
     raw = base64.b64decode(blob["content"])
     data = json.loads(raw)
     validate_snapshot(data, month)
@@ -115,6 +117,8 @@ def publish(month):
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("invalid branch head")
     pulls = api(f"pulls?head=liorheber:{branch}&state=all")
+    if not isinstance(pulls, list):
+        raise ValueError("unexpected PR listing")
     if any(pr["state"] == "closed" for pr in pulls):
         return "Monthly PR already closed."
     if any(item["name"] == f"{month}.json" for item in api(f"contents/{DIRECTORY}?ref=main")):

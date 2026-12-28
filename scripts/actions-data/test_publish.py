@@ -13,7 +13,7 @@ import publish
 MONTH = "2024-02"
 BRANCH = f"data/actions-{MONTH}"
 PATH = f"{publish.DIRECTORY}/{MONTH}.json"
-SHA, PARENT, BASE, BLOB = (c * 40 for c in "abcd")
+SHA, PARENT, BASE, BLOB, TREE = (c * 40 for c in "abcde")
 
 
 class PublicationTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class PublicationTests(unittest.TestCase):
                                finalFailures=0, reruns=0, retriedFailures=0, recovered=0)
                           for repo in collect.REPOS])
         self.ref = dict(ref=f"refs/heads/{BRANCH}", object=dict(sha=SHA))
-        self.commit = dict(sha=SHA, parents=[dict(sha=PARENT)],
+        self.commit = dict(sha=SHA, parents=[dict(sha=PARENT)], commit=dict(tree=dict(sha=TREE)),
                            author=dict(login=publish.BOT), committer=dict(login=publish.BOT))
         self.diff = dict(base_commit=dict(sha=BASE), merge_base_commit=dict(sha=PARENT),
                          ahead_by=1, commits=[self.commit],
@@ -58,7 +58,7 @@ class PublicationTests(unittest.TestCase):
                                          event="schedule", conclusion="success")]),
             "actions/runs/42/jobs": dict(jobs=[dict(name="prepare", conclusion="success",
                                                     steps=[self.step])]),
-            f"git/trees/{SHA}?recursive=1": dict(tree=[self.entry], truncated=False),
+            f"git/trees/{TREE}?recursive=1": dict(tree=[self.entry], truncated=False),
             "pulls": self.pr, "pulls/9/merge": dict(merged=True),
         }
 
@@ -75,7 +75,7 @@ class PublicationTests(unittest.TestCase):
                 self.writes.append((method, path, dict(f.split("=", 1) for f in cmd[8::2])))
             if path == f"git/blobs/{BLOB}":
                 raw = (json.dumps(self.snapshot, indent=2) + "\n").encode()
-                reply = dict(content=base64.b64encode(raw).decode())
+                reply = dict(sha=BLOB, encoding="base64", content=base64.b64encode(raw).decode())
             else:
                 reply = self.responses[path]
         else:

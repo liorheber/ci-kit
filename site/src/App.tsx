@@ -190,7 +190,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
           >
             Setup
           </a>
-          <a onClick={closeNavigation} href="/learn" aria-current={path.startsWith("/learn") ? "page" : undefined}>Learn</a>
+          <a onClick={closeNavigation} href="/learn" aria-current={path.startsWith("/learn") ? "page" : path === "/data" ? "location" : undefined}>Learn</a>
           <a onClick={closeNavigation} href="/docs" aria-current={docs && path !== "/docs/agents" ? "page" : undefined}>
             Docs
           </a>
