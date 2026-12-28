@@ -64,7 +64,7 @@ try {
         }
         const label = document.createElement("div");
         label.className = "card-tool";
-        label.append(document.querySelector('.tool[href="#' + tool.name + '"] svg').cloneNode(true), tool.label);
+        label.append(document.querySelector('.tool[data-tool="' + tool.name + '"] svg').cloneNode(true), tool.label);
         const answer = document.createElement("div");
         answer.className = "card-answer";
         answer.textContent = takeaway;

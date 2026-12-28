@@ -1,3 +1,4 @@
+.walk-summary { max-width: 76ch; margin-bottom: 24px; font-size: clamp(16px,1.32vw,20px); line-height: 1.5; color: var(--color-mute); text-wrap: pretty; }
 .walk-intro { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .walk-stories { display: grid; grid-template-columns: 1fr 1fr; }
 .walk-stories button {

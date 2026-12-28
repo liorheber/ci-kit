@@ -13,18 +13,18 @@ import { CodeBlock } from "./CodeBlock";
 import { Guide } from "./Guide";
 import "./docs.css";
 
-const demos: Record<string, string> = {
-  start: "start",
-  "visual-diff": "visual-diff",
-  lint: "lint",
-  "pr-brief": "pr-brief",
-  "ci-doctor": "ci-doctor",
-  prove: "prove",
-  license: "license",
-  release: "release",
-  configuration: "start",
-  cli: "start/cli",
-  agents: "start/agents",
+const demos: Record<string, [href: string, label: string]> = {
+  start: ["/#start", "Open workflow setup"],
+  "visual-diff": ["/examples/visual-diff", "Compare checkout screenshots"],
+  lint: ["/examples/lint", "Fix two checkout lint findings"],
+  "pr-brief": ["/examples/pr-brief", "Trace a discount to its callers"],
+  "ci-doctor": ["/examples/ci-doctor", "Diagnose an npm registry outage"],
+  prove: ["/examples/prove", "Replay a price calculation"],
+  license: ["/examples/license", "Compare three font licenses"],
+  release: ["/examples/release", "Review a session timeout change"],
+  configuration: ["/#start", "Customize the workflow"],
+  cli: ["/#start/cli", "Choose local checks"],
+  agents: ["/#start/agents", "Build a review prompt"],
 };
 
 function rich(text: string) {
@@ -159,7 +159,7 @@ export function Docs({ path, ask, motion }: { path: string; ask: () => void; mot
   const index = docs.indexOf(doc);
   const prev = docs[index - 1],
     next = docs[index + 1];
-  const demo = demos[doc.id];
+  const [href, label] = demos[doc.id];
   return (
     <main className="docs" id="main">
       <aside className="docs-side">
@@ -195,11 +195,11 @@ export function Docs({ path, ask, motion }: { path: string; ask: () => void; mot
         </div>
         <h1>{doc.title}</h1>
         <p className="doc-summary">{doc.summary}</p>
-        <a className="text-link doc-demo" href={"/#" + demo}>
+        <a className="text-link doc-demo" href={href}>
           <svg width="17" height="17" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
             <path d="M3 1l13 8-13 8z" />
           </svg>
-          {demo.startsWith("start") ? "Open setup" : "Try the interactive example"}
+          {label}
         </a>
         <Guide topic={doc.id} message={doc.tip} />
         {doc.sections.map(({ title, blocks }) => (
@@ -338,7 +338,7 @@ const questions: Question[] = [
     "Why did my GitHub Actions run fail?",
     "ci-doctor looks for clues in failed steps and recommends a retry, a fix or manual review. With memory enabled, it also shows what happened on similar runs in your repository.",
     "Investigate a sample failure",
-    "/#ci-doctor",
+    "/examples/ci-doctor",
   ],
   [
     "Where does CI Doctor keep its memory?",
@@ -362,13 +362,13 @@ const questions: Question[] = [
     "Do I need an API key?",
     "All seven tools work without a model key. GitHub log access and private PR lookups need a GitHub token. You can review a local release range offline.",
     "Try a local rule",
-    "/#lint",
+    "/examples/lint",
   ],
   [
     "How do I catch a UI regression?",
     "Build Storybook for the base branch and the PR. I’ll show you which stories to compare and where the pixels changed. Look at the focus crop to decide if a change was intentional.",
     "Compare screenshots",
-    "/#visual-diff",
+    "/examples/visual-diff",
   ],
   [
     "Can I run this without GitHub?",

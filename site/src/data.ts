@@ -1,3 +1,4 @@
+export const SITE = "https://www.ci-kit.com";
 export const REPO = "https://github.com/liorheber/ci-kit";
 export const COFFEE = "https://buymeacoffee.com/liorheber";
 // The action version belongs to ci-kit. The PR checkout and base belong to the caller.

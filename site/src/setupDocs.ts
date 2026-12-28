@@ -1,7 +1,7 @@
 import type { Doc } from "./docs";
 import { agentGuide, agentSkill, setupPrompt, sourceInstall } from "./onboarding";
 import { agentRules, reviewPrompt, toolPrompts } from "./agents";
-import { ACTION_REF, DOWNLOAD, INSTALL, SOURCE, RELEASE } from "./data";
+import { ACTION_REF, DOWNLOAD, INSTALL, SOURCE, RELEASE, SITE } from "./data";
 import { DOCTOR_INVESTIGATE } from "./doctor";
 import { localChecks, terminal, firstRun } from "./workflows";
 
@@ -9,13 +9,13 @@ export const setupDocs: Doc[] = [
   {
     id: "configuration",
     title: "Configuration",
-    summary: "Add an optional .ci-kit.yml to choose presets, define rules and map files to Storybook stories.",
-    tip: "I’d give each rule a stable ID and a message that tells the author how to fix it. Both show up in the review.",
+    summary: "Use .ci-kit.yml at the repository root to select lint presets, define your own rules and map changed files to Storybook stories.",
+    tip: "If a rule shows “skipped” with the reason “out_of_scope”, check its file patterns against the paths in your diff.",
     sections: [
       {
         title: "Choose a config file",
         blocks: [
-          "Lint uses the first policy it finds in this order. It checks `.ci-kit.yml`, `.ci-kit.yaml`, `.github/jev-lint.yml`, `.github/jev-lint.yaml`, `.github/repo-rules.yml`, `.github/repo-rules.yaml` and `jev-lint.yml`. Include the [presets](/docs/configuration#choose-presets) you want to keep. The starter workflow applies its temporary five-preset policy only when none of these files exist. Use `--config` to point to another file.",
+          "Lint uses the first policy it finds. In order, it checks `.ci-kit.yml`, `.ci-kit.yaml`, `.github/jev-lint.yml`, `.github/jev-lint.yaml`, `.github/repo-rules.yml`, `.github/repo-rules.yaml` and `jev-lint.yml`. Include the [presets](/docs/configuration#choose-presets) you want to keep. The starter workflow applies its temporary five-preset policy only when none of these files exist. Use `--config` to select a file explicitly. Replace `origin/main` with the PR target.",
           {
             title: "Terminal",
             code: "ci-kit lint --base origin/main --offline --explain --json --config .ci-kit.yml",
@@ -103,8 +103,8 @@ disable: [ts-no-moment]`,
   {
     id: "cli",
     title: "Local CLI",
-    summary: "Install ci-kit, preview repository setup and run checks on a committed diff.",
-    tip: "I review the current checkout. Commit your edits first and fetch the latest base branch so I can compare the right changes.",
+    summary: "Install ci-kit on macOS, Linux or Windows. From your repository root, preview the workflow and policy files before writing anything.",
+    tip: "If the preview says “keep”, your existing file wins. Check it locally because the preview shows the proposed template.",
     sections: [
       {
         title: "Initialize a repository",
@@ -228,14 +228,16 @@ ci-kit ci-doctor --json --run https://github.com/OWNER/REPO/actions/runs/123`,
   {
     id: "agents",
     title: "Coding agents",
-    summary: "Ask your agent to review a pull request, investigate a failure or set up ci-kit.",
-    tip: "Keep stdout on exit 0 or 1. If a check exits 2, read the error on stderr.",
+    summary: "Give your coding agent the PR target and a read-only ci-kit prompt. It can use JSON reports to trace callers, check tests and explain lint findings.",
+    tip: "When lint exits with code 1, keep the JSON on stdout. Your agent can use it to cite the file and line. On exit 2, check stderr.",
     sections: [
       {
         title: "Copy a prompt",
         aliases: "agent review prompt",
         blocks: [
           "[Install ci-kit](/docs/cli#install-locally) where your agent runs. For a failed run, include the GitHub Actions URL and grant Actions read access.",
+          "Check the report format first. For example, `brief.review_plan` lists the changes to investigate in priority order.",
+          { title: "Inspect the PR Brief schema", code: "ci-kit schema pr-brief" },
           { title: "PR Brief + Lint", code: reviewPrompt, disclosure: "Review a pull request" },
           { title: "CI Doctor", code: toolPrompts["ci-doctor"], disclosure: "Diagnose a failed run" },
           { title: "Visual Diff", code: toolPrompts["visual-diff"], disclosure: "Compare two screenshots" },
@@ -244,7 +246,7 @@ ci-kit ci-doctor --json --run https://github.com/OWNER/REPO/actions/runs/123`,
           { title: "License", code: toolPrompts.license, disclosure: "Review dependency terms" },
           { title: "Prove", code: toolPrompts.prove, disclosure: "Preview behavior changes" },
           { title: "Release", code: toolPrompts.release, disclosure: "Check release readiness" },
-          "Give your agent the [Markdown guide](https://ci-kit.com/docs/agents.md) or [docs index](https://ci-kit.com/llms.txt).",
+          `Give your agent the [Markdown guide](${SITE}/docs/agents.md) or [docs index](${SITE}/llms.txt).`,
         ],
       },
       {

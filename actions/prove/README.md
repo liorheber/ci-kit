@@ -10,7 +10,7 @@ Require a reviewed behavior on both commits of a pull request. A changed result 
 
 ## Workflow
 
-[Configure and download the workflow](https://ci-kit.com/#start/prove) or save this file as `.github/workflows/prove.yml`.
+[Configure and download the workflow](https://www.ci-kit.com/#start/prove) or save this file as `.github/workflows/prove.yml`.
 
 ```yaml
 name: Check behavior

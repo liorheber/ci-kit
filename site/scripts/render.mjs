@@ -16,15 +16,14 @@ function escapeHtml(text) {
 }
 
 // Reuse the built template so hashed assets and social tags stay in sync.
-function pageTemplate({ path, title, description, imageAlt }) {
+function pageTemplate({ path, title, description, image, imageAlt }) {
   if (path === "/") return template;
   const head =
     path === "/docs/agents"
       ? template.replace("</head>", '<link rel="alternate" type="text/markdown" href="/docs/agents.md" />\n  </head>')
       : template;
-  const card = path.startsWith("/examples/") ? path.slice("/examples/".length).replaceAll("/", "-") : "";
-  const preview = card
-    ? head.replaceAll("/og.png", "/share/" + card + ".jpg").replaceAll(homeAlt, () => escapeHtml(imageAlt))
+  const preview = image
+    ? head.replaceAll("/og.png", image).replaceAll(homeAlt, () => escapeHtml(imageAlt))
     : head;
   return preview
     .replaceAll(homeTitle, () => escapeHtml(title))
@@ -42,9 +41,13 @@ const server = await createServer({
 
 try {
   const { pages, render } = await server.ssrLoadModule("/src/prerender.tsx");
+  const { software } = await server.ssrLoadModule("/src/metadata.ts");
   for (const page of pages) {
     const directory = join("dist", page.path);
-    const html = pageTemplate(page).replace(root, () => `<div id="root">${render(page.path)}</div>`);
+    const schema = JSON.stringify(page.structuredData ?? software(homeDescription)).replaceAll("<", "\\u003c");
+    const html = pageTemplate(page)
+      .replace("</head>", () => `<script type="application/ld+json">${schema}</script>\n  </head>`)
+      .replace(root, () => `<div id="root">${render(page.path)}</div>`);
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, "index.html"), html);
     // Serve the same document and canonical metadata for bookmarked legacy fragments.
@@ -61,12 +64,14 @@ try {
   const { ACTION_REF } = await server.ssrLoadModule("/src/data.ts");
   const { docs, route } = await server.ssrLoadModule("/src/docs.ts");
   const guides = docs.map((doc) => `- [${doc.title}](${pageUrl(route(doc))}): ${doc.summary}`);
+  const { examplePages } = await server.ssrLoadModule("/src/examples.ts");
+  const examples = examplePages.map((page) => `- [${page.searchTitle}](${pageUrl(page.path)}): ${page.takeaway}`);
   await writeFile("dist/docs/agents.md", agentMarkdown(origin));
   await writeFile(
     "dist/llms.txt",
     `# ci-kit
 
-> One CLI for GitHub Actions failures, pull request reviews, dependency licenses and release notes. These guides cover ${ACTION_REF} and source builds for License and Prove.
+> ${homeDescription} These guides cover ${ACTION_REF} and source builds for License and Prove.
 
 ## For coding agents
 
@@ -77,6 +82,10 @@ Run \`ci-kit schema <command>\` before parsing reports. Use \`--json\`. Keep std
 ## Guides
 
 ${guides.join("\n")}
+
+## Worked examples
+
+${examples.join("\n")}
 `,
   );
 
