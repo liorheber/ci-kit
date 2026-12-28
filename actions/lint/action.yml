@@ -114,7 +114,6 @@ runs:
         INPUT_COMMENT: ${{ inputs.comment }}
         INPUT_ZDR: ${{ inputs.zero-data-retention }}
         INPUT_REPORT_DIR: ${{ inputs.report-dir }}
-        CI_KIT_VERSION: ${{ inputs.version }}
         INPUT_PUBLISH_ASSETS: ${{ inputs.publish-assets }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_CONFIG: ${{ inputs.config }}
@@ -123,21 +122,23 @@ runs:
         INPUT_BASE_URL: ${{ inputs.base-url }}
         INPUT_MODEL: ${{ inputs.model }}
         INPUT_BASE: ${{ inputs.base }}
-        INPUT_HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
+        INPUT_HEAD: ${{ inputs.head }}
         INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
+        source "${GITHUB_ACTION_PATH}/../../scripts/action-common.sh"
+        ci_kit_require_bool publish-assets "$INPUT_PUBLISH_ASSETS"
+        ci_kit_require_bool offline "$INPUT_OFFLINE"
+        ci_kit_require_bool explain "$INPUT_EXPLAIN"
+        ci_kit_require_bool comment "$INPUT_COMMENT"
+        ci_kit_require_bool zero-data-retention "$INPUT_ZDR"
+        ci_kit_require_bool fail-on-warning "$INPUT_FAIL_ON_WARNING"
         args=(lint --annotate)
         if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
-        if [[ -n "$GITHUB_STEP_SUMMARY" && ( -z "$CI_KIT_VERSION" || "$CI_KIT_VERSION" == source ) ]]; then args+=(--summary); fi
-        if [[ "$INPUT_PUBLISH_ASSETS" == true ]]; then args+=(--publish-assets); fi
-        for value in "$INPUT_OFFLINE" "$INPUT_EXPLAIN" "$INPUT_COMMENT" "$INPUT_ZDR" "$INPUT_FAIL_ON_WARNING"; do
-          if [[ "$value" != true && "$value" != false ]]; then
-            echo "Boolean lint inputs must be true or false." >&2
-            exit 2
-          fi
-        done
+        ci_kit_append_summary "$CI_KIT_BIN" lint
+        if [[ "$INPUT_PUBLISH_ASSETS" == "true" ]]; then args+=(--publish-assets); fi
         if [[ "$INPUT_OFFLINE" == "true" ]]; then args+=(--offline); fi
         if [[ "$INPUT_EXPLAIN" == "true" ]]; then args+=(--explain); fi
         if [[ "$INPUT_COMMENT" == "true" ]]; then args+=(--comment); fi
@@ -161,6 +162,6 @@ runs:
         elif [[ -n "$PR_BASE_SHA" ]]; then
           args+=(--base "$PR_BASE_SHA")
         fi
-        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        ci_kit_append_head "$INPUT_HEAD" "$PR_HEAD_SHA"
         if [[ "$INPUT_FAIL_ON_WARNING" == "true" ]]; then args+=(--fail-on-warning); fi
         "$CI_KIT_BIN" "${args[@]}"

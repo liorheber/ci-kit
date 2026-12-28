@@ -175,6 +175,10 @@ Use [local checks and decision rules](docs/lint.md#write-a-policy) for team conv
 
 A full release tag such as `@v0.6.1` selects the matching executable. The action verifies its checksum and stops on missing or invalid assets. The job needs Bash (Git Bash on Windows) and no Go setup. Branches, local actions and commit SHAs build the action checkout with Go 1.22.2 or later. To pin a reviewed action SHA and still download a binary, set `with.version` to the release tag. `version: source` forces a build. `version: latest` follows the latest release.
 
+Use lowercase `"true"` or `"false"` for boolean inputs. For example, the visual diff action rejects `fail-on-diff: "True"` with exit code 2 so a typo cannot silently disable the check. The lint, legacy jev-lint, PR brief and visual diff actions use the pull request’s head SHA when available. Set `head` to compare a specific commit instead.
+
+The lint, PR brief, visual diff, release and CI Doctor actions add a job summary when GitHub provides `GITHUB_STEP_SUMMARY` and the selected binary supports `--summary`. This also works with pinned releases.
+
 The [offline workflow](internal/initcmd/templates/ci-kit.yml) and [AI workflow](internal/initcmd/templates/ci-kit-ai.yml) pin action commits and the binary version. Each workflow runs two jobs with full history. The independent release preview uses `contents: read` and `pull-requests: read` so a lint failure cannot skip it. Both jobs use `actions: read` for the final CI Doctor step on failure. Same-repository reviews use `pull-requests: write` for sticky comments. For a read-only job, remove that permission, set PR brief’s `github-token: ""` and lint’s `comment: "false"`.
 
 ## Optional model providers

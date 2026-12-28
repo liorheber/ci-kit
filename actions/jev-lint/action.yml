@@ -34,7 +34,7 @@ inputs:
     required: false
     default: ""
   head:
-    description: Head git ref or SHA. Defaults to HEAD.
+    description: Head git ref or SHA. Defaults to the pull request head SHA or HEAD.
     required: false
     default: ""
   fail-on-warning:
@@ -93,8 +93,11 @@ runs:
         INPUT_HEAD: ${{ inputs.head }}
         INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
+        source "${GITHUB_ACTION_PATH}/../../scripts/action-common.sh"
+        ci_kit_require_bool fail-on-warning "$INPUT_FAIL_ON_WARNING"
         args=(jev-lint --comment --annotate)
         if [[ -n "$INPUT_CONFIG" ]]; then args+=(--config "$INPUT_CONFIG"); fi
         if [[ -n "$INPUT_PROVIDER" ]]; then args+=(--provider "$INPUT_PROVIDER"); fi
@@ -110,6 +113,6 @@ runs:
         elif [[ -n "$PR_BASE_SHA" ]]; then
           args+=(--base "$PR_BASE_SHA")
         fi
-        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        ci_kit_append_head "$INPUT_HEAD" "$PR_HEAD_SHA"
         if [[ "$INPUT_FAIL_ON_WARNING" == "true" ]]; then args+=(--fail-on-warning); fi
         "$CI_KIT_BIN" "${args[@]}"
