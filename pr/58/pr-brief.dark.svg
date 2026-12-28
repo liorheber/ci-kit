@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="317" viewBox="0 0 880 317" role="img" aria-labelledby="title">
+<title id="title">PR brief · Review changes · 0 added · 45 modified · 35 potential importers · 16 without test edits</title>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+@media(prefers-reduced-motion:no-preference){
+.flow{animation:travel 1.8s linear 3}
+@keyframes travel{to{stroke-dashoffset:-24}}
+.frames{animation:show 4s ease-in-out 2}
+@keyframes show{0%,80%{opacity:1}90%,100%{opacity:0}}
+.wipe{animation:compare 4s ease-in-out 2}
+@keyframes compare{0%,100%{transform:translateX(-270px)}35%,85%{transform:translateX(0)}}
+}
+</style>
+<rect x=".5" y=".5" width="879" height="316" rx="16" fill="#101824" stroke="#344459"/>
+<g transform="translate(22 15) scale(1.3)" fill="#101d37" shape-rendering="crispEdges"><path d="M5 2h15v1h1v1h1v5h-5v11h-1v1h-1v1H2v-1H1v-5h3V4h1z"/>
+      <path fill="#ff994c" d="M17 4h1V3h2v1h1v4h-4zM2 17h10v3h1v1H3v-1H2z"/>
+      <path fill="#ffd283" d="M5 4h1V3h11v1h-1v16h-1v1h-1v-1h-1v-4H5z"/>
+      <path fill="#fff2b7" d="M6 4h9v12H6z"/>
+      <path fill="#a34b33" d="M7 6h7v1H7zm0 3h7v1H7zm0 3h5v1H7z"/>
+      <path fill="#ffe196" d="M2 17h10v1H2z"/></g>
+<text x="62" y="38" fill="#f1f5ff" font-weight="700" font-size="21">PR brief</text>
+<text x="856" y="37" text-anchor="end" font-weight="650" fill="#8cbaff" font-size="17">Review changes</text>
+<path d="M24 56H856" stroke="#344459"/>
+<text x="24" y="86" fill="#f1f5ff" font-weight="600" font-size="16">0 added · 45 modified</text><text x="310" y="86" fill="#f1f5ff" font-weight="600" font-size="16">35 potential importers</text><path d="M296 70v18" stroke="#344459"/><text x="596" y="86" fill="#f1f5ff" font-weight="600" font-size="16">16 without test edits</text><path d="M582 70v18" stroke="#344459"/><svg x="22" y="100" width="836" height="59"><title>Workflow change · workflows/release.yml · Check the fork pull request path with a read-only token and no secrets.</title>
+<rect x="1" y="1" width="834" height="57" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="13" y="14" width="4" height="30" rx="2" fill="#ffc472"/>
+<text x="28" y="35" fill="#ffc472" font-size="15" font-weight="650">Risk</text>
+<text x="151" y="24" fill="#f1f5ff" font-size="17" font-weight="650">Workflow change · workflows/release.yml</text>
+<text x="151" y="45" fill="#a9bed5" font-size="15">Check the fork pull request path with a read-only token and no secrets.</text></svg><svg x="22" y="164" width="836" height="59"><title>Export ACTION_REF · src/data.ts · Build a consumer that imports ACTION_REF from this module.</title>
+<rect x="1" y="1" width="834" height="57" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="13" y="14" width="4" height="30" rx="2" fill="#8cbaff"/>
+<text x="28" y="35" fill="#8cbaff" font-size="15" font-weight="650">Changed</text>
+<text x="151" y="24" fill="#f1f5ff" font-size="17" font-weight="650">Export ACTION_REF</text>
+<text x="151" y="45" fill="#a9bed5" font-size="15">src/data.ts · Build a consumer that imports ACTION_REF from this module.</text></svg><svg x="22" y="228" width="836" height="78"><title>src/doctor.ts imports src/data.ts · Exercise the changed branch with a valid input and a failing one. Compare both results with the base.</title>
+<rect x="1" y="1" width="834" height="76" rx="9" fill="#182535" stroke="#344459"/>
+<rect x="13" y="14" width="4" height="30" rx="2" fill="#8cbaff"/>
+<text x="28" y="35" fill="#8cbaff" font-size="15" font-weight="650">Consumer</text>
+<text x="151" y="24" fill="#f1f5ff" font-size="17" font-weight="650">src/doctor.ts imports src/data.ts</text>
+<text x="151" y="45" fill="#a9bed5" font-size="15">Exercise the changed branch with a valid input and a failing one. Compare both</text><text x="151" y="64" fill="#a9bed5" font-size="15">results with the base.</text></svg></svg>
