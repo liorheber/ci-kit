@@ -29,7 +29,7 @@ export function ReleaseDemo() {
           <strong>{resolved ? "Migration guidance added" : blocker.reason}</strong>
           <p>{resolved ? "Review the instruction in the customer notes." : blocker.fix}</p>
           {!resolved && <p className="release-verified">“{migration}”</p>}
-          <button className="release-apply" onClick={() => setResolved(!resolved)}>
+          <button className="button compact primary release-apply" onClick={() => setResolved(!resolved)}>
             {resolved ? "Remove instruction" : "Add verified instruction"}
           </button>
         </div>

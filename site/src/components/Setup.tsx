@@ -3,6 +3,7 @@ import { defaults, localChecks, methods, tools, workflowTools, type Method, type
 import { DoctorSetup } from "./DoctorSetup";
 import { LicenseSetup } from "./LicenseSetup";
 import { ProveSetup } from "./ProveSetup";
+import { TestCheckSetup } from "./TestCheckSetup";
 import { ReleaseSetup } from "./ReleaseSetup";
 import { WorkflowStart } from "./WorkflowStart";
 import { AgentStart, LocalStart } from "./LocalSetup";
@@ -10,8 +11,8 @@ import { Arrow, Terminal, ToolIcon } from "./Icons";
 import "./setup.css";
 
 const modes = ["", "cli", "agents"];
-type SetupTool = WorkflowCheck | "prove" | "license";
-const setupTools: SetupTool[] = [...workflowTools.map(({ name }) => name), "prove", "license"];
+type SetupTool = WorkflowCheck | "prove" | "license" | "test-check";
+const setupTools: SetupTool[] = [...workflowTools.map(({ name }) => name), "prove", "license", "test-check"];
 const anchors = [
   "cli", "agents", "jev-lint",
   ...setupTools.flatMap((name) => [name, name + "/cli", name + "/agents"]),
@@ -58,7 +59,7 @@ export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
             {target ? <ToolIcon name={target} /> : <Terminal />}
             Get started
           </h2>
-          <div className="setup-methods" role="group" aria-label="Setup method">
+          <div className="setup-methods segments" role="group" aria-label="Setup method">
             {methods.map((name) => (
               <button key={name} aria-pressed={method === name} onClick={() => choose(name)}>
                 {name}
@@ -66,7 +67,9 @@ export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
             ))}
           </div>
         </div>
-        {target === "license" ? (
+        {target === "test-check" ? (
+          <TestCheckSetup key={method} method={method} />
+        ) : target === "license" ? (
           <LicenseSetup method={method} />
         ) : target === "prove" ? (
           <ProveSetup key={method} method={method} />
@@ -91,6 +94,12 @@ export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
               {actions ? "Use the full workflow" : "Set up ci-kit"} <Arrow />
             </a>
           )}
+          {target !== "test-check" && (
+            <a href={route(method, "test-check")}>
+              <ToolIcon name="test-check" />
+              Check new tests <Arrow />
+            </a>
+          )}
           {target !== "license" && (
             <a href={route(method, "license")}>
               <ToolIcon name="license" />
@@ -100,7 +109,7 @@ export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
           {target !== "prove" && (
             <a href={route(method, "prove")}>
               <ToolIcon name="prove" />
-              Compare behavior from source <Arrow />
+              Compare behavior <Arrow />
             </a>
           )}
           {target !== "ci-doctor" && (

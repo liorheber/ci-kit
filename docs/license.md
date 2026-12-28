@@ -2,11 +2,11 @@
 
 Check whether a new library fits the way you use and distribute software. Identify the package and version, follow the local license evidence and see which requirement failed. A package can be allowed **and** carry an obligation, such as crediting its author.
 
-[Interactive example](https://ci-kit.com/examples/license) · [GitHub Action](../actions/license/README.md) · [Agent contract](#agent-contract)
+[Interactive example](https://www.ci-kit.com/examples/license) · [GitHub Action](../actions/license/README.md) · [Agent contract](#agent-contract)
 
 ## Start offline
 
-Use a [source build](../README.md#install) from this revision. The v0.4.0 binary predates License. Run from the target project root with no model key or setup.
+Install [ci-kit v0.5.0 or later](../README.md#install). Run from the target project root with no model key or setup.
 
 ```sh
 ci-kit schema license

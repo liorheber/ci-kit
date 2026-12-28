@@ -31,6 +31,7 @@ export function BranchInput({ value, onChange, ...input }: Props) {
       </svg>
       <input
         {...input}
+        className="text-input"
         value={value}
         role="combobox"
         aria-autocomplete="list"

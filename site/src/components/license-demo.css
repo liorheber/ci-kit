@@ -12,7 +12,7 @@
 }
 .license-header { margin-bottom: 7px; }
 .license-header label {
-  margin-block: -4px;
+  flex-wrap: nowrap;
   min-height: 36px;
   border-radius: 7px;
   background: #eef4fc;
@@ -23,8 +23,6 @@
 }
 .license-header label:hover { background: #dfeafb; }
 .license-header label:has(:checked) { background: #c8f6e7; }
-.license-header input[type=checkbox] { width: 18px; height: 18px; }
-.license-header input[type=checkbox]:checked::after { margin-top: 2px; }
 .license-try { color: var(--color-signal); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .license-try:hover { text-decoration-thickness: 2px; }
 .license-verdict {

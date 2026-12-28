@@ -44,7 +44,7 @@ export function LicenseDemo() {
         <div className="demo-panel">
           <h3>Choose a font version</h3>
           <p className="demo-hint">Sample · receipt-pdf → ink-font</p>
-          <div className="demo-options" role="group" aria-label="Font version">
+          <div className="demo-options segments" role="group" aria-label="Font version">
             {versions.map((item) => (
               <button key={item.version} ref={item === versions[1] ? previous : undefined} aria-pressed={item === selected} onClick={() => select(item)}>
                 <code>{item.version}</code>

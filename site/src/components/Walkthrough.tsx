@@ -202,10 +202,10 @@ function Failure({
         </span>
         <div className="walk-layers">
           <button role="switch" aria-checked={history} onClick={toggleHistory}>
-            Run history <span aria-hidden="true" />
+            Run history <span className="switch-track" aria-hidden="true" />
           </button>
           <button role="switch" aria-checked={ai} onClick={toggleAI}>
-            AI review <span aria-hidden="true" />
+            AI review <span className="switch-track" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -281,7 +281,7 @@ export function Walkthrough({
     <>
       <div className="walk-intro">
         <h2>How it works</h2>
-        <div className="walk-stories" role="group" aria-label="Choose a walkthrough">
+        <div className="walk-stories segments" role="group" aria-label="Choose a walkthrough">
           <button type="button" aria-pressed={!failure} onClick={() => jump(0)}>
             <ToolIcon name="pr-brief" /> PR review
           </button>
@@ -290,6 +290,10 @@ export function Walkthrough({
           </button>
         </div>
       </div>
+      <p className="walk-summary">
+        ci-kit combines eight tools in one open-source CLI. Review pull requests and diagnose failed runs in
+        GitHub Actions, or check changes locally without a model key.
+      </p>
       <div className="walk" ref={container} role="region" aria-label="ci-kit walkthrough">
         <div
           className="walk-stage"

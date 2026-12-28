@@ -55,7 +55,7 @@ function FocusCrop() {
       <dialog ref={zoom} className="vd-zoom" aria-label="Enlarged focus crop">
         <div className="vd-heading">
           <h4>Focus crop</h4>
-          <button onClick={() => zoom.current?.close()}>Close</button>
+          <button className="dialog-close" aria-label="Close" onClick={() => zoom.current?.close()}>×</button>
         </div>
         {labels.map((name, index) => (
           <div key={name}>
@@ -87,7 +87,7 @@ function Viewer({
   const mid = region.y + region.height / 2;
   return (
     <div className="demo-panel vd-viewer">
-      <div className="demo-options" role="group" aria-label="Screenshot view">
+      <div className="demo-options segments" role="group" aria-label="Screenshot view">
         <button aria-pressed={!compare} onClick={() => setCompare(false)}>
           Full diff
         </button>
@@ -195,7 +195,7 @@ export function VisualDiffDemo() {
             {(100 * pair.mismatch_ratio).toFixed(3)}%
           </p>
           <p className="demo-hint">{pair.ignored_aa_pixels} anti-aliased pixels excluded</p>
-          <div className="vd-regions" role="group" aria-label="Inspect changed regions">
+          <div className="vd-regions choice-list" role="group" aria-label="Inspect changed regions">
             {regions.map((region) => (
               <button
                 key={region.name}
@@ -205,7 +205,7 @@ export function VisualDiffDemo() {
                   setCompare(false);
                 }}
               >
-                <strong>{region.name}</strong>
+                <strong className="choice-label">{region.name}</strong>
                 <strong>{pixels(region.diff_pixels)}</strong>
                 <span>{region.change}</span>
                 <span>{region.share}</span>

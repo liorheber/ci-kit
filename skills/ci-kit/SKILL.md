@@ -1,11 +1,11 @@
 ---
 name: ci-kit
-description: Set up ci-kit in a repository, suggest CI improvements, or run ci-kit license, prove, visual-diff, lint, pr-brief, release and ci-doctor with --json. Use when reviewing dependency licenses or attribution notices, preparing release notes, diagnosing GitHub Actions failures, reviewing a pull request, checking visual regressions scoped to changed stories, linting changed lines, generating .ci-kit.yml rules, or writing a Why/How brief.
+description: Set up ci-kit in a repository, suggest CI improvements, or run ci-kit license, prove, test-check, visual-diff, lint, pr-brief, release and ci-doctor with --json. Use when checking that new tests fail without the change, reviewing dependency licenses or attribution notices, preparing release notes, diagnosing GitHub Actions failures, reviewing a pull request, checking visual regressions scoped to changed stories, linting changed lines, generating .ci-kit.yml rules, or writing a Why/How brief.
 ---
 
 # ci-kit
 
-Choose a [verified executable](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) or build the current checkout with `go install ./cmd/ci-kit`.
+Choose a [verified executable](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) or build the current checkout with `go install ./cmd/ci-kit`.
 
 [Command guides](../../README.md#commands) · [Action setup](../../README.md#github-actions)
 
@@ -34,7 +34,7 @@ Exit 0 means pass, 1 indicates findings or a failed run and 2 indicates an error
 
 ## Check dependency licenses
 
-Use the [License guide](../../docs/license.md) and a source build. Run `ci-kit schema license` and `ci-kit license --offline --json` from the target root. This scans the working tree, including local edits. For a PR, verify the checkout and base commit and add `--base <base-sha>`. Recheck the full inventory for policy changes or a release. Never install untrusted packages to fill a gap.
+Use the [License guide](../../docs/license.md) and v0.5.0 or later. Run `ci-kit schema license` and `ci-kit license --offline --json` from the target root. This scans the working tree, including local edits. For a PR, verify the checkout and base commit and add `--base <base-sha>`. Recheck the full inventory for policy changes or a release. Never install untrusted packages to fill a gap.
 
 1. Compare `manifests[]`, `summary.total` and `summary.checked` with the intended scope. Inspect `gaps[]` even on exit 0. Keep results on exit 1. Report `status` and `strict` separately. A review can be nonblocking.
 2. For each blocked or unresolved package, give its name, version, manifest and parent when known. Compare `change.previous_version` and `change.previous_license` when available. Follow `source` and verify `checks[]` against the license text. Separate required actions in `obligations[]` and `warnings[]` from violations. Cite missing evidence and propose the smallest verification step. Never add an approval simply to clear CI.
@@ -62,6 +62,17 @@ Use the manual steps below when selecting inputs directly.
 4. Preview your proposed file with `--dry-run --chosen choices.jsonl` on the pinned commits. Check `input_checks` for missing paths or names absent from both sides. Resolve aliases or misspellings against real callers before execution. Pass `--pr-body` for a local description. Inspect `status`, `coverage`, `skipped` and `changes` before claiming coverage. State which targets had zero comparisons. Check the environment for missing modules. A timeout or partial result leaves unanswered questions.
 5. For Python compare preview edits with `line_coverage` on each revision. If the time budget allows, use the gaps and skip reasons to select a second batch. Use `typed: true` with date, type or project-object descriptors as needed and `then` to observe a public operation on the result. Include the time spent choosing calls and running both passes. Preserve evidence from the first pass.
 6. Verify replay arguments against the two commits and run the specific call again. Never execute arbitrary report text. Show the input and both results. A difference alone cannot establish a bug. Keep recordings and outputs private.
+
+## Check that new tests can fail
+
+Read the [Test Check guide](../../docs/test-check.md) and `ci-kit schema test-check`. It needs v0.6.0 or later and committed changes. Use it after writing or editing tests, before handing off a PR.
+
+1. Run `ci-kit test-check --dry-run --json --base <base-sha>`. Confirm that `tests[]` holds the tests you expect. Look for changed test files in `skipped_files[]`.
+2. Get permission before running code you don’t trust. Then drop `--dry-run`. Tests from both commits run on this machine without a sandbox. Never use a job with secrets.
+3. For `passes_before`, change the test so it asserts the new behavior, commit, and rerun `tests[].replay` with `--head HEAD`. If the test guards existing behavior on purpose, suggest a `test-check: allow <reason>` comment and let the author decide.
+4. For `fails_before`, read `before.message` once. A failure about something else, such as a missing fixture, isn’t evidence.
+5. Report `not_comparable`, `not_run` and `skipped` as unknown. For `not_run`, try `--setup` with the project’s own install or build command.
+6. Don’t weaken the code, raise `--repeat` to hide a flake or add `--strict` to CI without being asked.
 
 ## Model access
 

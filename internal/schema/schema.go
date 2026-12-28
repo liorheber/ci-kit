@@ -14,6 +14,7 @@ import (
 	"github.com/liorheber/ci-kit/internal/prbrief"
 	"github.com/liorheber/ci-kit/internal/prove"
 	"github.com/liorheber/ci-kit/internal/release"
+	"github.com/liorheber/ci-kit/internal/testcheck"
 	"github.com/liorheber/ci-kit/internal/version"
 	"github.com/liorheber/ci-kit/internal/visualdiff"
 )
@@ -117,6 +118,63 @@ var fieldDocs = map[string]map[string]string{
 		"notices.path":                         "output path of the generated third-party notices draft",
 		"notices.included":                     "number of dependencies with license text included in notices",
 		"notices.missing":                      "number of dependencies missing usable local license text",
+	},
+	"test-check": {
+		"command":                 "command name (test-check)",
+		"ok":                      "false for error status and for strict findings",
+		"status":                  "confirmed (every test fails before and passes after), review (passed before, flaky or failing), inconclusive (some tests could not be compared), no_tests, preview or error",
+		"config":                  "policy path when present",
+		"base":                    "old code, the commit where the change branched off",
+		"head":                    "commit with the new tests and code",
+		"strict":                  "true for --strict or test_check.strict",
+		"repeat":                  "planned runs on the new code",
+		"summary":                 "tests, fails_before, passes_before, accepted, flaky, fails_after, not_comparable, skipped and not_run",
+		"summary.tests":           "total selected tests",
+		"summary.fails_before":    "tests that failed on the old code and passed on the new code",
+		"summary.passes_before":   "tests that already passed on the old code",
+		"summary.accepted":        "tests that passed before with an allow comment",
+		"summary.flaky":           "tests that passed and failed on the new code",
+		"summary.fails_after":     "tests that failed on the new code",
+		"summary.not_comparable":  "tests that could not be compared against the old code",
+		"summary.skipped":         "tests that skipped themselves",
+		"summary.not_run":         "selected tests with no result on the new code",
+		"tests":                   "id, path, name, line, change (added, edited or unchanged with --test), runner, optional reason, and allowed for a test-check: allow comment",
+		"tests[].id":              "unique test identifier (path::name)",
+		"tests[].path":            "repository-relative test file path",
+		"tests[].name":            "test name or title",
+		"tests[].line":            "1-based starting line number of the test",
+		"tests[].change":          "test change kind (added, edited, or unchanged with --test)",
+		"tests[].runner":          "test runner label",
+		"tests[].verdict":         "fails_before, passes_before, accepted, flaky, fails_after, not_comparable, skipped or not_run. Absent in a preview",
+		"tests[].reason":          "human-readable explanation for the verdict when present",
+		"tests[].allowed":         "reason from a test-check: allow comment when present",
+		"tests[].before":          "old code result (pass, fail, error, skip or none), runs, passed, failed and optional message",
+		"tests[].before.result":   "aggregated old-code result (pass, fail, error, skip, or none)",
+		"tests[].before.runs":     "number of executions on the old code",
+		"tests[].before.passed":   "number of passing executions on the old code",
+		"tests[].before.failed":   "number of failing executions on the old code",
+		"tests[].before.message":  "optional diagnostic or failure message from the old code",
+		"tests[].after":           "new code result (pass, fail, mixed, partial, skip or none), runs, passed, failed and optional message",
+		"tests[].after.result":    "aggregated new-code result (pass, fail, mixed, partial, skip, or none)",
+		"tests[].after.runs":      "number of executions on the new code",
+		"tests[].after.passed":    "number of passing executions on the new code",
+		"tests[].after.failed":    "number of failing executions on the new code",
+		"tests[].after.message":   "optional diagnostic or failure message from the new code",
+		"tests[].replay":          "command that repeats this test alone",
+		"skipped_files":           "changed test files with no supported runner, path and reason",
+		"skipped_files[].path":    "repository-relative path of the skipped test file",
+		"skipped_files[].reason":  "reason the test file was skipped",
+		"support_files":           "changed helpers, fixtures and snapshots copied onto the old code",
+		"runs":                    "side (new, old or planned), runner, dir, command, tests, seconds, exit_code and optional problem",
+		"runs[].side":             "execution side (new, old, or planned)",
+		"runs[].runner":           "test runner label",
+		"runs[].dir":              "working directory relative to the repository root",
+		"runs[].command":          "shell command executed or planned",
+		"runs[].tests":            "number of tests targeted by this execution",
+		"runs[].seconds":          "execution wall time in seconds",
+		"runs[].exit_code":        "process exit code",
+		"runs[].problem":          "optional runner-level error or timeout description",
+		"notes":                   "limits of this run, such as changed dependencies or uncommitted tests",
 	},
 	"prove": {
 		"saved_contract":                               "confirmed calls with base expectations written by --save-contract, when any",
@@ -893,7 +951,7 @@ func For(command string) (any, error) {
 	}
 	s, ok := all[command]
 	if !ok {
-		return nil, fmt.Errorf("unknown command %q; use prove, visual-diff, license, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, schema, or error", command)
+		return nil, fmt.Errorf("unknown command %q; use prove, test-check, visual-diff, license, lint (alias jev-lint), pr-brief, release, ci-doctor, init, version, schema, or error", command)
 	}
 	return s, nil
 }
@@ -918,6 +976,13 @@ func All() map[string]CommandSchema {
 			Example:   "ci-kit license --json --offline",
 			ExitCodes: map[string]string{"0": "no blocking findings, review status may still need attention", "1": "blocked dependency or strict review", "2": "invalid arguments, policy, inventory or output error"},
 			Fields:    fieldsFromStruct(license.Report{}, fieldDocs["license"]),
+		},
+		"test-check": {
+			Command:   "test-check",
+			Docs:      "https://github.com/liorheber/ci-kit/blob/main/docs/test-check.md",
+			Example:   "ci-kit test-check --json --base origin/main",
+			ExitCodes: map[string]string{"0": "checked, or nothing to check. Findings stay advisory without --strict", "1": "strict finding", "2": "invalid arguments, setup failure, or no selected test ran on the new code"},
+			Fields:    fieldsFromStruct(testcheck.Report{}, fieldDocs["test-check"]),
 		},
 		"prove": {
 			Command:   "prove",

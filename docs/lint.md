@@ -15,7 +15,7 @@ If no policy exists, use `ci-kit init` to generate a starter configuration and w
 
 ## Validate the policy
 
-Use a build that includes these options locally and in CI. From this checkout, run `go install ./cmd/ci-kit`. The v0.4.0 binary in older workflows can silently ignore newer keys. **Check the version before relying on filters to restrict model input.** Keep the workflow offline until its lint binary supports the policy.
+Use [v0.5.0 or later](../README.md#install) locally and in CI. The v0.4.0 binary in older workflows can silently ignore newer keys. **Check the version before relying on filters to restrict model input.** Keep the workflow offline until its lint binary supports the policy.
 
 ```bash
 ci-kit lint --validate-config --json
@@ -203,7 +203,7 @@ ci-kit lint --provider vercel --zero-data-retention --base origin/main
 
 `--provider` takes precedence over `decision.provider`, then `CI_KIT_PROVIDER` and `JEV_PROVIDER`. Without a selection, lint discovers Gateway and TypeSafe credentials only.
 
-Use `--provider auto` in this source build for broader detection. It tries `AI_GATEWAY_API_KEY`, `TYPESAFE_API_KEY`, `JEV_API_KEY`, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in order and uses the first populated key. It never switches providers after a failure. A missing key skips model decisions. Auto uses fixed endpoints and rejects `--api-key`, `--api-key-env` and `--base-url`. Choose a concrete provider for these overrides. Keep `auto` in the trusted CLI invocation, outside repository YAML. The [standalone AI workflow](../internal/initcmd/templates/ci-kit-ai.yml) implements this order for the v0.4.0 action.
+Use `--provider auto` in v0.5.0 or later for broader detection. It tries `AI_GATEWAY_API_KEY`, `TYPESAFE_API_KEY`, `JEV_API_KEY`, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in order and uses the first populated key. It never switches providers after a failure. A missing key skips model decisions. Auto uses fixed endpoints and rejects `--api-key`, `--api-key-env` and `--base-url`. Choose a concrete provider for these overrides. Keep `auto` in the trusted CLI invocation, outside repository YAML. The [standalone AI workflow](../internal/initcmd/templates/ci-kit-ai.yml) implements this order for the v0.4.0 action.
 
 Override the default model with `--model`. Gateway zero data retention is a request specific to Gateway. Custom endpoints ending in `/v1/evaluate` use Evaluate. Other custom URLs default to System One. Repository YAML cannot redirect requests or choose arbitrary runner secrets. Pass any endpoint override and key variable through trusted CLI flags.
 

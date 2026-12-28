@@ -22,6 +22,7 @@ test("each guide is available at its own URL with no client rendering required",
     "/docs/lint",
     "/docs/pr-brief",
     "/docs/prove",
+    "/docs/test-check",
     "/docs/license",
     "/docs/ci-doctor",
     "/docs/release",
@@ -32,7 +33,7 @@ test("each guide is available at its own URL with no client rendering required",
     const page = pages.get(path);
     assert.ok(page, path);
     assert.match(page, /<article>.*?<h1>[^<]+<\/h1>/s);
-    assert.ok(page.includes('rel="canonical" href="https://ci-kit.com' + path + '"'));
+    assert.ok(page.includes('rel="canonical" href="https://www.ci-kit.com' + path + '"'));
     assert.equal(readFileSync("dist" + path + ".html", "utf8"), page);
   }
 });
@@ -40,8 +41,8 @@ test("each guide is available at its own URL with no client rendering required",
 test("all internal links and fragments resolve in the exported pages", () => {
   for (const [path, page] of pages) {
     for (const [, href] of page.matchAll(/<a\s[^>]*?href="([/#][^"]*)"/g)) {
-      const target = new URL(href, "https://ci-kit.com" + path);
-      if (target.pathname.startsWith("/checkout/")) {
+      const target = new URL(href, "https://www.ci-kit.com" + path);
+      if (target.pathname.startsWith("/checkout/") || target.pathname.startsWith("/reports/")) {
         assert.ok(readFileSync("dist" + target.pathname).length > 0);
         continue;
       }
@@ -53,8 +54,7 @@ test("all internal links and fragments resolve in the exported pages", () => {
   }
 });
 
-const provePin = "487334bd0f9431a59fa519420df9d3e0ca54d2e5";
-const actionPin = "2514fda884c8ba940e5084a28fa79e01c69fedd2";
+const actionPin = "c3c4fcfbf728e92fcf6b3818254b64ccafa15cae";
 const template = (ai) => readFileSync("../internal/initcmd/templates/ci-kit" + (ai ? "-ai" : "") + ".yml", "utf8");
 
 function checkZip(url, expected, path = ".github/workflows/ci-kit.yml") {
@@ -87,18 +87,18 @@ test("both one-file workflows match the merged templates, ZIP and prerendered ex
     assert.deepEqual(checkout.with, { "fetch-depth": 0, "persist-credentials": false });
     assert.equal(brief.uses, "liorheber/ci-kit/actions/pr-brief@" + actionPin);
     assert.equal(lint.uses, "liorheber/ci-kit/actions/lint@" + actionPin);
-    assert.equal(brief.with.version, "v0.4.0");
-    assert.equal(lint.with.version, "v0.4.0");
+    assert.equal(brief.with.version, "v0.5.0");
+    assert.equal(lint.with.version, "v0.5.0");
     assert.match(policy.run, /security, ci-workflows, go, typescript, migrations/);
     assert.doesNotMatch(generated, /provider: auto|pull_request_target|--remember|--draft|--fix/);
     if (!ai) assert.doesNotMatch(generated, /secrets\./);
   }
 });
 
-test("the seven demos and CI Doctor setup are linked in prerendered HTML", () => {
+test("the eight demos and CI Doctor setup are linked in prerendered HTML", () => {
   const home = pages.get("/");
   assert.match(home, /href="https:\/\/github.com\/liorheber\/ci-kit" aria-label="Star us on GitHub"/);
-  for (const id of ["visual-diff", "lint", "jev-lint", "pr-brief", "ci-doctor", "prove", "license", "release"]) {
+  for (const id of ["visual-diff", "lint", "jev-lint", "pr-brief", "ci-doctor", "prove", "test-check", "license", "release"]) {
     assert.ok(home.includes(`id="${id}"`));
     assert.ok(home.includes(`id="start/${id}"`));
   }
@@ -106,7 +106,7 @@ test("the seven demos and CI Doctor setup are linked in prerendered HTML", () =>
     assert.ok(home.includes(label), label);
   }
   const guide = pages.get("/docs/ci-doctor").replace(/<[^>]*>/g, "");
-  const step = guide.indexOf("- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.4.0");
+  const step = guide.indexOf("- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.5.0");
   assert.ok(step > 0);
   assert.ok(guide.indexOf("ci-kit init --ci-doctor --remember") > step);
   assert.match(guide, /Inline mode is read-only/);
@@ -159,7 +159,7 @@ test("CI Doctor's five investigations include both recovery paths and cases that
 
 test("provider examples use secret references and only enable supported roles", async () => {
   const { module: d } = await runnerImport("./src/doctor.ts");
-  const step = "- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.4.0";
+  const step = "- if: failure()\n  uses: liorheber/ci-kit/actions/ci-doctor@v0.5.0";
   assert.equal(d.DOCTOR_INLINE, step);
   for (const [key, secret] of Object.entries({
     vercel: "AI_GATEWAY_API_KEY",
@@ -235,8 +235,7 @@ test("legacy lint links serve canonical content and preserve bookmarks", () => {
       /octo\/checkout|file:\/\/|\/Users\/|ci-kit schema jev-lint|ci-kit jev-lint|actions\/jev-lint@/,
     );
     for (const [, action, ref] of content.matchAll(/liorheber\/ci-kit\/actions\/([\w-]+)@([\w.-]+)/g))
-      assert.ok(action === "license" ? ref === "REVIEWED_COMMIT_SHA" :
-        action === "prove" ? ref === provePin : ref === "v0.4.0" || ref === actionPin, ref);
+      assert.ok(action === "test-check" ? ref === "v0.6.0" : action === "license" || action === "prove" ? ref === actionPin : ref === "v0.5.0" || ref === actionPin, ref);
   }
 });
 
@@ -391,13 +390,13 @@ test("release links cover all platforms, checksums and both installers", () => {
   for (const os of ["linux", "darwin", "windows"])
     for (const arch of ["amd64", "arm64"])
       assert.ok(
-        cli.includes("/releases/download/v0.4.0/ci-kit_" + os + "_" + arch + (os === "windows" ? ".exe" : "") + '"'),
+        cli.includes("/releases/download/v0.5.0/ci-kit_" + os + "_" + arch + (os === "windows" ? ".exe" : "") + '"'),
       );
   for (const suffix of [
-    "releases/tag/v0.4.0",
-    "v0.4.0/checksums.txt",
-    "v0.4.0/scripts/install.sh",
-    "v0.4.0/scripts/install.ps1",
+    "releases/tag/v0.5.0",
+    "v0.5.0/checksums.txt",
+    "v0.5.0/scripts/install.sh",
+    "v0.5.0/scripts/install.ps1",
   ])
     assert.ok(cli.includes(suffix), suffix);
 });
@@ -406,7 +405,7 @@ test("search leads with the command guide and keeps legacy migration results", a
   const {
     module: { searchDocs },
   } = await runnerImport("./src/docs.ts");
-  for (const name of ["lint", "pr-brief", "visual-diff", "ci-doctor", "prove", "license", "release"])
+  for (const name of ["lint", "pr-brief", "visual-diff", "ci-doctor", "prove", "test-check", "license", "release"])
     assert.equal(searchDocs("ci-kit " + name)[0].doc.id, name);
   assert.ok(searchDocs("jev-lint").some((item) => item.href === "/docs/lint#migration"));
 });
@@ -429,9 +428,9 @@ test("Prove downloads an isolated, pinned job with discovery off by default", as
     const [checkout, action] = prove.steps;
     assert.match(checkout.uses, /^actions\/checkout@[0-9a-f]{40}$/);
     assert.deepEqual(checkout.with, { "fetch-depth": 0, "persist-credentials": false });
-    assert.equal(action.uses, "liorheber/ci-kit/actions/prove@" + provePin);
+    assert.equal(action.uses, "liorheber/ci-kit/actions/prove@" + actionPin);
     assert.deepEqual(action.with, {
-      image: "${{ vars.PROVE_RUNTIME_ID }}", gate: ".ci/prove.jsonl", version: "source",
+      image: "${{ vars.PROVE_RUNTIME_ID }}", gate: ".ci/prove.jsonl", version: "v0.5.0",
       ...(discover && { discover: "true" }),
     });
     const bot = "dependabot[bot]";
@@ -442,12 +441,12 @@ test("Prove downloads an isolated, pinned job with discovery off by default", as
   }
 });
 
-test("Prove previews from source and leaves the starter workflow alone", async () => {
+test("Prove previews from the release and leaves the starter workflow alone", async () => {
   const { module: { toolPrompts } } = await runnerImport("./src/agents.ts");
   const guide = pageText("/docs/prove");
   for (const text of ["go install ./cmd/ci-kit", "ci-kit schema prove", "--sandbox", "--recorded-only",
     "changes[].replay", "coverage[]", "--gate", "--save-contract", "gate.status", "--ai-rounds", "ai.exercised_targets"]) assert.ok(guide.includes(text), text);
-  assert.match(toolPrompts.prove, /source build[\s\S]*--dry-run --json/);
+  assert.match(toolPrompts.prove, /v0\.5\.0[\s\S]*--dry-run --json/);
   assert.doesNotMatch(toolPrompts.prove, /--trust|--sandbox|v0\.4\.0/);
   const demo = pageText("/examples/prove");
   assert.match(demo, /"function":"price", "args":\[20\]/);
@@ -478,14 +477,14 @@ test("sample reports are copyable without links to a fictional repository", () =
   }
 });
 
-test("the Examples disclosure links to all seven demos from every page", () => {
+test("the Examples disclosure links to all eight demos from every page", () => {
   for (const [path, page] of pages) {
     const header = page.match(/<header\b.*?<\/header>/s)?.[0] ?? "";
     assert.match(header, /aria-expanded="false" aria-controls="example-links"/, path);
     const links = header.match(/id="example-links"[^>]*>(.*?)<\/div>/s)?.[1] ?? "";
-    for (const id of ["ci-doctor", "lint", "pr-brief", "visual-diff", "prove", "license", "release"]) {
-      assert.ok(links.includes(`href="/#${id}"`), path + " " + id);
-      assert.equal(header.split(`href="/#${id}"`).length, 2, path + " " + id);
+    for (const id of ["ci-doctor", "lint", "pr-brief", "visual-diff", "prove", "test-check", "license", "release"]) {
+      assert.ok(links.includes(`href="/examples/${id}"`), path + " " + id);
+      assert.equal(header.split(`href="/examples/${id}"`).length, 2, path + " " + id);
     }
   }
 });
@@ -495,7 +494,7 @@ test("setup starts offline with no required choices and preserves setup links", 
   assert.match(home, /role="switch" aria-checked="false"/);
   assert.match(home, /<details class="customize">/);
   assert.doesNotMatch(home, /<(select|datalist)\b/);
-  for (const mode of ["cli", "agents", "jev-lint", "visual-diff", "lint", "pr-brief", "ci-doctor", "prove", "license", "release"])
+  for (const mode of ["cli", "agents", "jev-lint", "visual-diff", "lint", "pr-brief", "ci-doctor", "prove", "test-check", "license", "release"])
     assert.ok(home.includes('id="start/' + mode + '"'));
   const example = JSON.parse(readFileSync("src/init-preview.json", "utf8"));
   assert.equal(example.dry_run, true);
@@ -538,7 +537,7 @@ test("release setup only requests read permissions across audiences and checks",
       const workflow = release.releaseWorkflow(value, check);
       assert.match(workflow, /permissions:\n  contents: read\n  pull-requests: read\njobs:/);
       assert.match(workflow, /fetch-depth: 0\n +persist-credentials: false/);
-      assert.match(workflow, /liorheber\/ci-kit\/actions\/release@v0\.4\.0/);
+      assert.match(workflow, /liorheber\/ci-kit\/actions\/release@v0\.5\.0/);
       assert.ok(workflow.includes("audience: " + value));
       assert.equal(workflow.includes('check: "true"'), check);
       assert.doesNotMatch(workflow, /secrets\.|: write|draft:|labels:|memory:/);
@@ -566,10 +565,10 @@ test("one workflow previews releases independently and diagnoses failed jobs wit
       const [checkout, preview] = jobs.release.steps;
       assert.deepEqual(checkout, jobs.review.steps[0]);
       assert.equal(preview.uses, "liorheber/ci-kit/actions/release@" + actionPin);
-      assert.deepEqual(preview.with, { version: "v0.4.0", audience: "developers" });
+      assert.deepEqual(preview.with, { version: "v0.5.0", audience: "developers" });
       for (const { steps } of Object.values(jobs)) {
         assert.deepEqual(steps.at(-1), {
-          if: "failure()", uses: "liorheber/ci-kit/actions/ci-doctor@" + actionPin, with: { version: "v0.4.0" },
+          if: "failure()", uses: "liorheber/ci-kit/actions/ci-doctor@" + actionPin, with: { version: "v0.5.0" },
         });
       }
     }
@@ -579,43 +578,44 @@ test("one workflow previews releases independently and diagnoses failed jobs wit
   assert.deepEqual(jobs.storybook.permissions, { contents: "read" });
   assert.doesNotMatch(JSON.stringify(jobs.storybook), /secrets\.|ci-doctor|github\.token/);
   assert.equal(jobs.screenshots.steps.at(-1).if, "failure()");
-  assert.deepEqual(jobs.release.steps[1].with, { version: "v0.4.0", audience: "customers", check: "true" });
+  assert.deepEqual(jobs.release.steps[1].with, { version: "v0.5.0", audience: "customers", check: "true" });
   assert.doesNotMatch(workflow(["release"], "", { ai: true }), /write|secrets\.|actions: read|ci-doctor/);
   assert.throws(() => workflow(["ci-doctor"]));
   assert.doesNotMatch(workflow(["pr-brief", "lint"]), /actions: read|ci-doctor|\/release@/);
 });
 
-test("all eleven documentation links use pixel art in the sidebar", () => {
+test("all twelve documentation links use pixel art in the sidebar", () => {
   const sidebar = pages.get("/docs").match(/<nav[^>]*id="chapters"[^>]*>(.*?)<\/nav>/s)[1];
-  assert.equal((sidebar.match(/shape-rendering="crispEdges"/g) ?? []).length, 11);
+  assert.equal((sidebar.match(/shape-rendering="crispEdges"/g) ?? []).length, 12);
 });
 
 test("shared examples open the selected case and carry their own social preview", async () => {
   const { module: { examplePages } } = await runnerImport("./src/examples.ts");
   const { module: { cases } } = await runnerImport("./src/components/doctor-cases.ts");
   const images = new Set();
-  for (const { path, title, caseId, tool } of examplePages) {
+  for (const { path, title, searchTitle, caseId, tool } of examplePages) {
     const page = pages.get(path);
     assert.ok(page, path);
     assert.ok(page.includes("<h1>" + title + "</h1>"));
-    assert.ok(page.includes('property="og:url" content="https://ci-kit.com' + path + '"'));
-    assert.ok(page.includes('property="og:title" content="' + title + ' | ci-kit"'));
-    const [, image] = page.match(/property="og:image" content="https:\/\/ci-kit\.com(\/share\/[^"]+\.jpg)"/);
-    assert.ok(page.includes('name="twitter:image" content="https://ci-kit.com' + image + '"'));
+    assert.ok(page.includes('property="og:url" content="https://www.ci-kit.com' + path + '"'));
+    assert.ok(page.includes('property="og:title" content="' + searchTitle + ' | ci-kit"'));
+    const [, image] = page.match(/property="og:image" content="https:\/\/www\.ci-kit\.com(\/share\/[^"]+\.jpg)"/);
+    assert.ok(page.includes('name="twitter:image" content="https://www.ci-kit.com' + image + '"'));
     assert.ok(readFileSync("dist" + image).length > 0);
     images.add(image);
     assert.ok(pages.get("/").includes('id="' + path.slice("/examples/".length) + '"'));
     if (tool.name === "ci-doctor") {
       const sample = cases.find(({ id }) => id === caseId);
-      const activeLog = page.match(/class="mono" aria-hidden="false">.*?<mark>(.*?)<\/mark>/s);
+      const activeLog = page.match(/class="flow-window flow-run case-log".*?<mark>(.*?)<\/mark>/s);
       assert.equal(activeLog?.[1], sample.evidence, path);
+      for (const other of cases) if (other !== sample) assert.ok(!page.includes(other.evidence), path);
       const scenes = [...page.matchAll(/data-case="([^"]+)" data-active="(true|false)"/g)];
       assert.deepEqual(scenes.map(([, id]) => id), cases.map(({ id }) => id));
       assert.deepEqual(scenes.filter(([, , active]) => active === "true").map(([, id]) => id), [caseId]);
       assert.ok(page.includes('aria-pressed="true">' + sample.label + '</button>'));
     }
   }
-  assert.equal(images.size, cases.length + 6);
+  assert.equal(images.size, cases.length + 7);
 });
 
 test("the header and project README both link to Buy Me a Coffee", async () => {
@@ -627,13 +627,14 @@ test("the header and project README both link to Buy Me a Coffee", async () => {
   assert.ok(readFileSync("../README.md", "utf8").includes("Buy me a coffee](" + COFFEE + ")"));
 });
 
-test("License offers a reviewed source pin and a read-only workflow with independent scope and strictness", async () => {
+test("License offers a verified binary and a custom source pin and a read-only workflow with independent scope and strictness", async () => {
   const { module: { licenseWorkflow } } = await runnerImport("./src/license.ts");
   const { module: { archiveUrl, licensePath } } = await runnerImport("./src/setupArchive.ts");
   const example = readFileSync("../actions/license/README.md", "utf8").split("```yaml\n")[1].split("```")[0];
   assert.equal(licenseWorkflow(), example);
+  assert.equal(parse(example).jobs.license.steps[1].with.version, "v0.5.0");
   assert.ok(pageText("/docs/license").includes(example.trim()));
-  for (const pin of ["main", "v0.4.0", "a".repeat(39), "b".repeat(40) + "\nrun: echo test"])
+  for (const pin of ["main", "v0.5.0", "a".repeat(39), "b".repeat(40) + "\nrun: echo test"])
     assert.throws(() => licenseWorkflow(pin));
   const sha = "a".repeat(40);
   for (const strict of [true, false]) for (const full of [true, false]) {
@@ -667,4 +668,177 @@ test("License examples cover the policy, package evidence and offline limits", a
   assert.match(toolPrompts.license, /ci-kit license --offline --json/);
   assert.doesNotMatch(toolPrompts.license, /--notices|--ai|v0\.4\.0/);
   for (const ai of [true, false]) assert.doesNotMatch(template(ai), /ci-kit license|actions\/license@/);
+});
+
+test("Test Check workflows stay read-only for every language and match the action guide", async () => {
+  const { module: { stacks, testCheckWorkflow } } = await runnerImport("./src/testcheck.ts");
+  const { module: { archiveUrl, testCheckPath } } = await runnerImport("./src/setupArchive.ts");
+  const example = readFileSync("../actions/test-check/README.md", "utf8").split("```yaml\n")[1].split("```")[0];
+  assert.equal(testCheckWorkflow(), example);
+  assert.ok(pageText("/docs/test-check").includes(example.trim()));
+  const seen = new Set();
+  for (const stack of Object.keys(stacks)) for (const strict of [true, false]) {
+    const yaml = testCheckWorkflow(stack, strict);
+    seen.add(yaml);
+    checkZip(archiveUrl(yaml, undefined, testCheckPath), yaml, ".github/workflows/test-check.yml");
+    const { on, permissions, jobs } = parse(yaml);
+    assert.equal(on, "pull_request");
+    assert.deepEqual(permissions, { contents: "read" });
+    const [checkout, setup, ...rest] = jobs["test-check"].steps;
+    assert.deepEqual(checkout.with, {
+      "fetch-depth": 0, "persist-credentials": false, ref: "${{ github.event.pull_request.head.sha }}",
+    });
+    assert.match(setup.uses, new RegExp("^actions/setup-" + stack + "@[a-f0-9]{40}$"));
+    const action = rest.at(-1);
+    assert.equal(action.uses, "liorheber/ci-kit/actions/test-check@v0.6.0");
+    assert.deepEqual(action.with, strict ? { strict: "true" } : undefined);
+    assert.doesNotMatch(yaml, /secrets\.|pull_request_target|write/);
+  }
+  assert.equal(seen.size, 6);
+});
+
+test("Test Check examples preview before running code and explain every verdict", async () => {
+  const { module: { testCheckCommands } } = await runnerImport("./src/testcheck.ts");
+  const { module: { toolPrompts } } = await runnerImport("./src/agents.ts");
+  const guide = pageText("/docs/test-check");
+  for (const text of ["fails_before", "passes_before", "flaky", "fails_after", "not_comparable", "not_run", "skipped", "accepted",
+    "v0.6.0", "test-check: allow", "skipped_files", "--strict", "pull_request_target"]) assert.ok(guide.includes(text), text);
+  assert.match(testCheckCommands.preview.code, /--dry-run/);
+  const prompt = toolPrompts["test-check"];
+  assert.match(prompt, /ci-kit test-check --base "\$BASE" --dry-run --json/);
+  assert.match(prompt, /Ask before you drop --dry-run/);
+  const demo = pageText("/examples/test-check");
+  for (const text of ["Pick one of three new tests", "Doesn’t check the change", "in all 3 runs", "Test a $20 cart instead"])
+    assert.ok(demo.includes(text), text);
+  for (const ai of [true, false]) assert.doesNotMatch(template(ai), /test-check/);
+});
+
+test("every sitemap page is reachable from home through prerendered links", () => {
+  const reached = new Set(["/"]);
+  for (const path of reached) {
+    for (const [, href] of pages.get(path).matchAll(/<a\s[^>]*?href="(\/[^"]*)"/g)) {
+      const target = new URL(href, "https://www.ci-kit.com");
+      if (pages.has(target.pathname)) reached.add(target.pathname);
+    }
+  }
+  assert.deepEqual(reached, new Set(pages.keys()));
+  for (const path of pages.keys()) {
+    if (!path.startsWith("/examples/")) continue;
+    const guide = pages.get("/docs/" + path.split("/")[2]);
+    const article = guide.match(/<article>(.*?)<\/article>/s)[1];
+    assert.ok(article.includes(`href="${path}"`), "missing link in guide to " + path);
+  }
+});
+
+test("sitemap, social cards, canonical tags and structured data agree on the production URLs", () => {
+  const site = "https://www.ci-kit.com";
+  const robots = readFileSync("dist/robots.txt", "utf8");
+  assert.ok(robots.includes("Sitemap: " + site + "/sitemap.xml"));
+  const titles = new Set();
+  const descriptions = new Set();
+  for (const [path, html] of pages) {
+    const url = site + path;
+    const head = html.split("</head>")[0];
+    assert.ok(sitemap.includes(`<loc>${url}</loc>`), path);
+    assert.deepEqual([...head.matchAll(/rel="canonical" href="([^"]+)"/g)].map(m => m[1]), [url]);
+    assert.ok(head.includes(`property="og:url" content="${url}"`));
+    const title = head.match(/<title>([^<]+)<\/title>/)[1];
+    const description = head.match(/name="description"\s+content="([^"]+)"/)[1];
+    assert.doesNotMatch(title, /undefined/);
+    assert.ok(title.length < 60, path + " has a long search title");
+    assert.doesNotMatch(head, /<meta[^>]*\bnoindex\b/i);
+    assert.equal(html.match(/<h1[ >]/g)?.length, 1, path);
+    for (const [tag] of html.matchAll(/<img\s[^>]*>/g)) assert.match(tag, /\salt="[^"]*"/, path);
+    assert.ok(head.includes('name="twitter:card" content="summary_large_image"'), path);
+    assert.ok(head.includes(`property="og:title" content="${title}"`));
+    assert.equal(head.match(/name="twitter:description"\s+content="([^"]+)"/)[1], description);
+    assert.equal(head.match(/property="og:description"\s+content="([^"]+)"/)[1], description);
+    titles.add(title);
+    descriptions.add(description);
+    const schema = JSON.parse(head.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+    assert.equal(schema["@context"], "https://schema.org");
+    if (path === "/") {
+      assert.equal(schema["@type"], "SoftwareApplication");
+      assert.equal(schema.url, url);
+      assert.equal(schema.name, "ci-kit");
+      assert.match(html, /ci-kit is an open-source CLI/);
+    } else if (path === "/data") {
+      assert.equal(schema["@type"], "Dataset");
+      assert.equal(schema.url, url);
+      assert.ok(schema.distribution.length >= 4);
+    } else {
+      assert.equal(schema["@type"], "BreadcrumbList");
+      assert.equal(schema.itemListElement.at(-1).item, url);
+      for (const [i, crumb] of schema.itemListElement.entries()) {
+        assert.equal(crumb.position, i + 1);
+        assert.ok(sitemap.includes(`<loc>${crumb.item}</loc>`));
+      }
+    }
+  }
+  assert.equal(titles.size, pages.size);
+  assert.equal(descriptions.size, pages.size);
+});
+
+test("Learn articles are linked from the library and agent index, with real section targets", async () => {
+  const { module: { groups, articles, learnPath } } = await runnerImport("./src/learn/catalog.ts");
+  const index = pages.get("/learn");
+  const llms = readFileSync("dist/llms.txt", "utf8");
+  assert.ok(pages.get("/").includes('href="/learn"'));
+  assert.deepEqual(groups.map(group => group.articles.length), [6, 3, 2, 1, 1]);
+  assert.equal(new Set(articles.map(learnPath)).size, articles.length);
+  for (const item of articles) {
+    const path = learnPath(item);
+    const html = pages.get(path);
+    assert.ok(index.includes(`href="${path}"`), path);
+    assert.ok(llms.includes(`](https://www.ci-kit.com${path})`), path);
+    assert.ok(html.includes(`<h1>${item.title}</h1>`));
+    assert.ok(html.includes('href="/docs/' + item.tool + '"'));
+    assert.equal(new Set([...html.matchAll(/<section id="([^"]+)"/g)].map(m => m[1])).size, item.sections.length);
+    assert.ok(html.includes("field-report.md"));
+  }
+  assert.ok(readFileSync("../.github/ISSUE_TEMPLATE/field-report.md", "utf8").includes("Field report"));
+});
+
+test("the essay copies as standalone Markdown and has its own social preview", async () => {
+  const { module: { essay, essayMarkdown } } = await runnerImport("./src/learn/essay.ts");
+  const html = pages.get("/learn/" + essay.slug);
+  for (const label of ["Copy link", "Copy article"]) assert.ok(html.includes(`aria-label="${label}"`), label);
+  assert.ok(html.includes(`property="og:image" content="https://www.ci-kit.com${essay.essay.share}"`));
+  for (const file of [essay.essay.share, essay.essay.cover]) assert.ok(readFileSync("dist" + file).length > 0);
+  const markdown = essayMarkdown(essay);
+  assert.match(markdown, /^# The CI tools.*\]\(https:\/\/www\.ci-kit\.com\/examples\/visual-diff\)/s);
+  assert.doesNotMatch(markdown, /\]\(\/|undefined/);
+});
+
+test("the Go study totals match its ten published observations", () => {
+  const { runs, totals } = JSON.parse(readFileSync("dist/reports/v0.5.0/go-test-discovery.json", "utf8"));
+  assert.equal(runs.length, 10);
+  assert.equal(new Set(runs.map(row => row.head)).size, runs.length);
+  const counts = { direct: 0, nearby_only: 0, miss: 0 };
+  for (const row of runs) {
+    const actual = row.tests.includes(row.changed_test) ? "direct"
+      : row.nearby_test === row.changed_test ? "nearby_only" : "miss";
+    assert.equal(actual, row.result);
+    assert.equal(row.filename_pair, actual === "direct");
+    assert.equal(row.scan_limited, false);
+    counts[actual]++;
+  }
+  assert.deepEqual(counts, totals);
+  assert.deepEqual(counts, { direct: 8, nearby_only: 1, miss: 1 });
+});
+
+test("Learn searches include terms found only in article bodies and tables", async () => {
+  const { module: { matchWords } } = await runnerImport("./src/docs.ts");
+  const { module: { findArticles, matchExcerpt } } = await runnerImport("./src/learn/catalog.ts");
+  assert.equal(findArticles(matchWords("Percy"))[0].slug, "ci-kit-vs-chromatic-vs-percy");
+  assert.ok(!findArticles(matchWords("releases/tag")).length);
+  assert.equal(findArticles(matchWords("blocks")).length, 1);
+  assert.equal(findArticles(matchWords("zzzzzzz")).length, 0);
+  for (const word of ["Windows", "JavaScript", "release"]) {
+    const reference = findArticles(matchWords(word)).find(article => article.slug === "compatibility");
+    assert.ok(matchExcerpt(reference, word).toLowerCase().includes(word.toLowerCase()));
+  }
+  for (const [query, slug] of [["Windows", "compatibility"], ["JavaScript", "compatibility"],
+    ["Storybook", "local-visual-regression-testing"], ["release", "compatibility"]])
+    assert.ok(findArticles(matchWords(query)).some(article => article.slug === slug), query);
 });

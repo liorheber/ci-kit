@@ -22,23 +22,23 @@ function LicenseActions() {
         <h3>Check licenses on pull requests</h3>
         <p>
           Add your <a href="/docs/license#define-a-policy">license policy</a> to .ci-kit.yml.
-          This read-only job builds from source and uses local evidence. A fresh checkout can lack license files.
+          This read-only job uses local evidence. A fresh checkout can lack license files.
         </p>
         <WorkflowFile path={licensePath} yaml={licenseWorkflow(invalid ? "" : sha, strict, full)} ai={false} />
       </div>
       <div className="workflow-options">
-        <h4>Pin the source action</h4>
-        <p>Choose a reviewed <a href={REPO + "/commits/main/actions/license"}>ci-kit commit</a> that includes License.</p>
+        <h4>Action version</h4>
+        <p>The default workflow pins v0.5.0. To build from source instead, choose a reviewed <a href={REPO + "/commits/main/actions/license"}>ci-kit commit</a> that includes License.</p>
         <div className="action-options">
           <label className="provider-field">
-            Action commit SHA
-            <input className="license-sha" placeholder="REVIEWED_COMMIT_SHA" value={sha} autoComplete="off"
+            Custom commit SHA (optional)
+            <input className="text-input" placeholder="Use v0.5.0" value={sha} autoComplete="off"
               aria-invalid={invalid} spellCheck={false} onChange={(event) => setSha(event.target.value.trim())} />
           </label>
           <p className="base-help" role="status">
-            {invalid ? "Use 40 hexadecimal characters. The template still contains a placeholder." :
-              sha ? "The workflow uses this commit. Verify it before merging." :
-                "Enter a SHA here or replace the placeholder in the template before use."}
+            {invalid ? "Use 40 hexadecimal characters. The workflow still uses v0.5.0." :
+              sha ? "This builds from your commit with Go 1.22.2 or later. Verify it before merging." :
+                "The workflow verifies the release binary. No Go installation needed."}
           </p>
           <label className="comment-choice">
             <input type="checkbox" checked={full} onChange={(event) => setFull(event.target.checked)} />
@@ -68,7 +68,7 @@ export function LicenseSetup({ method }: { method: Method }) {
       <div className="setup-steps">
         <h3>{agent ? "Review licenses with an agent" : "Check dependency licenses"}</h3>
         <p className="setup-direction">
-          Build a trusted <a href={REPO}>ci-kit checkout</a> with Go 1.22.2 or later and put the binary on PATH.{" "}
+          <a href="/docs/cli#install-locally">Install ci-kit v0.5.0 or later</a> and put it on PATH.{" "}
           {agent ? "Paste this prompt in your project for a read-only inventory without provider calls."
             : "Run the check from your project root. It reads local Go and npm files without installing packages."}
         </p>
@@ -92,7 +92,7 @@ export function LicenseSetup({ method }: { method: Method }) {
       <div className="setup-output release-commands">
         {agent ? <CodeBlock title="Read-only prompt" code={toolPrompts.license} /> : (
           <>
-            <CodeBlock title="In the ci-kit checkout" code={sourceInstall} />
+            <CodeBlock title="Optional source build · ci-kit checkout" code={sourceInstall} />
             <CodeBlock title="In your repository" code={licenseCommands[mode].code} />
           </>
         )}

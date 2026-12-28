@@ -27,7 +27,7 @@ function ProveActions() {
         <h4>Use a separate runner</h4>
         <p>
           Prepare a disposable Linux runner labeled <code>ephemeral-prove</code> without secrets.
-          Install Go 1.22.2+, Bash, Docker and jq. Set the repository variable <code>PROVE_RUNTIME_ID</code> to
+          Install Bash, Docker and jq. Set the repository variable <code>PROVE_RUNTIME_ID</code> to
           the full ID of the <a href={REPO + "/blob/main/scripts/prove-runtime/README.md"}>local runtime image</a>.
         </p>
         <div className="action-options">
@@ -58,7 +58,7 @@ export function ProveSetup({ method }: { method: Method }) {
       <div className="setup-steps">
         <h3>{agent ? "Plan a comparison with an agent" : "Compare two commits"}</h3>
         <p className="setup-direction">
-          Build from a trusted <a href={REPO}>ci-kit checkout</a> with Go 1.22.2 or later. Put the binary on PATH.{" "}
+          <a href="/docs/cli#install-locally">Install ci-kit v0.5.0 or later</a> and put it on PATH.{" "}
           {agent
             ? "Paste the prompt into your agent to identify changed functions and suggest inputs without running project code."
             : "In your repository, replace origin/main with the base you want to check."}
@@ -91,7 +91,7 @@ export function ProveSetup({ method }: { method: Method }) {
           <CodeBlock title="Read-only prompt" code={toolPrompts.prove} />
         ) : (
           <>
-            <CodeBlock title="In the ci-kit checkout" code={sourceInstall} />
+            <CodeBlock title="Optional source build · ci-kit checkout" code={sourceInstall} />
             <CodeBlock title="In your repository" code={proveCommands[mode].code} />
           </>
         )}

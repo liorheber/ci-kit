@@ -51,7 +51,7 @@ function ProviderPicker({
 }) {
   return (
     <>
-      <div className="doctor-providers" role="group" aria-label="Model provider">
+      <div className="doctor-providers choice-list" role="group" aria-label="Model provider">
         {(Object.keys(providers) as Provider[]).map((key) => (
           <button type="button" key={key} aria-pressed={key === provider} onClick={() => select(key)}>
             {providers[key].name}

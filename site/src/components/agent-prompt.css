@@ -4,15 +4,9 @@
   width: min(580px, 94vw);
   max-width: none;
   max-height: none;
-  border: 2px solid var(--color-ink);
-  border-radius: 16px;
-  background: white;
-  color: var(--color-ink);
-  box-shadow: 0 5px 0 var(--color-ink);
   text-align: left;
   overflow: hidden;
 }
-.agent-prompt::backdrop { background: rgb(10 26 49 / 55%); }
 
 .prompt-sheet {
   --gutter: clamp(14px, 4vw, 26px);
@@ -30,16 +24,7 @@
 .prompt-header { border-bottom: 1px solid var(--color-line); }
 .prompt-header > svg { width: 32px; height: 32px; }
 .prompt-header h2 { font-size: clamp(19px, 5vw, 24px); letter-spacing: -.035em; }
-.prompt-header button {
-  margin-left: auto;
-  margin-right: -8px;
-  width: 40px;
-  height: 40px;
-  font-size: 27px;
-  line-height: 1;
-  border-radius: 8px;
-}
-.prompt-header button:hover { background: var(--color-line); }
+.prompt-header .dialog-close { margin-left: auto; margin-right: -8px; }
 .prompt-sheet > p { padding: 10px var(--gutter); font-size: 14px; background: #fff0bf; }
 
 .prompt-body {

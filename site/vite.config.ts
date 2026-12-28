@@ -7,6 +7,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          lessons: ["./src/learn/catalog.ts"],
           pickers: ["@base-ui/react/select"],
         },
       },

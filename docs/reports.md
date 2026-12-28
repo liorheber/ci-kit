@@ -1,12 +1,13 @@
 # Review reports
 
-The six commands below produce Markdown overviews without an API key. [Prove](prove.md#read-a-result) returns replayable comparisons in its own JSON report. Run a binary built from this checkout with `go build -o ci-kit ./cmd/ci-kit`. Check `ci-kit schema pr-brief` for `--report-dir` before using a pinned release.
+The seven commands below produce Markdown overviews without an API key. [Prove](prove.md#read-a-result) returns replayable comparisons in its own JSON report. Run a binary built from this checkout with `go build -o ci-kit ./cmd/ci-kit`. Check `ci-kit schema pr-brief` for `--report-dir` before using a pinned release.
 
 | Command | What to look for |
 | --- | --- |
 | PR brief | Start with the highest-risk change. Compare defaults and dependency versions, follow an affected consumer and inspect the suggested test. [Read the JSON evidence](pr-brief.md#agent-contract). |
 | Lint | Start with blocking rules and their locations. Check decision scores against thresholds. Coverage distinguishes skipped rules from checks that ran cleanly. |
 | [License](license.md) | Trace a blocked version to the policy and its local source. Check unresolved dependencies, inventory gaps and obligations separately. |
+| [Test Check](test-check.md) | Read tests that already passed on the old code first. Then read why each remaining test failed there. Tests the old code can’t run stay separate. |
 | Visual diff | Inspect the largest region of the failing target with the most changed pixels. The SVG shows before and after, briefly wipes between them and settles on the pixel mask. Reduced motion keeps the mask visible. The report lists the other targets and full PNG filenames. |
 | Release | Check the draft against changed options and rollout conditions. Resolve migration blockers before using the note. [Inspect upgrade tasks](release.md#review-the-upgrade-before-publishing). |
 | CI Doctor | Trace each of the first three failures from its job to a likely cause and the first check to make. Read the evidence below before acting. History mode shows observed outcomes. |
@@ -17,6 +18,7 @@ The six commands below produce Markdown overviews without an API key. [Prove](pr
 ./ci-kit pr-brief --json --base origin/main --report-dir tmp/reports
 ./ci-kit lint --json --base origin/main --offline --report-dir tmp/reports
 ./ci-kit license --json --offline --report-dir tmp/reports
+./ci-kit test-check --json --base origin/main --report-dir tmp/reports
 ./ci-kit visual-diff --json --base-png before.png --head-png after.png --report-dir tmp/reports
 ./ci-kit release --json --since HEAD^ --report-dir tmp/reports
 ./ci-kit ci-doctor --json --log failure.log --report-dir tmp/reports
@@ -30,11 +32,11 @@ Use `--markdown` for a text-only Markdown review, or `release --report` for the 
 
 The source actions accept `report-dir` and append reviews to the job summary. To keep the files after the run, upload the directory with an artifact step that runs even on findings. Share only reports that are safe for readers of the run. Markdown can include file paths, diagnostics and log evidence.
 
-The CLI accepts `--summary` when `GITHUB_STEP_SUMMARY` is set. Existing `--comment` workflows get compact Markdown tables and keep their source links and review details. License uses the job summary without posting PR comments. CI Doctor uses the job summary, including during inline diagnosis. It never uploads log images to a repository branch.
+The CLI accepts `--summary` when `GITHUB_STEP_SUMMARY` is set. Existing `--comment` workflows get compact Markdown tables and keep their source links and review details. License and Test Check use the job summary without posting PR comments. CI Doctor uses the job summary, including during inline diagnosis. It never uploads log images to a repository branch.
 
 ## Inline images
 
-To show a light or dark report in a sticky comment, enable image publishing on GitHub.com. Markdown comments and job summaries work without it. The starter workflows use v0.4.0, which predates this option. Pin a revision that includes the action input and use `version: source` to build the matching binary.
+To show a light or dark report in a sticky comment, enable image publishing on GitHub.com. Markdown comments and job summaries work without it. The starter workflows keep image publishing off. Pin a revision that includes the action input and use `version: source` to build the matching binary.
 
 ### Add a trusted publishing job
 

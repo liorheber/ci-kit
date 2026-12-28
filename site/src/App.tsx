@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { COFFEE, REPO } from "./data";
+import { updateExampleHead } from "./metadata";
 import { CodeBlock } from "./components/CodeBlock";
 import { Landscape } from "./components/Landscape";
-import { Arrow, Coffee, GitHub, Heart, ToolIcon, FailureIcon } from "./components/Icons";
+import { Arrow, Coffee, GitHub, Heart, ToolIcon, StatusIcon } from "./components/Icons";
 import { LintDemo } from "./components/LintDemo";
 import { PrBriefDemo } from "./components/PrBriefDemo";
 import { VisualDiffDemo } from "./components/VisualDiffDemo";
 import { Walkthrough } from "./components/Walkthrough";
 import { AskKit } from "./components/Guide";
+import { Learn } from "./learn/Learn";
+import { Privacy, privacy } from "./Privacy";
 import { Docs, Help } from "./components/Docs";
 import { Setup } from "./components/Setup";
 import { LicenseDemo } from "./components/LicenseDemo";
+import { TestCheckDemo } from "./components/TestCheckDemo";
 import { ProveDemo } from "./components/ProveDemo";
 import { ReleaseDemo } from "./components/ReleaseDemo";
 import { DoctorDemo } from "./components/DoctorDemo";
@@ -24,6 +28,7 @@ const demos = {
   lint: LintDemo,
   "pr-brief": PrBriefDemo,
   prove: ProveDemo,
+  "test-check": TestCheckDemo,
   license: LicenseDemo,
   release: ReleaseDemo,
 };
@@ -154,7 +159,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
               {tools.map(({ name, label, summary }) => (
                 <a
                   key={name}
-                  href={"/#" + name}
+                  href={"/examples/" + name}
                   onClick={closeNavigation}
                   aria-current={current === "examples" && tool.name === name ? "location" : undefined}
                 >
@@ -178,7 +183,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
             onClick={closeNavigation}
             href={
               "/#start" +
-              (!docs
+              (path.startsWith("/learn") || path === "/data" ? "" : !docs
                 ? "/" + tool.name
                 : path === "/docs/agents" ? "/agents" : tools.some((t) => path === "/docs/" + t.name)
                   ? "/" + path.split("/")[2]
@@ -188,6 +193,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
           >
             Setup
           </a>
+          <a onClick={closeNavigation} href="/learn" aria-current={path.startsWith("/learn") ? "page" : path === "/data" ? "location" : undefined}>Learn</a>
           <a onClick={closeNavigation} href="/docs" aria-current={docs && path !== "/docs/agents" ? "page" : undefined}>
             Docs
           </a>
@@ -223,47 +229,45 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
 const stories = {
   "ci-doctor": {
     first: "CI failed.", second: "Retry or fix?",
-    input: "Give CI Doctor a GitHub Actions run URL.",
-    result: "See what failed and what to try next.",
+    detail: "Give CI Doctor a run URL for a diagnosis.",
     reply: "Give your agent the run URL too.",
   },
   "visual-diff": {
     first: "Price cut.", second: "Layout bug?",
-    input: "Visual Diff compares screenshots.",
-    result: "“Pay now” moved 36 pixels to the right.",
+    detail: "Visual Diff spots a 36-pixel shift at checkout.",
     reply: "Give your agent both PNG paths.",
   },
   lint: {
     first: "New logic.", second: "Same tests?",
-    input: "Lint checks changes against repo rules.",
-    result: "Flag a debug log and a missing test update.",
+    detail: "Lint flags a debug log and a missing test.",
     reply: "Paste into your coding agent.",
   },
   "pr-brief": {
     first: "10% off.", second: "Guests too?",
-    input: "PR Brief maps callers and tests.",
-    result: "Find where to check membership.",
+    detail: "PR Brief traces the discount to its callers.",
     reply: "Paste into your coding agent.",
   },
   prove: {
     first: "Same cart.", second: "New total?",
-    input: "Prove runs one call on two commits.",
-    result: "See both results and replay the change.",
+    detail: "Prove replays one call on two Git commits.",
     reply: "Ask your agent to preview the diff.",
+  },
+  "test-check": {
+    first: "New test.", second: "Can it fail?",
+    detail: "Test Check runs new tests on the old code.",
+    reply: "Ask your agent to preview the tests.",
   },
   license: {
     first: "New font.", second: "Can we ship?",
-    input: "License checks dependency terms.",
-    result: "The new version bans commercial use.",
+    detail: "License checks a font’s commercial terms.",
     reply: "Ask your agent to check local licenses.",
   },
   release: {
     first: "Signed out.", second: "Too soon?",
-    input: "Sessions went from 30 days to 7.",
-    result: "Check release notes for missing steps.",
+    detail: "Release flags missing upgrade instructions.",
     reply: "Give your agent the last release tag.",
   },
-} satisfies Record<Tool["name"], { first: string; second: string; input: string; result: string; reply: string }>;
+} satisfies Record<Tool["name"], { first: string; second: string; detail: string; reply: string }>;
 
 function Hero({ example }: { example: Example }) {
   const { tool } = example;
@@ -283,12 +287,13 @@ function Hero({ example }: { example: Example }) {
       <div className="wrap hero-copy">
         <h1 key={tool.name}>
           {story.first}
-          {tool.name === "ci-doctor" ? <FailureIcon /> : <ToolIcon name={tool.name} />}
+          {tool.name === "ci-doctor" ? <StatusIcon status="failed" /> : <ToolIcon name={tool.name} />}
           <br />
           {story.second}
         </h1>
-        <p key={tool.name + "-description"}>
-          {story.input} <br />{story.result}
+        <p>
+          ci-kit is an open-source CLI for GitHub Actions.<br />
+          {story.detail}
         </p>
         <div className="actions">
           <AgentPrompt key={tool.name} tool={tool} copied={copied} onCopy={() => setCopiedFor(tool)} />
@@ -333,7 +338,7 @@ function Examples({
     if (!page) return;
     setExample(page);
     history.replaceState(null, "", standalone ? url : url.replace("/examples/", "#"));
-    if (standalone) document.title = page.title + " | ci-kit";
+    if (standalone) updateExampleHead(page);
   }
 
   return (
@@ -346,13 +351,14 @@ function Examples({
         ))}
         <div className="example-header">
           {standalone ? <h1>{title}</h1> : <h2>{title}</h2>}
+          {standalone && <p className="example-answer">{example.takeaway}</p>}
           <nav className="toolkit" aria-label="Command examples">
             {tools.map((item) => (
               <a
                 className="tool"
                 data-tool={item.name}
                 key={item.name}
-                href={standalone ? examplePath(item) : "#" + item.name}
+                href={examplePath(item)}
                 aria-label={item.label}
                 title={item.summary}
                 onKeyDown={(event) => {
@@ -403,9 +409,7 @@ function Examples({
           <details className="local-run" key={tool.name}>
             <summary>{tool.name === "ci-doctor" ? "Try offline" : "Run locally"}</summary>
             <p>
-              {tool.name === "prove" || tool.name === "license"
-                ? <a href={`/docs/${tool.name}#build-from-source`}>Build from source</a>
-                : <a href="/docs/cli">Install the CLI</a>}, then{" "}
+              <a href="/docs/cli#install-locally">Install the CLI</a>, then{" "}
               {tool.name === "ci-doctor" ? (
                 caseId === "recurring" ? (
                   "try this log in Bash. Without the two failed retries in its history, ci-kit recommends a retry."
@@ -414,6 +418,8 @@ function Examples({
                 )
               ) : tool.name === "prove" ? (
                 "preview the commits from your repo root. This runs no project code."
+              ) : tool.name === "test-check" ? (
+                "list the new tests on your branch. This runs no project code and needs v0.6.0 or later."
               ) : tool.name === "license" ? (
                 "check your working tree from the repository root. Review any gaps before relying on the result."
               ) : tool.name === "release" ? (
@@ -465,7 +471,7 @@ function Support() {
   );
 }
 
-export default function App({ path = "/" }: { path?: string }) {
+export default function App({ path = "/", children }: { path?: string; children?: React.ReactNode }) {
   const isDocs = path.startsWith("/docs");
   const shared = examplePages.find((item) => item.path === path);
   const [example, setExample] = useState(shared ?? examplePages[0]);
@@ -511,7 +517,7 @@ export default function App({ path = "/" }: { path?: string }) {
 
   useEffect(() => {
     try {
-      setAnimated(localStorage.getItem("motion") !== "off");
+      setAnimated(sessionStorage.getItem("motion") !== "off");
     } catch {
       /* Storage is optional. */
     }
@@ -540,9 +546,9 @@ export default function App({ path = "/" }: { path?: string }) {
       onClick={() => {
         setAnimated(!animated);
         try {
-          localStorage.setItem("motion", animated ? "off" : "on");
+          sessionStorage.setItem("motion", animated ? "off" : "on");
         } catch {
-          /* Session only. */
+          /* This page only. */
         }
       }}
       aria-label={animated ? "Pause animations" : "Play animations"}
@@ -562,8 +568,12 @@ export default function App({ path = "/" }: { path?: string }) {
       </a>
       <AskKit value={ask}>
         <Header tool={example.tool} path={path} ask={() => ask(isDocs ? (path.split("/")[2] ?? "start") : undefined)} />
-        {isDocs ? (
+        {children ?? (isDocs ? (
           <Docs path={path} ask={() => ask()} motion={control} />
+        ) : path.startsWith("/learn") ? (
+          <Learn path={path} />
+        ) : path === privacy.path ? (
+          <Privacy />
         ) : shared ? (
           <main id="main">
             <Examples example={example} setExample={setExample} standalone />
@@ -591,9 +601,11 @@ export default function App({ path = "/" }: { path?: string }) {
             <Setup preferredTool={example.tool.name} />
             <Support />
           </main>
-        )}
+        ))}
         <footer className="wrap footer-links">
           <Brand />
+          <a href="/data">CI statistics</a>
+          <a href="/privacy">Privacy</a>
           <a href="https://liorheber.com">
             liorheber.com <Arrow direction="out" />
           </a>

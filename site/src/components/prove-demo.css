@@ -1,5 +1,8 @@
 .prove-demo { font-size: 15px; line-height: 1.5; }
 .prove-demo .demo-options { margin-block: 16px; }
+@container (max-width: 285px) {
+  .prove-demo .demo-options button { padding-inline: 2px; font-size: 12px; }
+}
 .prove-demo .snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
 .prove-results {
   display: grid;

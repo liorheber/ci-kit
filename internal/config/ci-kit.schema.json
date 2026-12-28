@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/liorheber/ci-kit/main/internal/config/ci-kit.schema.json",
   "title": "ci-kit repository policy",
-  "description": "Configure license, lint and visual-diff. Run ci-kit lint --validate-config for preset resolution, regular expressions and cross-field checks.",
+  "description": "Configure license, lint, test-check and visual-diff. Run ci-kit lint --validate-config for preset resolution, regular expressions and cross-field checks.",
   "type": "object",
   "additionalProperties": false,
   "not": { "required": ["decision", "jev"] },
@@ -65,6 +65,20 @@
             "disclose_modifications": { "$ref": "#/definitions/obligation" }
           }
         }
+      }
+    },
+    "test_check": {
+      "type": "object",
+      "description": "Run added and edited tests on the code from before the change.",
+      "additionalProperties": false,
+      "dependencies": { "command": ["tests"], "tests": ["command"] },
+      "properties": {
+        "strict": { "type": "boolean", "default": false, "description": "Exit 1 on tests that passed before, flaky tests, failures and tests that did not run." },
+        "repeat": { "type": "integer", "minimum": 1, "maximum": 20, "default": 3, "description": "Runs on the new code." },
+        "setup": { "$ref": "#/definitions/text", "description": "Shell command that prepares each copy, such as npm ci. Replaces borrowed node_modules." },
+        "command": { "type": "string", "pattern": "\\{files\\}", "description": "Shell command for another test runner. Use {files} for the test file and {report} for a JUnit XML path." },
+        "tests": { "$ref": "#/definitions/paths", "description": "Test files for command." },
+        "support": { "$ref": "#/definitions/paths", "description": "Extra helpers or fixtures to copy onto the old code with the tests." }
       }
     },
     "visual_diff": {

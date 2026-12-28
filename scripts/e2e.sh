@@ -319,6 +319,56 @@ else
   echo "visual-diff-chrome skipped: Chrome not installed"
 fi
 
+echo "== new tests on the old code =="
+"$BIN" schema test-check | grep -q 'tests\[\].verdict'
+checks="$WORK/test-check"
+mkdir -p "$checks"
+(
+  cd "$checks"
+  git init -q -b main
+  git config user.name CI
+  git config user.email test@example.org
+  printf 'module example.org/shop\n\ngo 1.22\n' > go.mod
+  printf 'package shop\n\nfunc Price(n int) int { return n }\n' > price.go
+  git add .
+  git commit -qm base
+  printf 'package shop\n\nfunc Price(n int) int {\n\tif n >= 20 {\n\t\treturn n - 2\n\t}\n\treturn n\n}\n\nfunc Fee() int { return 1 }\n' > price.go
+  cat > price_test.go <<'GO'
+package shop
+
+import "testing"
+
+func TestLargeOrder(t *testing.T) {
+	if got := Price(20); got != 18 {
+		t.Fatalf("got %d, want 18", got)
+	}
+}
+
+func TestSmallOrder(t *testing.T) {
+	if Price(5) != 5 {
+		t.Fatal("changed")
+	}
+}
+GO
+  printf 'package shop\n\nimport "testing"\n\nfunc TestFee(t *testing.T) {\n\tif Fee() != 1 {\n\t\tt.Fatal("fee")\n\t}\n}\n' > fee_test.go
+  git add .
+  git commit -qm 'Discount large orders'
+)
+"$BIN" test-check --cwd "$checks" --base HEAD~1 --dry-run --json > "$WORK/preview.json"
+status=0
+"$BIN" test-check --cwd "$checks" --base HEAD~1 --strict --json > "$WORK/checked.json" || status=$?
+[[ "$status" == 1 ]] || fail "test-check expected a strict finding"
+[[ -z "$(git -C "$checks" status --porcelain)" ]] || fail "test-check changed the checkout"
+python3 - "$WORK" <<'PYTHON'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+preview, checked = (json.loads((root / name).read_text()) for name in ("preview.json", "checked.json"))
+assert preview["status"] == "preview" and len(preview["tests"]) == 3
+assert {t["name"]: t["verdict"] for t in checked["tests"]} == {
+    "TestLargeOrder": "fails_before", "TestSmallOrder": "passes_before", "TestFee": "not_comparable"}
+assert "got 20, want 18" in next(t for t in checked["tests"] if t["name"] == "TestLargeOrder")["before"]["message"]
+PYTHON
+
 echo "== exit 2 =="
 set +e
 "$BIN" pr-brief --cwd "$REPO" --base does-not-exist --json >/dev/null 2>"$WORK/err.json"

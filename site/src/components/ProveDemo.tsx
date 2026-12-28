@@ -21,7 +21,7 @@ export function ProveDemo() {
         <div className="demo-panel">
           <h3>Choose a checkout call</h3>
           <p className="demo-hint">Sample results · src/checkout/price.ts</p>
-          <div className="demo-options" role="group" aria-label="Checkout call">
+          <div className="demo-options segments" role="group" aria-label="Checkout call">
             {calls.map((item) => (
               <button key={item.total} aria-pressed={call === item} onClick={() => select(item)}>
                 <code>price({item.total})</code>
@@ -43,7 +43,7 @@ export function ProveDemo() {
       <details className="prove-replay">
         <summary>Reproduce this comparison</summary>
         <p>
-          Use the <a href={proveGuide + "#replay-a-checkout-change"}>two sample commits</a> and a source build.
+          Use the <a href={proveGuide + "#replay-a-checkout-change"}>two sample commits</a> and ci-kit v0.5.0 or later.
           Save the selected call as <code>choices.jsonl</code>. Only use <code>--trust</code> for reviewed local code.
         </p>
         <CodeBlock title="Sample checkout only" code={`ci-kit prove --trust --base HEAD^ \\

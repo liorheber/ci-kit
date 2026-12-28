@@ -11,17 +11,7 @@ section.setup { position: relative; background: white; padding-block: 72px; }
   margin-bottom: 30px;
 }
 .setup-header h2 { gap: 14px; }
-.setup-methods { background: #edf3fb; padding: 5px; border-radius: 13px; }
-.setup-methods button {
-  border-radius: 9px;
-  padding: 10px 18px;
-  font-weight: 580;
-  font-size: 15px;
-  min-height: 42px;
-  transition: background-color 120ms, color 120ms;
-}
-.setup-methods button:hover { color: var(--color-signal); }
-.setup-methods button[aria-pressed=true] { background: var(--color-ink); color: white; }
+.setup-methods button { padding: 10px 18px; font-size: 15px; min-height: 42px; }
 .setup-grid {
   display: grid;
   grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
@@ -49,25 +39,6 @@ section.setup { position: relative; background: white; padding-block: 72px; }
 .setup-steps fieldset label:hover strong { color: var(--color-signal); }
 .setup-steps fieldset input { margin-left: auto; }
 .setup-steps fieldset label:has(input:disabled) { cursor: default; }
-.setup input[type=checkbox] {
-  appearance: none;
-  flex: none;
-  display: grid;
-  place-content: center;
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--color-ink);
-  border-radius: 5px;
-  background: white;
-  color: var(--color-ink);
-  box-shadow: 0 2px var(--color-ink);
-  cursor: inherit;
-}
-.setup input[type=checkbox]:checked { background: #84efc7; }
-.setup .doctor-watch input:checked { background: #e5d6ff; }
-.setup label:hover input[type=checkbox]:enabled { translate: 0 -1px; box-shadow: 0 3px var(--color-ink); }
-.setup label:active input[type=checkbox]:enabled { translate: 0 2px; box-shadow: none; }
-.setup input[type=checkbox]:disabled { background: var(--color-line); color: var(--color-mute); border-color: currentColor; box-shadow: none; }
 .setup-direction { margin-top: 18px; font-size: 16px; line-height: 1.55; text-wrap: pretty; color: var(--color-mute); }
 .setup-direction code { color: var(--color-ink); font-size: .9em; }
 .setup-direction a { color: var(--color-signal); text-decoration: underline; text-underline-offset: .2em; }
@@ -118,10 +89,6 @@ section.setup { position: relative; background: white; padding-block: 72px; }
   .setup .snippet-title, .setup .snippet pre { font-size: 12px; }
   .setup .snippet .copy-btn { font-size: 0; gap: 0; padding: 10px; }
 }
-@media (forced-colors: active) {
-  .setup input[type=checkbox] { appearance: auto; box-shadow: none; }
-  .setup input[type=checkbox]:checked::before { display: none; }
-}
 .setup-steps code { white-space: nowrap; }
 .setup .snippet pre { white-space: pre; padding-bottom: 6px; }
 .setup .snippet .revision { display: inline; }
@@ -160,25 +127,12 @@ section.setup { position: relative; background: white; padding-block: 72px; }
 .setup-options { border-bottom: 1px solid var(--color-line); }
 .setup-options[open] { padding-bottom: 20px; }
 .setup-options summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   padding-block: 14px;
   font-size: 15px;
   font-weight: 590;
   cursor: pointer;
 }
-.setup-options summary::-webkit-details-marker { display: none; }
 .setup-options summary:hover, .setup-options[open] summary { color: var(--color-signal); }
-.setup-options summary::before {
-  content: "";
-  flex: none;
-  width: 16px;
-  height: 16px;
-  background: linear-gradient(currentColor 0 0) center / 12px 2px no-repeat,
-              linear-gradient(currentColor 0 0) center / 2px 12px no-repeat;
-}
-.setup-options[open] summary::before { background-size: 12px 2px, 0 0; }
 @media (max-width: 520px) {
   .setup-links :is(.button, .copy-btn) { height: 44px; font-size: 14px; padding: 0 12px; }
   .setup-links .copy-btn { min-width: 170px; }
@@ -221,21 +175,15 @@ section.setup { position: relative; background: white; padding-block: 72px; }
   .doctor-setup .job-step { padding-inline: 9px; }
 }
 
-.doctor-providers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-block: 14px 10px; }
+.doctor-providers { --choice-fill: #e5d6ff; grid-template-columns: repeat(2,minmax(0,1fr)); margin-block: 14px 12px; }
 .doctor-providers button {
-  border: 1px solid #b5c9e0;
-  border-radius: 10px;
-  padding: 9px 14px;
-  text-align: left;
   font-size: 15px;
   line-height: 1.35;
   font-weight: 650;
   letter-spacing: -.015em;
 }
 .doctor-providers span { display: block; font-size: 13px; font-weight: 490; color: var(--color-mute); margin-top: 2px; }
-.doctor-providers button:hover { border-color: var(--color-ink); }
-.doctor-providers button[aria-pressed=true] { background: #e5d6ff; border-color: currentColor; box-shadow: inset 0 0 0 1px, 0 2px; }
-.doctor-watch { display: flex; gap: 8px; align-items: center; font-weight: 570; font-size: 15px; cursor: pointer; padding-block: 10px; }
+.doctor-watch { --check-fill: #e5d6ff; display: flex; gap: 8px; align-items: center; font-weight: 570; font-size: 15px; cursor: pointer; padding-block: 10px; }
 .doctor-watch-command .snippet pre, .doctor-job-example .snippet pre { white-space: pre; }
 .doctor-setup .provider-notice { font-size: 14px; }
 @media (max-width: 980px) {
@@ -326,30 +274,6 @@ section.setup { position: relative; background: white; padding-block: 72px; }
 .result-row p { margin-top: 2px; font-size: 15px; }
 .ai-choice > button { width: 100%; display: flex; align-items: center; gap: 12px; justify-content: space-between; font-size: 18px; font-weight: 640; text-align: left; min-height: 42px; }
 .ai-choice button span { display: flex; align-items: center; gap: 9px; font-size: 14px; color: var(--color-mute); }
-.ai-choice button i {
-  width: 48px;
-  padding: 2px;
-  border: 2px solid var(--color-ink);
-  border-radius: 16px;
-  background: var(--color-line);
-  box-shadow: 0 2px var(--color-ink);
-}
-.ai-choice button i::after {
-  content: "";
-  display: block;
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--color-ink);
-  border-radius: 50%;
-  background: white;
-}
-.ai-choice button:hover i { box-shadow: 0 3px var(--color-ink); translate: 0 -1px; }
-.ai-choice button:active i { box-shadow: none; translate: 0 2px; }
-.ai-choice button[aria-checked=true] i { background: #84efc7; }
-.ai-choice button[aria-checked=true] i::after { transform: translateX(20px); }
-@media (prefers-reduced-motion: no-preference) {
-  .ai-choice button i::after { transition: transform .14s ease-out; }
-}
 .ai-choice p, .customize .base-help { font-size: 14px; }
 .ai-choice p { margin-top: 4px; }
 .action-options .comment-choice + .base-help { margin-top: -6px; }
@@ -402,31 +326,15 @@ section.setup { position: relative; background: white; padding-block: 72px; }
   .workflow-buttons a svg { width: 15px; }
   .customize > summary span { font-size: 12px; }
 }
-@media (forced-colors: active) {
-  .ai-choice button i::after { forced-color-adjust: none; background: ButtonText; }
-}
-
 .advanced-setup { margin-top: 24px; border-top: 1px solid var(--color-line); }
 .advanced-setup > details > summary, .advanced-setup > a {
   display: flex; align-items: center; gap: 10px; padding-block: 14px;
   cursor: pointer; font-size: 15px; font-weight: 600;
 }
-.advanced-setup > details > summary::-webkit-details-marker { display: none; }
-.advanced-setup > details > summary::after { content: "+"; margin-left: auto; font-size: 18px; }
-.advanced-setup > details[open] > summary::after { content: "−"; }
+.advanced-setup > details > summary::before { order: 1; flex: none; margin: 0 0 0 auto; }
 .advanced-setup > details > summary:hover, .advanced-setup > a:hover { color: var(--color-signal); }
 .advanced-setup :is(summary,a) > svg:first-child { width: 24px; height: 24px; }
 .advanced-setup > a > svg:last-child { margin-left: auto; }
 .advanced-setup > details, .advanced-setup > a { border-bottom: 1px solid var(--color-line); }
 .advanced-setup > details[open] { padding-bottom: 24px; }
-.license-sha {
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  padding: 10px;
-  background: white;
-  min-width: 0;
-  width: 100%;
-  font-family: var(--font-mono);
-  font-size: 14px;
-}
-.license-sha[aria-invalid=true] { border-color: #ac2037; }
+.setup-steps > h3 { font-size: clamp(21px, 2vw, 28px); font-weight: 670; line-height: 1.2; letter-spacing: -.035em; }

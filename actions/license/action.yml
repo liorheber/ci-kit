@@ -6,7 +6,7 @@ branding:
   color: blue
 inputs:
   version:
-    description: Binary release tag or source. Use source for this preview.
+    description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
     default: ""
   base:
     description: Compare the checkout with this base ref. Set to an empty string for a full scan.

@@ -108,7 +108,7 @@ export function AgentPrompt({ tool, copied, onCopy }: Props) {
           <div className="prompt-header">
             <ToolIcon name={tool.name} />
             <h2 id="prompt-title">{tool.label} prompt</h2>
-            <button aria-label="Close prompt" onClick={() => dialog.current?.close()}>×</button>
+            <button className="dialog-close" aria-label="Close prompt" onClick={() => dialog.current?.close()}>×</button>
           </div>
           {manual && <p role="alert">Clipboard blocked. Copy the selected text into your agent.</p>}
           <div className="prompt-body" ref={preview} tabIndex={0} onScroll={checkScroll}>
@@ -116,7 +116,7 @@ export function AgentPrompt({ tool, copied, onCopy }: Props) {
           </div>
           <div className="prompt-actions">
             {more ? <span>More below <Arrow direction="down" /></span> :
-              <a href={tool.name === "prove" || tool.name === "license" ? `/docs/${tool.name}#build-from-source` : "/docs/cli#install-locally"}>Install ci-kit <Arrow /></a>}
+              <a href="/docs/cli#install-locally">Install ci-kit <Arrow /></a>}
             <button className="copy-btn" onClick={manual ? selectPrompt : copyPrompt}>
               {manual ? "Select prompt" : copied ? "Copied!" : "Copy prompt"}
             </button>

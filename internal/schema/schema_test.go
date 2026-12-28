@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"os"
@@ -22,12 +23,13 @@ import (
 	"github.com/liorheber/ci-kit/internal/prove"
 	"github.com/liorheber/ci-kit/internal/release"
 	"github.com/liorheber/ci-kit/internal/review"
+	"github.com/liorheber/ci-kit/internal/testcheck"
 	"github.com/liorheber/ci-kit/internal/version"
 	"github.com/liorheber/ci-kit/internal/visualdiff"
 )
 
 func TestForKnownAndUnknown(t *testing.T) {
-	wantCommands := []string{"license", "prove", "visual-diff", "lint", "jev-lint", "pr-brief", "release", "ci-doctor", "init", "version", "schema", "error"}
+	wantCommands := []string{"license", "test-check", "prove", "visual-diff", "lint", "jev-lint", "pr-brief", "release", "ci-doctor", "init", "version", "schema", "error"}
 	for _, cmd := range wantCommands {
 		got, err := For(cmd)
 		if err != nil {
@@ -324,6 +326,69 @@ func TestSchemaMatchesMarshaledStructs(t *testing.T) {
 				Included: 1,
 				Missing:  0,
 			},
+		},
+		"test-check": testcheck.Report{
+			Command: "test-check",
+			OK:      true,
+			Status:  "confirmed",
+			Config:  ".ci-kit.yml",
+			Base:    "abc123",
+			Head:    "def456",
+			Strict:  false,
+			Repeat:  3,
+			Summary: testcheck.Summary{
+				Tests:         1,
+				FailsBefore:   1,
+				PassesBefore:  0,
+				Accepted:      0,
+				Flaky:         0,
+				FailsAfter:    0,
+				NotComparable: 0,
+				Skipped:       0,
+				NotRun:        0,
+			},
+			Tests: []*testcheck.Test{{
+				ID:      "pkg/math_test.go::TestAdd",
+				Path:    "pkg/math_test.go",
+				Name:    "TestAdd",
+				Line:    10,
+				Change:  "added",
+				Runner:  "go test",
+				Verdict: testcheck.FailsBefore,
+				Reason:  "failed on the old code and passed on the new code",
+				Allowed: "regression guard",
+				Before: &testcheck.Side{
+					Result:  "fail",
+					Runs:    1,
+					Passed:  0,
+					Failed:  1,
+					Message: "got 3, want 4",
+				},
+				After: &testcheck.Side{
+					Result:  "pass",
+					Runs:    3,
+					Passed:  3,
+					Failed:  0,
+					Message: "ok",
+				},
+				Replay: "ci-kit test-check --base abc123 --head def456 --test pkg/math_test.go::TestAdd",
+			}},
+			Skipped: []testcheck.File{{
+				Path:   "pkg/other.spec.rb",
+				Reason: "No supported runner for this file.",
+			}},
+			Support: []string{"pkg/testdata/fixture.json"},
+			Runs: []testcheck.Execution{{
+				Side:     "new",
+				Runner:   "go test",
+				Dir:      "pkg",
+				Command:  "go test -run '^TestAdd$' .",
+				Tests:    1,
+				Seconds:  0.12,
+				ExitCode: 0,
+				Problem:  "none",
+			}},
+			Notes: []string{"Dependencies changed."},
 		},
 		"prove": prove.Report{
 			SavedContract: 1,
@@ -1134,6 +1199,19 @@ func TestEmptySlicesMarshalAsEmptyArraysNotNull(t *testing.T) {
 		t.Fatalf("license.Run: %v", err)
 	}
 	assertNoNullsAndValidArrays(t, "license", licenseReport)
+
+	// 10. test-check dry-run with no test changes
+	testCheckReport, err := testcheck.Run(context.Background(), testcheck.Options{
+		Cwd:     repo,
+		Base:    "main",
+		Head:    "HEAD",
+		DryRun:  true,
+		Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("testcheck.Run: %v", err)
+	}
+	assertNoNullsAndValidArrays(t, "test-check", testCheckReport)
 }
 
 func assertNoNullsAndValidArrays(t *testing.T, cmd string, payload any) {

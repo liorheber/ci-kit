@@ -36,14 +36,14 @@ export function checkoutCall(total: number) {
 export const proveDoc: Doc = {
   id: "prove",
   title: "Prove",
-  summary: "Compare the same call on two commits and replay a change with its exact input.",
-  tip: "Try an input from a real caller. Check whether the new result matches what that caller expects.",
+  summary: "Prove replays the same function call on two Git commits and compares the results. Start with a dry run to inspect changes without executing project code.",
+  tip: "In the checkout example, price(20) returns $20 on the base commit and $18 on the PR. Should guests get that discount?",
   sections: [
     {
       title: "Build from source",
       aliases: "install CLI setup dry run preview",
       blocks: [
-        "Use Go 1.22.2 or later in a trusted [ci-kit checkout](" + REPO + "). The v0.4.0 download predates Prove. Put the installed binary on PATH.",
+        "[Install v0.5.0 or later](/docs/cli#install-locally) and put the binary on PATH. To build from a trusted [ci-kit checkout](" + REPO + ") instead, use Go 1.22.2 or later.",
         { title: "ci-kit checkout", code: sourceInstall },
         "In the target repository, replace `origin/main` with the actual base. Prove compares the exact commits you name. Uncommitted changes stay out. Check `edits[]`, `base_project` and `head_project` for edited ranges, dependency files and possible workloads. Preview runs no project code.",
         { title: "Target repository", code: proveCommands.preview.code },
@@ -138,7 +138,7 @@ export const proveDoc: Doc = {
       title: "GitHub Actions",
       aliases: "configure workflow CI runner setup",
       blocks: [
-        "Commit the [reviewed calls](/docs/prove#require-reviewed-calls) first. Use a disposable Linux runner labeled `ephemeral-prove` with Go 1.22.2+, Bash, Docker and jq. Isolate it from secrets and internal services. Set the repository variable `PROVE_RUNTIME_ID` to the full local image ID.",
+        "Commit the [reviewed calls](/docs/prove#require-reviewed-calls) first. Use a disposable Linux runner labeled `ephemeral-prove` with Bash, Docker and jq. Isolate it from secrets and internal services. Set the repository variable `PROVE_RUNTIME_ID` to the full local image ID.",
         { title: ".github/workflows/prove.yml", code: proveWorkflow(), disclosure: "Show the workflow" },
         "The job skips forks and Dependabot. It publishes status and counts only. With `discover: \"true\"`, additional differences and incomplete discovery can fail the job. Try a passing PR, a deliberate regression and a missing contract before requiring it.",
         "[Configure the action](/#start/prove) · [CLI guide](" + proveGuide + ") · [Workflow examples](" + REPO + "/blob/main/actions/prove/README.md) · [Action inputs](" + REPO + "/blob/main/actions/prove/action.yml)",
