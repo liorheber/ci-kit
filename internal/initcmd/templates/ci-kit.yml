@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: liorheber/ci-kit/actions/pr-brief@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.6.0
+          version: v0.6.1
           github-token: ${{ env.TRUSTED == 'true' && github.token || '' }}
       - name: Use built-in rules when no policy is checked in
         id: policy
@@ -31,7 +31,7 @@ jobs:
           echo "config=$RUNNER_TEMP/ci-kit.yml" >> "$GITHUB_OUTPUT"
       - uses: liorheber/ci-kit/actions/lint@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.6.0
+          version: v0.6.1
           head: ${{ github.event.pull_request.head.sha }}
           config: ${{ steps.policy.outputs.config }}
           explain: 'true'
@@ -40,7 +40,7 @@ jobs:
       - if: failure()
         uses: liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.6.0
+          version: v0.6.1
 
   release:
     runs-on: ubuntu-latest
@@ -55,9 +55,9 @@ jobs:
           persist-credentials: false
       - uses: liorheber/ci-kit/actions/release@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.6.0
+          version: v0.6.1
           audience: developers
       - if: failure()
         uses: liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.6.0
+          version: v0.6.1

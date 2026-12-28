@@ -16,4 +16,4 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - uses: liorheber/ci-kit/actions/test-check@v0.6.0
+      - uses: liorheber/ci-kit/actions/test-check@v0.6.1

@@ -176,11 +176,13 @@ func (r *Result) planPRUpdate(opt Options, current, existing string) string {
 	switch fmt.Sprintf("%x", sha256.Sum256([]byte(current))) {
 	case "a1c0e6d6934f3984437c4fab67aa79fcb471ac20ec675c87742ae195790c218f",
 		"db8a108b02acaf099a2df4d75340d947a82ae883fe0be7ffce39d8dcb05b63eb",
-		"f1be5e7d5bfebf9e70d371e2fcea678b7896dd7681cbe06c51eee467f6adf39d":
+		"f1be5e7d5bfebf9e70d371e2fcea678b7896dd7681cbe06c51eee467f6adf39d",
+		"2f8e819bbfad7684ac6c175e7a8c692a656a189aadc73877aed0fcbbf102f039":
 		current = offlineWorkflow
 	case "447c46344f7ee9b4c87c35272087e394b0ea456ebb62a33db1e63c978424959e",
 		"e7bec86ca37e304d0525b0b8af1a66fa9de4d9d515bef926bac1af8fa4e40968",
-		"a7f0617e89ca76555639034b0c0f93840dc135212789661359f4c0c94f39fe77":
+		"a7f0617e89ca76555639034b0c0f93840dc135212789661359f4c0c94f39fe77",
+		"b2043568de073a2d0022ff56ab8393f16c592c904c8c4f80d51b143e53ad8579":
 		current = aiWorkflow
 	}
 	switch current {

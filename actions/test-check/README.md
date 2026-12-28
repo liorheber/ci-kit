@@ -27,12 +27,12 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - uses: liorheber/ci-kit/actions/test-check@v0.6.0
+      - uses: liorheber/ci-kit/actions/test-check@v0.6.1
 ```
 
 Keep `fetch-depth: 0`. The check needs the commit where the change branched off. For Go, replace the Node.js steps with `actions/setup-go`. For Python, create the environment and install your packages before the last step.
 
-The action uses the `v0.6.0` tag to download the matching binary and verify its checksum. To pin the action to a commit instead, set `version: v0.6.0` as well.
+The action uses the `v0.6.1` tag to download the matching binary and verify its checksum. To pin the action to a commit instead, set `version: v0.6.1` as well.
 
 ## Inputs
 
@@ -48,7 +48,7 @@ The action uses the `v0.6.0` tag to download the matching binary and verify its 
 | `command`, `tests` | Empty | [Use another test runner](../../docs/test-check.md#use-another-test-runner). Put one glob per line in `tests`. |
 | `config` | Repository policy | Path to a YAML file with a `test_check` section. |
 | `report-dir` | Empty | Save a Markdown report and light and dark SVGs locally. |
-| `version` | Action ref | A release tag from v0.6.0, or `source` to build the checked-out action with Go. |
+| `version` | Action ref | A release tag from v0.6.1, or `source` to build the checked-out action with Go. |
 
 ## Results
 
