@@ -254,3 +254,15 @@ func TestBareIgnoresFormatting(t *testing.T) {
 		t.Error("python comments")
 	}
 }
+
+func TestSharedCodeNoteNeedsAnUnselectedUser(t *testing.T) {
+	src := "import x\n\ndef helper():\n    return 1\n\ndef test_a():\n    helper()\n\ndef test_b():\n    pass\n"
+	defs := scanPython(src)
+	changed := []span{{start: 3, end: 7}}
+	if looseChange(src, defs, defs[1:], changed) {
+		t.Error("only the selected test uses the helper")
+	}
+	if !looseChange(src, defs, defs[:1], []span{{start: 4, end: 4}}) {
+		t.Error("an unselected test uses the helper")
+	}
+}

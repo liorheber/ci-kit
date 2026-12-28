@@ -708,7 +708,7 @@ test("Test Check examples preview before running code and explain every verdict"
   assert.match(prompt, /ci-kit test-check --base "\$BASE" --dry-run --json/);
   assert.match(prompt, /Ask before you drop --dry-run/);
   const demo = pageText("/examples/test-check");
-  for (const text of ["Pick one of three new tests", "Doesn’t check the change", "Passed 3 runs", "Test a $20 cart instead"])
+  for (const text of ["Pick one of three new tests", "Doesn’t check the change", "in all 3 runs", "Test a $20 cart instead"])
     assert.ok(demo.includes(text), text);
   for (const ai of [true, false]) assert.doesNotMatch(template(ai), /test-check/);
 });

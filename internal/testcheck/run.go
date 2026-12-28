@@ -596,7 +596,9 @@ func (p *plan) selectTests(o Options) error {
 		}
 		if len(o.Only) == 0 && len(spans) > 0 && !custom(c.path) {
 			if len(defs) > 0 {
-				if selected < len(defs) && looseChange(src, defs, spans) {
+				if rest := slices.DeleteFunc(slices.Clone(defs), func(f found) bool {
+					return slices.ContainsFunc(r.Tests, func(t *Test) bool { return t.ID == c.path+"::"+f.name })
+				}); looseChange(src, defs, rest, spans) {
 					outside = append(outside, c.path)
 				}
 			} else if lang == "javascript" || lang == "go" && goMethod.MatchString(src) {
@@ -1302,8 +1304,25 @@ func removeAll(root string) {
 
 // looseChange reports a change to code that tests share, such as a helper.
 // Imports, comments and formatting don't count.
-func looseChange(src string, defs []found, spans []span) bool {
+func looseChange(src string, defs, rest []found, spans []span) bool {
 	lines := strings.Split(src, "\n")
+	// A new helper that only the selected tests use needs no note.
+	unused := func(n int) bool {
+		for n > 1 && (strings.TrimSpace(lines[n-1]) == "" || strings.ContainsAny(lines[n-1][:1], " \t)]}")) {
+			n--
+		}
+		m := definition.FindStringSubmatch(lines[n-1])
+		if m == nil {
+			return false
+		}
+		name := word(m[1], false)
+		for i, line := range lines {
+			if i != n-1 && name.MatchString(line) && !slices.ContainsFunc(defs, func(f found) bool { return f.start <= i+1 && i+1 <= f.end }) {
+				return false
+			}
+		}
+		return !slices.ContainsFunc(rest, func(f found) bool { return name.MatchString(f.body) })
+	}
 	for _, s := range spans {
 		if s.deletion {
 			continue
@@ -1311,7 +1330,7 @@ func looseChange(src string, defs []found, spans []span) bool {
 		for n := s.start; n <= s.end && n <= len(lines); n++ {
 			line := span{start: n, end: n}
 			text := strings.TrimSpace(lines[n-1])
-			if len(text) < 4 || importLine.MatchString(text) || slices.ContainsFunc(defs, func(f found) bool { return f.touched([]span{line}) }) {
+			if len(text) < 4 || importLine.MatchString(text) || slices.ContainsFunc(defs, func(f found) bool { return f.touched([]span{line}) }) || len(rest) == 0 || unused(n) {
 				continue
 			}
 			return true
@@ -1319,5 +1338,7 @@ func looseChange(src string, defs []found, spans []span) bool {
 	}
 	return false
 }
+
+var definition = regexp.MustCompile(`^(?:export\s+)?(?:async\s+)?(?:func|function|def|class|const|let|var|type)\s+([\w$]+)`)
 
 var importLine = regexp.MustCompile(`^(import|from|package|//|/?\*|#|"[^"]*"$|\w+ "[^"]*"$|[\w$]+,?$|\} from|describe|suite|context|class |@)|\brequire\(`)

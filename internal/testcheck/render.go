@@ -169,7 +169,7 @@ func (r Report) Render(markdown bool) string {
 	if r.Status == "preview" {
 		fmt.Fprintf(&b, "\nNothing ran. A full check runs these %d times on %s and once on %s.\n", r.Repeat, r.Head[:12], r.Base[:12])
 	} else if len(r.Tests) > 0 {
-		fmt.Fprintf(&b, "\nOld code %s · new code %s, %d runs\n", r.Base[:12], r.Head[:12], r.Repeat)
+		fmt.Fprintf(&b, "\nOld code %s · new code %s, %d run%s\n", r.Base[:12], r.Head[:12], r.Repeat, map[bool]string{false: "s"}[r.Repeat == 1])
 	}
 	list := r.prioritized()
 	last, explained := "", ""

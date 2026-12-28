@@ -12,8 +12,8 @@ const samples = [
     before: "Passed",
     verdict: "Doesn’t check the change",
     summary: "It already passed before the discount.",
-    calls: ["total", "total * 0.9"],
-    setup: false,
+    old: "it should fail here",
+    docs: false,
     next: "Test a $20 cart instead",
     message: "price(0) returned 0",
     note: "An empty cart costs $0 with or without the discount.",
@@ -26,8 +26,8 @@ const samples = [
     before: "Failed",
     verdict: "Checks the change",
     summary: "It failed before the discount and passes now.",
-    calls: ["total", "total * 0.9"],
-    setup: false,
+    old: "as it should",
+    docs: false,
     next: "See one the old code can’t run",
     message: "expected 20 to be 18",
     note: "Without the discount the cart still costs $20, so this test catches a missing discount.",
@@ -40,9 +40,9 @@ const samples = [
     before: "Can’t run",
     verdict: "Can’t compare",
     summary: "It uses code that didn’t exist yet.",
-    calls: ["no discount()", "adds discount()"],
-    setup: true,
-    next: "Set up Test Check",
+    old: "no discount() yet",
+    docs: true,
+    next: "What each result means",
     message: "discount is not a function",
     note: "The change adds discount(), so the old code has nothing to run. A failure there proves nothing.",
     exit: "Exit 0, also with --strict.",
@@ -53,13 +53,14 @@ const samples = [
 export function TestCheckDemo() {
   const [selected, select] = useState<(typeof samples)[number]>(samples[0]);
   const tabs = useRef<HTMLDivElement>(null);
-  const { code, before, verdict, summary, message, calls, next, note, exit, tip } = selected;
+  const { code, before, verdict, summary, message, old, docs, next, note, exit, tip } = selected;
   return (
     <div className="test-check-demo">
       <div className="demo-grid">
         <div className="demo-panel">
           <h3>Pick one of three new tests</h3>
           <p className="demo-hint">Sample change · 10% off every cart</p>
+          <pre className="test-check-diff" aria-label="The change to price()"><del>- return total</del>{"\n"}<ins>+ return total * 0.9</ins></pre>
           <div className="demo-options segments" ref={tabs} role="group" aria-label="New test">
             {samples.map((item) => (
               <button key={item.tab} aria-pressed={item === selected} onClick={() => select(item)}>
@@ -76,17 +77,17 @@ export function TestCheckDemo() {
             <div>
               Old code
               <strong>{before}</strong>
-              <code>{!selected.setup && <span>return </span>}{calls[0]}</code>
+              <span>{old}</span>
             </div>
             <div>
               New code
-              <strong>Passed 3 runs</strong>
-              <code>{!selected.setup && <span>return </span>}{calls[1]}</code>
+              <strong>Passed</strong>
+              <span>in all 3 runs</span>
             </div>
           </div>
           <p className="test-check-message">On the old code<code>{message}</code></p>
           <p className="test-check-note">{note}</p>
-          {selected.setup ? <a className="test-check-try" href="/#start/test-check">{next}</a> : (
+          {docs ? <a className="test-check-try" href="/docs/test-check#read-a-result">{next}</a> : (
             <button className="test-check-try" onClick={() => {
               const index = (samples.findIndex((item) => item === selected) + 1) % samples.length;
               select(samples[index]);
