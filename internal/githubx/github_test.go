@@ -188,3 +188,31 @@ func TestUpsertStickyCommentAuthorVerification(t *testing.T) {
 		})
 	}
 }
+
+func TestMaybeCommentAndStatusSkipReasons(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("INPUT_GITHUB_TOKEN", "")
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_REPOSITORY", "")
+	t.Setenv("GITHUB_EVENT_PATH", "")
+
+	if got := MaybeComment("jev-lint", "body", ""); got != "skipped (missing token)" {
+		t.Fatalf("missing token got %q", got)
+	}
+	if got := MaybeComment("jev-lint", "body", "tok"); got != "skipped (no pull request context)" {
+		t.Fatalf("missing PR context got %q", got)
+	}
+	if got := commentStatus("", &testErr{"list comments: HTTP 401: bad credentials"}); got != "skipped (HTTP 401)" {
+		t.Fatalf("401 got %q", got)
+	}
+	if got := commentStatus("", &testErr{"POST comments: HTTP 403: forbidden"}); got != "skipped (HTTP 403)" {
+		t.Fatalf("403 got %q", got)
+	}
+	if got := commentStatus("", &testErr{"POST comments: HTTP 500: boom\nline2"}); got != "error: POST comments: HTTP 500: boom line2" {
+		t.Fatalf("500 got %q", got)
+	}
+}
+
+type testErr struct{ msg string }
+
+func (e *testErr) Error() string { return e.msg }

@@ -76,6 +76,8 @@ func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]*deci
 			t.Status, t.Reason, t.Files = "skipped", "partial_diff", 0
 		} else if r.JevSkipped {
 			t.Status, t.Files, t.Reason = "skipped", 0, r.SkipReason
+		} else if _, evaluated := results[rule.ID]; !evaluated && r.Error != "" {
+			t.Status, t.Files, t.Reason = "error", 0, "provider_error"
 		} else if f := byRule[rule.ID]; f != nil {
 			threshold := rule.FailThreshold
 			if f.Severity == "warning" {

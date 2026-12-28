@@ -66,7 +66,13 @@ func count(n int, name string) string {
 	return fmt.Sprintf("%d %s", n, name)
 }
 
-func Human(r Report) string { return render(r, false) }
+func Human(r Report) string {
+	out := render(r, false)
+	if r.Comment != "" {
+		out += "\nPR comment · " + clean(r.Comment) + "\n"
+	}
+	return out
+}
 
 func render(r Report, md bool) string {
 	var b strings.Builder
@@ -79,14 +85,16 @@ func render(r Report, md bool) string {
 	if !r.OK {
 		title = "Lint failed"
 	}
-	if r.DeterministicRules == 0 && r.JevSkipped {
-		title = "No lint checks ran"
-	}
-	if local, models, _ := r.coverage(); r.OK && len(r.Trace) > 0 && local+models == 0 {
-		title = "No lint checks ran"
-	}
-	if r.DeterministicRules+r.DecisionRules == 0 && r.SkipReason != "out_of_scope" {
-		title = "No lint rules configured"
+	if r.OK {
+		if r.DeterministicRules == 0 && r.JevSkipped {
+			title = "No lint checks ran"
+		}
+		if local, models, _ := r.coverage(); len(r.Trace) > 0 && local+models == 0 {
+			title = "No lint checks ran"
+		}
+		if r.DeterministicRules+r.DecisionRules == 0 && r.SkipReason != "out_of_scope" {
+			title = "No lint rules configured"
+		}
 	}
 	title += " · " + count(r.Errors, "error") + " · " + count(r.Warnings, "warning")
 	if md {
@@ -135,12 +143,21 @@ func render(r Report, md bool) string {
 	case "offline":
 		fmt.Fprintf(&b, "%s skipped · offline mode.\n", count(r.DecisionRules, "decision rule"))
 	default:
-		fmt.Fprintf(&b, "%s · %s · %s\n", count(r.DecisionRules, "decision rule"), code(r.JevProvider+"/"+r.JevModel), count(r.JevRequests, "request"))
-		if r.Truncated {
-			b.WriteString("The model saw a partial diff. Check the remaining changes manually.\n")
+		if r.Error == "" || r.JevProvider != "" {
+			fmt.Fprintf(&b, "%s · %s · %s\n", count(r.DecisionRules, "decision rule"), code(r.JevProvider+"/"+r.JevModel), count(r.JevRequests, "request"))
+			if r.Truncated {
+				b.WriteString("The model saw a partial diff. Check the remaining changes manually.\n")
+			}
 		}
 	}
-	if !r.OK && r.Errors == 0 {
+	if r.Error != "" {
+		if md {
+			fmt.Fprintf(&b, "\n**Error:** %s\n", text(r.Error))
+		} else {
+			fmt.Fprintf(&b, "\n%s  %s\n", term.Red("Error"), text(r.Error))
+		}
+	}
+	if !r.OK && r.Errors == 0 && r.Error == "" {
 		b.WriteString("\nWarnings block this run because --fail-on-warning is set.\n")
 	}
 	shown := 0

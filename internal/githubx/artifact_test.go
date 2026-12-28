@@ -123,7 +123,42 @@ func TestReviewEvalNewerPushDuringUpload(t *testing.T) {
 	}))
 	defer server.Close()
 	result := commentWithReport(server.Client(), server.URL, "release", "old", "token", ReportArtifact{Head: "first", Name: "report", Render: func() string { return "first" }})
-	if result != "skipped" {
+	if result != "skipped (stale head)" {
 		t.Fatal(result)
+	}
+}
+
+func TestCommentWithReportSkipReasons(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("INPUT_GITHUB_TOKEN", "")
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_REPOSITORY", "")
+	t.Setenv("GITHUB_EVENT_PATH", "")
+	t.Setenv("GITHUB_EVENT_NAME", "")
+
+	if got := commentWithReport(http.DefaultClient, "http://127.0.0.1:0", "jev-lint", "body", "", ReportArtifact{}); got != "skipped (missing token)" {
+		t.Fatalf("missing token got %q", got)
+	}
+	if got := commentWithReport(http.DefaultClient, "http://127.0.0.1:0", "jev-lint", "body", "tok", ReportArtifact{}); got != "skipped (no pull request context)" {
+		t.Fatalf("missing PR context got %q", got)
+	}
+
+	path := filepath.Join(t.TempDir(), "event.json")
+	if err := os.WriteFile(path, []byte(`{"pull_request":{"number":4,"head":{"sha":"first","repo":{"full_name":"org/project"}}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_REPOSITORY", "org/project")
+	t.Setenv("GITHUB_EVENT_PATH", path)
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			fmt.Fprint(w, `{"message":"denied"}`)
+		}))
+		got := commentWithReport(srv.Client(), srv.URL, "jev-lint", "body", "tok", ReportArtifact{})
+		srv.Close()
+		want := fmt.Sprintf("skipped (HTTP %d)", status)
+		if got != want {
+			t.Fatalf("status %d got %q, want %q", status, got, want)
+		}
 	}
 }

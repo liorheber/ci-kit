@@ -182,7 +182,8 @@ func TestAutomaticProviderNeverRetriesAnotherKey(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
 	})
-	if _, err := Run(opt); err == nil || calls != 1 || strings.Contains(err.Error(), "fixture") {
-		t.Fatalf("unexpected provider error or retry, calls=%d error=%v", calls, err)
+	r, err := Run(opt)
+	if err != nil || r.OK || r.Error == "" || calls != 1 || strings.Contains(r.Error, "fixture") || r.Errors != 2 {
+		t.Fatalf("unexpected provider error or retry, calls=%d err=%v report=%+v", calls, err, r)
 	}
 }
