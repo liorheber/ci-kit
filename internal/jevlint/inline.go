@@ -60,13 +60,16 @@ func splitReview(findings []Finding, diffs []diffparse.FileDiff) ([]githubx.Revi
 
 func postLint(r Report, diffs []diffparse.FileDiff, token, block string) string {
 	token = githubx.Token(token)
+	if token == "" {
+		return "skipped (missing token)"
+	}
 	pr := githubx.ReadPullRequest()
-	if token == "" || pr == nil || pr.Number <= 0 {
-		return "skipped"
+	if pr == nil || pr.Number <= 0 {
+		return "skipped (no pull request context)"
 	}
 	body := reviewBody(r, diffs, pr, token, githubx.PostReview)
 	if body == "" {
-		return "skipped"
+		return "skipped (stale head)"
 	}
 	return githubx.CommentWithReport("jev-lint", rich.Insert(body, block), token, githubx.ReportArtifact{
 		Head: r.Head, Name: "ci-kit-lint", Label: "View rule coverage",

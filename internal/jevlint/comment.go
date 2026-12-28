@@ -47,7 +47,10 @@ func commentMarkdown(r Report, inline int) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "### Lint · %s\n\n", title)
-	if !r.OK && r.Errors == 0 && r.Warnings > 0 {
+	if r.Error != "" {
+		fmt.Fprintf(&b, "**Error** · %s\n\n", commentText(r.Error))
+	}
+	if !r.OK && r.Errors == 0 && r.Warnings > 0 && r.Error == "" {
 		b.WriteString("Warnings block this run because `--fail-on-warning` is set.\n\n")
 	}
 	switch r.SkipReason {
@@ -78,7 +81,7 @@ func commentMarkdown(r Report, inline int) string {
 		}
 	}
 
-	if len(r.Findings) == 0 && local+decisions > 0 && !r.Truncated && (!r.JevSkipped || r.DecisionRules == 0) {
+	if len(r.Findings) == 0 && r.Error == "" && local+decisions > 0 && !r.Truncated && (!r.JevSkipped || r.DecisionRules == 0) {
 		return strings.TrimSpace(b.String()) + " · " + count(local+decisions, "rule") + " ran · " + fmt.Sprint(skipped) + " skipped\n"
 	}
 	details := commentFindings(&b, r)

@@ -27,8 +27,11 @@ func CommentWithReport(marker, body, token string, artifact ReportArtifact) stri
 func commentWithReport(client *http.Client, base, marker, body, token string, artifact ReportArtifact) string {
 	pr := ReadPullRequest()
 	token = Token(token)
-	if token == "" || pr == nil || pr.Number <= 0 {
-		return "skipped"
+	if token == "" {
+		return "skipped (missing token)"
+	}
+	if pr == nil || pr.Number <= 0 {
+		return "skipped (no pull request context)"
 	}
 	if artifact.Render != nil && os.Getenv("CI_KIT_PR_ARTIFACTS") == "auto" && artifact.Head != "" && artifact.Head == pr.HeadSHA &&
 		os.Getenv("GITHUB_EVENT_NAME") == "pull_request" && pr.HeadRepo == pr.Owner+"/"+pr.Repo &&
@@ -42,7 +45,7 @@ func commentWithReport(client *http.Client, base, marker, body, token string, ar
 	// Check the live head after the optional upload, including comment-only runs.
 	if pr.HeadSHA != "" && os.Getenv("GITHUB_EVENT_NAME") == "pull_request" {
 		if !currentHead(client, base, pr, token) {
-			return "skipped"
+			return "skipped (stale head)"
 		}
 	}
 	return commentStatus(upsertStickyComment(client, base, token, pr.Owner, pr.Repo, pr.Number, marker, WrapSticky(marker, body)))

@@ -53,3 +53,41 @@ func TestMarkdownEscapesUntrustedFields(t *testing.T) {
 		t.Fatalf("expected escaped status in table:\n%s", md)
 	}
 }
+
+func TestMarkdownIncludesSanitizedErrorTargetMessageAndHumanCommentStatus(t *testing.T) {
+	r := Report{
+		Results: []TargetResult{{
+			ID:      "button--error",
+			Status:  "error",
+			Message: "capture timeout [click](https://example.invalid) <img src=x> @team\n::error::injected",
+		}},
+		Failures: 1,
+		Errors:   1,
+		Comment:  "skipped (missing token)",
+	}
+	md := Markdown(r)
+	if !strings.Contains(md, "### Target 1 · `button--error`") {
+		t.Fatalf("expected target error section:\n%s", md)
+	}
+	if !strings.Contains(md, "capture timeout") {
+		t.Fatalf("expected error message in markdown:\n%s", md)
+	}
+	for _, forbidden := range []string{
+		"[click](https://example.invalid)",
+		"<img src=x>",
+		"@team",
+		"\n::error::",
+	} {
+		if strings.Contains(md, forbidden) {
+			t.Fatalf("markdown contained unescaped %q:\n%s", forbidden, md)
+		}
+	}
+	human := Human(r)
+	if !strings.Contains(human, "PR comment · skipped (missing token)") {
+		t.Fatalf("expected PR comment status in Human output:\n%s", human)
+	}
+	emptyHuman := Human(Report{Comment: "skipped (no pull request context)"})
+	if !strings.Contains(emptyHuman, "PR comment · skipped (no pull request context)") {
+		t.Fatalf("expected PR comment status in empty Human output:\n%s", emptyHuman)
+	}
+}

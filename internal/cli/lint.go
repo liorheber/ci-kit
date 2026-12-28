@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
+	"unicode"
 
 	"github.com/liorheber/ci-kit/internal/config"
 	"github.com/liorheber/ci-kit/internal/exitcode"
@@ -101,6 +103,9 @@ func newLint(command string, global globalFlags) commandSpec {
 		default:
 			fmt.Fprint(stdout, jevlint.Human(report))
 		}
+		if report.Error != "" {
+			return exitcode.Error
+		}
 		if !report.OK {
 			return exitcode.Findings
 		}
@@ -114,6 +119,9 @@ func printJev(w io.Writer, report jevlint.Report) {
 		fmt.Fprintln(w, term.Dim("Decision rules skipped ("+report.SkipReason+")."))
 	} else if report.JevProvider != "" {
 		fmt.Fprintf(w, "%s\n", term.Dim("Decision provider "+report.JevProvider+" via "+report.JevWire))
+	}
+	if report.Error != "" {
+		fmt.Fprintf(w, "  %s  %s\n", term.Red("error"), cleanLine(report.Error))
 	}
 	for _, result := range report.JevResults {
 		fmt.Fprintf(w, "  score  %s  %.3f", result.RuleID, result.Score)
@@ -142,9 +150,29 @@ func printJev(w io.Writer, report jevlint.Report) {
 		}
 		fmt.Fprintf(w, "  %s  %s  %s  %s\n", sev, f.RuleID, loc, f.Message)
 	}
-	if report.OK {
-		fmt.Fprintf(w, "%s  %d warning(s)\n", term.Green("pass"), report.Warnings)
-	} else {
+	switch {
+	case report.Error != "" || !report.OK:
 		fmt.Fprintf(w, "%s  %d error(s), %d warning(s)\n", term.Red("fail"), report.Errors, report.Warnings)
+	case report.DeterministicRules+report.DecisionRules == 0 && report.SkipReason != "out_of_scope" && len(report.JevResults) == 0:
+		fmt.Fprintf(w, "%s\n", term.Yellow("No lint rules configured"))
+	default:
+		fmt.Fprintf(w, "%s  %d warning(s)\n", term.Green("pass"), report.Warnings)
 	}
+	if report.Comment != "" {
+		fmt.Fprintf(w, "\nPR comment · %s\n", cleanLine(report.Comment))
+	}
+}
+
+func cleanLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf) {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "##[", "# #[")
+	if strings.HasPrefix(s, "::") {
+		s = ": " + s[1:]
+	}
+	return s
 }

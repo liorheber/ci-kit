@@ -96,7 +96,7 @@ func TestReviewLinkAndOutputSafety(t *testing.T) {
 	t.Setenv("GITHUB_SERVER_URL", "https://github.com")
 	r := Report{OmittedTargets: 1, Selected: []StoryTarget{{ID: "x"}}, Results: []TargetResult{{Status: "error", ID: "x\n::notice::spoof\x1b[0m", Message: "private\n# fake"}}, Failures: 1, Errors: 1}
 	md := Markdown(r)
-	if !strings.Contains(md, "https://github.com/octo/demo/actions/runs/132") || !strings.Contains(md, "--max-stories 2") || strings.Contains(md, "private") {
+	if !strings.Contains(md, "https://github.com/octo/demo/actions/runs/132") || !strings.Contains(md, "--max-stories 2") || !strings.Contains(md, "private # fake") || strings.Contains(md, "\n# fake") {
 		t.Fatal(md)
 	}
 	if h := Human(r); strings.Contains(h, "\n::") || strings.Contains(h, "\n# fake") || strings.Contains(h, "spoof\x1b") {
@@ -147,7 +147,7 @@ func TestExplicitLowThresholdAndPNGComment(t *testing.T) {
 	} {
 		opt := Options{Cwd: dir, BasePNG: "dark.png", HeadPNG: "gray.png", Threshold: tc.threshold, ThresholdSet: tc.set, IncludeAA: true, Comment: true}
 		r, err := Run(opt)
-		if err != nil || r.Threshold != tc.wantThreshold || r.Results[0].DiffPixels != tc.wantCount || r.Comment != "skipped" {
+		if err != nil || r.Threshold != tc.wantThreshold || r.Results[0].DiffPixels != tc.wantCount || !strings.HasPrefix(r.Comment, "skipped (") {
 			t.Fatalf("case %+v got %+v, err=%v", tc, r, err)
 		}
 		opt.DryRun = true
@@ -171,12 +171,12 @@ func TestNoTargetsCommentAndEmptyChangedUIArray(t *testing.T) {
 	git(t, dir, "commit", "-m", "change")
 	opt := Options{Cwd: dir, Base: "HEAD~1", FailOnNoTargets: true, Comment: true}
 	r, err := Run(opt)
-	if err != nil || r.OK || r.Error == "" || r.Comment != "skipped" {
+	if err != nil || r.OK || r.Error == "" || !strings.HasPrefix(r.Comment, "skipped (") {
 		t.Fatalf("no match=%+v err=%v", r, err)
 	}
 	opt.Base = "HEAD"
 	r, err = Run(opt)
-	if err != nil || !r.OK || r.ChangedUIFiles == nil || len(r.ChangedUIFiles) != 0 || r.Comment != "skipped" {
+	if err != nil || !r.OK || r.ChangedUIFiles == nil || len(r.ChangedUIFiles) != 0 || !strings.HasPrefix(r.Comment, "skipped (") {
 		t.Fatalf("no changes=%+v err=%v", r, err)
 	}
 }

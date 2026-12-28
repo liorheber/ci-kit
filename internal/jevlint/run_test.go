@@ -362,6 +362,170 @@ forbidden:
 	}
 }
 
+func TestRunPreservesDeterministicFindingsOnProviderErrors(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init")
+	git(t, dir, "config", "user.email", "dev@example.test")
+	git(t, dir, "config", "user.name", "Dev")
+	write(t, dir, "src/ui/Button.tsx", "export const n = 1\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "import moment from \"moment\"\nexport const n = 1\n")
+	write(t, dir, ".ci-kit.yml", `
+version: 1
+forbidden:
+  - id: no-moment
+    pattern: "from ['\"]moment['\"]"
+    message: no moment
+    paths: ["**/*.tsx"]
+jev:
+  rules:
+    - id: swallowed-errors
+      type: noul
+      instructions: Does this change swallow errors silently?
+      message: swallowed
+      fail_threshold: 0.85
+      warn_threshold: 0.65
+`)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "feat: add moment")
+
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("provider outage"))
+	}))
+	defer errSrv.Close()
+
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("JEV_BASE_URL", "")
+	t.Setenv("CI_KIT_BASE_URL", "")
+
+	cases := []struct {
+		name      string
+		command   string
+		opt       Options
+		wantError string
+	}{
+		{
+			name:    "resolve_endpoint_error_jev_lint",
+			command: "jev-lint",
+			opt: Options{
+				Command:  "jev-lint",
+				Cwd:      dir,
+				Base:     "main",
+				Head:     "HEAD",
+				Provider: "custom",
+				Annotate: true,
+				Comment:  true,
+			},
+			wantError: "custom provider requires",
+		},
+		{
+			name:    "evaluate_endpoint_error_lint",
+			command: "lint",
+			opt: Options{
+				Command:  "lint",
+				Cwd:      dir,
+				Base:     "main",
+				Head:     "HEAD",
+				APIKey:   "test-key",
+				BaseURL:  errSrv.URL,
+				Client:   errSrv.Client(),
+				Annotate: true,
+				Comment:  true,
+				Explain:  true,
+			},
+			wantError: "500",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var postedBody string
+			origMaybe := maybeComment
+			origPost := postLintComment
+			maybeComment = func(markerID, body, token string) string {
+				postedBody = body
+				return "posted"
+			}
+			postLintComment = func(r Report, diffs []diffparse.FileDiff, token, block string) string {
+				postedBody = commentMarkdown(r, 0)
+				return "posted"
+			}
+			t.Cleanup(func() {
+				maybeComment = origMaybe
+				postLintComment = origPost
+			})
+
+			// Capture stderr to verify githubx.Annotate emitted annotations.
+			oldStderr := os.Stderr
+			rPipe, wPipe, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			os.Stderr = wPipe
+			report, runErr := Run(tc.opt)
+			_ = wPipe.Close()
+			os.Stderr = oldStderr
+			var stderrBuf strings.Builder
+			buf := make([]byte, 4096)
+			for {
+				n, readErr := rPipe.Read(buf)
+				if n > 0 {
+					stderrBuf.Write(buf[:n])
+				}
+				if readErr != nil {
+					break
+				}
+			}
+			_ = rPipe.Close()
+
+			if runErr != nil {
+				t.Fatalf("expected nil runErr with report.Error populated, got: %v", runErr)
+			}
+			if report.OK {
+				t.Fatalf("expected report.OK=false, got %+v", report)
+			}
+			if !strings.Contains(report.Error, tc.wantError) {
+				t.Fatalf("expected report.Error containing %q, got %q", tc.wantError, report.Error)
+			}
+			if len(report.Findings) != 1 || report.Findings[0].RuleID != "no-moment" {
+				t.Fatalf("expected deterministic finding preserved, got %#v", report.Findings)
+			}
+			annotations := stderrBuf.String()
+			if !strings.Contains(annotations, "::error file=src/ui/Button.tsx,line=1::[no-moment] no moment") {
+				t.Fatalf("expected deterministic annotation on stderr, got:\n%s", annotations)
+			}
+			if !strings.Contains(annotations, tc.wantError) {
+				t.Fatalf("expected provider error annotation on stderr, got:\n%s", annotations)
+			}
+			if report.Comment != "posted" {
+				t.Fatalf("expected comment posted, got %q", report.Comment)
+			}
+			if !strings.Contains(postedBody, "no moment") || !strings.Contains(postedBody, tc.wantError) {
+				t.Fatalf("expected PR comment to include both deterministic finding and AI error:\n%s", postedBody)
+			}
+		})
+	}
+}
+
+func TestLegacyMarkdownZeroRulesAndError(t *testing.T) {
+	zero := Markdown(Report{Command: "jev-lint", OK: true, SkipReason: "no_rules", JevSkipped: true})
+	if !strings.Contains(zero, "No lint rules configured") || strings.Contains(zero, "No rule violations") {
+		t.Fatalf("unexpected zero-rule legacy markdown:\n%s", zero)
+	}
+	errored := Markdown(Report{
+		Command: "jev-lint",
+		OK:      false,
+		Error:   "provider failed [link](https://example.invalid)\n# heading",
+	})
+	if !strings.Contains(errored, "**Error:**") || strings.Contains(errored, "[link](https://example.invalid)") || strings.Contains(errored, "\n# heading") {
+		t.Fatalf("unexpected error legacy markdown:\n%s", errored)
+	}
+}
+
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)

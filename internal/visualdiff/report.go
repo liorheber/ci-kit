@@ -110,6 +110,9 @@ func Human(r Report) string {
 		for _, s := range r.Selected {
 			fmt.Fprintf(&b, "  %s\n", singleLine(s.ID))
 		}
+		if r.Comment != "" {
+			fmt.Fprintf(&b, "\nPR comment · %s\n", singleLine(r.Comment))
+		}
 		return b.String()
 	}
 	fmt.Fprintln(&b, r.limits())
@@ -151,6 +154,9 @@ func Human(r Report) string {
 		}
 	}
 	b.WriteString(r.Analysis.Render(false))
+	if r.Comment != "" {
+		fmt.Fprintf(&b, "\nPR comment · %s\n", singleLine(r.Comment))
+	}
 	return b.String()
 }
 
@@ -201,11 +207,15 @@ func Markdown(r Report) string {
 		b.WriteString("Check the run log for capture errors before reviewing the screenshots.\n\n")
 	}
 	for i, t := range r.Results {
+		showError := t.Status == "error" && strings.TrimSpace(t.Message) != ""
 		showRegions := t.Status == "fail" && len(t.Regions) > 0
-		if !showRegions && t.SizeChange == nil {
+		if !showError && !showRegions && t.SizeChange == nil {
 			continue
 		}
 		fmt.Fprintf(&b, "### Target %d · %s\n\n", i+1, githubx.EscapeInlineCode(singleLine(t.ID)))
+		if showError {
+			fmt.Fprintf(&b, "%s\n\n", githubx.EscapeMarkdownInline(singleLine(t.Message)))
+		}
 		if t.SizeChange != nil {
 			fmt.Fprintf(&b, "%s\n\n", resizeNote(t.SizeChange))
 		}
