@@ -14,7 +14,7 @@ try {
   await page.locator(".hero").waitFor();
   await page.addStyleTag({
     content: `
-    .header > :not(.brand), .playground, .landscape button { display: none; }
+    .cookie-banner, .header > :not(.brand), .playground, .landscape button { display: none; }
     .hero { height: 630px; padding: 0; }
     .landscape { height: 504px; }
     .wrap { width: 88%; }

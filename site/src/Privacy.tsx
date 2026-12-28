@@ -4,7 +4,7 @@ import { slug, type Block } from "./docs";
 export const privacy = {
   path: "/privacy",
   title: "Privacy",
-  summary: "ci-kit.com sets no cookies, runs no analytics and shows no ads. Its host processes basic request data, such as your IP address, to deliver and protect the site.",
+  summary: "ci-kit.com uses no cookies and shows no ads. I count page views only with your permission. Vercel processes basic request data to deliver and protect the site.",
 };
 
 const sections: { title: string; blocks: Block[] }[] = [
@@ -19,8 +19,17 @@ const sections: { title: string; blocks: Block[] }[] = [
     blocks: [
       "Your browser sends the site’s host, Vercel, your IP address, the page you asked for, the time and your browser details. Vercel also estimates your city and country from your IP address. This is needed to send you the page, keep the site secure and fix faults. The legal basis is my legitimate interest in running a working, secure site (GDPR Article 6(1)(f)).",
       "You don’t have to give any other information. I don’t build profiles, make automated decisions about you or sell your data.",
-      "Search, Ask Kit, the examples and the setup tools run in your browser. What you type or choose there isn’t sent to me.",
+      "Search, Ask Kit, the examples and the setup tools run in your browser. I don’t collect form inputs or search terms through analytics.",
       "If you pause or play animations, the site remembers that choice in your browser’s session storage until you close the tab. It isn’t sent anywhere.",
+    ],
+  },
+  {
+    title: "Optional analytics",
+    blocks: [
+      "If you choose Allow, I use [Vercel Web Analytics](https://vercel.com/docs/analytics/privacy-policy) to count visits and see which pages are useful. The legal basis is your consent (GDPR Article 6(1)(a)). You can use the whole site without it.",
+      "Vercel processes the page path, visit time, referring site, approximate location, browser and device details. I strip query strings and fragments from the page URL in analytics events. Vercel counts visitors using a site-specific hash that resets daily. It uses no analytics cookies.",
+      "This browser remembers Allow or Decline and the time of your choice in local storage for 180 days. Clearing site data resets it. Closing the banner leaves your current choice unchanged. Analytics is off by default.",
+      "To change your mind, open Cookie settings in the footer of any page. Choose Decline to stop future analytics immediately. Withdrawing consent doesn’t affect the lawfulness of earlier processing. Vercel’s [reporting window](https://vercel.com/docs/analytics/limits-and-pricing) ranges from 1 to 24 months depending on the plan. Vercel may keep aggregate data longer.",
     ],
   },
   {
