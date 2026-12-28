@@ -4,7 +4,7 @@ Check changed dependencies against your [license policy](../../docs/license.md#w
 
 ## Pull requests
 
-[Configure the workflow](https://ci-kit.com/#start/license) or save this example as `.github/workflows/license.yml`. Replace `REVIEWED_COMMIT_SHA` with the full SHA of a reviewed ci-kit revision containing this action. Use Go 1.22.2 or later and Bash on the runner. The action builds the tool from its own checkout. The v0.4.0 binary predates this command.
+[Configure the workflow](https://ci-kit.com/#start/license) or save this example as `.github/workflows/license.yml`. It pins the action by commit and verifies the v0.5.0 binary against its release checksum. The runner needs Bash.
 
 ```yaml
 name: Check licenses
@@ -20,10 +20,10 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/license@REVIEWED_COMMIT_SHA
+      - uses: liorheber/ci-kit/actions/license@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
         id: license
         with:
-          version: source
+          version: v0.5.0
 ```
 
 The scan compares the **checked-out files** with the PR base commit. Keep the full history. Run a full scan when introducing or changing policy. A clean runner may have lock metadata without license texts. The scanner never downloads packages. Provide reviewed dependency files through your existing trusted build process for better coverage.
@@ -50,7 +50,7 @@ The default policy comes from the working tree. For enforcement, protect the wor
 | `provider` | `auto` | Select `typesafe` or `vercel`. |
 | `max-requests` | `50` | Limit model requests per run to 1–500. |
 | `typesafe-api-key`, `jev-api-key`, `ai-gateway-api-key` | Empty | Pass a matching Actions secret reference only in a trusted job. |
-| `version` | Action ref | Use `source` until a release contains License. |
+| `version` | Action ref | Choose v0.5.0 or later, or `source` to build the pinned checkout. |
 
 **Enabling Jev.** Use a separate trusted job with an explicit authorization boundary. Pass only the matching secret, for example `typesafe-api-key: ${{ secrets.TYPESAFE_API_KEY }}` with `ai: "true"` and `provider: typesafe`. The action accepts model calls on push, manual dispatch and same-repository pull requests. Forks, Dependabot PRs, Dependabot actors and other events stay offline. Protect against untrusted workflow changes and keep secrets out of their jobs.
 

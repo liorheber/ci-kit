@@ -286,7 +286,7 @@ const contextual: Record<string, Question> = {
   ],
   cli: [
     "Why is the setup preview missing?",
-    "The v0.4.0 download supports the pasted workflows. To preview setup, build the current ci-kit source, then run ci-kit init --dry-run --json in your target repository.",
+    "Install ci-kit v0.5.0 or later, then run ci-kit init --dry-run --json in your target repository to preview setup.",
     "Check your CLI version",
     "/docs/cli#initialize-a-repository",
   ],
@@ -298,7 +298,7 @@ const contextual: Record<string, Question> = {
   ],
   configuration: [
     "What happens to an existing config?",
-    "The one-file workflow uses your checked-in policy. The current source installer preserves legacy policies and custom workflows. Preview its plan before making changes.",
+    "The one-file workflow uses your checked-in policy. The CLI preserves legacy policies and custom workflows. Preview its plan before making changes.",
     "Choose a config",
     "/docs/configuration#choose-a-config-file",
   ],

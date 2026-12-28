@@ -403,9 +403,7 @@ function Examples({
           <details className="local-run" key={tool.name}>
             <summary>{tool.name === "ci-doctor" ? "Try offline" : "Run locally"}</summary>
             <p>
-              {tool.name === "prove" || tool.name === "license"
-                ? <a href={`/docs/${tool.name}#build-from-source`}>Build from source</a>
-                : <a href="/docs/cli">Install the CLI</a>}, then{" "}
+              <a href="/docs/cli#install-locally">Install the CLI</a>, then{" "}
               {tool.name === "ci-doctor" ? (
                 caseId === "recurring" ? (
                   "try this log in Bash. Without the two failed retries in its history, ci-kit recommends a retry."

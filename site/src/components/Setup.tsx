@@ -100,7 +100,7 @@ export function Setup({ preferredTool }: { preferredTool?: SetupTool }) {
           {target !== "prove" && (
             <a href={route(method, "prove")}>
               <ToolIcon name="prove" />
-              Compare behavior from source <Arrow />
+              Compare behavior <Arrow />
             </a>
           )}
           {target !== "ci-doctor" && (

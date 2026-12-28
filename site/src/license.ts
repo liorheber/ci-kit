@@ -26,7 +26,7 @@ license:
 
 export function licenseWorkflow(sha = "", strict = false, full = false) {
   if (sha && !/^[a-f0-9]{40}$/i.test(sha)) throw new Error("Expected a reviewed 40-character commit SHA");
-  return (sha ? template.replace("REVIEWED_COMMIT_SHA", sha) : template)
+  return (sha ? template.replace(/license@[a-f0-9]{40}/, "license@" + sha).replace("version: v0.5.0", "version: source") : template)
     + (strict ? '          strict: "true"\n' : "")
     + (full ? '          base: ""\n' : "");
 }
@@ -56,7 +56,7 @@ export const licenseDoc: Doc = {
       title: "Build from source",
       aliases: "install CLI quickstart offline license licence",
       blocks: [
-        "Build a trusted [ci-kit checkout](" + REPO + ") with Go 1.22.2 or later. Put the resulting binary on PATH. The v0.4.0 download predates License.",
+        "[Install v0.5.0 or later](/docs/cli#install-locally) and put the binary on PATH. To build from a trusted [ci-kit checkout](" + REPO + ") instead, use Go 1.22.2 or later.",
         { title: "ci-kit checkout", code: sourceInstall },
         "Start in the project root. The default scan reads the working tree, installs nothing and makes no model calls.",
         { title: "Target repository", code: licenseCommands.inventory.code },
@@ -132,7 +132,7 @@ export const licenseDoc: Doc = {
       title: "GitHub Actions",
       aliases: "CI pull request PR diff branch summary workflow",
       blocks: [
-        "Replace `REVIEWED_COMMIT_SHA` with a reviewed 40-character commit containing [the License action](" + REPO + "/tree/main/actions/license). This job builds from source, uses read-only permissions and makes no model calls.",
+        "The [License action](" + REPO + "/tree/main/actions/license) is pinned to a reviewed commit. This workflow verifies the v0.5.0 binary, uses read-only permissions and makes no model calls.",
         { title: ".github/workflows/license.yml", code: licenseWorkflow() },
         "The action compares the checkout with the PR base. For a local comparison, use your verified base in place of `origin/main`.",
         { title: "Changed dependencies", code: licenseCommands.changes.code },

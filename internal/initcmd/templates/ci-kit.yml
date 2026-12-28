@@ -16,9 +16,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/pr-brief@2514fda884c8ba940e5084a28fa79e01c69fedd2
+      - uses: liorheber/ci-kit/actions/pr-brief@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
         with:
-          version: v0.4.0
+          version: v0.5.0
           github-token: ${{ env.TRUSTED == 'true' && github.token || '' }}
       - name: Use built-in rules when no policy is checked in
         id: policy
@@ -29,18 +29,18 @@ jobs:
           done
           echo 'presets: [security, ci-workflows, go, typescript, migrations]' > "$RUNNER_TEMP/ci-kit.yml"
           echo "config=$RUNNER_TEMP/ci-kit.yml" >> "$GITHUB_OUTPUT"
-      - uses: liorheber/ci-kit/actions/lint@2514fda884c8ba940e5084a28fa79e01c69fedd2
+      - uses: liorheber/ci-kit/actions/lint@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
         with:
-          version: v0.4.0
+          version: v0.5.0
           head: ${{ github.event.pull_request.head.sha }}
           config: ${{ steps.policy.outputs.config }}
           explain: 'true'
           comment: ${{ env.TRUSTED == 'true' }}
           offline: 'true'
       - if: failure()
-        uses: liorheber/ci-kit/actions/ci-doctor@2514fda884c8ba940e5084a28fa79e01c69fedd2
+        uses: liorheber/ci-kit/actions/ci-doctor@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
         with:
-          version: v0.4.0
+          version: v0.5.0
 
   release:
     runs-on: ubuntu-latest
@@ -53,11 +53,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/release@2514fda884c8ba940e5084a28fa79e01c69fedd2
+      - uses: liorheber/ci-kit/actions/release@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
         with:
-          version: v0.4.0
+          version: v0.5.0
           audience: developers
       - if: failure()
-        uses: liorheber/ci-kit/actions/ci-doctor@2514fda884c8ba940e5084a28fa79e01c69fedd2
+        uses: liorheber/ci-kit/actions/ci-doctor@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
         with:
-          version: v0.4.0
+          version: v0.5.0

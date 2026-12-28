@@ -2,7 +2,7 @@
 
 Review pull requests, compare behavior and screenshots, check repository rules and dependency licenses, prepare release notes and diagnose GitHub Actions failures. All seven tools work without a model key.
 
-[Website](https://ci-kit.com) · [Download v0.4.0](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
+[Website](https://ci-kit.com) · [Download v0.5.0](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
 ## Add PR checks in one paste
 
@@ -10,7 +10,7 @@ Copy [**ci-kit.yml**](internal/initcmd/templates/ci-kit.yml) into `.github/workf
 
 **Want model review?** Paste [**ci-kit-ai.yml**](internal/initcmd/templates/ci-kit-ai.yml) at the **same path** instead. Use this version only if trusted same-repository PRs may share changed lines, questions and review metadata with the [providers below](#optional-model-providers). PR Brief and Lint use matching Actions secrets. Release and CI Doctor stay local. Adding a key later needs no workflow edit. Fork and Dependabot PRs get local checks without model keys or comments.
 
-**Prefer a policy tailored to your repo?** Use a [source build](#install) to generate this workflow, preview setup and select AI. In the target repository, run
+**Prefer a policy tailored to your repo?** Use [ci-kit v0.5.0](#install) to generate this workflow, preview setup and select AI. In the target repository, run
 
 ```sh
 ci-kit init
@@ -36,26 +36,26 @@ Commit the generated files. Use `ci-kit init --ai` for the model-enabled workflo
 
 ## Install
 
-The workflow files above run with v0.4.0. For `ci-kit license`, `ci-kit prove`, the new setup preview, PR `init --ai` and `lint --provider auto`, build this revision from the ci-kit checkout with `go install ./cmd/ci-kit` (Go 1.22.2 or later). Run the installed command in the repository you want to check.
+Install v0.5.0 for all seven tools, including License and Prove. The release also supports setup previews and offline policy validation.
 
-Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.4.0) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
+Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
 
 **Linux and macOS**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/v0.4.0/scripts/install.sh -o install-ci-kit.sh
-CI_KIT_VERSION=v0.4.0 sh install-ci-kit.sh
+curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/v0.5.0/scripts/install.sh -o install-ci-kit.sh
+CI_KIT_VERSION=v0.5.0 sh install-ci-kit.sh
 ```
 
 **Windows PowerShell**
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/liorheber/ci-kit/v0.4.0/scripts/install.ps1 -OutFile install-ci-kit.ps1
-.\install-ci-kit.ps1 -Version v0.4.0
+Invoke-WebRequest https://raw.githubusercontent.com/liorheber/ci-kit/v0.5.0/scripts/install.ps1 -OutFile install-ci-kit.ps1
+.\install-ci-kit.ps1 -Version v0.5.0
 & "$HOME\.local\bin\ci-kit.exe" version
 ```
 
-Add the printed install directory to `PATH` or set `CI_KIT_INSTALL_DIR` before installation. To build locally with Go 1.22.2 or later, run `go install github.com/liorheber/ci-kit/cmd/ci-kit@v0.4.0`. For development in this checkout use `go install ./cmd/ci-kit`.
+Add the printed install directory to `PATH` or set `CI_KIT_INSTALL_DIR` before installation. To build locally with Go 1.22.2 or later, run `go install github.com/liorheber/ci-kit/cmd/ci-kit@v0.5.0`. For development in this checkout use `go install ./cmd/ci-kit`.
 
 ## Review a branch
 
@@ -76,7 +76,7 @@ ci-kit visual-diff --base-png before.png --head-png after.png --max-diff-ratio 0
 
 ## Check dependency licenses
 
-[Try the example](https://ci-kit.com/examples/license) or use a [source build](#install) to scan the working tree. The first run needs no configuration, network or model key.
+[Try the example](https://ci-kit.com/examples/license) or use [ci-kit v0.5.0](#install) to scan the working tree. The first run needs no configuration, network or model key.
 
 ```sh
 ci-kit license --offline
@@ -101,7 +101,7 @@ Exact denials block the check. Unresolved terms stay visible as **review**. Use 
 
 [Try the checkout example](https://ci-kit.com/examples/prove). A test expects `price(20)` to return $20. The PR returns $18. Should guests get the discount too?
 
-Use a [source build](#install) to preview the edited lines and available workloads. The preview runs no project code.
+Use [ci-kit v0.5.0](#install) to preview the edited lines and available workloads. The preview runs no project code.
 
 ```sh
 ci-kit prove --dry-run --base origin/main --head HEAD --json
@@ -122,7 +122,7 @@ Inspect `changes[].replay` to repeat a difference offline. Check `coverage[]` an
 
 ## Review reports
 
-PR Brief, Lint, License, Visual Diff, Release and CI Doctor can save a Markdown review with light and dark SVGs. Use a build from this checkout for these flags. The v0.4.0 binary predates them.
+PR Brief, Lint, License, Visual Diff, Release and CI Doctor can save a Markdown review with light and dark SVGs. Use v0.5.0 or later for these flags.
 
 ```bash
 ci-kit pr-brief --json --base origin/main --report-dir tmp/reports
@@ -151,13 +151,13 @@ presets: [go, security]
 disable: [go-max-file-lines]
 ```
 
-The [source build](docs/lint.md#validate-the-policy) supports `ignore: [node_modules, dist]` across lint and [file types and path filters](docs/lint.md#choose-checks-from-changed-files) on every rule. Validate the policy offline with `ci-kit lint --validate-config --json`. Export the editor schema with `ci-kit schema config`. Upgrade older workflows before relying on filters for model requests.
+The [v0.5.0 release](docs/lint.md#validate-the-policy) supports `ignore: [node_modules, dist]` across lint and [file types and path filters](docs/lint.md#choose-checks-from-changed-files) on every rule. Validate the policy offline with `ci-kit lint --validate-config --json`. Export the editor schema with `ci-kit schema config`. Upgrade older workflows before relying on filters for model requests.
 
 Use [local checks and decision rules](docs/lint.md#write-a-policy) for team conventions. Check `ci-kit lint --offline --explain` on a committed diff. Existing `jev-lint` workflows and policies remain supported. See the [migration guide](docs/lint.md#migration).
 
 ## GitHub Actions
 
-A full release tag such as `@v0.4.0` selects the matching executable. The action verifies its checksum and stops on missing or invalid assets. The job needs Bash (Git Bash on Windows) and no Go setup. Branches, local actions and commit SHAs build the action checkout with Go 1.22.2 or later. To pin a reviewed action SHA and still download a binary, set `with.version` to the release tag. `version: source` forces a build. `version: latest` follows the latest release.
+A full release tag such as `@v0.5.0` selects the matching executable. The action verifies its checksum and stops on missing or invalid assets. The job needs Bash (Git Bash on Windows) and no Go setup. Branches, local actions and commit SHAs build the action checkout with Go 1.22.2 or later. To pin a reviewed action SHA and still download a binary, set `with.version` to the release tag. `version: source` forces a build. `version: latest` follows the latest release.
 
 The [offline workflow](internal/initcmd/templates/ci-kit.yml) and [AI workflow](internal/initcmd/templates/ci-kit-ai.yml) pin action commits and the binary version. Each workflow runs two jobs with full history. The independent release preview uses `contents: read` and `pull-requests: read` so a lint failure cannot skip it. Both jobs use `actions: read` for the final CI Doctor step on failure. Same-repository reviews use `pull-requests: write` for sticky comments. For a read-only job, remove that permission, set PR brief’s `github-token: ""` and lint’s `comment: "false"`.
 
@@ -210,7 +210,7 @@ Add a final step to a job with Actions read access for immediate, read-only feed
 
 ```yaml
 - if: failure()
-  uses: liorheber/ci-kit/actions/ci-doctor@v0.4.0
+  uses: liorheber/ci-kit/actions/ci-doctor@v0.5.0
 ```
 
 For a repository-wide watchdog that remembers outcomes, generate the workflow and review it before committing. Use `--history` to browse earlier incidents or find similar failures.

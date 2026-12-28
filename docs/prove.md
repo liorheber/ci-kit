@@ -6,7 +6,7 @@ Run the same Python, JavaScript, TypeScript, Go or Java call on two commits. Eac
 
 ## Start with a preview
 
-From the ci-kit checkout, build with Go 1.22.2 or later using `go install ./cmd/ci-kit` and put the installed binary on PATH. The v0.4.0 release predates this command. From the **target repository root**, inspect the files first.
+Install [ci-kit v0.5.0 or later](../README.md#install) and put it on PATH. From the **target repository root**, inspect the files first.
 
 ```sh
 ci-kit schema prove

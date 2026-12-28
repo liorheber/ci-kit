@@ -6,7 +6,7 @@ Check whether a new library fits the way you use and distribute software. Identi
 
 ## Start offline
 
-Use a [source build](../README.md#install) from this revision. The v0.4.0 binary predates License. Run from the target project root with no model key or setup.
+Install [ci-kit v0.5.0 or later](../README.md#install). Run from the target project root with no model key or setup.
 
 ```sh
 ci-kit schema license
