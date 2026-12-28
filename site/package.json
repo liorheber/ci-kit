@@ -17,6 +17,7 @@
     "@base-ui/react": "^1.10.0",
     "@fontsource-variable/geist": "^5.2.8",
     "@fontsource-variable/geist-mono": "^5.2.7",
+    "@vercel/analytics": "^2.0.1",
     "fflate": "^0.8.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

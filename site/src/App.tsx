@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import { COFFEE, REPO } from "./data";
 import { updateExampleHead } from "./metadata";
 import { CodeBlock } from "./components/CodeBlock";
@@ -619,6 +620,7 @@ export default function App({ path = "/", children }: { path?: string; children?
         </footer>
       </AskKit>
       <Help dialog={dialog} topic={topic} onClose={() => setTopic(undefined)} />
+      <Analytics />
     </div>
   );
 }
