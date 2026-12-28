@@ -58,12 +58,9 @@
   border-width: 4px 4px 0 0;
   transform: rotate(45deg);
 }
-/* Overlap variants so the longest wrapped example sizes each row even on narrow screens. */
-.case-variants { display: grid; grid-template-columns: minmax(0, 1fr); }
-.case-variants > * { grid-area: 1 / 1; }
-.case-variants > [aria-hidden="true"] { visibility: hidden; }
+.case-evidence { display: grid; grid-template-columns: minmax(0, 1fr); }
 .case-log, .case-result, .case-result [role="status"] > div { display: flex; flex-direction: column; }
-.case-log .case-variants, .case-result [role="status"] { flex: 1; }
+.case-log .case-evidence, .case-result [role="status"] { flex: 1; }
 .case-log .mono {
   align-self: center;
   padding-block: 13px 16px;

@@ -2,7 +2,7 @@
 
 Check whether a new library fits the way you use and distribute software. Identify the package and version, follow the local license evidence and see which requirement failed. A package can be allowed **and** carry an obligation, such as crediting its author.
 
-[Interactive example](https://ci-kit.com/examples/license) · [GitHub Action](../actions/license/README.md) · [Agent contract](#agent-contract)
+[Interactive example](https://www.ci-kit.com/examples/license) · [GitHub Action](../actions/license/README.md) · [Agent contract](#agent-contract)
 
 ## Start offline
 

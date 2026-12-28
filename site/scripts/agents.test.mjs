@@ -7,16 +7,17 @@ const index = readFileSync("dist/llms.txt", "utf8");
 const guide = readFileSync("dist/docs/agents.md", "utf8");
 const html = readFileSync("dist/docs/agents/index.html", "utf8");
 
-test("the agent index links every exported guide and identifies the CLI version", async () => {
+test("the agent index links every exported guide and example and identifies the CLI version", async () => {
   const { module: { ACTION_REF } } = await runnerImport("./src/data.ts");
   const sitemap = readFileSync("dist/sitemap.xml", "utf8");
-  for (const [, url] of sitemap.matchAll(/<loc>(https:\/\/ci-kit\.com\/docs[^<]*)<\/loc>/g))
+  for (const [, url] of sitemap.matchAll(/<loc>(https:\/\/www\.ci-kit\.com\/(?:docs|examples)[^<]*)<\/loc>/g))
     assert.ok(index.includes(`](${url})`), url);
   for (const file of [index, guide]) {
+    assert.ok(!file.includes("https://ci-kit.com/"));
     assert.ok(file.includes(ACTION_REF));
     assert.doesNotMatch(file, /<html|<script|localhost|file:\/\//i);
   }
-  assert.ok(index.includes("](https://ci-kit.com/docs/agents.md)"));
+  assert.ok(index.includes("](https://www.ci-kit.com/docs/agents.md)"));
   assert.match(html, /rel="alternate" type="text\/markdown" href="\/docs\/agents.md"/);
 });
 

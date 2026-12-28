@@ -49,8 +49,8 @@ export const licenseCommands = {
 export const licenseDoc: Doc = {
   id: "license",
   title: "License",
-  summary: "Check Go and npm dependency licenses against your product requirements. Separate blocked terms from missing evidence.",
-  tip: "Check the version you ship. A lockfile can name the license without including the terms.",
+  summary: "ci-kit checks Go and npm dependency licenses against your policy offline. It flags prohibited terms and lists gaps when local evidence is missing.",
+  tip: "In the receipt app, the oldest font package has no license text. It needs review even if the scan exits successfully.",
   sections: [
     {
       title: "Build from source",

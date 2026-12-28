@@ -36,8 +36,8 @@ export function checkoutCall(total: number) {
 export const proveDoc: Doc = {
   id: "prove",
   title: "Prove",
-  summary: "Compare the same call on two commits and replay a change with its exact input.",
-  tip: "Try an input from a real caller. Check whether the new result matches what that caller expects.",
+  summary: "Prove replays the same function call on two Git commits and compares the results. Start with a dry run to inspect changes without executing project code.",
+  tip: "In the checkout example, price(20) returns $20 on the base commit and $18 on the PR. Should guests get that discount?",
   sections: [
     {
       title: "Build from source",

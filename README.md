@@ -2,7 +2,7 @@
 
 Review pull requests, compare behavior and screenshots, check repository rules and dependency licenses, prepare release notes and diagnose GitHub Actions failures. All seven tools work without a model key.
 
-[Website](https://ci-kit.com) · [Download v0.5.0](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
+[Website](https://www.ci-kit.com) · [Download v0.5.0](https://github.com/liorheber/ci-kit/releases/tag/v0.5.0) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
 ## Add PR checks in one paste
 
@@ -76,7 +76,7 @@ ci-kit visual-diff --base-png before.png --head-png after.png --max-diff-ratio 0
 
 ## Check dependency licenses
 
-[Try the example](https://ci-kit.com/examples/license) or use [ci-kit v0.5.0](#install) to scan the working tree. The first run needs no configuration, network or model key.
+[Try the example](https://www.ci-kit.com/examples/license) or use [ci-kit v0.5.0](#install) to scan the working tree. The first run needs no configuration, network or model key.
 
 ```sh
 ci-kit license --offline
@@ -99,7 +99,7 @@ Exact denials block the check. Unresolved terms stay visible as **review**. Use 
 
 ## Compare behavior with Prove
 
-[Try the checkout example](https://ci-kit.com/examples/prove). A test expects `price(20)` to return $20. The PR returns $18. Should guests get the discount too?
+[Try the checkout example](https://www.ci-kit.com/examples/prove). A test expects `price(20)` to return $20. The PR returns $18. Should guests get the discount too?
 
 Use [ci-kit v0.5.0](#install) to preview the edited lines and available workloads. The preview runs no project code.
 
@@ -117,7 +117,7 @@ image=$(docker image inspect --format '{{.Id}}' ci-kit-runtime:local) &&
 Inspect `changes[].replay` to repeat a difference offline. Check `coverage[]` and `skipped[]` for calls Prove couldn't verify. A confirmed difference exits `1`. Keep the report private.
 
 - [Choose inputs](docs/prove.md#choose-a-run) with `--record` for a base workload, `--chosen` for reviewed calls or `--proposals` for an agent’s suggestions.
-- [Protect a result in CI](https://ci-kit.com/#start/prove). Save a call with `--save-contract review.jsonl`. Review the expected result and commit it to `.ci/prove.jsonl` on the base branch. The [Prove action](actions/prove/README.md) fails if a required call changes or cannot be verified.
+- [Protect a result in CI](https://www.ci-kit.com/#start/prove). Save a call with `--save-contract review.jsonl`. Review the expected result and commit it to `.ci/prove.jsonl` on the base branch. The [Prove action](actions/prove/README.md) fails if a required call changes or cannot be verified.
 - [Measure discovery coverage](scripts/prove-shadow/README.md) before requiring it. The starter workflows leave Prove off.
 
 ## Review reports

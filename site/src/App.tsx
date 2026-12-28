@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { COFFEE, REPO } from "./data";
+import { updateExampleHead } from "./metadata";
 import { CodeBlock } from "./components/CodeBlock";
 import { Landscape } from "./components/Landscape";
 import { Arrow, Coffee, GitHub, Heart, ToolIcon, FailureIcon } from "./components/Icons";
@@ -154,7 +155,7 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
               {tools.map(({ name, label, summary }) => (
                 <a
                   key={name}
-                  href={"/#" + name}
+                  href={"/examples/" + name}
                   onClick={closeNavigation}
                   aria-current={current === "examples" && tool.name === name ? "location" : undefined}
                 >
@@ -223,47 +224,40 @@ function Header({ path, ask, tool }: { path: string; ask: () => void; tool: Tool
 const stories = {
   "ci-doctor": {
     first: "CI failed.", second: "Retry or fix?",
-    input: "Give CI Doctor a GitHub Actions run URL.",
-    result: "See what failed and what to try next.",
+    detail: "Give CI Doctor a run URL for a diagnosis.",
     reply: "Give your agent the run URL too.",
   },
   "visual-diff": {
     first: "Price cut.", second: "Layout bug?",
-    input: "Visual Diff compares screenshots.",
-    result: "“Pay now” moved 36 pixels to the right.",
+    detail: "Visual Diff spots a 36-pixel shift at checkout.",
     reply: "Give your agent both PNG paths.",
   },
   lint: {
     first: "New logic.", second: "Same tests?",
-    input: "Lint checks changes against repo rules.",
-    result: "Flag a debug log and a missing test update.",
+    detail: "Lint flags a debug log and a missing test.",
     reply: "Paste into your coding agent.",
   },
   "pr-brief": {
     first: "10% off.", second: "Guests too?",
-    input: "PR Brief maps callers and tests.",
-    result: "Find where to check membership.",
+    detail: "PR Brief traces the discount to its callers.",
     reply: "Paste into your coding agent.",
   },
   prove: {
     first: "Same cart.", second: "New total?",
-    input: "Prove runs one call on two commits.",
-    result: "See both results and replay the change.",
+    detail: "Prove replays one call on two Git commits.",
     reply: "Ask your agent to preview the diff.",
   },
   license: {
     first: "New font.", second: "Can we ship?",
-    input: "License checks dependency terms.",
-    result: "The new version bans commercial use.",
+    detail: "License checks a font’s commercial terms.",
     reply: "Ask your agent to check local licenses.",
   },
   release: {
     first: "Signed out.", second: "Too soon?",
-    input: "Sessions went from 30 days to 7.",
-    result: "Check release notes for missing steps.",
+    detail: "Release flags missing upgrade instructions.",
     reply: "Give your agent the last release tag.",
   },
-} satisfies Record<Tool["name"], { first: string; second: string; input: string; result: string; reply: string }>;
+} satisfies Record<Tool["name"], { first: string; second: string; detail: string; reply: string }>;
 
 function Hero({ example }: { example: Example }) {
   const { tool } = example;
@@ -287,8 +281,9 @@ function Hero({ example }: { example: Example }) {
           <br />
           {story.second}
         </h1>
-        <p key={tool.name + "-description"}>
-          {story.input} <br />{story.result}
+        <p>
+          ci-kit is an open-source CLI for GitHub Actions.<br />
+          {story.detail}
         </p>
         <div className="actions">
           <AgentPrompt key={tool.name} tool={tool} copied={copied} onCopy={() => setCopiedFor(tool)} />
@@ -333,7 +328,7 @@ function Examples({
     if (!page) return;
     setExample(page);
     history.replaceState(null, "", standalone ? url : url.replace("/examples/", "#"));
-    if (standalone) document.title = page.title + " | ci-kit";
+    if (standalone) updateExampleHead(page);
   }
 
   return (
@@ -346,13 +341,14 @@ function Examples({
         ))}
         <div className="example-header">
           {standalone ? <h1>{title}</h1> : <h2>{title}</h2>}
+          {standalone && <p className="example-answer">{example.takeaway}</p>}
           <nav className="toolkit" aria-label="Command examples">
             {tools.map((item) => (
               <a
                 className="tool"
                 data-tool={item.name}
                 key={item.name}
-                href={standalone ? examplePath(item) : "#" + item.name}
+                href={examplePath(item)}
                 aria-label={item.label}
                 title={item.summary}
                 onKeyDown={(event) => {

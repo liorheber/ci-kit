@@ -4,7 +4,7 @@ Check changed dependencies against your [license policy](../../docs/license.md#w
 
 ## Pull requests
 
-[Configure the workflow](https://ci-kit.com/#start/license) or save this example as `.github/workflows/license.yml`. It pins the action by commit and verifies the v0.5.0 binary against its release checksum. The runner needs Bash.
+[Configure the workflow](https://www.ci-kit.com/#start/license) or save this example as `.github/workflows/license.yml`. It pins the action by commit and verifies the v0.5.0 binary against its release checksum. The runner needs Bash.
 
 ```yaml
 name: Check licenses

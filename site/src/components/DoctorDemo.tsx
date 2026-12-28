@@ -26,14 +26,12 @@ function Log({ sample }: { sample: Case }) {
       <h3>
         <GitHub /> Sample run #{sampleRun(sample.id)} <span>Attempt 1</span>
       </h3>
-      <div className="case-variants">
-        {cases.map((item) => (
-          <div key={item.id} className="mono" aria-hidden={item !== sample}>
-            <strong><span className="sr-only">Failed job</span>{item.job}</strong>
-            <pre>$ {item.command}{"\n"}{item.context}</pre>
-            <mark>{item.evidence}</mark>
-          </div>
-        ))}
+      <div className="case-evidence">
+        <div className="mono">
+          <strong><span className="sr-only">Failed job</span>{sample.job}</strong>
+          <pre>$ {sample.command}{"\n"}{sample.context}</pre>
+          <mark>{sample.evidence}</mark>
+        </div>
       </div>
     </div>
   );
@@ -274,21 +272,17 @@ function Investigation({ sample, ai, setAI }: { sample: Case; ai: boolean; setAI
           <ToolIcon name="ci-doctor" />
         </div>
         <div className="flow-window case-result" data-decision={decision}>
-          <div role="status" className="case-variants">
-            {cases.map((item) => (
-              <div key={item.id} aria-hidden={item !== sample}>
-                <h3><DecisionIcon decision={decision} /> {blocked ? result : item.next}</h3>
-                <p>{blocked ? prevented : ai ? item.cause : item.rule}</p>
-              </div>
-            ))}
+          <div role="status" className="case-evidence">
+            <div>
+              <h3><DecisionIcon decision={decision} /> {blocked ? result : sample.next}</h3>
+              <p>{blocked ? prevented : ai ? sample.cause : sample.rule}</p>
+            </div>
           </div>
-          <button className="case-history case-variants" onClick={() => show("Repository memory")}>
-            {cases.map((item) => (
-              <span key={item.id} aria-hidden={item !== sample}>
-                <HistoryPreview scenario={item.id} />
-                {item.history} <Arrow />
-              </span>
-            ))}
+          <button className="case-history case-evidence" onClick={() => show("Repository memory")}>
+            <span>
+              <HistoryPreview scenario={sample.id} />
+              {sample.history} <Arrow />
+            </span>
           </button>
         </div>
       </div>

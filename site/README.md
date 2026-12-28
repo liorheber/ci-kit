@@ -1,6 +1,6 @@
 # ci-kit site
 
-[ci-kit.com](https://ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage, eleven guides and eleven shareable examples are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
+[ci-kit.com](https://www.ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage, eleven guides and eleven shareable examples are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
 
 ## Develop and test
 
@@ -37,7 +37,7 @@ The script uses `ci-kit` on the shell path if `CI_KIT_BIN` is unset. Review the 
 
 ## Vercel
 
-Set the root directory to `site`, the framework to Vite, the build command to `npm run build` and the output directory to `dist`. The build writes each article, its metadata and the sitemap. The legacy `/docs/jev-lint` route serves the canonical Lint article and preserves section bookmarks. Keep direct requests to `/docs` and its child routes mapped to the generated HTML.
+Set the root directory to `site`, the framework to Vite, the build command to `npm run build` and the output directory to `dist`. The build writes each article, its metadata and the sitemap. Keep the canonical URLs in `index.html`, `src/data.ts` and `public/robots.txt` aligned with the production host (`www.ci-kit.com`). The apex domain redirects there. Guide titles live in `src/docs.ts`, example titles in `src/examples.ts`, and the structured data and interactive example metadata in `src/metadata.ts`. The legacy `/docs/jev-lint` route serves the canonical Lint article and preserves section bookmarks. Keep direct requests to `/docs` and its child routes mapped to the generated HTML.
 
 Kit’s six pixel-art poses are drawn in `scripts/kit-sprites.mjs`. Run `npm run sprites` after editing the tiles to rebuild `public/kit.png`. Each pose has an opening gesture and a looping idle animation.
 

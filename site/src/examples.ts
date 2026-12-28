@@ -9,7 +9,8 @@ export const examples = [
     summary: "Compare two screenshots",
     title: "What moved at checkout?",
     takeaway: "The total dropped $6. The button shifted 36 px.",
-    description: "The discount changed the price. Compare the screenshots to see what else moved by 36 pixels.",
+    searchTitle: "How to catch visual regressions with a screenshot diff",
+    description: "Visual Diff compares two PNGs pixel by pixel. In this checkout, the price drops by $6 and the payment button shifts 36 pixels to the right.",
   },
   {
     name: "lint",
@@ -17,7 +18,8 @@ export const examples = [
     summary: "Check changed lines against repo rules",
     title: "What slipped into the diff?",
     takeaway: "A debug log and a missing test update.",
-    description: "Find the debug log and the missing test update in a checkout change. Fix both and rerun the rules.",
+    searchTitle: "How to lint changed lines in a pull request",
+    description: "ci-kit Lint checks the diff against repository rules. This pull request adds a debug log and changes checkout logic without updating its tests.",
   },
   {
     name: "pr-brief",
@@ -25,7 +27,8 @@ export const examples = [
     summary: "Trace a change to callers and tests",
     title: "Who gets the discount?",
     takeaway: "Everyone. The code never checks membership.",
-    description: "Follow one changed line from the checkout total to its callers and tests before approving the PR.",
+    searchTitle: "How to trace a pull request to callers and tests",
+    description: "PR Brief traces the price change to the cart and its tests. The discount reaches guests because the code never checks membership.",
   },
   {
     name: "prove",
@@ -33,7 +36,8 @@ export const examples = [
     summary: "Replay a call on two commits",
     title: "What does price(20) return?",
     takeaway: "The same call returns $20 on the base and $18 on the head.",
-    description: "Compare checkout totals on two commits and replay a change with ci-kit Prove.",
+    searchTitle: "How to compare a function’s output across Git commits",
+    description: "Prove replays the same call on two commits. In this example, price(20) returns $20 on the base commit and $18 on the pull request.",
   },
   {
     name: "license",
@@ -41,7 +45,8 @@ export const examples = [
     summary: "Check dependency licenses",
     title: "Can we ship this font?",
     takeaway: "The new font license rules out commercial use.",
-    description: "Compare three versions of a receipt font against a commercial use policy. Trace a blocked dependency to its license text.",
+    searchTitle: "How to check a dependency license for commercial use",
+    description: "The sample font’s new license rules out commercial use. Compare the terms across three versions to see which one meets the project’s policy.",
   },
   {
     name: "release",
@@ -49,7 +54,8 @@ export const examples = [
     summary: "Check upgrade instructions",
     title: "What changed for customers?",
     takeaway: "Sessions expire after 7 days instead of 30.",
-    description: "Check the evidence behind a change in session length and fill in the missing upgrade instruction.",
+    searchTitle: "How to spot missing migration steps in release notes",
+    description: "Sessions now expire after 7 days instead of 30. Trace the change to its source and add the missing upgrade instructions before publishing.",
   },
 ] as const;
 
@@ -62,10 +68,18 @@ export function examplePath(tool: Tool, caseId: string = cases[0].id) {
 
 const takeaways = {
   registry: "npm returned 503. Wait for recovery, then retry.",
-  test: "Expected 12, got 13. Check the rounding.",
-  format: "With approval, ci-kit can open a draft PR.",
+  test: "TestInvoice got 13 instead of 12.",
+  format: "Run gofmt on the two files before retrying.",
   deploy: "Check which version is live before retrying.",
   recurring: "Two retries failed. Check the runner network.",
+};
+
+const caseTitles = {
+  registry: "When to retry npm ci after a 503 in GitHub Actions",
+  test: "How to debug a failing Go test in GitHub Actions",
+  format: "How to fix a gofmt failure in GitHub Actions",
+  deploy: "Should you retry a timed-out Kubernetes rollout?",
+  recurring: "How to investigate repeated Docker pull failures in CI",
 };
 
 const questions = {
@@ -79,6 +93,7 @@ const questions = {
 export type Example = {
   path: string;
   title: string;
+  searchTitle: string;
   description: string;
   takeaway: string;
   tool: Tool;
@@ -90,6 +105,7 @@ export const examplePages = examples.flatMap<Example>((tool) =>
   tool.name === "ci-doctor"
     ? cases.map((sample) => ({
         path: examplePath(tool, sample.id),
+        searchTitle: caseTitles[sample.id],
         title: questions[sample.id],
         description: sample.cause,
         takeaway: takeaways[sample.id],
@@ -104,6 +120,7 @@ LOG`,
         {
           path: examplePath(tool),
           title: tool.title,
+          searchTitle: tool.searchTitle,
           description: tool.description,
           takeaway: tool.takeaway,
           tool,

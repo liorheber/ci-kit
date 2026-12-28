@@ -415,8 +415,10 @@ h1 {
 .tool[aria-current] { background: white; border-color: var(--color-ink); box-shadow: 0 3px; }
 .share-example { padding: 10px 12px; color: #304868; border-radius: 8px; }
 .standalone { min-height: calc(100svh - 100px); padding-top: 120px; }
-.standalone .toolkit { grid-row: 2; grid-column: 1/-1; justify-content: start; }
+.standalone .toolkit { grid-row: 3; grid-column: 1/-1; justify-content: start; }
 .standalone h1 { line-height: 1.09; }
+.example-answer { grid-column: 1 / -1; grid-row: 2; margin-top: -8px; max-width: 76ch; color: var(--color-mute); font-size: clamp(16px,1.25vw,19px); line-height: 1.5; text-wrap: pretty; }
+.standalone .share-example { grid-area: 1 / 2; }
 @media (max-width: 1160px) {
   .example-header { grid-template-columns: 1fr auto; gap: 16px; }
   .toolkit { grid-column: 1/-1; grid-row: 2; justify-content: space-between; }
@@ -427,16 +429,16 @@ h1 {
   .actions .button { padding-inline: 12px; font-size: 14px; gap: 7px; }
 }
 @media (max-width: 820px) {
-  .hero-copy > p { max-width: 100%; font-size: clamp(14px,4.3vw,19px); }
+  .hero-copy > p { max-width: 100%; font-size: clamp(14px,4.05vw,19px); }
   .hero-copy h1 { font-size: clamp(43px,13.7vw,76px); }
   .header nav { gap: 0; }
   .standalone { padding-top: 100px; }
   .toolkit { display: grid; grid-template-columns: 1.18fr 1.25fr .65fr 1fr .8fr .97fr .98fr; gap: clamp(2px, 1vw, 6px); }
   .standalone .toolkit {
     margin-inline: -2.25vw;
-    grid-template-columns: 1.16fr 1.22fr .62fr .95fr .83fr 1.09fr 1fr;
+    grid-template-columns: 1.17fr 1.24fr .62fr 1fr .81fr 1.02fr 1.01fr;
   }
-  .tool { flex-direction: column; gap: 4px; padding: 7px 0; font-size: clamp(10px,2.8vw,14px); }
+  .tool { flex-direction: column; gap: 4px; padding: 7px 0; font-size: clamp(10px,3vw,14px); }
   .tool svg { width: 28px; }
   .example-header { margin-bottom: 18px; }
   .share-example { padding: 8px; }
@@ -484,7 +486,7 @@ h1 {
 }
 @media (max-width: 820px) {
   .scene + .playground .toolkit { width: min(94vw, 556px); gap: clamp(2px, .8vw, 4px); padding: 4px; }
-  .scene + .playground .tool { padding: 7px 0; font-size: clamp(10px, 2.9vw, 14px); gap: 3px; }
+  .scene + .playground .tool { padding: 7px 0; font-size: clamp(10px, 3vw, 14px); gap: 3px; }
   .scene + .playground .tool svg { width: 28px; }
   .scene .motion-toggle { bottom: 52px; right: 12px; }
 }
