@@ -60,6 +60,15 @@ try {
     if (page.path !== "/") await writeFile(`${directory}.html`, html);
   }
 
+  const { months, download } = await server.ssrLoadModule("/src/research/metrics.ts");
+  await mkdir("dist/reports/actions", { recursive: true });
+  for (const snapshot of months) {
+    const { month, repositories } = snapshot;
+    const keys = ["repo", "sampled", "runs", "initialFailures", "retriedFailures", "recovered", "finalFailures", "reruns"];
+    const csv = [["month", ...keys], ...repositories.map(row => [month, ...keys.map(key => row[key])])];
+    await writeFile("dist" + download(month, "csv"), csv.map(row => row.join(",")).join("\r\n") + "\r\n");
+    await writeFile("dist" + download(month, "json"), JSON.stringify(snapshot, null, 2) + "\n");
+  }
   const { agentMarkdown } = await server.ssrLoadModule("/src/agents.ts");
   const { ACTION_REF } = await server.ssrLoadModule("/src/data.ts");
   const { docs, route } = await server.ssrLoadModule("/src/docs.ts");
@@ -84,6 +93,11 @@ Run \`ci-kit schema <command>\` before parsing reports. Use \`--json\`. Keep std
 ## Guides
 
 ${guides.join("\n")}
+
+## Research
+
+- [GitHub Actions failures and reruns](${pageUrl("/data")}): ${pages.find(page => page.path === "/data").description}
+- [Monthly snapshots and methods](${pageUrl("/data#history")})
 
 ## Learn
 

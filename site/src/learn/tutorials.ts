@@ -43,6 +43,7 @@ export const tutorials: Article[] = [
   ci-kit ci-doctor --log - --json`,
           },
           "This produces `category: transient` and `decision: rerun`. It still exits 1 and takes no action. Wait for recovery, then check that repeating the job is safe. A step that publishes or deploys may have already changed something.",
+          "See [how often failed workflows pass on rerun](/data) in a sample of public pull requests.",
           "Compare the [registry outage](/examples/ci-doctor) with a [deployment timeout](/examples/ci-doctor/deploy). The rollout might be live even though the runner stopped waiting. For intermittent assertions, [test for order dependence](/learn/flaky-tests-and-retries) before assuming a retry fixed the problem.",
         ],
       },
@@ -62,7 +63,7 @@ export const tutorials: Article[] = [
   },
   {
     slug: "flaky-tests-and-retries",
-    title: "How to detect flaky tests and decide when to retry CI",
+    title: "Detect flaky tests and decide when to retry CI",
     tool: "ci-doctor",
     summary: "A test that passes on retry may depend on test order. Run it alone, then after a suspected neighbor on the same revision. Change one input at a time.",
     sections: [
@@ -121,6 +122,7 @@ ci-kit ci-doctor --log failed.log --json`,
               ["Two retries failed on the same image pull", "Inspect the runner network and registry before trying again."],
             ],
           },
+          "The [GitHub Actions rerun report](/data#history) counts how often a failed run later passes. A passing retry alone cannot distinguish a flaky test from a temporary outage.",
           "With [repository memory](/docs/ci-doctor#repository-memory), CI Doctor asks for review after at least two observed failed retries and no passing retries among related attempts. A saved log has no such history. Explore the [repeated failure example](/examples/ci-doctor/recurring).",
         ],
       },
@@ -128,7 +130,7 @@ ci-kit ci-doctor --log failed.log --json`,
   },
   {
     slug: "local-visual-regression-testing",
-    title: "How to run visual regression tests without a hosted service",
+    title: "Run Storybook visual regression tests locally",
     tool: "visual-diff",
     summary: "Compare two PNGs locally with ci-kit. Use the full diff and a focused crop to separate an intentional price change from a 36-pixel button shift.",
     sections: [
@@ -255,7 +257,7 @@ ci-kit lint --base "$base" --offline --explain --json`,
   },
   {
     slug: "npm-license-review",
-    title: "How to check npm dependency licenses for commercial use",
+    title: "Check npm dependency licenses for commercial use",
     tool: "license",
     summary: "Start with the exact npm versions you ship. Compare their license evidence with your team’s policy, and send unresolved terms for review before you release.",
     sections: [

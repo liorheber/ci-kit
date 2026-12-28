@@ -36,6 +36,7 @@ function Library() {
           {query.trim() ? (
             <button type="button" onClick={() => setQuery("")}>← All articles</button>
           ) : groups.map(group => <a key={group.id} href={"#" + group.id}>{group.label}</a>)}
+          <a href="/data">CI statistics <Arrow /></a>
           <a href="/docs">Command docs <Arrow /></a>
         </nav>
         <div className="library-list">

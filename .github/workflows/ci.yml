@@ -26,6 +26,7 @@ jobs:
       - run: ./ci-kit schema >/dev/null
       - name: Test offline project staging and shadow reports
         run: |
+          python3 -B -m unittest discover -s scripts/actions-data
           python3 -B -m unittest discover -s scripts/prove-ai-trial
           python3 -B -m unittest discover -s scripts/prove-record
           python3 -B -m unittest discover -s scripts/prove-runtime

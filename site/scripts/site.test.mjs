@@ -701,6 +701,11 @@ test("sitemap, social cards, canonical tags and structured data agree on the pro
     const title = head.match(/<title>([^<]+)<\/title>/)[1];
     const description = head.match(/name="description"\s+content="([^"]+)"/)[1];
     assert.doesNotMatch(title, /undefined/);
+    assert.ok(title.length < 60, path + " has a long search title");
+    assert.doesNotMatch(head, /<meta[^>]*\bnoindex\b/i);
+    assert.equal(html.match(/<h1[ >]/g)?.length, 1, path);
+    for (const [tag] of html.matchAll(/<img\s[^>]*>/g)) assert.match(tag, /\salt="[^"]*"/, path);
+    assert.ok(head.includes('name="twitter:card" content="summary_large_image"'), path);
     assert.ok(head.includes(`property="og:title" content="${title}"`));
     assert.equal(head.match(/name="twitter:description"\s+content="([^"]+)"/)[1], description);
     assert.equal(head.match(/property="og:description"\s+content="([^"]+)"/)[1], description);
@@ -713,6 +718,10 @@ test("sitemap, social cards, canonical tags and structured data agree on the pro
       assert.equal(schema.url, url);
       assert.equal(schema.name, "ci-kit");
       assert.match(html, /ci-kit is an open-source CLI/);
+    } else if (path === "/data") {
+      assert.equal(schema["@type"], "Dataset");
+      assert.equal(schema.url, url);
+      assert.ok(schema.distribution.length >= 4);
     } else {
       assert.equal(schema["@type"], "BreadcrumbList");
       assert.equal(schema.itemListElement.at(-1).item, url);
