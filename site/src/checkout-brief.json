@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "command": "pr-brief",
+  "base": "7939828bd3cf25598bcada184307cad7ed3910d3",
+  "head": "ff0a4eeb4a3a91a5867849cafa5f2929b320e8b8",
+  "brief": {
+    "review_plan": [
+      {
+        "path": "src/checkout/price.ts",
+        "status": "modified",
+        "line": 3,
+        "side": "head",
+        "reason": "Calculation changed",
+        "check": "Replay price(20) from the unchanged test. Should it still return 20? Check rounding and which callers should see the adjustment.",
+        "callers": [
+          {
+            "path": "src/checkout/cart.ts",
+            "line": 1,
+            "kind": "import",
+            "status": "unchanged"
+          }
+        ],
+        "tests": [
+          {
+            "assertion": "price(20) → 20",
+            "path": "src/checkout/price.test.ts",
+            "line": 1,
+            "kind": "import",
+            "status": "unchanged"
+          }
+        ],
+        "test_status": "unchanged"
+      }
+    ],
+    "test_gaps": 1,
+    "scan_limited": false,
+    "title": "Apply checkout discount",
+    "classification": "feature",
+    "intent": "Loyalty members qualify for a 10% discount. Fixes #42",
+    "issues": [
+      42
+    ],
+    "author": "",
+    "base_ref": "main",
+    "head_ref": "HEAD",
+    "labels": [],
+    "commits": [
+      {
+        "sha": "ff0a4eeb4a3a91a5867849cafa5f2929b320e8b8",
+        "subject": "Apply 10% discount at checkout",
+        "body": "",
+        "author": "Example"
+      }
+    ],
+    "blast_radius": {
+      "file_count": 1,
+      "added": 0,
+      "modified": 1,
+      "deleted": 0,
+      "renamed": 0,
+      "groups": 1,
+      "tags": {
+        "code": 1
+      },
+      "importer_count": 2,
+      "importers": [
+        "src/checkout/cart.ts",
+        "src/checkout/price.test.ts"
+      ]
+    },
+    "groups": [
+      {
+        "name": "src/checkout",
+        "files": [
+          {
+            "path": "src/checkout/price.ts",
+            "status": "modified"
+          }
+        ]
+      }
+    ],
+    "risks": [
+      "No high-signal risk markers detected from paths alone. Still review behavior at the call sites."
+    ],
+    "checklist": [
+      "Does the title and description match the actual diff?",
+      "Are linked issues the right ones, and do they describe the user-facing problem?",
+      "If behavior changed, where is the regression coverage?",
+      "Have the internal callers of the changed files been considered?"
+    ],
+    "markdown": "## PR brief · feature · 1 file · No matching test update\n\nLoyalty members qualify for a 10% discount. Fixes #42\n\n### Calculation changed · `src/checkout/price.ts:3`\n\n> Imported by `src/checkout/cart.ts:1`  \n> Unchanged test `src/checkout/price.test.ts:1` expects `price(20) → 20`\n\nReplay price(20) from the unchanged test. Should it still return 20? Check rounding and which callers should see the adjustment.\n\n<details><summary>Why this happened · How it's happening</summary>\n\n## Why this happened\n\nLoyalty members qualify for a 10% discount. Fixes #42\n\n- Classification: feature\n- Author: unknown\n- Branch: `HEAD` into `main`\n- Linked issues: #42\n- Commits (1): Apply 10% discount at checkout\n- Blast radius: 1 file(s) across 1 group(s) (0 added, 1 modified, 0 deleted, 0 renamed); 2 internal importer(s)\n\n## How it's happening\n\n### src/checkout\n\n- `modified` `src/checkout/price.ts`\n\n### Internal callers\n\n- `src/checkout/cart.ts`\n- `src/checkout/price.test.ts`\n\n### Key risk areas\n\n- No high-signal risk markers detected from paths alone. Still review behavior at the call sites.\n\n### Review checklist\n\n- [ ] Does the title and description match the actual diff?\n- [ ] Are linked issues the right ones, and do they describe the user-facing problem?\n- [ ] If behavior changed, where is the regression coverage?\n- [ ] Have the internal callers of the changed files been considered?\n\n</details>\n"
+  }
+}

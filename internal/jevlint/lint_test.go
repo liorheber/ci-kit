@@ -66,6 +66,88 @@ func TestLayerBoundaryOnAddedImport(t *testing.T) {
 	}
 }
 
+func TestLayerBoundaryOnMultiLineTSImport(t *testing.T) {
+	cfg := config.File{
+		Layers: []config.LayerRule{{
+			Name: "ui", Paths: []string{"src/ui/**"}, CannotImport: []string{"src/db/**"},
+			Message: "UI cannot import db",
+		}},
+	}
+	src := "import {\n  db,\n  pool,\n} from '../db/client'\n"
+	diffs := diffparse.ParseUnified(`diff --git a/src/ui/Button.tsx b/src/ui/Button.tsx
+--- a/src/ui/Button.tsx
++++ b/src/ui/Button.tsx
+@@ -0,0 +1,4 @@
++import {
++  db,
++  pool,
++} from '../db/client'
+`)
+	findings, err := Lint(Input{
+		Rules:        cfg,
+		Diffs:        diffs,
+		ChangedFiles: []gitx.ChangedFile{{Path: "src/ui/Button.tsx", Status: gitx.StatusModified}},
+		ReadFile:     func(string) (string, error) { return src, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || findings[0].RuleID != "layer:ui" || findings[0].Line != 1 {
+		t.Fatalf("expected multi-line TS layer finding on line 1, got %#v", findings)
+	}
+}
+
+func TestLayerBoundaryOnAliasedGoImportAndStringLiteral(t *testing.T) {
+	cfg := config.File{
+		Layers: []config.LayerRule{{
+			Name: "ui", Paths: []string{"internal/ui/**"}, CannotImport: []string{"internal/db/**"},
+			Message: "UI cannot import db",
+		}},
+	}
+	src := `package ui
+
+import (
+	"fmt"
+	dbpkg "github.com/acme/repo/internal/db"
+)
+
+var docs = []string{
+	"github.com/acme/repo/internal/db",
+}
+
+func render() { _ = fmt.Sprint(dbpkg.Name, docs) }
+`
+	diffs := diffparse.ParseUnified(`diff --git a/internal/ui/view.go b/internal/ui/view.go
+--- a/internal/ui/view.go
++++ b/internal/ui/view.go
+@@ -0,0 +1,12 @@
++package ui
++
++import (
++	"fmt"
++	dbpkg "github.com/acme/repo/internal/db"
++)
++
++var docs = []string{
++	"github.com/acme/repo/internal/db",
++}
++
++func render() { _ = fmt.Sprint(dbpkg.Name, docs) }
+`)
+	findings, err := Lint(Input{
+		Rules:        cfg,
+		Diffs:        diffs,
+		ChangedFiles: []gitx.ChangedFile{{Path: "internal/ui/view.go", Status: gitx.StatusModified}},
+		ReadFile:     func(string) (string, error) { return src, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || findings[0].RuleID != "layer:ui" || findings[0].Line != 5 {
+		t.Fatalf("expected single aliased Go import finding on line 5 (no false match on string slice), got %#v", findings)
+	}
+}
+
 func TestPairRuleRequiresDocs(t *testing.T) {
 	cfg := config.File{
 		Pairs: []config.PairRule{{

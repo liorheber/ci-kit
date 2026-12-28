@@ -1,0 +1,283 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/liorheber/ci-kit/main/internal/config/ci-kit.schema.json",
+  "title": "ci-kit repository policy",
+  "description": "Configure license, lint, test-check and visual-diff. Run ci-kit lint --validate-config for preset resolution, regular expressions and cross-field checks.",
+  "type": "object",
+  "additionalProperties": false,
+  "not": { "required": ["decision", "jev"] },
+  "properties": {
+    "version": { "type": "integer", "const": 1, "default": 1 },
+    "presets": {
+      "type": "array",
+      "items": { "enum": ["go", "typescript", "security", "migrations", "ci-workflows"] }
+    },
+    "disable": { "$ref": "#/definitions/strings" },
+    "file_types": { "$ref": "#/definitions/extensions" },
+    "ignore": {
+      "description": "Omit paths from every lint rule and model request. A bare name matches files or directories at any depth.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/glob" },
+      "examples": [["node_modules", "dist", "**/*.generated.go"]]
+    },
+    "targets": {
+      "description": "Retarget a loaded rule by ID without copying its logic. Use layer:<name> for layers.",
+      "type": "object",
+      "propertyNames": { "minLength": 1 },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "paths": { "$ref": "#/definitions/paths" },
+          "file_types": { "$ref": "#/definitions/extensions" },
+          "exclude": { "$ref": "#/definitions/exclude" }
+        }
+      }
+    },
+    "forbidden": { "type": "array", "items": { "$ref": "#/definitions/forbidden" } },
+    "tokens": { "type": "array", "items": { "$ref": "#/definitions/token" } },
+    "layers": { "type": "array", "items": { "$ref": "#/definitions/layer" } },
+    "limits": { "type": "array", "items": { "$ref": "#/definitions/limit" } },
+    "pairs": { "type": "array", "items": { "$ref": "#/definitions/pair" } },
+    "decision": { "$ref": "#/definitions/provider" },
+    "decision_rules": { "$ref": "#/definitions/decisions" },
+    "jev": { "$ref": "#/definitions/provider" },
+    "jev_rules": { "$ref": "#/definitions/decisions" },
+    "license": {
+      "type": "object",
+      "description": "Review dependency license terms against this product's distribution model.",
+      "additionalProperties": false,
+      "properties": {
+        "context": { "type": "string", "maxLength": 2048 },
+        "allow": { "$ref": "#/definitions/licenseIds", "description": "Exact preapprovals for configured requirements. Obligations still apply." },
+        "deny": { "$ref": "#/definitions/licenseIds", "description": "Exact license identifiers or expressions that block CI." },
+        "unknown": { "enum": ["review", "fail"], "default": "review" },
+        "requirements": {
+          "type": "array", "uniqueItems": true, "maxItems": 16,
+          "items": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" }
+        },
+        "obligations": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "attribution": { "$ref": "#/definitions/obligation" },
+            "include_license": { "$ref": "#/definitions/obligation" },
+            "disclose_modifications": { "$ref": "#/definitions/obligation" }
+          }
+        }
+      }
+    },
+    "test_check": {
+      "type": "object",
+      "description": "Run added and edited tests on the code from before the change.",
+      "additionalProperties": false,
+      "dependencies": { "command": ["tests"], "tests": ["command"] },
+      "properties": {
+        "strict": { "type": "boolean", "default": false, "description": "Exit 1 on tests that passed before, flaky tests, failures and tests that did not run." },
+        "repeat": { "type": "integer", "minimum": 1, "maximum": 20, "default": 3, "description": "Runs on the new code." },
+        "setup": { "$ref": "#/definitions/text", "description": "Shell command that prepares each copy, such as npm ci. Replaces borrowed node_modules." },
+        "command": { "type": "string", "pattern": "\\{files\\}", "description": "Shell command for another test runner. Use {files} for the test file and {report} for a JUnit XML path." },
+        "tests": { "$ref": "#/definitions/paths", "description": "Test files for command." },
+        "support": { "$ref": "#/definitions/paths", "description": "Extra helpers or fixtures to copy onto the old code with the tests." }
+      }
+    },
+    "visual_diff": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ui_globs": { "$ref": "#/definitions/paths" },
+        "stories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["files"],
+            "properties": {
+              "files": { "$ref": "#/definitions/paths" },
+              "ids": { "$ref": "#/definitions/strings" },
+              "paths": {
+                "description": "Relative Storybook URLs beginning with a single slash.",
+                "type": "array",
+                "items": { "type": "string", "pattern": "^/([^/].*)?$" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "licenseIds": {
+      "type": "array", "uniqueItems": true,
+      "items": { "type": "string", "maxLength": 256, "pattern": "^\\S(.*\\S)?$" }
+    },
+    "obligation": { "enum": ["allow", "warn", "deny"] },
+    "text": { "type": "string", "pattern": "\\S" },
+    "strings": { "type": "array", "items": { "$ref": "#/definitions/text" } },
+    "glob": { "type": "string", "pattern": "\\S", "maxLength": 4096 },
+    "paths": {
+      "description": "Repository-relative globs. Use ** for any depth, **/Dockerfile for an exact name anywhere or **/*.{py,pyi} for alternatives.",
+      "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/glob" }
+    },
+    "extensions": {
+      "description": "Case-sensitive filename suffixes, with an optional leading dot. Must also match paths when supplied.",
+      "type": "array", "minItems": 1,
+      "items": { "type": "string", "pattern": "^\\.?[^.\\s/\\\\*?{},][^\\s/\\\\*?{},]*$" },
+      "examples": [["py", ".pyi", "d.ts"]]
+    },
+    "exclude": {
+      "description": "Skip matching repository-relative globs for this rule, including companion files and model evidence.",
+      "type": "array", "items": { "$ref": "#/definitions/glob" }
+    },
+    "severity": { "enum": ["error", "warning"] },
+    "disabled": { "properties": { "disabled": { "const": true } }, "required": ["disabled"] },
+    "forbidden": {
+      "description": "Report added lines matching a Go regular expression.",
+      "type": "object", "additionalProperties": false, "required": ["id"],
+      "if": { "not": { "$ref": "#/definitions/disabled" } },
+      "then": { "required": ["pattern", "message"] },
+      "properties": {
+        "id": { "$ref": "#/definitions/text" },
+        "paths": { "$ref": "#/definitions/paths" },
+        "file_types": { "$ref": "#/definitions/extensions" },
+        "exclude": { "$ref": "#/definitions/exclude" },
+        "pattern": { "type": "string", "minLength": 1 },
+        "flags": { "enum": ["i", ""] },
+        "message": { "$ref": "#/definitions/text" },
+        "severity": { "$ref": "#/definitions/severity" },
+        "disabled": { "type": "boolean" }
+      }
+    },
+    "token": {
+      "description": "Flag deprecated patterns on added lines and suggest a replacement.",
+      "type": "object", "additionalProperties": false, "required": ["id"],
+      "if": { "not": { "$ref": "#/definitions/disabled" } },
+      "then": { "required": ["pattern"] },
+      "properties": {
+        "id": { "$ref": "#/definitions/text" },
+        "paths": { "$ref": "#/definitions/paths" },
+        "file_types": { "$ref": "#/definitions/extensions" },
+        "exclude": { "$ref": "#/definitions/exclude" },
+        "pattern": { "type": "string", "minLength": 1 },
+        "flags": { "enum": ["i", ""] },
+        "replacement": { "type": "string" },
+        "message": { "type": "string" },
+        "severity": { "$ref": "#/definitions/severity" },
+        "disabled": { "type": "boolean" }
+      }
+    },
+    "layer": {
+      "description": "Block new imports by dependency name or resolved path.",
+      "type": "object", "additionalProperties": false, "required": ["name"],
+      "if": { "not": { "$ref": "#/definitions/disabled" } },
+      "then": { "required": ["cannot_import"] },
+      "properties": {
+        "name": { "$ref": "#/definitions/text" },
+        "paths": { "$ref": "#/definitions/paths" },
+        "file_types": { "$ref": "#/definitions/extensions" },
+        "exclude": { "$ref": "#/definitions/exclude" },
+        "cannot_import": { "$ref": "#/definitions/paths" },
+        "import_pattern": { "type": "string", "minLength": 1, "description": "Go regular expression on each added line. Capture the dependency in group 1." },
+        "message": { "type": "string" },
+        "severity": { "$ref": "#/definitions/severity" },
+        "disabled": { "type": "boolean" }
+      }
+    },
+    "limit": {
+      "description": "Enforce whole-file limits at the head revision.",
+      "type": "object", "additionalProperties": false, "required": ["id"],
+      "if": { "not": { "$ref": "#/definitions/disabled" } },
+      "then": { "anyOf": [{ "required": ["max_lines"] }, { "required": ["max_bytes"] }] },
+      "properties": {
+        "id": { "$ref": "#/definitions/text" },
+        "paths": { "$ref": "#/definitions/paths" },
+        "file_types": { "$ref": "#/definitions/extensions" },
+        "exclude": { "$ref": "#/definitions/exclude" },
+        "max_lines": { "type": "integer", "minimum": 1 },
+        "max_bytes": { "type": "integer", "minimum": 1 },
+        "message": { "type": "string" },
+        "severity": { "$ref": "#/definitions/severity" },
+        "disabled": { "type": "boolean" }
+      }
+    },
+    "pair": {
+      "description": "Require a companion change when a selected file changes.",
+      "type": "object", "additionalProperties": false, "required": ["id"],
+      "if": { "not": { "$ref": "#/definitions/disabled" } },
+      "then": {
+        "required": ["require_changed"],
+        "anyOf": [{ "required": ["when_changed"] }, { "required": ["paths"] }, { "required": ["file_types"] }]
+      },
+      "properties": {
+        "id": { "$ref": "#/definitions/text" },
+        "paths": { "$ref": "#/definitions/paths" },
+        "file_types": { "$ref": "#/definitions/extensions" },
+        "exclude": { "$ref": "#/definitions/exclude" },
+        "when_changed": { "$ref": "#/definitions/paths" },
+        "require_changed": { "$ref": "#/definitions/paths" },
+        "message": { "type": "string" },
+        "severity": { "$ref": "#/definitions/severity" },
+        "disabled": { "type": "boolean" }
+      }
+    },
+    "provider": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "provider": { "enum": ["typesafe", "vercel", "openai", "anthropic", "custom"] },
+        "base_url": { "type": "string", "description": "Only https://api.typesafe.ai is permitted in repository YAML." },
+        "model": { "type": "string" },
+        "api_key_env": { "type": "string", "description": "Legacy field. Select credentials from a trusted command with --api-key-env." },
+        "zero_data_retention": { "type": "boolean" },
+        "rules": { "$ref": "#/definitions/decisions" }
+      }
+    },
+    "decisions": { "type": "array", "items": { "$ref": "#/definitions/decision" } },
+    "threshold": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+    "decision": {
+      "type": "object", "additionalProperties": false, "required": ["id"],
+      "if": { "not": { "$ref": "#/definitions/disabled" } },
+      "then": {
+        "anyOf": [{ "required": ["instructions"] }, { "required": ["questions"] }],
+        "allOf": [
+          { "if": { "required": ["combine"] }, "then": { "required": ["questions"] } },
+          { "if": { "required": ["questions"] }, "then": { "properties": { "type": { "enum": ["boolean", "noul"] } } } },
+          { "if": { "required": ["type"], "properties": { "type": { "const": "choice" } } }, "then": { "required": ["fail_choices"] } },
+          { "if": { "required": ["type"], "properties": { "type": { "const": "score" } } }, "then": { "required": ["fail_score"] } }
+        ]
+      },
+      "properties": {
+        "id": { "$ref": "#/definitions/text" },
+        "paths": { "$ref": "#/definitions/paths" },
+        "file_types": { "$ref": "#/definitions/extensions" },
+        "exclude": { "$ref": "#/definitions/exclude" },
+        "when_changed": {
+          "description": "Activation only. Use paths, file_types and exclude to limit evidence sent to this question.",
+          "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/glob" }
+        },
+        "type": { "enum": ["boolean", "noul", "choice", "score"] },
+        "instructions": { "$ref": "#/definitions/text" },
+        "description": { "type": "string" },
+        "message": { "type": "string" },
+        "warn_threshold": { "$ref": "#/definitions/threshold" },
+        "fail_threshold": { "$ref": "#/definitions/threshold" },
+        "require_full_diff": { "type": "boolean", "description": "Skip if the selected evidence exceeds the request budget." },
+        "combine": { "const": "all" },
+        "criteria": {},
+        "fail_choices": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/text" } },
+        "fail_score": { "type": "number" },
+        "questions": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["question"],
+            "properties": {
+              "question": { "$ref": "#/definitions/text" },
+              "weight": { "type": "number", "exclusiveMinimum": 0 },
+              "invert": { "type": "boolean" }
+            }
+          }
+        },
+        "disabled": { "type": "boolean" }
+      }
+    }
+  }
+}

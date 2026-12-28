@@ -1,0 +1,76 @@
+.agent-prompt {
+  margin: auto;
+  padding: 0;
+  width: min(580px, 94vw);
+  max-width: none;
+  max-height: none;
+  text-align: left;
+  overflow: hidden;
+}
+
+.prompt-sheet {
+  --gutter: clamp(14px, 4vw, 26px);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 40px);
+}
+.prompt-header, .prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px var(--gutter);
+  background: var(--color-panel);
+}
+.prompt-header { border-bottom: 1px solid var(--color-line); }
+.prompt-header > svg { width: 32px; height: 32px; }
+.prompt-header h2 { font-size: clamp(19px, 5vw, 24px); letter-spacing: -.035em; }
+.prompt-header .dialog-close { margin-left: auto; margin-right: -8px; }
+.prompt-sheet > p { padding: 10px var(--gutter); font-size: 14px; background: #fff0bf; }
+
+.prompt-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px var(--gutter);
+  white-space: pre-wrap;
+  font-size: 16px;
+  line-height: 1.55;
+  letter-spacing: -.01em;
+  user-select: text;
+}
+.prompt-body:focus-visible { outline-offset: -3px; }
+.prompt-body code {
+  display: inline-block;
+  width: 100%;
+  padding: 10px 12px;
+  background: #edf5ff;
+  border-radius: 8px;
+  color: #144a9d;
+  font: 550 14px/1.55 var(--font-mono);
+}
+.prompt-command { display: inline-block; width: 100%; padding-left: 2ch; text-indent: -2ch; }
+.prompt-body span:not(.prompt-command) { white-space: nowrap; }
+.prompt-actions { justify-content: space-between; border-top: 1px solid var(--color-line); }
+.prompt-actions :is(a, span) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 580;
+}
+.prompt-actions a:hover { color: var(--color-signal); }
+.prompt-actions .copy-btn {
+  justify-content: center;
+  background: var(--color-ink);
+  color: white;
+  min-width: 128px;
+  height: 44px;
+  border: none;
+  font-size: 15px;
+  font-weight: 620;
+}
+.prompt-actions .copy-btn:hover { background: #233d67; }
+@media (max-width: 480px), (max-height: 560px) {
+  .prompt-header, .prompt-actions { padding-block: 8px; }
+  .prompt-body { font-size: 15px; line-height: 1.45; padding-block: 14px; }
+  .prompt-body code { font-size: 13px; padding: 8px; }
+}

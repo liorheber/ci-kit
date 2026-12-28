@@ -175,6 +175,129 @@ func TestBuildImportGraphSkippedDirImportFallsBackToRawSpecifier(t *testing.T) {
 	}
 }
 
+func TestSelectTargetsCrossDirectoryExtensionlessImport(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "src/primitives/ActionChip.tsx"), "export function ActionChip() { return null }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/Checkout.stories.tsx"), "import {\n  ActionChip,\n} from '../primitives/ActionChip'\nexport default { title: 'Checkout' }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/Profile.stories.tsx"), "export default { title: 'Profile' }\n")
+
+	stories := []StoryTarget{
+		{ID: "checkout--default", Title: "Checkout", Name: "Default", ImportPath: "src/pages/Checkout.stories.tsx"},
+		{ID: "profile--default", Title: "Profile", Name: "Default", ImportPath: "src/pages/Profile.stories.tsx"},
+	}
+	got := SelectTargets(SelectOptions{
+		ChangedFiles: []string{"src/primitives/ActionChip.tsx"},
+		UIGlobs:      []string{"**/*.tsx"},
+		Stories:      stories,
+		RepoRoot:     root,
+	})
+	if len(got) != 1 || got[0].ID != "checkout--default" {
+		t.Fatalf("expected cross-directory extensionless import to select checkout--default, got %#v", got)
+	}
+}
+
+func TestSelectTargetsIndexTSBarrelAndTransitiveImport(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "src/primitives/Badge.tsx"), "export function Badge() { return null }\n")
+	mustWrite(t, filepath.Join(root, "src/primitives/index.ts"), "export {\n  Badge,\n} from './Badge'\n")
+	mustWrite(t, filepath.Join(root, "src/layouts/Shell.tsx"), "import { Badge } from '../primitives'\nexport function Shell() { return Badge() }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/Workspace.stories.tsx"), "import { Shell } from '../layouts/Shell'\nexport default { title: 'Workspace', component: Shell }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/Billing.stories.tsx"), "export default { title: 'Billing' }\n")
+
+	stories := []StoryTarget{
+		{ID: "workspace--default", Title: "Workspace", Name: "Default", ImportPath: "src/pages/Workspace.stories.tsx"},
+		{ID: "billing--default", Title: "Billing", Name: "Default", ImportPath: "src/pages/Billing.stories.tsx"},
+	}
+	got := SelectTargets(SelectOptions{
+		ChangedFiles: []string{"src/primitives/Badge.tsx"},
+		UIGlobs:      []string{"**/*.tsx", "**/*.ts"},
+		Stories:      stories,
+		RepoRoot:     root,
+	})
+	if len(got) != 1 || got[0].ID != "workspace--default" {
+		t.Fatalf("expected transitive barrel import to select workspace--default, got %#v", got)
+	}
+}
+
+func TestSelectTargetsSCSSImportPropagation(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "src/styles/tokens.scss"), "$primary: #111;\n")
+	mustWrite(t, filepath.Join(root, "src/styles/banner.scss"), "@use './tokens';\n.banner { color: $primary; }\n")
+	mustWrite(t, filepath.Join(root, "src/components/Banner.tsx"), "import '../styles/banner.scss'\nexport function Banner() { return null }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/Hero.stories.tsx"), "import { Banner } from '../components/Banner'\nexport default { title: 'Hero', component: Banner }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/Sidebar.stories.tsx"), "export default { title: 'Sidebar' }\n")
+
+	stories := []StoryTarget{
+		{ID: "hero--default", Title: "Hero", Name: "Default", ImportPath: "src/pages/Hero.stories.tsx"},
+		{ID: "sidebar--default", Title: "Sidebar", Name: "Default", ImportPath: "src/pages/Sidebar.stories.tsx"},
+	}
+	got := SelectTargets(SelectOptions{
+		ChangedFiles: []string{"src/styles/tokens.scss"},
+		UIGlobs:      []string{"**/*.tsx", "**/*.scss"},
+		Stories:      stories,
+		RepoRoot:     root,
+	})
+	if len(got) != 1 || got[0].ID != "hero--default" {
+		t.Fatalf("expected transitive .scss import to select only hero--default, got %#v", got)
+	}
+}
+
+func TestSelectTargetsTSConfigPathAliases(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "tsconfig.json"), `{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+    },
+  },
+}
+`)
+	mustWrite(t, filepath.Join(root, "src/ui/Alert.tsx"), "export function Alert() { return null }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/Notice.stories.tsx"), "import { Alert } from '@/ui/Alert'\nexport default { title: 'Notice', component: Alert }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/Empty.stories.tsx"), "export default { title: 'Empty' }\n")
+
+	stories := []StoryTarget{
+		{ID: "notice--default", Title: "Notice", Name: "Default", ImportPath: "src/pages/Notice.stories.tsx"},
+		{ID: "empty--default", Title: "Empty", Name: "Default", ImportPath: "src/pages/Empty.stories.tsx"},
+	}
+	got := SelectTargets(SelectOptions{
+		ChangedFiles: []string{"src/ui/Alert.tsx"},
+		UIGlobs:      []string{"**/*.tsx"},
+		Stories:      stories,
+		RepoRoot:     root,
+	})
+	if len(got) != 1 || got[0].ID != "notice--default" {
+		t.Fatalf("expected tsconfig alias import to select notice--default, got %#v", got)
+	}
+}
+
+func TestStoryAffectedIgnoresGenericStemsInFallback(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "src/shared/index.tsx"), "export const Shared = () => null\n")
+	mustWrite(t, filepath.Join(root, "src/shared/styles.module.scss"), ".x { color: red; }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/IndexPage.stories.tsx"), "export default { title: 'Index Page' }\n")
+	mustWrite(t, filepath.Join(root, "src/pages/StylesGuide.stories.tsx"), "export default { title: 'Styles Guide' }\n")
+
+	stories := []StoryTarget{
+		{ID: "index-page--default", Title: "Index Page", Name: "Default", ImportPath: "src/pages/IndexPage.stories.tsx"},
+		{ID: "styles-guide--default", Title: "Styles Guide", Name: "Default", ImportPath: "src/pages/StylesGuide.stories.tsx"},
+	}
+	got := SelectTargets(SelectOptions{
+		ChangedFiles: []string{"src/shared/index.tsx"},
+		UIGlobs:      []string{"**/*.tsx"},
+		Stories:      stories,
+		RepoRoot:     root,
+	})
+	if len(got) != 0 {
+		t.Fatalf("expected generic stem index not to match unrelated stories, got %#v", got)
+	}
+
+	if storyAffected(stories[1], []string{"src/shared/styles.module.scss"}, nil) {
+		t.Fatalf("expected generic stem styles not to match unrelated story via fallback")
+	}
+}
+
 func BenchmarkSelectTargets(b *testing.B) {
 	root := b.TempDir()
 	const fileCount = 1000

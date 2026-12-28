@@ -135,6 +135,10 @@ func TestCompositeActionsPreventShellInjection(t *testing.T) {
 			expectedFlag: "",
 		},
 		{
+			actionPath: filepath.Join("actions", "release", "action.yml"),
+			stepName:   "Prepare release", injectedKey: "inputs.edit", expectedFlag: "--edit",
+		},
+		{
 			actionPath:   filepath.Join("actions", "ci-doctor", "action.yml"),
 			stepName:     "Diagnose workflow",
 			injectedKey:  "inputs.fix-branch",
@@ -145,6 +149,10 @@ func TestCompositeActionsPreventShellInjection(t *testing.T) {
 			stepName:     "Run pr-brief",
 			injectedKey:  "inputs.title",
 			expectedFlag: "--title",
+		},
+		{
+			actionPath: filepath.Join("actions", "lint", "action.yml"),
+			stepName:   "Run lint", injectedKey: "inputs.config", expectedFlag: "--config",
 		},
 		{
 			actionPath:   filepath.Join("actions", "jev-lint", "action.yml"),
@@ -195,19 +203,27 @@ func TestCompositeActionsPreventShellInjection(t *testing.T) {
 
 			marker := fmt.Sprintf("probe$(echo MARKER > %s)", canaryPath)
 			ctx := map[string]string{
-				"steps.install.outputs.bin":           stubBin,
-				"github.event.pull_request.base.sha":  marker,
-				"github.token":                        "test-token",
-				"env.TYPESAFE_API_KEY":                "",
-				"env.AI_GATEWAY_API_KEY":              "",
+				"steps.install.outputs.bin":          stubBin,
+				"github.event.pull_request.base.sha": marker,
+				"github.token":                       "test-token",
+				"env.TYPESAFE_API_KEY":               "",
+				"env.AI_GATEWAY_API_KEY":             "",
 			}
 			for inputName, spec := range action.Inputs {
 				ctx["inputs."+inputName] = spec.Default
 			}
 			ctx[tc.injectedKey] = marker
 
-			renderedEnv := make([]string, 0, len(step.Env)+2)
-			renderedEnv = append(renderedEnv, "PATH="+os.Getenv("PATH"))
+			absActionPath, err := filepath.Abs(tc.actionPath)
+			if err != nil {
+				t.Fatalf("abs %s: %v", tc.actionPath, err)
+			}
+
+			renderedEnv := make([]string, 0, len(step.Env)+3)
+			renderedEnv = append(renderedEnv,
+				"PATH="+os.Getenv("PATH"),
+				"GITHUB_ACTION_PATH="+filepath.Dir(absActionPath),
+			)
 			for k, v := range step.Env {
 				renderedEnv = append(renderedEnv, k+"="+substituteGHAExpressions(v, ctx))
 			}
@@ -252,5 +268,28 @@ func TestCompositeActionsPreventShellInjection(t *testing.T) {
 				t.Fatalf("expected %s %q in argv, got %q", tc.expectedFlag, marker, argv)
 			}
 		})
+	}
+}
+
+func TestActionReleaseSelection(t *testing.T) {
+	for _, path := range compositeActionPaths(t) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var action compositeAction
+		if err := yaml.Unmarshal(data, &action); err != nil {
+			t.Fatal(err)
+		}
+		ok := false
+		for _, step := range action.Runs.Steps {
+			if step.ID == "install" {
+				ok = step.Env["CI_KIT_ACTION_REF"] == "${{ github.action_ref }}" &&
+					step.Env["CI_KIT_VERSION"] == "${{ inputs.version }}"
+			}
+		}
+		if !ok {
+			t.Errorf("%s must pass its action ref and explicit version to the installer", path)
+		}
 	}
 }

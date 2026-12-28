@@ -16,15 +16,20 @@ import (
 )
 
 type Finding struct {
-	RuleID   string `json:"rule_id"`
-	Severity string `json:"severity"`
-	File     string `json:"file"`
-	Line     int    `json:"line,omitempty"`
-	Message  string `json:"message"`
+	RuleID      string `json:"rule_id"`
+	Severity    string `json:"severity"`
+	File        string `json:"file"`
+	Line        int    `json:"line,omitempty"`
+	Message     string `json:"message"`
+	Kind        string `json:"kind,omitempty"`
+	Evidence    string `json:"evidence,omitempty"`
+	Remediation string `json:"remediation,omitempty"`
+	URL         string `json:"url,omitempty"`
 }
 
 type Input struct {
 	Rules        config.File
+	Trace        *[]RuleTrace
 	Diffs        []diffparse.FileDiff
 	ChangedFiles []gitx.ChangedFile
 	ReadFile     func(path string) (string, error)
@@ -32,6 +37,11 @@ type Input struct {
 }
 
 func Lint(in Input) ([]Finding, error) {
+	in.ChangedFiles = selectFiles(in.Rules, in.ChangedFiles)
+	return lintSelected(in)
+}
+
+func lintSelected(in Input) ([]Finding, error) {
 	var findings []Finding
 	diffByPath := map[string]diffparse.FileDiff{}
 	for _, d := range in.Diffs {
@@ -48,18 +58,35 @@ func Lint(in Input) ([]Finding, error) {
 	forbiddenRegex := make([]*regexp.Regexp, len(in.Rules.Forbidden))
 	tokenRegex := make([]*regexp.Regexp, len(in.Rules.Tokens))
 
+	importPatterns := make([]*regexp.Regexp, len(in.Rules.Layers))
+	for i, r := range in.Rules.Layers {
+		re, err := r.ImportRegexp()
+		if err != nil {
+			return nil, err
+		}
+		importPatterns[i] = re
+	}
+	detail := in.Trace != nil
+	forbidden := traces(len(in.Rules.Forbidden), "forbidden", func(i int) string { return in.Rules.Forbidden[i].ID })
+	tokens := traces(len(in.Rules.Tokens), "token", func(i int) string { return in.Rules.Tokens[i].ID })
+	layers := traces(len(in.Rules.Layers), "layer", func(i int) string { return "layer:" + in.Rules.Layers[i].Name })
+	limits := traces(len(in.Rules.Limits), "limit", func(i int) string { return in.Rules.Limits[i].ID })
+	pairs := traces(len(in.Rules.Pairs), "pair", func(i int) string { return in.Rules.Pairs[i].ID })
 	for _, filePath := range changedPaths {
 		diff := diffByPath[filePath]
 		added := diffparse.AddedLines(diff)
-		contents, _ := in.ReadFile(filePath)
 
 		for i, rule := range in.Rules.Forbidden {
-			if !inScope(filePath, rule.Paths, rule.Exclude) {
+			if !inScope(filePath, rule.Paths, rule.FileTypes, rule.Exclude) {
 				continue
 			}
 			if len(added) == 0 {
+				if forbidden[i].Files == 0 {
+					forbidden[i].Reason = "no_added_lines"
+				}
 				continue
 			}
+			forbidden[i].check()
 			re := forbiddenRegex[i]
 			if re == nil {
 				var err error
@@ -75,21 +102,28 @@ func Lint(in Input) ([]Finding, error) {
 			}
 			for _, line := range added {
 				if re.MatchString(line.Text) {
-					findings = append(findings, Finding{
+					findings = append(findings, forbidden[i].finding(Finding{
 						RuleID: rule.ID, Severity: sev, File: filePath, Line: line.NewLine, Message: rule.Message,
-					})
+					}, patternEvidence(re), rule.Message, detail))
 				}
 			}
 		}
 
 		for i, rule := range in.Rules.Tokens {
 			paths := rule.Paths
-			if len(paths) == 0 {
+			if len(paths)+len(rule.FileTypes)+len(in.Rules.FileTypes) == 0 {
 				paths = []string{"**/*.css", "**/*.scss", "**/*.less", "**/*.tsx", "**/*.ts", "**/*.jsx", "**/*.js"}
 			}
-			if !inScope(filePath, paths, nil) || len(added) == 0 {
+			if !inScope(filePath, paths, rule.FileTypes, rule.Exclude) {
 				continue
 			}
+			if len(added) == 0 {
+				if tokens[i].Files == 0 {
+					tokens[i].Reason = "no_added_lines"
+				}
+				continue
+			}
+			tokens[i].check()
 			re := tokenRegex[i]
 			if re == nil {
 				var err error
@@ -112,73 +146,91 @@ func Lint(in Input) ([]Finding, error) {
 			}
 			for _, line := range added {
 				if re.MatchString(line.Text) {
-					findings = append(findings, Finding{
+					findings = append(findings, tokens[i].finding(Finding{
 						RuleID: rule.ID, Severity: sev, File: filePath, Line: line.NewLine, Message: msg,
-					})
+					}, patternEvidence(re), msg, detail))
 				}
 			}
 		}
 
-		if imports.IsCodeFile(filePath) {
-			refs := imports.Extract(filePath, contents)
-			addedLines := map[int]struct{}{}
-			for _, line := range added {
-				if line.NewLine > 0 {
-					addedLines[line.NewLine] = struct{}{}
-				}
+		var importsForFile []imports.Ref
+		importsRead := false
+		for i, layer := range in.Rules.Layers {
+			if !inScope(filePath, layer.Paths, layer.FileTypes, layer.Exclude) {
+				continue
 			}
-			for _, layer := range in.Rules.Layers {
-				if !globx.MatchAny(filePath, layer.Paths) {
-					continue
+			if len(added) == 0 {
+				if layers[i].Files == 0 {
+					layers[i].Reason = "no_added_lines"
 				}
-				for _, ref := range refs {
-					if _, ok := addedLines[ref.Line]; !ok {
-						continue
-					}
-					resolved := imports.Resolve(filePath, ref.Specifier)
-					if layerMatch(resolved, layer.CannotImport) || layerMatch(ref.Specifier, layer.CannotImport) {
-						sev := string(layer.Severity)
-						if sev == "" {
-							sev = "error"
-						}
-						msg := layer.Message
-						if msg == "" {
-							msg = layer.Name + " must not import " + ref.Specifier
-						}
-						findings = append(findings, Finding{
-							RuleID: "layer:" + layer.Name, Severity: sev, File: filePath, Line: ref.Line, Message: msg,
-						})
-					}
-				}
+				continue
 			}
-		}
-
-		if in.FileSize != nil {
-			lines, bytes, err := in.FileSize(filePath)
-			if err == nil {
-				for _, rule := range in.Rules.Limits {
-					if len(rule.Paths) > 0 && !globx.MatchAny(filePath, rule.Paths) {
-						continue
+			layers[i].check()
+			var refs []imports.Ref
+			if re := importPatterns[i]; re != nil {
+				for _, line := range added {
+					for _, match := range re.FindAllStringSubmatch(line.Text, -1) {
+						if match[1] != "" {
+							refs = append(refs, imports.Ref{Specifier: match[1], Line: line.NewLine})
+						}
 					}
-					sev := string(rule.Severity)
+				}
+			} else {
+				if !importsRead {
+					contents, err := in.ReadFile(filePath)
+					if err != nil {
+						return nil, fmt.Errorf("read imports in %s: %w", filePath, err)
+					}
+					importsForFile = addedImports(filePath, contents, added)
+					importsRead = true
+				}
+				refs = importsForFile
+			}
+			for _, ref := range refs {
+				resolved := imports.Resolve(filePath, ref.Specifier)
+				if layerMatch(resolved, layer.CannotImport) || layerMatch(ref.Specifier, layer.CannotImport) {
+					sev := string(layer.Severity)
 					if sev == "" {
-						sev = "warning"
+						sev = "error"
 					}
-					msg := rule.Message
-					if rule.MaxLines > 0 && lines > rule.MaxLines {
-						if msg == "" {
-							msg = fmt.Sprintf("file has %d lines (max %d)", lines, rule.MaxLines)
-						}
-						findings = append(findings, Finding{RuleID: rule.ID, Severity: sev, File: filePath, Message: msg})
+					msg := layer.Message
+					if msg == "" {
+						msg = layer.Name + " must not import " + ref.Specifier
 					}
-					if rule.MaxBytes > 0 && bytes > rule.MaxBytes {
-						if msg == "" {
-							msg = fmt.Sprintf("file has %d bytes (max %d)", bytes, rule.MaxBytes)
-						}
-						findings = append(findings, Finding{RuleID: rule.ID + ":bytes", Severity: sev, File: filePath, Message: msg})
-					}
+					findings = append(findings, layers[i].finding(Finding{
+						RuleID: "layer:" + layer.Name, Severity: sev, File: filePath, Line: ref.Line, Message: msg,
+					}, "Blocked dependency "+resolved, "Route this import through an allowed layer.", detail))
 				}
 			}
+		}
+
+		var lines, bytes int
+		measured := false
+		for i, rule := range in.Rules.Limits {
+			if in.FileSize == nil || !inScope(filePath, rule.Paths, rule.FileTypes, rule.Exclude) {
+				continue
+			}
+			if !measured {
+				var err error
+				lines, bytes, err = in.FileSize(filePath)
+				if err != nil {
+					return nil, fmt.Errorf("read size of %s: %w", filePath, err)
+				}
+				measured = true
+			}
+			limits[i].check()
+			sev := firstNonEmpty(string(rule.Severity), "warning")
+			check := func(id, unit string, value, max int) {
+				if max <= 0 || value <= max {
+					return
+				}
+				evidence := fmt.Sprintf("file has %d %s (max %d)", value, unit, max)
+				msg := firstNonEmpty(rule.Message, evidence)
+				fix := fmt.Sprintf("Reduce this file by at least %d %s.", value-max, unit)
+				findings = append(findings, limits[i].finding(Finding{RuleID: id, Severity: sev, File: filePath, Message: msg}, evidence, fix, detail))
+			}
+			check(rule.ID, "lines", lines, rule.MaxLines)
+			check(rule.ID+":bytes", "bytes", bytes, rule.MaxBytes)
 		}
 	}
 
@@ -186,10 +238,14 @@ func Lint(in Input) ([]Finding, error) {
 	for _, f := range in.ChangedFiles {
 		allChanged = append(allChanged, f.Path)
 	}
-	for _, pair := range in.Rules.Pairs {
+	for i, pair := range in.Rules.Pairs {
+		if len(pair.Paths)+len(pair.FileTypes)+len(pair.WhenChanged) == 0 {
+			continue
+		}
 		var triggered []string
 		for _, filePath := range allChanged {
-			if globx.MatchAny(filePath, pair.WhenChanged) {
+			if inScope(filePath, pair.Paths, pair.FileTypes, pair.Exclude) && (len(pair.WhenChanged) == 0 || globx.MatchAny(filePath, pair.WhenChanged)) {
+				pairs[i].check()
 				triggered = append(triggered, filePath)
 			}
 		}
@@ -198,8 +254,9 @@ func Lint(in Input) ([]Finding, error) {
 		}
 		satisfied := false
 		for _, filePath := range allChanged {
-			if globx.MatchAny(filePath, pair.RequireChanged) {
+			if !globx.MatchAny(filePath, pair.Exclude) && globx.MatchAny(filePath, pair.RequireChanged) {
 				satisfied = true
+				pairs[i].Witness = filePath
 				break
 			}
 		}
@@ -208,10 +265,25 @@ func Lint(in Input) ([]Finding, error) {
 			if sev == "" {
 				sev = "error"
 			}
-			findings = append(findings, Finding{RuleID: pair.ID, Severity: sev, File: triggered[0], Message: pair.Message})
+			targets := strings.Join(pair.RequireChanged, " or ")
+			evidence := "Missing companion change · " + targets
+			findings = append(findings, pairs[i].finding(Finding{RuleID: pair.ID, Severity: sev, File: triggered[0], Message: pair.Message}, evidence, firstNonEmpty(pair.Message, "Include a companion change matching "+targets+"."), detail))
+		}
+	}
+	if detail {
+		for _, group := range [][]RuleTrace{forbidden, tokens, layers, limits, pairs} {
+			*in.Trace = append(*in.Trace, group...)
 		}
 	}
 	return findings, nil
+}
+
+// Use the configured expression, never the matching line, as evidence.
+func patternEvidence(re *regexp.Regexp) string {
+	if literal, complete := re.LiteralPrefix(); complete && literal != "" {
+		return fmt.Sprintf("Added line contains %q", literal)
+	}
+	return "Added line matches /" + re.String() + "/"
 }
 
 func compile(pattern, flags string) (*regexp.Regexp, error) {
@@ -226,14 +298,18 @@ func compile(pattern, flags string) (*regexp.Regexp, error) {
 	return re, nil
 }
 
-func inScope(filePath string, paths, exclude []string) bool {
-	if len(exclude) > 0 && globx.MatchAny(filePath, exclude) {
-		return false
+func addedImports(filePath, contents string, added []diffparse.Line) []imports.Ref {
+	addedLines := make(map[int]bool, len(added))
+	for _, line := range added {
+		addedLines[line.NewLine] = true
 	}
-	if len(paths) == 0 {
-		return true
+	var refs []imports.Ref
+	for _, ref := range imports.Extract(filePath, contents) {
+		if addedLines[ref.Line] {
+			refs = append(refs, ref)
+		}
 	}
-	return globx.MatchAny(filePath, paths)
+	return refs
 }
 
 func layerMatch(candidate string, patterns []string) bool {

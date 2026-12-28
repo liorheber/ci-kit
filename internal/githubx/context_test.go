@@ -174,8 +174,8 @@ func TestReadPullRequestAndHelpers(t *testing.T) {
 	mode = "forbidden"
 	mu.Unlock()
 
-	if got := MaybeComment("jev-lint", stickyBody, ""); got != "skipped" {
-		t.Fatalf("MaybeComment(forbidden) = %q, want %q", got, "skipped")
+	if got := MaybeComment("jev-lint", stickyBody, ""); got != "skipped (HTTP 403)" {
+		t.Fatalf("MaybeComment(forbidden) = %q, want %q", got, "skipped (HTTP 403)")
 	}
 
 	// 4. Error on 500

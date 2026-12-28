@@ -1,0 +1,131 @@
+/* Keep the compact examples embedded in the docs free of scenery. */
+.tool-scene { display: none; }
+.demo .tool-scene {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+[data-scene="ci-doctor"] { --panorama: url(/alpine-lake.webp); }
+[data-scene="prove"], .scene-ground[data-case="test"] { --panorama: url(/invoice-market.webp); }
+.scene-ground[data-case="format"] { --panorama: url(/tulip-rows.webp); }
+[data-scene="license"], .scene-ground[data-case="deploy"] { --panorama: url(/container-port.webp); }
+[data-scene="test-check"], .scene-ground[data-case="recurring"] { --panorama: url(/relay-peaks.webp); }
+[data-scene="visual-diff"] { --panorama: url(/twin-coast.webp); }
+[data-scene="lint"] { --panorama: url(/bug-garden.webp); }
+[data-scene="pr-brief"] { --panorama: url(/review-rail.webp); }
+[data-scene="release"] { --panorama: url(/launch-site.webp); }
+
+/* Split each panorama in the clear sky so the landmarks stay below the cards at any height. */
+.scene-clouds, .scene-ground {
+  position: absolute;
+  width: 100%;
+  aspect-ratio: 3;
+  background: var(--panorama) center / 100% 100% no-repeat;
+}
+.scene-clouds {
+  top: 0;
+  mask-image: linear-gradient(black 15%, transparent 30%),
+    linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+  mask-composite: intersect;
+}
+.scene-ground {
+  bottom: 0;
+  left: 50%;
+  translate: -50%;
+  min-width: 480px;
+  mask-image: linear-gradient(transparent 18%, black 37%);
+}
+.scene-ground[data-active="false"], .market-spark, .water-glint, .coast-light, .train-steam, .rocket-flame { opacity: 0; }
+.release-rocket[data-ready="true"] .rocket-trim { fill: #079764; }
+
+.demo :is(.demo-grid, .release-review) {
+  position: relative;
+  isolation: isolate;
+  gap: clamp(18px, 3cqw, 36px);
+  padding: max(30px, 4cqw) clamp(12px, 2.7cqw, 32px) max(72px, 13.6cqw);
+  background: linear-gradient(#5ad9fa, #affcf6 80%);
+  border-bottom: 2px solid var(--color-ink);
+}
+.demo .test-check-demo .demo-grid { padding-bottom: max(72px, 14.6cqw); }
+.demo .release-review {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 6cqw;
+  border-top: 2px solid var(--color-ink);
+}
+.demo :is(.demo-grid, .release-review) > :is(.demo-panel, .release-evidence, .release-notes) {
+  min-width: 0;
+  padding: clamp(14px, 2cqw, 24px);
+  background: white;
+  border: 2px solid var(--color-ink);
+  border-radius: 13px;
+  box-shadow: 0 4px var(--color-ink);
+}
+.demo .release-heading, .demo .release-sources, .demo .brief-details { border: 0; }
+@container (max-width: 790px) {
+  .demo .release-review { display: grid; grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 540px) {
+  [data-scene="license"] .scene-ground { min-width: 110%; }
+  [data-scene="test-check"] .scene-ground { min-width: 640px; }
+  .demo :is(.demo-grid, .release-review) { padding-inline: 10px; }
+  .demo .test-check-demo .demo-grid { padding-bottom: 122px; }
+  .demo :is(.demo-grid, .release-review) > :is(.demo-panel, .release-evidence, .release-notes) { padding: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .animated .scene-ground[data-case] { transition: opacity .28s ease-in-out; }
+  .market-spark { animation: beacon 3s ease-in-out infinite; }
+  .field-butterfly { animation: field-flight 8s steps(32) alternate infinite; }
+  .scene-clouds { animation: scene-drift 21s linear alternate infinite; }
+  .lake-boat { animation: lake-sail 34s linear alternate infinite, lake-bob 2s steps(2) alternate infinite; }
+  .water-glint { animation: water-glint 3s steps(6) infinite; }
+  .water-glint:nth-child(2) { animation-delay: -1s; }
+  .water-glint:nth-child(3) { animation-delay: -2s; }
+  .coast-light, .tower-lights { animation: beacon 4s ease-in-out infinite; }
+  .scene-ground > g:last-child .coast-light { animation-delay: -2s; }
+  .garden-bug {
+    transform-origin: 9px 7px;
+    animation: garden-walk 7s steps(24) alternate infinite, garden-turn 14s steps(1) infinite;
+  }
+  .scene-ground > g:last-child .garden-bug { animation-delay: -4s; }
+  .animated .garden-flower { animation: garden-grow .35s steps(5) both; }
+  .train-steam { animation: train-steam 2.4s steps(10) infinite; }
+  .train-steam:nth-last-child(2) { animation-delay: -.8s; }
+  .train-steam:last-child { animation-delay: -1.6s; }
+  .animated .review-train { transition: transform 1.2s ease-in-out; }
+  .animated .release-rocket[data-ready="true"] { animation: lift-off 2s ease-in forwards; }
+  .animated .rocket-flame { animation: exhaust .24s steps(2) infinite alternate; }
+
+  .demo .tool-scene * { animation-play-state: paused; }
+  .animated:not(:has(dialog[open])) .demo .tool-scene * { animation-play-state: running; }
+
+  @keyframes field-flight {
+    0% { translate: -210px 12px; }
+    40% { translate: -85px -28px; }
+    75% { translate: 14px 14px; }
+    100% { translate: 90px -10px; }
+  }
+  @keyframes scene-drift { from { transform: translateX(-5%); } to { transform: translateX(5%); } }
+  @keyframes lake-sail { from { translate: -5% 0; } to { translate: 31% 0; } }
+  @keyframes lake-bob { to { transform: translateY(6px); } }
+  @keyframes water-glint {
+    0% { opacity: 0; }
+    40% { opacity: 1; }
+    100% { opacity: 0; transform: translateX(24px); }
+  }
+  @keyframes beacon { 0%, 50%, 100% { opacity: 0; } 25% { opacity: 1; } }
+  @keyframes garden-walk { to { translate: 24px 0; } }
+  @keyframes garden-turn { 50% { transform: scaleX(-1); } }
+  @keyframes garden-grow { from { transform: translateY(6px); opacity: 0; } }
+  @keyframes train-steam {
+    0% { opacity: .95; }
+    100% { opacity: 0; transform: translate(-9px, -8px); }
+  }
+  @keyframes lift-off {
+    0%, 12% { translate: 0 0; }
+    100% { translate: 0 -100%; }
+  }
+  @keyframes exhaust { from { opacity: 1; } to { opacity: .7; transform: translateY(4px); } }
+}

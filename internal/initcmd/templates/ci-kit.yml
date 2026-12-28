@@ -1,0 +1,63 @@
+name: ci-kit
+on: pull_request
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    env:
+      TRUSTED: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: liorheber/ci-kit/actions/pr-brief@ec757e3013c980c03b354856224e66eaa3993a01
+        with:
+          version: v0.6.1
+          github-token: ${{ env.TRUSTED == 'true' && github.token || '' }}
+      - name: Use built-in rules when no policy is checked in
+        id: policy
+        shell: bash
+        run: |
+          for path in .ci-kit.yml .ci-kit.yaml .github/jev-lint.yml .github/jev-lint.yaml .github/repo-rules.yml .github/repo-rules.yaml jev-lint.yml; do
+            if [[ -f "$path" ]]; then exit 0; fi
+          done
+          echo 'presets: [security, ci-workflows, go, typescript, migrations]' > "$RUNNER_TEMP/ci-kit.yml"
+          echo "config=$RUNNER_TEMP/ci-kit.yml" >> "$GITHUB_OUTPUT"
+      - uses: liorheber/ci-kit/actions/lint@ec757e3013c980c03b354856224e66eaa3993a01
+        with:
+          version: v0.6.1
+          head: ${{ github.event.pull_request.head.sha }}
+          config: ${{ steps.policy.outputs.config }}
+          explain: 'true'
+          comment: ${{ env.TRUSTED == 'true' }}
+          offline: 'true'
+      - if: failure()
+        uses: liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01
+        with:
+          version: v0.6.1
+
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: liorheber/ci-kit/actions/release@ec757e3013c980c03b354856224e66eaa3993a01
+        with:
+          version: v0.6.1
+          audience: developers
+      - if: failure()
+        uses: liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01
+        with:
+          version: v0.6.1

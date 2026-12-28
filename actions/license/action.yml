@@ -1,0 +1,120 @@
+name: License
+description: Check Go and npm dependencies against a license policy and flag missing evidence.
+author: Lior Heber
+branding:
+  icon: file-text
+  color: blue
+inputs:
+  version:
+    description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
+    default: ""
+  base:
+    description: Compare the checkout with this base ref. Set to an empty string for a full scan.
+    default: ${{ github.event.pull_request.base.sha }}
+  config:
+    description: Policy file. Defaults to the repository policy.
+    default: ""
+  strict:
+    description: Fail on unresolved reviews as well as blocked dependencies.
+    default: "false"
+  report-dir:
+    description: Save Markdown and light and dark SVGs in this directory.
+    default: ""
+  notices:
+    description: Create a local notices draft at a new path. Requires a full scan.
+    default: ""
+  ai:
+    description: Share license text and policy questions with Jev on authorized runs.
+    default: "false"
+  provider:
+    description: Use auto, typesafe or vercel for Jev.
+    default: auto
+  max-requests:
+    description: Maximum Jev requests per scan, from 1 to 500.
+    default: "50"
+  typesafe-api-key:
+    description: TypeSafe secret for Jev.
+    default: ""
+  jev-api-key:
+    description: Alternative TypeSafe credential.
+    default: ""
+  ai-gateway-api-key:
+    description: Vercel AI Gateway secret for Jev.
+    default: ""
+outputs:
+  status:
+    description: passed, blocked or review. Review can fail a strict check.
+    value: ${{ steps.scan.outputs.status }}
+  checked:
+    description: Number of dependencies checked in this scope.
+    value: ${{ steps.scan.outputs.checked }}
+  allowed:
+    description: Number allowed by policy.
+    value: ${{ steps.scan.outputs.allowed }}
+  blocked:
+    description: Number blocked by policy.
+    value: ${{ steps.scan.outputs.blocked }}
+  review:
+    description: Number of dependencies needing review.
+    value: ${{ steps.scan.outputs.review }}
+  warnings:
+    description: Warning count.
+    value: ${{ steps.scan.outputs.warnings }}
+  decision-requests:
+    description: Number of Jev requests.
+    value: ${{ steps.scan.outputs.decision-requests }}
+runs:
+  using: composite
+  steps:
+    - name: Install ci-kit
+      id: install
+      shell: bash
+      env:
+        CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
+        GOWORK: "off"
+      run: |
+        bin="$(bash "$GITHUB_ACTION_PATH/../../scripts/action-install.sh")"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+    - name: Check licenses
+      id: scan
+      shell: bash
+      env:
+        CI_KIT_BIN: ${{ steps.install.outputs.bin }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
+        INPUT_NOTICES: ${{ inputs.notices }}
+        INPUT_AI: ${{ inputs.ai }}
+        INPUT_PROVIDER: ${{ inputs.provider }}
+        INPUT_MAX_REQUESTS: ${{ inputs.max-requests }}
+        AI_ELIGIBLE: >-
+          ${{ github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        TYPESAFE_API_KEY: ${{ inputs.typesafe-api-key }}
+        JEV_API_KEY: ${{ inputs.jev-api-key }}
+        AI_GATEWAY_API_KEY: ${{ inputs.ai-gateway-api-key }}
+      run: |
+        args=(license --json --summary)
+        for value in "$INPUT_STRICT" "$INPUT_AI"; do
+          if [[ "$value" != true && "$value" != false ]]; then
+            echo "strict and ai must be true or false." >&2
+            exit 2
+          fi
+        done
+        if [[ -n "$INPUT_BASE" ]]; then args+=(--base "$INPUT_BASE"); fi
+        if [[ -n "$INPUT_CONFIG" ]]; then args+=(--config "$INPUT_CONFIG"); fi
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
+        if [[ -n "$INPUT_NOTICES" ]]; then args+=(--notices "$INPUT_NOTICES"); fi
+        if [[ "$INPUT_STRICT" == true ]]; then args+=(--strict); fi
+        if [[ "$INPUT_AI" == true && "$AI_ELIGIBLE" == true ]]; then
+          args+=(--ai --provider "$INPUT_PROVIDER" --max-requests "$INPUT_MAX_REQUESTS")
+        else
+          if [[ "$INPUT_AI" == true ]]; then echo "::notice::License review stays offline for this event."; fi
+          unset TYPESAFE_API_KEY JEV_API_KEY AI_GATEWAY_API_KEY
+          args+=(--offline)
+        fi
+        # The job summary holds the review. Keep the full inventory out of runner logs.
+        "$CI_KIT_BIN" "${args[@]}" >/dev/null

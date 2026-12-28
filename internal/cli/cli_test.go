@@ -131,7 +131,7 @@ func TestUnknownCommandExit2(t *testing.T) {
 }
 
 func TestSubcommandHelpExitsZero(t *testing.T) {
-	commands := []string{"version", "schema", "init", "visual-diff", "jev-lint", "pr-brief"}
+	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief", "prove", "license", "test-check"}
 	for _, cmd := range commands {
 		for _, flagName := range []string{"--help", "-h"} {
 			t.Run(cmd+" "+flagName, func(t *testing.T) {
@@ -191,7 +191,7 @@ func TestLeadingGlobalFlags(t *testing.T) {
 }
 
 func TestJSONFlagAndSchemaErrors(t *testing.T) {
-	commands := []string{"version", "schema", "init", "visual-diff", "jev-lint", "pr-brief"}
+	commands := []string{"version", "schema", "init", "visual-diff", "lint", "jev-lint", "pr-brief", "prove", "license", "test-check"}
 	for _, cmd := range commands {
 		variants := [][]string{
 			{cmd, "--json", "--unknown-flag"},
@@ -251,7 +251,7 @@ func TestJSONFlagAndSchemaErrors(t *testing.T) {
 	}
 }
 
-func TestInitTwiceReturnsNotOKAndExit2(t *testing.T) {
+func TestInitTwicePreservesFiles(t *testing.T) {
 	dir := t.TempDir()
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"init", "--cwd", dir, "--json"}, &stdout, &stderr)
@@ -262,8 +262,8 @@ func TestInitTwiceReturnsNotOKAndExit2(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	code = Run([]string{"init", "--cwd", dir, "--json"}, &stdout, &stderr)
-	if code != exitcode.Error {
-		t.Fatalf("second init expected exit 2, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	if code != exitcode.OK {
+		t.Fatalf("second init expected exit 0, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
 	}
 	var payload struct {
 		OK    bool   `json:"ok"`
@@ -272,8 +272,8 @@ func TestInitTwiceReturnsNotOKAndExit2(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
 		t.Fatalf("second init invalid JSON stdout=%q: %v", stdout.String(), err)
 	}
-	if payload.OK || payload.Error == "" {
-		t.Fatalf("second init expected ok=false with error, got %+v", payload)
+	if !payload.OK || payload.Error != "" {
+		t.Fatalf("second init expected successful no-op, got %+v", payload)
 	}
 
 	stdout.Reset()
@@ -405,5 +405,73 @@ func write(t *testing.T, dir, rel, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDiscoverToolFlagsWithoutRunning(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "fixture-should-never-leak")
+	t.Setenv("GITHUB_TOKEN", "fixture-should-never-leak")
+	var out, stderr bytes.Buffer
+	code := Run([]string{"schema"}, &out, &stderr)
+	var commands map[string]struct {
+		Flags []struct {
+			Name, Type string
+			Default    any
+		}
+		Docs, Example string
+		AliasFor      string `json:"alias_for"`
+	}
+	if code != 0 || json.Unmarshal(out.Bytes(), &commands) != nil || strings.Contains(out.String(), "fixture-should-never-leak") {
+		t.Fatal(code, stderr.String())
+	}
+	if commands["jev-lint"].AliasFor != "lint" {
+		t.Fatal("missing migration path")
+	}
+	for name, flag := range map[string]string{"license": "--strict", "test-check": "--repeat", "lint": "--offline", "pr-brief": "--ai", "visual-diff": "--max-stories", "ci-doctor": "--remember"} {
+		c := commands[name]
+		found := false
+		for _, f := range c.Flags {
+			if f.Name == flag && f.Type != "" && f.Default != nil {
+				found = true
+			}
+		}
+		if !found || !strings.HasPrefix(c.Example, "ci-kit "+name+" --json") || !strings.HasSuffix(c.Docs, name+".md") {
+			t.Error("incomplete command discovery", name)
+		}
+	}
+}
+
+func TestConfigSchemaAndValidationWithoutGit(t *testing.T) {
+	dir := t.TempDir()
+	var out, stderr bytes.Buffer
+	if code := Run([]string{"schema", "config"}, &out, &stderr); code != 0 {
+		t.Fatal(stderr.String())
+	}
+	var schema struct {
+		Properties map[string]any `json:"properties"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &schema); err != nil || schema.Properties["ignore"] == nil || schema.Properties["targets"] == nil {
+		t.Fatal(err, out.String())
+	}
+	for _, tc := range []struct {
+		raw  string
+		code int
+		want string
+	}{
+		{"", 2, "no policy found"},
+		{"presets: [security]\nignore: [node_modules]", 0, `"valid":true`},
+		{"tokens: [{id: old, pattern: x, excldue: [vendor]}]", 2, "excldue"},
+	} {
+		out.Reset()
+		stderr.Reset()
+		if tc.raw != "" {
+			if err := os.WriteFile(filepath.Join(dir, ".ci-kit.yml"), []byte(tc.raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code := Run([]string{"lint", "--cwd", dir, "--validate-config", "--json"}, &out, &stderr)
+		if code != tc.code || !json.Valid(append(out.Bytes(), stderr.Bytes()...)) || !strings.Contains(out.String()+stderr.String(), tc.want) || (code != 0 && out.Len() != 0) || (code == 0 && stderr.Len() != 0) {
+			t.Fatal(code, out.String(), stderr.String())
+		}
 	}
 }

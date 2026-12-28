@@ -5,9 +5,15 @@ branding:
   icon: activity
   color: blue
 inputs:
+  report-dir:
+    description: Write Markdown and light and dark SVG previews to this directory.
+    default: ""
   run-id:
     description: Completed run to inspect. Defaults to the triggering workflow run or inline diagnosis in a regular job.
     default: ${{ github.event.workflow_run.id }}
+  attempt:
+    description: Specific attempt of run-id to diagnose, read-only. Defaults to the latest attempt.
+    default: ""
   memory:
     description: Off, read related CI history, or write completed outcomes to the ci-doctor-history branch.
     default: "off"
@@ -51,7 +57,7 @@ inputs:
     description: Existing remote branch with a tested fix. Disables reruns.
     default: ""
   version:
-    description: Release tag. Leave empty to build the action source with Go.
+    description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
     default: ""
   github-token:
     description: Token for the repository containing the failed workflow.
@@ -74,6 +80,7 @@ runs:
       shell: bash
       env:
         CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
       run: |
         bin="$(bash "$GITHUB_ACTION_PATH/../../scripts/action-install.sh")"
         echo "bin=$bin" >> "$GITHUB_OUTPUT"
@@ -82,7 +89,9 @@ runs:
       shell: bash
       env:
         BIN: ${{ steps.install.outputs.bin }}
+        INPUT_REPORT_DIR: ${{ inputs.report-dir }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        ATTEMPT: ${{ inputs.attempt }}
         RUN_ID: ${{ inputs.run-id }}
         CHECK_ID: ${{ job.check_run_id }}
         MEMORY: ${{ inputs.memory }}
@@ -100,12 +109,19 @@ runs:
         APPLY: ${{ inputs.apply }}
         FIX_BRANCH: ${{ inputs.fix-branch }}
       run: |
-        args=(ci-doctor --json --summary --repo "$GITHUB_REPOSITORY")
+        source "${GITHUB_ACTION_PATH}/../../scripts/action-common.sh"
+        ci_kit_require_bool ai "$AI"
+        ci_kit_require_bool source "$SOURCE"
+        ci_kit_require_bool apply "$APPLY"
+        args=(ci-doctor --json --repo "$GITHUB_REPOSITORY")
+        ci_kit_append_summary "$BIN" ci-doctor
+        if [[ -n "$INPUT_REPORT_DIR" ]]; then args+=(--report-dir "$INPUT_REPORT_DIR"); fi
         if [[ -n "$RUN_ID" ]]; then
           args+=(--run "$RUN_ID")
         else
           args+=(--run "$GITHUB_RUN_ID" --inline "${CHECK_ID:?Missing current check run ID}")
         fi
+        if [[ -n "$ATTEMPT" ]]; then args+=(--attempt "$ATTEMPT"); fi
         case "$MEMORY" in
           off) ;;
           read) args+=(--history) ;;
@@ -113,13 +129,11 @@ runs:
           *) echo "memory must be off, read or write" >&2; exit 2 ;;
         esac
         if [[ "$RETENTION_DAYS" != 0 ]]; then args+=(--retention-days "$RETENTION_DAYS"); fi
-        case "$AI" in
-          true) args+=(--ai --llm "$LLM" --jev "$JEV" --model "$MODEL" --jev-model "$JEV_MODEL") ;;
-          false) ;;
-          *) echo "ai must be true or false" >&2; exit 2 ;;
-        esac
-        if [[ "$SOURCE" == true ]]; then args+=(--source); fi
-        if [[ "$APPLY" == true ]]; then args+=(--apply); fi
+        if [[ "$AI" == "true" ]]; then
+          args+=(--ai --llm "$LLM" --jev "$JEV" --model "$MODEL" --jev-model "$JEV_MODEL")
+        fi
+        if [[ "$SOURCE" == "true" ]]; then args+=(--source); fi
+        if [[ "$APPLY" == "true" ]]; then args+=(--apply); fi
         if [[ -n "$FIX_BRANCH" ]]; then args+=(--fix-branch "$FIX_BRANCH"); fi
         # A diagnosis of a failed run is a successful investigation.
         status=0

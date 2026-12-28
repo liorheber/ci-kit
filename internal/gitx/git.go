@@ -207,7 +207,9 @@ func ShowFile(cwd, ref, filePath string) (string, error) {
 	if err := validateRef(ref); err != nil {
 		return "", err
 	}
-	return Run(cwd, "show", "--end-of-options", ref+":"+filePath)
+	// Without the final --, Git reads a missing app/[id]/file as a pattern and
+	// prints nothing instead of failing.
+	return Run(cwd, "show", "--end-of-options", ref+":"+filePath, "--")
 }
 
 type Commit struct {

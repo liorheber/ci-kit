@@ -1,0 +1,102 @@
+.lint-demo { overflow-wrap: anywhere; }
+.lint-demo h3 { font-size: 20px; font-weight: 680; letter-spacing: -.03em; }
+.lint-demo .demo-hint { margin-top: 4px; }
+.lint-source {
+  background: #132543;
+  color: #f6faff;
+  font-size: clamp(12px, 3.3cqw, 14px);
+  border-radius: 11px;
+  margin-block: 16px;
+}
+.lint-source > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 16px;
+  color: #a4dfff;
+}
+.lint-source > div span { color: #c9d9ed; }
+.lint-demo .lint-source ol {
+  list-style: none;
+  padding-left: 0;
+  display: grid;
+  grid-template-rows: repeat(4, minmax(1lh, auto));
+  border-block: 1px solid #3c4c67;
+  padding-block: 10px;
+  line-height: 1.8;
+}
+.lint-demo .lint-source li { display: flex; padding-inline: 16px; }
+.lint-source li span { color: #b4c5dc; user-select: none; min-width: 2em; }
+.lint-demo .lint-source li code { white-space: pre-wrap; color: inherit; background: none; padding: 0; font-size: inherit; }
+.lint-source .lint-highlight { background: #542e47; color: #ffd2cf; }
+.lint-source .lint-highlight span { color: inherit; }
+.lint-demo legend { font-weight: 610; font-size: 14px; }
+.lint-fixes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.lint-fixes label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1 0 auto;
+  padding: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 590;
+  border: 1px solid #9aaccc;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.lint-fixes label:hover { background: var(--color-panel); border-color: var(--color-ink); }
+.lint-fixes label:has(:checked) { background: #d5f9e6; color: #075237; border-color: #218663; }
+.lint-verdict, .lint-demo dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.lint-verdict strong { padding: 4px 10px; font-size: 14px; border-radius: 7px; }
+.lint-demo [data-pass=false] { --status: #a01b32; --surface: #ffe0e1; }
+.lint-demo [data-pass=true] { --status: #075237; --surface: #c6f5de; }
+.lint-verdict strong, .lint-checks li > span { background: var(--surface); color: var(--status); }
+.lint-checks { display: grid; gap: 10px; margin-block: 16px 10px; }
+.lint-demo .lint-checks li {
+  display: flex;
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid var(--color-line);
+  background: white;
+  border-radius: 11px;
+}
+.lint-checks li > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+}
+.lint-checks strong { font-size: 16px; }
+.lint-checks p { margin-top: 4px; text-wrap: pretty; color: #334764; }
+.lint-demo .lint-checks code, .lint-demo dd code { font-size: .92em; }
+.lint-demo summary { padding-block: 11px; cursor: pointer; font-weight: 600; color: var(--color-signal); }
+.lint-demo summary code { font-size: 14px; margin-left: 5px; }
+.lint-demo summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lint-demo dl { font-size: 14px; }
+.lint-demo dt { border-top: 1px solid #cad9ec; padding-top: 10px; }
+.lint-demo dt strong { color: var(--status, var(--color-mute)); }
+.lint-demo dd { color: #334764; padding-block: 3px 10px; }
+@container (max-width: 360px) {
+  .lint-demo .lint-source li, .lint-source > div { padding-inline: 10px; }
+  .lint-source li span { min-width: 1.6em; }
+  .lint-source code { letter-spacing: -.025em; text-wrap: pretty; }
+  .lint-demo .lint-checks li { padding: 11px; gap: 8px; }
+  .lint-checks p { font-size: 14px; }
+  .lint-fixes label { padding-inline: 6px; gap: 6px; font-size: 13px; }
+}
+.doc-example .lint-demo li { margin-bottom: 0; }
+.doc-example .lint-demo .demo-panel:first-child { background: white; border-bottom: 1px solid var(--color-line); }
+.lint-coverage { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 3px; }
+.lint-coverage span { padding: 4px 9px; border-radius: 6px; font-size: 13px; font-weight: 590; color: var(--status, #344763); background: var(--surface, #e1eaf5); }

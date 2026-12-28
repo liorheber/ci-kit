@@ -1,0 +1,54 @@
+.picker-trigger, .picker-popup { --tint: #b7f6d7; --hover: #e2f4ff; }
+:is(.picker-trigger, .picker-popup)[data-doctor] {
+  --tint: #e5d6ff;
+  --hover: #f3edff;
+}
+.picker-trigger, .picker-item, .picker-text {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  min-width: 0;
+}
+.picker-trigger:hover { background: var(--hover); }
+.picker-trigger[data-popup-open] { background: var(--hover); box-shadow: none; }
+.picker-text { flex: 1; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; }
+.picker-detail {
+  font-size: 12px;
+  font-weight: 560;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--color-mute);
+  background: var(--color-panel);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.picker-icon { flex: none; }
+.picker-trigger[data-popup-open] .picker-icon { transform: rotate(180deg); }
+.picker-position { z-index: 15; width: var(--anchor-width); max-width: var(--available-width); }
+.picker-position[data-anchor-hidden] { visibility: hidden; }
+.picker-popup { box-shadow: 0 3px var(--color-ink); overflow: hidden; }
+.picker-list { max-height: calc(var(--available-height) - 7px); padding: 4px; overflow-y: auto; overscroll-behavior: contain; }
+.picker-item {
+  min-height: 44px;
+  border-radius: 6px;
+  padding: 8px;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+.picker-item::after { content: ""; flex: none; width: 14px; margin-left: auto; }
+.picker-item[data-highlighted] { background: var(--hover); }
+.picker-item[aria-selected=true] { background: var(--tint); font-weight: 670; }
+.picker-item:is([data-highlighted], [aria-selected=true]) .picker-detail { background: white; }
+.picker-item[data-highlighted]:focus-visible,
+.branch-input .picker-item[data-highlighted] { outline: 2px solid var(--color-ink); outline-offset: -2px; }
+
+.branch-input { position: relative; min-width: 0; }
+.branch-input > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.branch-input input { padding-left: 40px; }
+.branch-input .picker-popup { position: absolute; z-index: 2; inset: calc(100% + 8px) 0 auto; }
+@media (forced-colors: active) {
+  .picker-item[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .picker-item[aria-selected=true]::after { forced-color-adjust: none; background: CanvasText; }
+}

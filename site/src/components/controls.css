@@ -1,0 +1,172 @@
+input[type=checkbox] {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--color-ink);
+  border-radius: 5px;
+  background: white;
+  color: var(--color-ink);
+  box-shadow: 0 2px var(--color-ink);
+  cursor: inherit;
+}
+input[type=checkbox]:checked { background: var(--check-fill, #84efc7); }
+label:hover input[type=checkbox]:enabled { translate: 0 -1px; box-shadow: 0 3px var(--color-ink); }
+label:active input[type=checkbox]:enabled { translate: 0 2px; box-shadow: none; }
+input[type=checkbox]:disabled { background: var(--color-line); color: var(--color-mute); border-color: currentColor; box-shadow: none; }
+
+/* Use the same pixel check for native checkboxes and selected options. */
+input[type=checkbox]:checked::before, .picker-item[aria-selected=true]::after,
+[aria-pressed=true] > .choice-label::after {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 12px;
+  background: currentColor;
+  clip-path: path("M0 4h4v2h2V4h2V2h2V0h4v4h-2v2h-2v2H8v2H6v2H4v-2H2V8H0z");
+}
+
+[role=switch] .switch-track {
+  flex: none;
+  width: calc(2 * var(--thumb, 20px) + 8px);
+  padding: 2px;
+  border: 2px solid var(--color-ink);
+  border-radius: 16px;
+  background: var(--color-line);
+  box-shadow: 0 2px var(--color-ink);
+}
+[role=switch] .switch-track::after {
+  content: "";
+  display: block;
+  width: var(--thumb, 20px);
+  aspect-ratio: 1;
+  border: 2px solid var(--color-ink);
+  border-radius: 50%;
+  background: white;
+}
+[role=switch]:hover .switch-track { box-shadow: 0 3px var(--color-ink); translate: 0 -1px; }
+[role=switch]:active .switch-track { box-shadow: none; translate: 0 2px; }
+[role=switch][aria-checked=true] .switch-track { background: var(--check-fill, #84efc7); }
+[role=switch][aria-checked=true] .switch-track::after { transform: translateX(100%); }
+@media (prefers-reduced-motion: no-preference) {
+  [role=switch] .switch-track::after { transition: transform .14s ease-out; }
+}
+
+.picker-trigger, .picker-popup, .text-input, .help-search {
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -.015em;
+  color: var(--color-ink);
+  background: white;
+  border: 2px solid var(--color-ink);
+  border-radius: 10px;
+  box-shadow: 0 2px var(--color-ink);
+}
+.picker-trigger, .text-input, .help-search {
+  min-height: 46px;
+  padding: 8px 12px;
+}
+.picker-trigger:focus-visible, .text-input:focus-visible { outline-offset: 3px; }
+.text-input { min-width: 0; width: 100%; font: 500 15px var(--font-mono); }
+.text-input::placeholder { font-family: var(--font-sans); color: var(--color-mute); opacity: 1; }
+.text-input:hover:not(:focus) { background: var(--color-panel); }
+.text-input[aria-invalid=true] { border-color: #ac2037; box-shadow: 0 2px #ac2037; outline-color: #ac2037; }
+@media (max-width: 820px) {
+  .text-input { font-size: 16px; }
+}
+
+/* Detailed choices use the same raised edge as the picker. */
+.choice-label::after { margin-left: 8px; }
+.choice-list { display: grid; gap: 10px; }
+.choice-list > button {
+  min-width: 0;
+  padding: 9px 12px;
+  text-align: left;
+  border: 2px solid var(--color-ink);
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 2px var(--color-ink);
+}
+.choice-list > button:hover { background: var(--color-panel); translate: 0 -1px; box-shadow: 0 3px var(--color-ink); }
+.choice-list > button[aria-pressed=true] { background: var(--choice-fill, #b7f6d7); }
+.choice-list > button:active { translate: 0 2px; box-shadow: none; }
+
+/* Copy a citation, a link or a whole essay. */
+:is(.data-month, .essay-tools) .copy-btn {
+  min-width: 158px; min-height: 44px; justify-content: center; padding-inline: 14px;
+  color: var(--color-ink); background: #84efc7; font-size: 15px; font-weight: 640;
+  border: 2px solid; box-shadow: 0 3px var(--color-ink);
+}
+:is(.data-month, .essay-tools) .copy-btn:hover { background: #adffde; }
+:is(.data-month, .essay-tools) .copy-btn:active { translate: 0 3px; box-shadow: none; }
+
+.segments {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 13px;
+  background: #edf3fb;
+}
+.segments > button {
+  flex: auto;
+  border-radius: 9px;
+  padding: 7px 12px;
+  min-height: 38px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.segments > button:hover { background: #dce8f7; }
+.segments > button[aria-pressed=true] { color: white; background: var(--color-ink); }
+.segments > button:focus-visible { outline-offset: 1px; }
+
+dialog {
+  margin: auto;
+  border: 2px solid var(--color-ink);
+  border-radius: 16px;
+  background: white;
+  color: var(--color-ink);
+  box-shadow: 0 4px var(--color-ink);
+}
+dialog::backdrop { background: #06173482; }
+.dialog-close {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  font-size: 27px;
+  line-height: 1;
+  border-radius: 8px;
+  background: var(--color-panel);
+}
+.dialog-close:hover { background: var(--color-line); }
+
+summary { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 12px;
+  height: 12px;
+  margin: 0 9px 2px 0;
+  background: linear-gradient(currentColor 0 0) center / 12px 2px no-repeat,
+              linear-gradient(currentColor 0 0) center / 2px 12px no-repeat;
+}
+details[open] > summary::before { background-size: 12px 2px, 0 0; }
+
+@media (forced-colors: active) {
+  input[type=checkbox] { appearance: auto; box-shadow: none; }
+  input[type=checkbox]:checked::before { display: none; }
+  [role=switch] .switch-track::after { forced-color-adjust: none; background: ButtonText; }
+  :is(.segments, .choice-list) > button[aria-pressed=true] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+  }
+  :is(.segments, .choice-list) > button[aria-pressed=true] * { color: inherit; background: inherit; }
+  :is(.segments, .choice-list) > button:focus-visible { outline-color: ButtonText; }
+  summary::before { forced-color-adjust: none; color: ButtonText; }
+}

@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "month": "2026-10",
+  "collectedAt": "2026-12-28T05:43:57Z",
+  "limitPerRepo": 200,
+  "repositories": [
+    {
+      "repo": "apache/arrow",
+      "sampled": 200,
+      "runs": 154,
+      "initialFailures": 78,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 78,
+      "reruns": 0
+    },
+    {
+      "repo": "astral-sh/ruff",
+      "sampled": 200,
+      "runs": 177,
+      "initialFailures": 16,
+      "retriedFailures": 2,
+      "recovered": 2,
+      "finalFailures": 14,
+      "reruns": 2
+    },
+    {
+      "repo": "denoland/deno",
+      "sampled": 200,
+      "runs": 189,
+      "initialFailures": 139,
+      "retriedFailures": 3,
+      "recovered": 3,
+      "finalFailures": 136,
+      "reruns": 3
+    },
+    {
+      "repo": "dotnet/runtime",
+      "sampled": 200,
+      "runs": 197,
+      "initialFailures": 2,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 2,
+      "reruns": 0
+    },
+    {
+      "repo": "react/react",
+      "sampled": 200,
+      "runs": 189,
+      "initialFailures": 82,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 82,
+      "reruns": 0
+    },
+    {
+      "repo": "grafana/grafana",
+      "sampled": 200,
+      "runs": 178,
+      "initialFailures": 39,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 39,
+      "reruns": 0
+    },
+    {
+      "repo": "home-assistant/core",
+      "sampled": 200,
+      "runs": 185,
+      "initialFailures": 9,
+      "retriedFailures": 1,
+      "recovered": 1,
+      "finalFailures": 8,
+      "reruns": 1
+    },
+    {
+      "repo": "huggingface/transformers",
+      "sampled": 200,
+      "runs": 148,
+      "initialFailures": 74,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 74,
+      "reruns": 0
+    },
+    {
+      "repo": "nodejs/node",
+      "sampled": 200,
+      "runs": 152,
+      "initialFailures": 39,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 39,
+      "reruns": 0
+    },
+    {
+      "repo": "numpy/numpy",
+      "sampled": 200,
+      "runs": 177,
+      "initialFailures": 66,
+      "retriedFailures": 1,
+      "recovered": 1,
+      "finalFailures": 65,
+      "reruns": 1
+    },
+    {
+      "repo": "pandas-dev/pandas",
+      "sampled": 200,
+      "runs": 138,
+      "initialFailures": 14,
+      "retriedFailures": 4,
+      "recovered": 1,
+      "finalFailures": 13,
+      "reruns": 4
+    },
+    {
+      "repo": "prometheus/prometheus",
+      "sampled": 200,
+      "runs": 161,
+      "initialFailures": 10,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 10,
+      "reruns": 0
+    },
+    {
+      "repo": "python/cpython",
+      "sampled": 200,
+      "runs": 189,
+      "initialFailures": 20,
+      "retriedFailures": 4,
+      "recovered": 4,
+      "finalFailures": 16,
+      "reruns": 4
+    },
+    {
+      "repo": "rails/rails",
+      "sampled": 200,
+      "runs": 200,
+      "initialFailures": 1,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 1,
+      "reruns": 0
+    },
+    {
+      "repo": "rust-lang/rust",
+      "sampled": 200,
+      "runs": 183,
+      "initialFailures": 23,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 23,
+      "reruns": 0
+    },
+    {
+      "repo": "spring-projects/spring-boot",
+      "sampled": 200,
+      "runs": 183,
+      "initialFailures": 68,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 68,
+      "reruns": 0
+    },
+    {
+      "repo": "tailwindlabs/tailwindcss",
+      "sampled": 200,
+      "runs": 190,
+      "initialFailures": 183,
+      "retriedFailures": 0,
+      "recovered": 0,
+      "finalFailures": 183,
+      "reruns": 0
+    },
+    {
+      "repo": "vercel/next.js",
+      "sampled": 200,
+      "runs": 149,
+      "initialFailures": 44,
+      "retriedFailures": 3,
+      "recovered": 3,
+      "finalFailures": 41,
+      "reruns": 3
+    },
+    {
+      "repo": "vitejs/vite",
+      "sampled": 200,
+      "runs": 123,
+      "initialFailures": 42,
+      "retriedFailures": 1,
+      "recovered": 1,
+      "finalFailures": 41,
+      "reruns": 1
+    },
+    {
+      "repo": "vuejs/core",
+      "sampled": 200,
+      "runs": 185,
+      "initialFailures": 42,
+      "retriedFailures": 1,
+      "recovered": 1,
+      "finalFailures": 41,
+      "reruns": 1
+    }
+  ]
+}

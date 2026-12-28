@@ -42,10 +42,8 @@ func doctorWorkflow(opt Options) (string, []string, error) {
 			seen[workflow.Name] = true
 		}
 	}
-	var header string
 	if len(names) == 0 {
-		header = "    # Replace CI with a workflow name before enabling this file.\n"
-		names = []string{"CI"}
+		return "", nil, fmt.Errorf("no named workflows to watch; run ci-kit init first or set name in an existing workflow")
 	}
 	encoded, err := json.Marshal(names)
 	if err != nil {
@@ -76,7 +74,7 @@ func doctorWorkflow(opt Options) (string, []string, error) {
 
 on:
   workflow_run:
-%s    workflows: %s
+    workflows: %s
     types: [completed]
 
 permissions:
@@ -89,12 +87,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Never check out the triggering branch in this privileged workflow.
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      - uses: liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          go-version: '1.22'
-          cache: false
-      - uses: liorheber/ci-kit/actions/ci-doctor@main
-        with:
+          version: v0.6.1
           memory: %s
-%s`, header, encoded, permissions, condition, memory, inputs), names, nil
+%s`, encoded, permissions, condition, memory, inputs), names, nil
 }

@@ -34,7 +34,7 @@ inputs:
     required: false
     default: ""
   head:
-    description: Head git ref or SHA. Defaults to HEAD.
+    description: Head git ref or SHA. Defaults to the pull request head SHA or HEAD.
     required: false
     default: ""
   fail-on-warning:
@@ -42,7 +42,7 @@ inputs:
     required: false
     default: "false"
   version:
-    description: ci-kit release tag to download. Empty builds from this repository.
+    description: Binary release tag, latest, or source. Full release tags default to their matching binary. Other refs build from source.
     required: false
     default: ""
   github-token:
@@ -70,6 +70,7 @@ runs:
       shell: bash
       env:
         CI_KIT_VERSION: ${{ inputs.version }}
+        CI_KIT_ACTION_REF: ${{ github.action_ref }}
       run: |
         bin="$(bash "${GITHUB_ACTION_PATH}/../../scripts/action-install.sh")"
         echo "bin=$bin" >> "$GITHUB_OUTPUT"
@@ -92,12 +93,19 @@ runs:
         INPUT_HEAD: ${{ inputs.head }}
         INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         CI_KIT_BIN: ${{ steps.install.outputs.bin }}
       run: |
+        source "${GITHUB_ACTION_PATH}/../../scripts/action-common.sh"
+        ci_kit_require_bool fail-on-warning "$INPUT_FAIL_ON_WARNING"
         args=(jev-lint --comment --annotate)
         if [[ -n "$INPUT_CONFIG" ]]; then args+=(--config "$INPUT_CONFIG"); fi
         if [[ -n "$INPUT_PROVIDER" ]]; then args+=(--provider "$INPUT_PROVIDER"); fi
-        if [[ -n "$INPUT_API_KEY_ENV" ]]; then args+=(--api-key-env "$INPUT_API_KEY_ENV"); fi
+        if [[ -n "$INPUT_API_KEY_ENV" ]]; then
+          args+=(--api-key-env "$INPUT_API_KEY_ENV")
+        elif [[ -n "$INPUT_PROVIDER" && -n "$JEV_API_KEY" ]]; then
+          args+=(--api-key-env JEV_API_KEY)
+        fi
         if [[ -n "$INPUT_BASE_URL" ]]; then args+=(--base-url "$INPUT_BASE_URL"); fi
         if [[ -n "$INPUT_MODEL" ]]; then args+=(--model "$INPUT_MODEL"); fi
         if [[ -n "$INPUT_BASE" ]]; then
@@ -105,6 +113,6 @@ runs:
         elif [[ -n "$PR_BASE_SHA" ]]; then
           args+=(--base "$PR_BASE_SHA")
         fi
-        if [[ -n "$INPUT_HEAD" ]]; then args+=(--head "$INPUT_HEAD"); fi
+        ci_kit_append_head "$INPUT_HEAD" "$PR_HEAD_SHA"
         if [[ "$INPUT_FAIL_ON_WARNING" == "true" ]]; then args+=(--fail-on-warning); fi
         "$CI_KIT_BIN" "${args[@]}"

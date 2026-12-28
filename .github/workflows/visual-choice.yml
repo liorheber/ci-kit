@@ -1,0 +1,31 @@
+name: Visual review choice
+
+on:
+  issue_comment:
+    types: [edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  reconcile:
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.user.login == 'github-actions[bot]' &&
+      startsWith(github.event.comment.body, '<!-- ci-kit:visual-review -->')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    concurrency:
+      group: visual-comment-${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/visual-choice.mjs
+          sparse-checkout-cone-mode: false
+      - name: Keep only the latest choice for this comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/visual-choice.mjs

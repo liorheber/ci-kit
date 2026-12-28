@@ -26,12 +26,13 @@
 }
 .docs .motion-toggle { position: static; width: 40px; color: var(--color-ink); }
 .docs :is(.doc-search, .motion-toggle, .chapters):hover { background: var(--color-panel); }
+.doc-search svg, .help-search > svg { width: 20px; height: 20px; flex: none; }
 .doc-search { flex: auto; text-align: left; }
 .doc-search kbd { margin-left: auto; font-size: 12px; background: var(--color-panel); padding: 0 6px; border: 1px solid var(--color-line); border-radius: 4px; }
 .docs .chapters { display: none; }
 .docs nav strong { display: block; font-weight: 680; margin: 26px 0 6px 12px; }
-#chapters a { padding: 11px 13px; color: #3c4e69; font-weight: 510; border-radius: 8px; font-size: 15px; }
-#chapters a svg, .suggestions svg:first-child { width: 22px; height: 22px; }
+#chapters a { padding: 10px 13px; color: #3c4e69; font-weight: 510; border-radius: 8px; font-size: 15px; }
+#chapters a svg, .suggestions svg:first-child { width: 24px; height: 24px; flex: none; color: var(--color-ink); }
 #chapters a:hover { background: var(--color-panel); }
 #chapters [aria-current] { color: #114eaa; font-weight: 610; background: var(--tint); }
 .docs :is(aside,nav) :focus-visible { outline-offset: -3px; outline-color: var(--color-signal); }
@@ -44,6 +45,8 @@
 .doc-top span { color: #9baac1; }
 .docs h1 { font-size: clamp(40px,4vw,56px); font-weight: 745; letter-spacing: -.045em; line-height: 1.08; margin-block: 16px; }
 .doc-summary { color: #3d506e; line-height: 1.6; font-size: 19px; text-wrap: pretty; letter-spacing: -.012em; }
+.docs.privacy { display: block; max-width: 760px; }
+.privacy-date { margin-top: 14px; color: var(--color-mute); font-size: 14px; }
 .doc-demo { margin-block: 18px 26px; }
 .docs .kit-guide { padding: 18px; border-radius: 14px; background: linear-gradient(115deg, #cbf0ff, #e8f3ff); }
 .docs section { margin-top: 42px; color: #344763; font-size: 16px; line-height: 1.72; overflow-wrap: anywhere; }
@@ -69,14 +72,12 @@
 .doc-pager .next { margin-left: auto; text-align: right; }
 
 html:has(.help[open]) { overflow: hidden; }
-.help { color: var(--color-ink); margin: min(12vh,120px) auto auto; width: min(94%, 556px); border-radius: 18px; border: 2px solid; box-shadow: 0 4px var(--color-ink); }
-.help::backdrop { background: #06173482; backdrop-filter: blur(4px); }
+.help { margin: min(12vh,120px) auto auto; width: min(94%, 556px); }
 .help > div { display: flex; flex-direction: column; max-height: 79dvh; }
 .help-title { padding: 18px 22px 12px; justify-content: space-between; }
 .help-title h2 { font-size: 26px; }
-.help-title button { font-size: 27px; line-height: 1; background: #edf3fb; width: 34px; height: 34px; border-radius: 8px; }
-.help-search { margin: 0 22px 14px; border-radius: 10px; border: 1px solid #c0cfe3; padding: 11px 14px; }
-.help-search:focus-within { outline: 2px solid var(--color-signal); }
+.help-search { margin: 0 22px 16px; font-size: 16px; font-weight: 480; }
+.help-search:focus-within { outline: 3px solid var(--color-signal); outline-offset: 3px; }
 .help-search input { flex: 1; min-width: 0; outline: none; }
 .help-content { background: #e8f5ff; overflow: auto; overscroll-behavior: contain; padding: 18px 22px 22px; }
 .help-answer h3 { font-size: 19px; font-weight: 625; letter-spacing: -.025em; margin-bottom: 14px; }
@@ -159,3 +160,10 @@ html:has(.help[open]) { overflow: hidden; }
 @media (hover: none) and (pointer: coarse) {
   .doc-search kbd { display: none; }
 }
+.doc-example .vd-report, .doc-example .brief-demo .demo-panel:first-child { background: white; }
+.doc-example .vd-viewer, .doc-example .brief-inspect { border-top: 1px solid var(--color-line); }
+.doc-report summary { color: var(--color-signal); font-weight: 590; cursor: pointer; padding-block: 6px; }
+.doc-report .snippet { margin-top: 8px; }
+.doc-report pre { max-height: min(420px, 60vh); }
+
+.docs #copy-a-prompt .snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; }

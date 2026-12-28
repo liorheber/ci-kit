@@ -4,10 +4,10 @@
 
 ```yaml
 - if: failure()
-  uses: liorheber/ci-kit/actions/ci-doctor@main
+  uses: liorheber/ci-kit/actions/ci-doctor@v0.6.1
 ```
 
-Give the job `actions: read` and use a runner with Go 1.22.2 or newer when building from source. The action automatically selects the current job using its check run ID. It reports earlier failed steps in the job summary and provides a follow-up command. If GitHub has not published a log yet, the report says so. A lost runner cannot execute a final step.
+Give the job `actions: read`. The tagged action downloads the verified release executable. No Go setup is required. The action automatically selects the current job using its check run ID. It reports earlier failed steps in the job summary and provides a follow-up command. If GitHub has not published a log yet, the report says so. A lost runner cannot execute a final step.
 
 Inline mode is read-only. Add `with: { memory: read }` and `contents: read` to see similar recorded failures alongside the diagnosis.
 
@@ -26,7 +26,7 @@ ci-kit init --ci-doctor --remember --json
 ci-kit init --ci-doctor --remember --ai --retention-days 90 --json
 ```
 
-Review `.github/workflows/ci-doctor.yml`, pin the action to a trusted commit containing this feature and commit the file on the default branch. The installer reads the names of existing workflows and skips its own name. Add names for any unnamed workflows and update the list when adding new ones. With no names it uses `CI` as a placeholder. Existing files are left alone unless you use `--force`. If you already installed the watchdog, review local edits before regenerating.
+Review `.github/workflows/ci-doctor.yml`, verify the pinned action commit and commit the file on the default branch. The installer reads the names of existing workflows and skips its own name. Add names for any unnamed workflows and update the list when adding new ones. The installer reports an error if no named workflows are available. Use `ci-kit init --ci-doctor --dry-run --json` to preview the list. Existing files are left alone unless you use `--force`. If you already installed the watchdog, review local edits before regenerating.
 
 With memory enabled, the generated workflow uses `actions: read` and `contents: write`. It observes successful completions as well as failures from the same repository. A success updates history only when it provides new information. The watchdog never needs to check out the triggering branch. Keep untrusted code and artifacts out of this privileged workflow.
 
@@ -35,7 +35,7 @@ With memory enabled, the generated workflow uses `actions: read` and `contents: 
 For both diagnosis and Jev scoring with one secret, use the following inputs in a trusted watchdog. With `memory: read`, the model review uses related outcomes and recent maintainer notes. Select `memory: write` and grant `contents: write` to also learn from completed runs.
 
 ```yaml
-- uses: liorheber/ci-kit/actions/ci-doctor@main
+- uses: liorheber/ci-kit/actions/ci-doctor@v0.6.1
   with:
     ai: 'true'
     ai-gateway-api-key: ${{ secrets.AI_GATEWAY_API_KEY }}
@@ -50,6 +50,7 @@ Use model credentials only in trusted jobs. For inline use, earlier steps share 
 
 | Input | Default | Purpose |
 | --- | --- | --- |
+| `attempt` | Latest | Use `${{ github.event.workflow_run.run_attempt }}` in a read-only watchdog to diagnose the exact failed attempt even during a retry. |
 | `run-id` | Triggering workflow run, otherwise inline | Inspect the latest attempt of a specific run in the current repository |
 | `github-token` | `github.token` | Token used for GitHub requests |
 | `memory` | `off` | `read` shows similar incidents, `write` also records completed results |
@@ -63,7 +64,7 @@ Use model credentials only in trusted jobs. For inline use, earlier steps share 
 | `source` | `false` | With `ai` and `contents: read`, send up to nine lines from the failed commit to the LLM |
 | `apply` | `false` | Allow the recommended action if eligible |
 | `fix-branch` | Empty | Existing tested remote branch for a draft PR. Disables reruns |
-| `version` | Empty | Build the action source with Go or select a release containing ci-doctor |
+| `version` | Empty | Use the matching release for a full version tag, override with a binary tag or choose `source` |
 
 The action writes a linked job summary. An investigated failure completes the step successfully while preserving the original job failure. Input errors and GitHub API errors fail the step.
 
@@ -78,3 +79,9 @@ Use `with: { apply: 'true' }` in the watchdog only for workflows whose failed jo
 - Grant both sets of permissions to allow either outcome. With fewer permissions, a requested write can fail.
 
 See [history, decision rules and limits](../../docs/ci-doctor.md) for details.
+
+[Installation and version pinning](../../README.md#github-actions) · [All commands](../../README.md#commands)
+
+## Review reports
+
+Set `report-dir: tmp/reports` on the action to save Markdown and both SVG themes. [CI Doctor reports](../../docs/reports.md) stay in the job summary and the selected directory.

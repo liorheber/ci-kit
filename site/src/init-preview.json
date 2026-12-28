@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "command": "init",
+  "dry_run": true,
+  "files": [
+    {
+      "path": ".ci-kit.yml",
+      "action": "create",
+      "preview": "version: 1\n\n# Run ci-kit lint --offline --explain to see which rules apply.\n# Override a rule by id or disable it with disable: [rule-id].\npresets:\n  - typescript\n  - ci-workflows\n  - security\n"
+    },
+    {
+      "path": ".github/workflows/ci-kit.yml",
+      "action": "create",
+      "preview": "name: ci-kit\non: pull_request\n\npermissions:\n  actions: read\n  contents: read\n  pull-requests: write\n\njobs:\n  review:\n    runs-on: ubuntu-latest\n    env:\n      TRUSTED: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]' }}\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - uses: liorheber/ci-kit/actions/pr-brief@ec757e3013c980c03b354856224e66eaa3993a01\n        with:\n          version: v0.6.1\n          github-token: ${{ env.TRUSTED == 'true' && github.token || '' }}\n      - name: Use built-in rules when no policy is checked in\n        id: policy\n        shell: bash\n        run: |\n          for path in .ci-kit.yml .ci-kit.yaml .github/jev-lint.yml .github/jev-lint.yaml .github/repo-rules.yml .github/repo-rules.yaml jev-lint.yml; do\n            if [[ -f \"$path\" ]]; then exit 0; fi\n          done\n          echo 'presets: [security, ci-workflows, go, typescript, migrations]' > \"$RUNNER_TEMP/ci-kit.yml\"\n          echo \"config=$RUNNER_TEMP/ci-kit.yml\" >> \"$GITHUB_OUTPUT\"\n      - uses: liorheber/ci-kit/actions/lint@ec757e3013c980c03b354856224e66eaa3993a01\n        with:\n          version: v0.6.1\n          head: ${{ github.event.pull_request.head.sha }}\n          config: ${{ steps.policy.outputs.config }}\n          explain: 'true'\n          comment: ${{ env.TRUSTED == 'true' }}\n          offline: 'true'\n      - if: failure()\n        uses: liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01\n        with:\n          version: v0.6.1\n\n  release:\n    runs-on: ubuntu-latest\n    permissions:\n      actions: read\n      contents: read\n      pull-requests: read\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - uses: liorheber/ci-kit/actions/release@ec757e3013c980c03b354856224e66eaa3993a01\n        with:\n          version: v0.6.1\n          audience: developers\n      - if: failure()\n        uses: liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01\n        with:\n          version: v0.6.1\n"
+    }
+  ],
+  "wrote": [],
+  "skipped": [],
+  "presets": [
+    "typescript",
+    "ci-workflows",
+    "security"
+  ],
+  "detected": [
+    "apps/shop/package.json",
+    ".github/workflows",
+    "baseline security preset",
+    "apps/shop/.storybook"
+  ],
+  "suggestions": [
+    {
+      "tool": "visual-diff",
+      "reason": "Found apps/shop/.storybook. Preview affected stories before adding screenshot builds.",
+      "command": "ci-kit visual-diff --dry-run --json"
+    },
+    {
+      "tool": "ci-doctor",
+      "reason": "Preview read-only failure diagnosis for your named Actions workflows.",
+      "command": "ci-kit init --ci-doctor --dry-run --json"
+    }
+  ]
+}

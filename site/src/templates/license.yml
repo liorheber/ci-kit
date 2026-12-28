@@ -1,0 +1,17 @@
+name: Check licenses
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  license:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: liorheber/ci-kit/actions/license@ec757e3013c980c03b354856224e66eaa3993a01
+        id: license
+        with:
+          version: v0.6.1

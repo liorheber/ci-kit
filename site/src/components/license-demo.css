@@ -1,0 +1,63 @@
+.license-demo { font-size: 15px; line-height: 1.5; }
+.license-demo .demo-options { margin-block: 12px; }
+.license-demo .demo-options button { flex: 1; }
+.license-demo .snippet { gap: 8px; padding: 10px 16px 14px; }
+.license-demo .snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; padding-top: 10px; line-height: 1.55; }
+.license-header, .license-header label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.license-header { margin-bottom: 7px; }
+.license-header label {
+  flex-wrap: nowrap;
+  min-height: 36px;
+  border-radius: 7px;
+  background: #eef4fc;
+  padding: 6px 9px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 570;
+}
+.license-header label:hover { background: #dfeafb; }
+.license-header label:has(:checked) { background: #c8f6e7; }
+.license-try { color: var(--color-signal); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.license-try:hover { text-decoration-thickness: 2px; }
+.license-verdict {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 14px 0;
+  gap: 10px;
+}
+.license-verdict div {
+  border-radius: 10px;
+  padding: 14px;
+  background: #e8f0ff;
+  font-size: 14px;
+  font-weight: 570;
+}
+.license-verdict div:first-child { background: #fff0bc; }
+.license-verdict[data-status="Blocked"] div:first-child { background: #ffdad8; }
+.license-verdict[data-status="Allowed"] div:first-child { background: #c8f6e7; }
+.license-verdict strong {
+  display: block;
+  margin-top: 4px;
+  font-size: clamp(20px, 6.65cqw, 36px);
+  line-height: 1.2;
+  letter-spacing: -.04em;
+}
+.license-verdict + code { font-size: 13px; color: var(--color-mute); }
+.license-demo blockquote { font-weight: 600; margin: 3px 0 12px; font-size: 17px; letter-spacing: -.02em; }
+.license-detail { background: white; padding: 14px clamp(14px, 2vw, 24px); }
+.license-detail summary { cursor: pointer; font-weight: 610; color: var(--color-signal); }
+.license-detail a { color: var(--color-signal); text-decoration: underline; }
+.license-detail p, .license-detail .snippet { margin-top: 12px; }
+@container (max-width: 380px) {
+  .license-header label { padding: 5px 7px; font-size: 13px; }
+  .license-verdict { gap: 8px; margin-block: 10px; }
+  .license-verdict div { padding: 10px 8px; font-size: 12px; }
+  .license-demo blockquote { font-size: 15px; margin-bottom: 8px; }
+  .license-demo .snippet { padding-inline: 12px; }
+}

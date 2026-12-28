@@ -82,6 +82,11 @@ func Match(filePath, pattern string) bool {
 	return re.MatchString(Normalize(filePath))
 }
 
+// Valid reports whether a nonempty pattern can be compiled by Match.
+func Valid(pattern string) bool {
+	return strings.TrimSpace(pattern) != "" && compiled(pattern) != nil
+}
+
 func compiled(pattern string) *regexp.Regexp {
 	if len(pattern) > maxPatternLen {
 		return nil

@@ -13,8 +13,8 @@ func TestInitWritesScaffold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.OK || result.Error != "" {
-		t.Fatalf("first run ok=%v error=%q", result.OK, result.Error)
+	if !result.OK {
+		t.Fatalf("first run: %+v", result)
 	}
 	if len(result.Wrote) != 2 {
 		t.Fatalf("wrote=%v", result.Wrote)
@@ -29,14 +29,14 @@ func TestInitWritesScaffold(t *testing.T) {
 	if len(again.Skipped) != 2 {
 		t.Fatalf("skipped=%v", again.Skipped)
 	}
-	if again.OK || again.Error == "" {
-		t.Fatalf("expected second run ok=false with error, got ok=%v error=%q", again.OK, again.Error)
+	if !again.OK || len(again.Wrote) != 0 {
+		t.Fatalf("expected successful no-op, got %+v", again)
 	}
 	forced, err := Run(Options{Cwd: dir, Force: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !forced.OK || forced.Error != "" || len(forced.Wrote) != 2 {
+	if !forced.OK || len(forced.Wrote) != 2 {
 		t.Fatalf("expected forced run to succeed, got %#v", forced)
 	}
 }
@@ -85,39 +85,96 @@ func TestHumanOutput(t *testing.T) {
 		OK:      true,
 		Command: "init",
 		Presets: []string{"go", "security"},
-		Wrote:   []string{".ci-kit.yml", ".github/workflows/ci-kit.yml"},
+		Files: []File{
+			{Path: ".ci-kit.yml", Action: "create"},
+			{Path: ".github/workflows/ci-kit.yml", Action: "replace"},
+		},
+		Wrote: []string{".ci-kit.yml", ".github/workflows/ci-kit.yml"},
+		LocalProviders: map[string]string{
+			"lint":    "openai",
+			"advice":  "",
+			"scoring": "anthropic",
+		},
+		Suggestions: []Suggestion{
+			{Tool: "init", Reason: "Review workflow settings.", Command: "ci-kit init --dry-run --json"},
+		},
 	})
 	for _, want := range []string{
 		"ci-kit init\n",
-		"  presets go, security\n",
+		"  suggested presets go, security\n",
 		"  wrote .ci-kit.yml\n",
-		"  wrote .github/workflows/ci-kit.yml\n",
-		"Next: edit .ci-kit.yml, then run ci-kit jev-lint or ci-kit pr-brief.\n",
+		"  replaced .github/workflows/ci-kit.yml\n",
+		"  local lint: openai\n",
+		"  local advice: no key\n",
+		"  local scoring: anthropic\n",
+		"  init  Review workflow settings.\n",
+		"    ci-kit init --dry-run --json\n",
+		"Review and commit the generated files, then open a pull request.\n",
 	} {
 		if !strings.Contains(okOut, want) {
 			t.Fatalf("Human(ok) missing %q:\n%s", want, okOut)
 		}
 	}
 
-	errOut := Human(Result{
-		OK:      false,
-		Command: "init",
-		Skipped: []string{".ci-kit.yml"},
-		Error:   "files already exist; pass --force to overwrite",
+	dryOut := Human(Result{
+		OK:       true,
+		Command:  "init",
+		DryRun:   true,
+		Detected: []string{"CI", "Release"},
+		Files: []File{
+			{Path: doctorFile, Action: "keep"},
+		},
+		Skipped: []string{doctorFile},
 	})
 	for _, want := range []string{
-		"ci-kit init\n",
-		"  skipped .ci-kit.yml (already exists)\n",
-		"files already exist; pass --force to overwrite\n",
+		"ci-kit init (preview only)\n",
+		"  watch CI, Release\n",
+		"  keep " + doctorFile + "\n",
+		"No changes planned. Existing files will be kept.\n",
 	} {
-		if !strings.Contains(errOut, want) {
-			t.Fatalf("Human(err) missing %q:\n%s", want, errOut)
+		if !strings.Contains(dryOut, want) {
+			t.Fatalf("Human(dry) missing %q:\n%s", want, dryOut)
 		}
 	}
-	if strings.Contains(errOut, "  presets ") {
-		t.Fatalf("Human(err) should omit presets line when empty:\n%s", errOut)
+
+	dryChangeOut := Human(Result{
+		OK:      true,
+		Command: "init",
+		DryRun:  true,
+		Presets: []string{"go"},
+		Files:   []File{{Path: ".ci-kit.yml", Action: "create"}},
+	})
+	if !strings.Contains(dryChangeOut, "No files changed. Omit --dry-run to apply.\n") {
+		t.Fatalf("Human(dry change) unexpected:\n%s", dryChangeOut)
 	}
-	if strings.Contains(errOut, "Next:") {
-		t.Fatalf("Human(err) should omit Next hint on error:\n%s", errOut)
+
+	noopOut := Human(Result{
+		OK:      true,
+		Command: "init",
+		Presets: []string{"go"},
+		Files:   []File{{Path: ".ci-kit.yml", Action: "keep"}},
+		Skipped: []string{".ci-kit.yml"},
+	})
+	for _, want := range []string{
+		"  kept .ci-kit.yml\n",
+		"No files changed. Existing settings were preserved.\n",
+	} {
+		if !strings.Contains(noopOut, want) {
+			t.Fatalf("Human(noop) missing %q:\n%s", want, noopOut)
+		}
+	}
+
+	doctorOut := Human(Result{
+		OK:       true,
+		Command:  "init",
+		Detected: []string{"CI\x07"},
+		Files:    []File{{Path: doctorFile, Action: "create"}},
+		Wrote:    []string{doctorFile},
+	})
+	if !strings.Contains(doctorOut, "Review the workflow names and permissions, then commit on the default branch.\n") {
+		t.Fatalf("Human(doctor) missing doctor footer:\n%s", doctorOut)
+	}
+	if strings.Contains(doctorOut, "\x07") {
+		t.Fatalf("Human(doctor) did not strip control characters:\n%q", doctorOut)
 	}
 }

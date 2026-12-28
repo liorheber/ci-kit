@@ -2,6 +2,10 @@
 # End-to-end checks against the compiled ci-kit binary.
 set -euo pipefail
 
+# This suite uses local fixtures only, including its simulated decision server.
+unset JEV_API_KEY TYPESAFE_API_KEY AI_GATEWAY_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY
+unset JEV_BASE_URL CI_KIT_BASE_URL JEV_PROVIDER CI_KIT_PROVIDER
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="${CI_KIT_BIN:-$ROOT/ci-kit}"
 if [[ ! -x "$BIN" ]]; then
@@ -36,9 +40,55 @@ assert report["decision"] == "rerun" and report["action"] == "none"
 PYTHON
 INITDIR="$WORK/init"
 mkdir -p "$INITDIR"
+OPENAI_API_KEY=local-only-fixture "$BIN" init --cwd "$INITDIR" --ai --dry-run --json > "$WORK/plan.json"
+python3 - "$WORK/plan.json" "$INITDIR" <<'PYTHON'
+import json, pathlib, sys
+raw = pathlib.Path(sys.argv[1]).read_text()
+plan = json.loads(raw)
+assert not list(pathlib.Path(sys.argv[2]).iterdir())
+assert plan["dry_run"] and plan["wrote"] == [] and "local-only-fixture" not in raw
+assert plan["local_providers"] == {"lint": "openai", "advice": "openai", "scoring": ""}
+assert [f["action"] for f in plan["files"]] == ["create", "create"]
+assert "secrets.OPENAI_API_KEY" in plan["files"][1]["preview"]
+PYTHON
 "$BIN" init --cwd "$INITDIR" --json | grep -q '"ok":true'
 test -f "$INITDIR/.ci-kit.yml"
-test -f "$INITDIR/.github/workflows/ci-kit.yml"
+"$BIN" schema config > "$WORK/ci-kit.schema.json"
+"$BIN" lint --cwd "$INITDIR" --validate-config --json > "$WORK/valid.json"
+python3 - "$WORK" <<'PYTHON'
+import json, pathlib, sys
+work = pathlib.Path(sys.argv[1])
+schema = json.loads((work / "ci-kit.schema.json").read_text())
+assert (work / "init/.ci-kit.yml").read_text().startswith("# yaml-language-server: $schema=" + schema["$id"])
+assert json.loads((work / "valid.json").read_text())["valid"]
+PYTHON
+cmp "$ROOT/internal/initcmd/templates/ci-kit.yml" "$INITDIR/.github/workflows/ci-kit.yml"
+"$BIN" init --cwd "$INITDIR" --ai --json > "$WORK/upgrade.json"
+cmp "$ROOT/internal/initcmd/templates/ci-kit-ai.yml" "$INITDIR/.github/workflows/ci-kit.yml"
+"$BIN" init --cwd "$INITDIR" --offline --json > "$WORK/offline.json"
+cmp "$ROOT/internal/initcmd/templates/ci-kit.yml" "$INITDIR/.github/workflows/ci-kit.yml"
+
+echo "== dependency license policy =="
+"$BIN" schema license | grep -q 'dependencies\[\].checks'
+licenses="$WORK/licenses"
+mkdir -p "$licenses"
+cat > "$licenses/package-lock.json" <<'JSON'
+{"lockfileVersion":3,"packages":{"":{"dependencies":{"font":"2.0.0"}},"node_modules/font":{"version":"2.0.0","license":"LicenseRef-Private"}}}
+JSON
+echo 'license: {deny: [LicenseRef-Private]}' > "$licenses/.ci-kit.yml"
+status=0
+"$BIN" license --cwd "$licenses" --offline --json > "$WORK/blocked.json" || status=$?
+[[ "$status" == 1 ]] || fail "license expected a policy block"
+python3 - "$WORK/blocked.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as f:
+    report = json.load(f)
+assert report["summary"]["blocked"] == 1
+assert report["dependencies"][0]["name"] == "font"
+assert report["decision"]["requests"] == 0
+PYTHON
+echo 'license: {allow: [LicenseRef-Private]}' > "$licenses/.ci-kit.yml"
+"$BIN" license --cwd "$licenses" --offline --strict --json > "$WORK/approved.json"
 
 echo "== fixture repo =="
 REPO="$WORK/repo"
@@ -47,6 +97,7 @@ cd "$REPO"
 git init -q
 git config user.email dev@example.test
 git config user.name Dev
+echo "module example" > go.mod
 cat > src/ui/Button.tsx <<'EOF'
 export function Button() { return null }
 EOF
@@ -138,6 +189,20 @@ echo "$BRIEF_JSON" | grep -q "How it's happening"
 echo "$BRIEF_JSON" | grep -q '"classification":"bugfix"'
 echo "$BRIEF_JSON" | grep -q 'src/api/handler.go'
 echo "$BRIEF_JSON" | grep -vq $'\033'
+
+echo "== lint policy trace =="
+rc=0
+"$BIN" lint --cwd "$REPO" --base main --offline --explain --json > "$WORK/lint.json" || rc=$?
+[[ "$rc" == 1 ]] || fail "expected lint findings"
+python3 - "$WORK/lint.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as f:
+    report = json.load(f)
+assert report["command"] == "lint"
+assert report["decision"]["skip_reason"] == "offline"
+assert any(t["rule_id"] == "no-moment" and t["status"] == "matched" for t in report["trace"])
+assert any(f["evidence"] and f["remediation"] for f in report["findings"])
+PYTHON
 
 echo "== jev-lint deterministic =="
 START=$(ms)
@@ -254,6 +319,56 @@ else
   echo "visual-diff-chrome skipped: Chrome not installed"
 fi
 
+echo "== new tests on the old code =="
+"$BIN" schema test-check | grep -q 'tests\[\].verdict'
+checks="$WORK/test-check"
+mkdir -p "$checks"
+(
+  cd "$checks"
+  git init -q -b main
+  git config user.name CI
+  git config user.email test@example.org
+  printf 'module example.org/shop\n\ngo 1.22\n' > go.mod
+  printf 'package shop\n\nfunc Price(n int) int { return n }\n' > price.go
+  git add .
+  git commit -qm base
+  printf 'package shop\n\nfunc Price(n int) int {\n\tif n >= 20 {\n\t\treturn n - 2\n\t}\n\treturn n\n}\n\nfunc Fee() int { return 1 }\n' > price.go
+  cat > price_test.go <<'GO'
+package shop
+
+import "testing"
+
+func TestLargeOrder(t *testing.T) {
+	if got := Price(20); got != 18 {
+		t.Fatalf("got %d, want 18", got)
+	}
+}
+
+func TestSmallOrder(t *testing.T) {
+	if Price(5) != 5 {
+		t.Fatal("changed")
+	}
+}
+GO
+  printf 'package shop\n\nimport "testing"\n\nfunc TestFee(t *testing.T) {\n\tif Fee() != 1 {\n\t\tt.Fatal("fee")\n\t}\n}\n' > fee_test.go
+  git add .
+  git commit -qm 'Discount large orders'
+)
+"$BIN" test-check --cwd "$checks" --base HEAD~1 --dry-run --json > "$WORK/preview.json"
+status=0
+"$BIN" test-check --cwd "$checks" --base HEAD~1 --strict --json > "$WORK/checked.json" || status=$?
+[[ "$status" == 1 ]] || fail "test-check expected a strict finding"
+[[ -z "$(git -C "$checks" status --porcelain)" ]] || fail "test-check changed the checkout"
+python3 - "$WORK" <<'PYTHON'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+preview, checked = (json.loads((root / name).read_text()) for name in ("preview.json", "checked.json"))
+assert preview["status"] == "preview" and len(preview["tests"]) == 3
+assert {t["name"]: t["verdict"] for t in checked["tests"]} == {
+    "TestLargeOrder": "fails_before", "TestSmallOrder": "passes_before", "TestFee": "not_comparable"}
+assert "got 20, want 18" in next(t for t in checked["tests"] if t["name"] == "TestLargeOrder")["before"]["message"]
+PYTHON
+
 echo "== exit 2 =="
 set +e
 "$BIN" pr-brief --cwd "$REPO" --base does-not-exist --json >/dev/null 2>"$WORK/err.json"
@@ -261,4 +376,36 @@ ERR=$?
 set -e
 [[ "$ERR" -eq 2 ]] || fail "expected exit 2, got $ERR"
 
+echo "== Release review, blocked draft and verified override =="
+"$BIN" schema release > "$WORK/release-schema.json"
+(
+  mkdir "$WORK/release"
+  cd "$WORK/release"
+  git init -q -b main
+  git config user.name CI
+  git config user.email test@example.org
+  echo 'const SESSION_DAYS = 30' > auth.js
+  git add .
+  git commit -qm initial
+  git tag v1.0.0
+  echo 'const SESSION_DAYS = 7' > auth.js
+  git commit -qam 'refactor: simplify authentication (#184)'
+  release_rc=0
+  GITHUB_OUTPUT="$WORK/outputs" GITHUB_STEP_SUMMARY="$WORK/summary" "$BIN" release --check --summary --json > "$WORK/blocked.json" || release_rc=$?
+  [[ "$release_rc" == 1 ]] || fail "missing migration must block"
+  grep -q '^ready=false$' "$WORK/outputs"
+  grep -q 'Missing migration guidance' "$WORK/summary"
+  "$BIN" release --check --json --audience customers --migration "$(git rev-parse HEAD)=Sign in again after your session expires." > "$WORK/ready.json"
+  python3 - "$WORK" <<'PYTHON'
+import json, sys, pathlib
+root = pathlib.Path(sys.argv[1])
+blocked, ready, schema = (json.loads((root / (file+'.json')).read_text()) for file in ('blocked','ready','release-schema'))
+assert blocked['command'] == ready['command'] == schema['command'] == 'release'
+assert len(blocked['quality']['blockers']) == 1 and not blocked['ok']
+assert blocked['changes'][0]['evidence'][0]['line'] == 1
+assert ready['ok'] and ready['quality']['ready'] and ready['actions'] == []
+assert '30 days to 7 days' in ready['notes'] and 'Sign in again' in ready['notes']
+assert '#184' not in ready['notes'] and 'Draft' not in ready['notes']
+PYTHON
+)
 echo "e2e ok"

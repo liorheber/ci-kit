@@ -1,16 +1,17 @@
 import { useContext } from "react";
 import { AskKit } from "./Guide";
+import { illustrations } from "./Icons";
+import type { Tool } from "../examples";
 import "./sprites.css";
 
-// A lifted paw reveals the row of keys underneath it. Keep the keys fixed
-// to the keyboard while the toes curl and come back down on the next key.
+// Cover the resting paws in fox.webp with fur and keyboard shadows.
+// Only the paws move, leaving the original keys visible below them.
 function Typing() {
   return (
     <g fill="#0c1034">
       <g className="far-paw">
-        <path d="M1342 552h62v20h4v13h-64z" />
-        <path fill="#293e60" d="M1344 575h59v9h-59z" />
-        <path fill="#8ab5df" d="M1344 574h16v6h-16zm23 0h15v6h-15zm22 0h14v6h-14z" />
+        <path d="M1337 565h50v-9h18v27h-61v-7h-7z" />
+        <path fill="#99203a" d="M1374 567h33v11h-33z" />
         <g className="paw-lift">
           <path d="M1331 543h7v-9h8v-7h9v-8h21v-6h13v7h8v7h8v8h6v23h-7v9h-17v6h-43v-7h-7v-11h-6z" />
           <path fill="#291933" d="M1337 543h7v-8h8v-8h29v-7h8v6h9v8h8v21h-9v6h-16v6h-33v-6h-11z" />
@@ -21,11 +22,10 @@ function Typing() {
         </g>
       </g>
       <g className="near-paw">
-        <path fill="#ce3631" d="M1474 556h28v32h-28z" />
-        <path d="M1423 560h41v15h38v19h-14v8h-35v-4h-25z" />
-        <path fill="#284467" d="M1427 581h69v12h-69z" />
-        <path fill="#80acd9" d="M1429 581h15v7h-15zm22 0h16v7h-16zm24 0h18v7h-18z" />
-        <path fill="#b2dffc" d="M1451 581h9v7h-9z" />
+        <path fill="#df3a3b" d="M1463 556h39v28h-39z" />
+        <path d="M1427 568h36v12h12v4h21v10h-69z" />
+        <path fill="#233c65" d="M1427 587h34v7h14v8h-38v-8h-10z" />
+        <path fill="#4d77a8" d="M1437 594h15v8h-15z" />
         <g className="paw-lift">
           <path d="M1419 552h7v-8h7v-9h10v-7h9v-7h24v7h13v6h9v9h5v15h-6v8h-9v6h-19v8h-38v-7h-12z" />
           <path fill="#2b1935" d="M1426 553h7v-10h8v-8h11v-7h25v6h12v7h8v15h-8v6h-20v6h-9v6h-24v-7h-10z" />
@@ -90,7 +90,7 @@ function Butterfly() {
   );
 }
 
-export function Landscape() {
+export function Landscape({ tool, reply }: { tool: Tool; reply?: string }) {
   const ask = useContext(AskKit);
   return (
     <div className="landscape">
@@ -108,6 +108,25 @@ export function Landscape() {
           <path fill="#151333" d="M1360 408h6v-6h17v6h7v9h-9v-6h-13v6h-8zM1446 408h8v-6h22v6h8v9h-10v-6h-19v6h-9z" />
         </g>
         <path className="cursor-mask" fill="#243e65" d="M1209 544h42v14h-42z"/>
+        {tool.name !== "ci-doctor" && (
+          <g transform="translate(1202 527) skewX(15)">
+            <path fill="#243e65" d="M-54 -40h108v80H-54z" />
+            <g transform="translate(-36 -36) scale(3)" fill="currentColor">{illustrations[tool.name]}</g>
+          </g>
+        )}
+        {/* The laptop previews each hero action on hover and keyboard focus. */}
+        <g className="laptop-preview" transform="translate(1202 527) skewX(15)">
+          <path fill="#243e65" d="M-54 -40h108v80H-54z" />
+          <g className="laptop-paper">
+            <path fill="#85dfff" d="M-26 -28h40v6h-34v42h-6z" />
+            <path fill="white" d="M-14 -16h38v46h-38z" />
+            <path fill="#316598" d="M-8 -8h24v5H-8zm0 10h24v5H-8zm0 10H9v5H-8z" />
+          </g>
+          <g className="laptop-log" fill="#ff8888">
+            <path d="M-37 -18h6v6h6v6h6v-6h6v-6h6v6h-6v6h-6v6h6v6h6v6h-6V6h-6V0h-6v6h-6v6h-6V6h6V0h6v-6h-6v-6h-6z" />
+            <path fill="#c1e9ff" d="M3 -18h36v6H3zM3 -6h24v6H3zM3 6h32v6H3z" />
+          </g>
+        </g>
         <g fill="white">
           <path className="steam" d="M1568 549v-12h-6v-12h6v-11h7v13h-6v8h6v14z" />
           <path className="steam delayed" d="M1584 551v-10h6v-9h-6v-10h6v8h6v13h-6v8z" />
@@ -117,6 +136,7 @@ export function Landscape() {
       <button className="fox-hotspot" onClick={() => ask?.()} aria-label="Ask Kit about ci-kit">
         <span>Ask Kit</span>
       </button>
+      {reply && <span className="fox-reply" aria-hidden="true">{reply}</span>}
     </div>
   );
 }
