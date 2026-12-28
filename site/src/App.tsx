@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import { CookieSettings } from "./components/CookieSettings";
 import { COFFEE, REPO } from "./data";
 import { updateExampleHead } from "./metadata";
@@ -621,6 +622,7 @@ export default function App({ path = "/", children }: { path?: string; children?
         </footer>
       </AskKit>
       <Help dialog={dialog} topic={topic} onClose={() => setTopic(undefined)} />
+      <SpeedInsights />
     </div>
   );
 }
