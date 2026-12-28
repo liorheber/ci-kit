@@ -16,9 +16,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/pr-brief@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
+      - uses: liorheber/ci-kit/actions/pr-brief@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.5.0
+          version: v0.6.0
           github-token: ${{ env.TRUSTED == 'true' && github.token || '' }}
           ai: ${{ env.TRUSTED == 'true' }}
           openai-api-key: ${{ env.TRUSTED == 'true' && secrets.OPENAI_API_KEY || '' }}
@@ -34,9 +34,9 @@ jobs:
           done
           echo 'presets: [security, ci-workflows, go, typescript, migrations]' > "$RUNNER_TEMP/ci-kit.yml"
           echo "config=$RUNNER_TEMP/ci-kit.yml" >> "$GITHUB_OUTPUT"
-      - uses: liorheber/ci-kit/actions/lint@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
+      - uses: liorheber/ci-kit/actions/lint@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.5.0
+          version: v0.6.0
           head: ${{ github.event.pull_request.head.sha }}
           config: ${{ steps.policy.outputs.config }}
           explain: 'true'
@@ -53,9 +53,9 @@ jobs:
                 secrets.TYPESAFE_API_KEY || secrets.JEV_API_KEY ||
                 secrets.OPENAI_API_KEY || secrets.ANTHROPIC_API_KEY) || '' }}
       - if: failure()
-        uses: liorheber/ci-kit/actions/ci-doctor@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
+        uses: liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.5.0
+          version: v0.6.0
 
   release:
     runs-on: ubuntu-latest
@@ -68,11 +68,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: liorheber/ci-kit/actions/release@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
+      - uses: liorheber/ci-kit/actions/release@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.5.0
+          version: v0.6.0
           audience: developers
       - if: failure()
-        uses: liorheber/ci-kit/actions/ci-doctor@c3c4fcfbf728e92fcf6b3818254b64ccafa15cae
+        uses: liorheber/ci-kit/actions/ci-doctor@ec757e3013c980c03b354856224e66eaa3993a01
         with:
-          version: v0.5.0
+          version: v0.6.0
