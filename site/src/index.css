@@ -63,7 +63,7 @@ h2 { font-size: clamp(36px, 3.5vw, 52px); letter-spacing: -.04em; line-height: 1
   letter-spacing: -.04em;
 }
 .header nav {
-  gap: clamp(18px, 2.45vw, 40px);
+  gap: clamp(16px, 1.95vw, 32px);
   font-size: 15px;
   font-weight: 560;
 }
@@ -348,6 +348,9 @@ h1 {
   .animated .tool[aria-current] .pulse { transform-origin: 12px 13px; animation: beat 2s steps(4) infinite; }
 }
 @keyframes star-hop { 50% { transform: translateY(-3px) rotate(20deg); } }
+@media (min-width: 821px) and (max-width: 1290px) {
+  .header { width: min(91%, 1184px); }
+}
 @media (max-width: 1290px) {
   .header nav { gap: 1.45vw; font-size: 14px; }
   .nav-actions .button { height: 38px; font-size: 13px; padding-inline: 10px; gap: 6px; }
@@ -362,7 +365,7 @@ h1 {
   .header .star :is(span, svg:last-child) { display: none; }
   .header .star { width: 40px; padding: 0; }
 }
-@media (min-width: 821px) and (max-width: 865px), (max-width: 359px) {
+@media (min-width: 821px) and (max-width: 950px), (max-width: 359px) {
   .header .coffee { font-size: 0; gap: 0; width: 40px; padding: 0; }
 }
 @media (min-width: 360px) and (max-width: 410px) {

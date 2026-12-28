@@ -63,3 +63,8 @@ export function updateExampleHead(example: Example) {
   const schema = document.querySelector('script[type="application/ld+json"]');
   if (schema) schema.textContent = JSON.stringify(page.structuredData);
 }
+
+export function learnBreadcrumbs(path: string, name: string) {
+  const learn = { name: "Learn", path: "/learn" };
+  return breadcrumbs(path === learn.path ? [home, learn] : [home, learn, { name, path }]);
+}

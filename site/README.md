@@ -1,6 +1,6 @@
 # ci-kit site
 
-[ci-kit.com](https://www.ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage, eleven guides and eleven shareable examples are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
+[ci-kit.com](https://www.ci-kit.com) is a static React site built with Vite, TypeScript and Tailwind. The homepage, eleven command guides, eleven shareable examples and the Learn library are prerendered. Search, Ask Kit, examples and workflow downloads run in the browser.
 
 ## Develop and test
 
@@ -46,3 +46,9 @@ Kit’s six pixel-art poses are drawn in `scripts/kit-sprites.mjs`. Run `npm run
 The build writes `/llms.txt` and `/docs/agents.md` from the guides and the read-only prompts in `src/agents.ts`. Each homepage tool copies its own prompt from the same source. The hero starts with CI Doctor and advances every eight seconds. Choosing a tool, focusing a control, or scrolling into an example stops the rotation. Deep links and reduced motion skip it. Link to `/#start/agents` for a review prompt customized to the selected checks.
 
 The Share button links to prerendered examples such as `/examples/ci-doctor/test`. These links preserve the selected tool and failure case. They omit local edits, credentials and setup choices. Edit the titles in `src/examples.ts`. Run `npm run cards` with Chrome installed to refresh the 1200 × 630 previews in `public/og.png` and `public/share/` after changing titles, fonts or artwork. Production builds use these checked-in files.
+
+## Learn and visibility
+
+The [Learn library](https://www.ci-kit.com/learn) and its articles use `src/learn/catalog.ts` for navigation, search, prerendering and the agent index. Verify commands in disposable checkouts and review linked provider prices and limits before updating the dated articles. Keep published study data under a versioned `public/reports/` path and link the reproduction script and any misses. Keep the public Google and Bing verification files at the site root.
+
+The [monthly visibility tracker](../scripts/visibility/README.md) stores observations outside this repository. It requires no model keys or client-side analytics. Run its tests from the repository root with `node --test scripts/visibility/track.test.mjs`.

@@ -1,3 +1,4 @@
+import { findArticles, learnPath } from "../learn/catalog";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { docs, matchWords, route, slug, searchDocs, type Block, type Doc } from "../docs";
 import { ACTION_REF } from "../data";
@@ -60,7 +61,7 @@ function Example({ name }: { name: string }) {
   );
 }
 
-function Content({ block }: { block: Block }) {
+export function Content({ block }: { block: Block }) {
   if (typeof block === "string") return <p>{rich(block)}</p>;
   if ("example" in block) return <Example name={block.example} />;
   if ("report" in block)
@@ -93,7 +94,7 @@ function Content({ block }: { block: Block }) {
         <thead>
           <tr>
             {block.headers.map((item) => (
-              <th key={item}>{rich(item)}</th>
+              <th scope="col" key={item}>{rich(item)}</th>
             ))}
           </tr>
         </thead>
@@ -101,7 +102,7 @@ function Content({ block }: { block: Block }) {
           {block.rows.map((row) => (
             <tr key={row[0]}>
               {row.map((cell, i) => (
-                <td key={i}>{rich(cell)}</td>
+                <td key={i} data-label={block.headers[i]}>{rich(cell)}</td>
               ))}
             </tr>
           ))}
@@ -119,7 +120,7 @@ function DocIcon({ id }: { id: string }) {
   return <ToolIcon name="search" />;
 }
 
-function Outline({ doc }: { doc: Doc }) {
+export function Outline({ doc }: { doc: Pick<Doc, "sections"> }) {
   const [active, setActive] = useState("");
   useEffect(() => {
     const headings = doc.sections.map((section) => document.getElementById(slug(section.title))!);
@@ -409,6 +410,7 @@ export function Help({
   const input = useRef<HTMLInputElement>(null);
   const matches = matchWords(query);
   const results = searchDocs(query);
+  const lessons = query.trim() ? findArticles(matches) : [];
   const featured = contextual[topic ?? ""];
   const suggestions = featured ? [featured, ...questions] : questions;
   const matchingQuestions = suggestions.filter((item) => matches(item[0].toLowerCase()));
@@ -416,7 +418,7 @@ export function Help({
   useLayoutEffect(() => {
     content.current!.scrollTop = 0;
   }, [query, answer]);
-  const matchesFound = results.length + matchingQuestions.length;
+  const matchesFound = results.length + matchingQuestions.length + lessons.length;
   const message =
     answer?.[1] ??
     (!query.trim()
@@ -503,6 +505,13 @@ export function Help({
                     {item[0]}
                     <Arrow />
                   </button>
+                ))}
+                {lessons.map(item => (
+                  <a key={item.slug} href={learnPath(item)} onClick={() => dialog.current?.close()}>
+                    <ToolIcon name={item.tool} />
+                    <span><small>Learn</small>{item.title}</span>
+                    <Arrow />
+                  </a>
                 ))}
                 {results.map((item) => (
                   <a key={item.href} href={item.href} onClick={() => dialog.current?.close()}>
