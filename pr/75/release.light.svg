@@ -23,9 +23,9 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 <text x="62" y="38" fill="#102238" font-weight="700" font-size="21">Release preview</text>
 <text x="856" y="37" text-anchor="end" font-weight="650" fill="#087651" font-size="17">Ready for review</text>
 <path d="M24 56H856" stroke="#d6dfeb"/>
-<text x="24" y="86" fill="#102238" font-weight="600" font-size="16">developers</text><text x="310" y="86" fill="#102238" font-weight="600" font-size="16">1 note</text><path d="M296 70v18" stroke="#d6dfeb"/><text x="596" y="86" fill="#102238" font-weight="600" font-size="16">0 breaking · 0 blocked</text><path d="M582 70v18" stroke="#d6dfeb"/><svg x="22" y="100" width="836" height="59"><title>Lead the README with a one-line install and a visual review from PR #67. · Check the title-based draft against the updated guide in README.md.</title>
+<text x="24" y="86" fill="#102238" font-weight="600" font-size="16">developers</text><text x="310" y="86" fill="#102238" font-weight="600" font-size="16">1 note</text><path d="M296 70v18" stroke="#d6dfeb"/><text x="596" y="86" fill="#102238" font-weight="600" font-size="16">0 breaking · 0 blocked</text><path d="M582 70v18" stroke="#d6dfeb"/><svg x="22" y="100" width="836" height="59"><title>Show Kit, a visual review comment and a one-line install in the README. · Check the title-based draft against the updated guide in README.md.</title>
 <rect x="1" y="1" width="834" height="57" rx="9" fill="#ffffff" stroke="#d6dfeb"/>
 <rect x="13" y="14" width="4" height="30" rx="2" fill="#995300"/>
 <text x="28" y="35" fill="#995300" font-size="15" font-weight="650">Check copy</text>
-<text x="151" y="24" fill="#102238" font-size="17" font-weight="650">Lead the README with a one-line in…ll and a visual review from PR #67.</text>
+<text x="151" y="24" fill="#102238" font-size="17" font-weight="650">Show Kit, a visual review comment …d a one-line install in the README.</text>
 <text x="151" y="45" fill="#486078" font-size="15">Check the title-based draft against the updated guide in README.md.</text></svg></svg>
