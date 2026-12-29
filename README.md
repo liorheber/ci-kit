@@ -1,6 +1,18 @@
+<img align="right" src="docs/images/kit.png" width="100" height="100" alt="Kit, the ci-kit fox">
+
 # ci-kit
 
-Review pull requests, compare behavior and screenshots, check new tests, repository rules and dependency licenses, prepare release notes and diagnose GitHub Actions failures. All eight tools work without a model key.
+Catch visual regressions, check whether new tests fail on the old code, and diagnose CI failures. Run ci-kit locally or in GitHub Actions without an API key.
+
+**Install on macOS or Linux** · [Windows and other options](#install)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
+```
+
+**Visual review on [PR #67](https://github.com/liorheber/ci-kit/pull/67#issuecomment-8147917857)** · Adding Test Check made the mobile toolbar wrap from one row to two.
+
+[![Excerpt from ci-kit’s PR comment showing 53,753 changed pixels on the mobile homepage. The seven tools in one row become two rows of four.](docs/images/visual-review.png)](https://github.com/liorheber/ci-kit/pull/67#issuecomment-8147917857)
 
 [Website](https://www.ci-kit.com) · [Learn](https://www.ci-kit.com/learn) · [CI statistics](https://www.ci-kit.com/data) · [Compatibility](https://www.ci-kit.com/learn/compatibility) · [Download v0.6.1](https://github.com/liorheber/ci-kit/releases/tag/v0.6.1) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
@@ -41,11 +53,10 @@ v0.6.1 has every tool, including Test Check. It also supports setup previews and
 
 Choose the [release executable](https://github.com/liorheber/ci-kit/releases/tag/v0.6.1) for Linux, macOS or Windows on x64 (`amd64`) or Arm64. Verify its SHA-256 against `checksums.txt`. The following installers handle verification for you.
 
-**Linux and macOS**
+**Linux and macOS** · The [installer](scripts/install.sh) at the top of this page downloads the latest release. To pin both the installer and the binary to v0.6.1, run
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/v0.6.1/scripts/install.sh -o install-ci-kit.sh
-CI_KIT_VERSION=v0.6.1 sh install-ci-kit.sh
+curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/v0.6.1/scripts/install.sh | CI_KIT_VERSION=v0.6.1 sh
 ```
 
 **Windows PowerShell**
