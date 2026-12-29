@@ -1,3 +1,5 @@
+<img align="right" src="docs/images/kit.png" width="100" height="100" alt="Kit, the ci-kit fox">
+
 # ci-kit
 
 Catch visual regressions, check whether new tests fail on the old code, and diagnose CI failures. Run ci-kit locally or in GitHub Actions without an API key.
@@ -8,11 +10,9 @@ Catch visual regressions, check whether new tests fail on the old code, and diag
 curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
 ```
 
-**What reviewers see.** When we added Test Check, the mobile toolbar wrapped from one row to two. [ci-kit's comment on PR #67](https://github.com/liorheber/ci-kit/pull/67#issuecomment-8147917857) showed the change side by side.
+**Visual review on [PR #67](https://github.com/liorheber/ci-kit/pull/67#issuecomment-8147917857)** · Adding Test Check made the mobile toolbar wrap from one row to two.
 
-| Before | After |
-| --- | --- |
-| ![Seven tools in one row on the mobile homepage](https://raw.githubusercontent.com/liorheber/ci-kit/340c76424b5e681c6b438d9d380b6ba11f38fdf0/Site-390-home.base.detail.png) | ![Eight tools, including Test Check, in two rows of four](https://raw.githubusercontent.com/liorheber/ci-kit/340c76424b5e681c6b438d9d380b6ba11f38fdf0/Site-390-home.head.detail.png) |
+[![Excerpt from ci-kit’s PR comment showing 53,753 changed pixels on the mobile homepage. The seven tools in one row become two rows of four.](docs/images/visual-review.png)](https://github.com/liorheber/ci-kit/pull/67#issuecomment-8147917857)
 
 [Website](https://www.ci-kit.com) · [Learn](https://www.ci-kit.com/learn) · [CI statistics](https://www.ci-kit.com/data) · [Compatibility](https://www.ci-kit.com/learn/compatibility) · [Download v0.6.1](https://github.com/liorheber/ci-kit/releases/tag/v0.6.1) · [GitHub Actions](#github-actions) · [Agent setup](AGENTS.md) · [☕ Buy me a coffee](https://buymeacoffee.com/liorheber)
 
