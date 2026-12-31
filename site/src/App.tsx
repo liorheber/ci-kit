@@ -353,7 +353,9 @@ function Examples({
         ))}
         <div className="example-header">
           {standalone ? <h1>{title}</h1> : <h2>{title}</h2>}
-          {standalone && <p className="example-answer">{example.takeaway}</p>}
+          {standalone && <p className="example-answer">{example.takeaway}
+            {tool.name === "ci-doctor" && <> <a className="text-link" href="/learn/diagnose-github-actions#error-lookup">Look up your error <Arrow /></a></>}
+          </p>}
           <nav className="toolkit" aria-label="Command examples">
             {tools.map((item) => (
               <a
