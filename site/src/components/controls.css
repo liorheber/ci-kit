@@ -95,13 +95,13 @@ input[type=checkbox]:checked::before, .picker-item[aria-selected=true]::after,
 .choice-list > button:active { translate: 0 2px; box-shadow: none; }
 
 /* Copy a citation, a link or a whole essay. */
-:is(.data-month, .essay-tools) .copy-btn {
+:is(.research, .essay-tools) .copy-btn {
   min-width: 158px; min-height: 44px; justify-content: center; padding-inline: 14px;
   color: var(--color-ink); background: #84efc7; font-size: 15px; font-weight: 640;
   border: 2px solid; box-shadow: 0 3px var(--color-ink);
 }
-:is(.data-month, .essay-tools) .copy-btn:hover { background: #adffde; }
-:is(.data-month, .essay-tools) .copy-btn:active { translate: 0 3px; box-shadow: none; }
+:is(.research, .essay-tools) .copy-btn:hover { background: #adffde; }
+:is(.research, .essay-tools) .copy-btn:active { translate: 0 3px; box-shadow: none; }
 
 .segments {
   display: flex;

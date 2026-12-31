@@ -25,6 +25,8 @@
 .report-steps svg { width: 30px; height: 30px; flex-shrink: 0; }
 .report-steps dd span { display: block; font-size: 15px; color: var(--color-mute); }
 .report-steps strong { display: block; font-size: clamp(38px,4.3vw,64px); letter-spacing: -.05em; font-weight: 690; line-height: 1.2; margin-block: 9px 3px; }
+.retry-example { margin-top: 26px; border-left: 4px solid var(--color-signal); padding-left: 20px; }
+.retry-example p { margin-block: 6px 16px; }
 .report-month { position: relative; }
 .report-month .picker-label { position: absolute; clip-path: inset(50%); white-space: nowrap; }
 .report-month > svg { position: absolute; top: 12px; left: 12px; z-index: 1; pointer-events: none; }

@@ -68,6 +68,11 @@ function Breakdown() {
   );
 }
 
+function Citation({ snapshot }: { snapshot: Snapshot }) {
+  return <CopyButton label="Copy citation" icon={citationIcon}
+    value={`ci-kit, GitHub Actions failures and reruns, ${period(snapshot.month)}. ${finding(snapshot)} ${SITE}/data#${snapshot.month}`} />;
+}
+
 function Month({ snapshot }: { snapshot: Snapshot }) {
   const row = sum(snapshot.repositories);
   const { month, collectedAt } = snapshot;
@@ -80,7 +85,7 @@ function Month({ snapshot }: { snapshot: Snapshot }) {
       <p>{finding(snapshot)}</p>
       <div className="report-heading">
         <span>Collected {collectedAt.slice(0, 10)} UTC · {number(row.sampled - row.runs)} excluded</span>
-        <CopyButton label="Copy citation" icon={citationIcon} value={`ci-kit, GitHub Actions failures and reruns, ${period(month)}. ${finding(snapshot)} ${SITE}/data#${month}`} />
+        <Citation snapshot={snapshot} />
       </div>
     </article>
   );
@@ -105,7 +110,10 @@ export function Research() {
         <section id="outcomes">
           <div className="report-heading">
             <h2><a href="#outcomes">{period(latest.month)}</a></h2>
-            <Files month={latest.month} />
+            <div className="report-heading">
+              <Files month={latest.month} />
+              <Citation snapshot={latest} />
+            </div>
           </div>
           <p>We sampled {number(data.sampled)} pull request workflow runs from {latest.repositories.length} public repositories.
             {" "}We included the {number(data.runs)} runs whose first and latest attempts both ended in success or failure.</p>
@@ -120,14 +128,22 @@ export function Research() {
             ))}
           </dl>
           <p>Among the {number(data.initialFailures)} initial failures, {number(data.initialFailures - data.retriedFailures)} had no retry when we collected the data.
-            {" "}A flaky test, a registry outage or a different runner could explain why a retry passed.
-            {" "}See <a href="/learn/flaky-tests-and-retries">how to investigate a flaky test</a>.</p>
+            {" "}The recovery rate covers only failures that someone retried.</p>
+          <div className="retry-example">
+            <h3>Would you rerun this job?</h3>
+            <p>In this sample log, <code>npm ci</code> stopped at <code>503 Service Unavailable</code>.
+              {" "}Check whether the registry has recovered and whether the job is safe to repeat.
+              {" "}A <a href="/learn/flaky-tests-and-retries">flaky test</a> needs a different check.</p>
+            <a className="button primary compact" href="/examples/ci-doctor">Try the npm 503 example <Arrow /></a>
+          </div>
         </section>
         <Breakdown />
         <section id="history">
           <h2><a href="#history">Monthly data</a></h2>
           <p>Each snapshot covers runs created during one UTC month. Use the dated links to cite a specific sample.</p>
           {months.map(snapshot => <Month snapshot={snapshot} key={snapshot.month} />)}
+          <p>Deciding whether to retry a run? <a href="/examples/ci-doctor">Inspect a sample npm 503 failure</a> or
+            {" "}<a href="/docs/ci-doctor#diagnose-one-job">add a read-only check to your workflow</a>.</p>
         </section>
         <section id="method">
           <h2><a href="#method">How we count</a></h2>
@@ -139,7 +155,7 @@ export function Research() {
             Both must be a success or failure. This excludes cancellations, skipped runs and other outcomes.
             {" "}<a href="https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs">GitHub reruns</a> use the original commit and ref.
             A rerun can cover all jobs or just a subset. A later run on a new commit counts separately.</p>
-          <p>The sample favors active projects and recent runs in each month. Maintainers choose what to retry.
+          <p>The sample favors active projects and recent runs in each month. Teams and automated workflows can select which failures to retry.
             These rates describe this sample only. They cannot tell us how many failures would pass if everyone retried.
             Later reruns and deleted records can change the results of a fresh query.</p>
           <p>Only aggregate counts from public GitHub records are published. We collect no ci-kit usage data.
