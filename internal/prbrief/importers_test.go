@@ -57,16 +57,6 @@ func baselineFindImporters(root string, changed map[string]struct{}) []string {
 				break
 			}
 		}
-		if _, ok := found[rel]; ok {
-			return nil
-		}
-		for changedPath := range changed {
-			stem := strings.TrimSuffix(path.Base(changedPath), path.Ext(changedPath))
-			if len(stem) >= 3 && baselineReferencesSymbol(src, stem) {
-				found[rel] = struct{}{}
-				break
-			}
-		}
 		return nil
 	})
 	out := make([]string, 0, len(found))
@@ -78,6 +68,9 @@ func baselineFindImporters(root string, changed map[string]struct{}) []string {
 }
 
 func baselineMatchesChanged(resolved string, changed map[string]struct{}) bool {
+	if resolved == "" {
+		return false
+	}
 	if _, ok := changed[resolved]; ok {
 		return true
 	}
@@ -94,28 +87,20 @@ func baselineMatchesChanged(resolved string, changed map[string]struct{}) bool {
 }
 
 func baselineMatchesChangedPackage(specifier string, changed map[string]struct{}) bool {
-	spec := strings.TrimPrefix(specifier, "./")
+	spec := strings.TrimPrefix(globx.Normalize(specifier), "./")
 	for changedPath := range changed {
+		if !imports.IsCodeFile(changedPath) {
+			continue
+		}
 		dir := path.Dir(changedPath)
 		if dir == "." {
 			continue
 		}
-		if spec == dir || strings.HasSuffix(spec, "/"+dir) || strings.HasSuffix(spec, dir) {
+		if spec == dir || strings.HasSuffix(spec, "/"+dir) {
 			return true
 		}
 	}
 	return false
-}
-
-func baselineReferencesSymbol(src, stem string) bool {
-	if strings.Contains(src, "\""+stem) || strings.Contains(src, "'"+stem) || strings.Contains(src, "/"+stem) {
-		return true
-	}
-	exported := stem
-	if exported != "" {
-		exported = strings.ToUpper(exported[:1]) + exported[1:]
-	}
-	return strings.Contains(src, "."+exported) || strings.Contains(src, "<"+exported) || strings.Contains(src, " "+exported+"(")
 }
 
 func TestFindImportersEarlyReturns(t *testing.T) {
@@ -210,7 +195,6 @@ func TestFindImportersEquivalenceMultiLanguage(t *testing.T) {
 	expectedPresent := []string{
 		"entry/server/main.go",
 		"entry/exact/main.go",
-		"entry/nonslash/main.go",
 		"src/app/exact.ts",
 		"src/app/noext.ts",
 		"src/app/esm_js.ts",
@@ -218,14 +202,6 @@ func TestFindImportersEquivalenceMultiLanguage(t *testing.T) {
 		"src/app/dotprefix.ts",
 		"src/app/vue_caller.vue",
 		"src/app/svelte_caller.svelte",
-		"src/sym/double_quote.js",
-		"src/sym/single_quote.js",
-		"src/sym/slash.js",
-		"src/sym/dot_exported.go",
-		"src/sym/jsx_tag.tsx",
-		"src/sym/space_call.js",
-		"src/sym/overlap.js",
-		"src/sym/root_stem.go",
 	}
 	gotSet := make(map[string]struct{}, len(got))
 	for _, p := range got {
@@ -237,8 +213,17 @@ func TestFindImportersEquivalenceMultiLanguage(t *testing.T) {
 		}
 	}
 	for _, absent := range []string{
+		"entry/nonslash/main.go",
 		"entry/unrelated/main.go",
 		"entry/shortref/main.go",
+		"src/sym/double_quote.js",
+		"src/sym/single_quote.js",
+		"src/sym/slash.js",
+		"src/sym/dot_exported.go",
+		"src/sym/jsx_tag.tsx",
+		"src/sym/space_call.js",
+		"src/sym/overlap.js",
+		"src/sym/root_stem.go",
 		"src/nomatch/lower_dot.js",
 		"src/nomatch/no_paren.js",
 		"src/nomatch/readme.md",
@@ -293,40 +278,6 @@ func TestFindImportersConcurrentDeterministic(t *testing.T) {
 	close(errs)
 	for msg := range errs {
 		t.Fatal(msg)
-	}
-}
-
-func TestFindImportersSinglePassFallbackRegression(t *testing.T) {
-	root := t.TempDir()
-
-	// Create 100 changed files with distinct stems of length >= 3.
-	changed := make(map[string]struct{}, 100)
-	for i := 0; i < 100; i++ {
-		rel := fmt.Sprintf("changed/pkg%02d/symbol_%03d.go", i/10, i)
-		mustWrite(t, filepath.Join(root, rel), fmt.Sprintf("package pkg%02d\n", i/10))
-		changed[rel] = struct{}{}
-	}
-
-	// 20 unchanged files that match via imports (should perform 0 fallback scans).
-	for i := 0; i < 20; i++ {
-		rel := fmt.Sprintf("importers/imp_%02d.go", i)
-		mustWrite(t, filepath.Join(root, rel), fmt.Sprintf("package importers\nimport \"example.com/changed/pkg%02d\"\n", i%10))
-	}
-
-	// 20 unchanged files that do NOT match via imports (should perform exactly 1 fallback scan each).
-	for i := 0; i < 20; i++ {
-		rel := fmt.Sprintf("other/file_%02d.go", i)
-		mustWrite(t, filepath.Join(root, rel), "package other\nimport \"fmt\"\nfunc f() { fmt.Println(\"clean\") }\n")
-	}
-
-	idx := newImporterIndex(changed)
-	got := idx.findImporters(root)
-	if len(got) != 20 {
-		t.Fatalf("expected 20 importers, got %d (%v)", len(got), got)
-	}
-	scans := idx.fallbackScans.Load()
-	if scans != 20 {
-		t.Fatalf("expected exactly 20 single-pass fallback scans (1 per non-import-matched file), got %d", scans)
 	}
 }
 

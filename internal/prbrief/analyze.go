@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/liorheber/ci-kit/internal/changefacts"
 	"github.com/liorheber/ci-kit/internal/githubx"
@@ -66,8 +67,13 @@ type Brief struct {
 }
 
 var (
-	issueRE          = regexp.MustCompile(`(?i)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)?\s*#(\d+)\b`)
+	issueRE          = regexp.MustCompile(`(?i)(?:^|[\s(\[,])(?:(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s+)?#([1-9]\d*)\b`)
+	cssColorPrefixRE = regexp.MustCompile(`(?i)(?:(?:background|border|text|font|accent|caret|outline|column-rule)?-?color|background|border|fill|stroke|hex)\s*[:=]\s*$`)
 	conventional     = regexp.MustCompile(`(?i)^(feat|fix|bug|refactor|docs|chore|ci|perf|test|build|revert)(\(.+\))?!?:`)
+	migratWordRE     = regexp.MustCompile(`\bmigrat(?:e[ds]?|ing|ions?)\b`)
+	bugfixWordRE     = regexp.MustCompile(`\b(?:fix(?:e[ds]|ing)?|bug(?:fix(?:es)?|s)?|hotfix(?:es)?)\b`)
+	refactorWordRE   = regexp.MustCompile(`\brefactor(?:e[ds]|ing|s)?\b`)
+	docsWordRE       = regexp.MustCompile(`\b(?:docs?|documentation|readme)\b`)
 	testDirRE        = regexp.MustCompile(`(^|/)(test|tests|__tests__)(/|$)`)
 	testFileRE       = regexp.MustCompile(`\.(test|spec)\.`)
 	schemaExtRE      = regexp.MustCompile(`(?i)\.(sql|prisma)$`)
@@ -135,9 +141,17 @@ func analyze(in Input, snapshot *impactIndex) Brief {
 }
 
 func extractIssues(text string) []int {
+	cleaned := stripNonProse(text)
 	found := map[int]struct{}{}
-	for _, m := range issueRE.FindAllStringSubmatch(text, -1) {
-		n := atoi(m[1])
+	for _, m := range issueRE.FindAllStringSubmatchIndex(cleaned, -1) {
+		if len(m) < 4 {
+			continue
+		}
+		hashPos := m[2] - 1
+		if hashPos > 0 && cssColorPrefixRE.MatchString(cleaned[:hashPos]) {
+			continue
+		}
+		n := atoi(cleaned[m[2]:m[3]])
 		if n > 0 {
 			found[n] = struct{}{}
 		}
@@ -148,6 +162,94 @@ func extractIssues(text string) []int {
 	}
 	sort.Ints(out)
 	return out
+}
+
+func stripNonProse(text string) string {
+	cleaned := htmlCommentRE.ReplaceAllString(text, " ")
+	cleaned = stripFencedCodeBlocks(cleaned)
+	cleaned = stripInlineCode(cleaned)
+	return cleaned
+}
+
+func stripFencedCodeBlocks(text string) string {
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines))
+	inFence := false
+	var fenceChar byte
+	fenceLen := 0
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inFence {
+			if len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') {
+				ch := trimmed[0]
+				n := 0
+				for n < len(trimmed) && trimmed[n] == ch {
+					n++
+				}
+				rest := trimmed[n:]
+				if n >= 3 && (ch == '~' || !strings.ContainsRune(rest, '`')) {
+					inFence = true
+					fenceChar = ch
+					fenceLen = n
+					continue
+				}
+			}
+			out = append(out, line)
+			continue
+		}
+		if len(trimmed) >= fenceLen && trimmed[0] == fenceChar {
+			n := 0
+			for n < len(trimmed) && trimmed[n] == fenceChar {
+				n++
+			}
+			if n >= fenceLen && strings.TrimSpace(trimmed[n:]) == "" {
+				inFence = false
+			}
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func stripInlineCode(text string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	i := 0
+	for i < len(text) {
+		if text[i] != '`' {
+			b.WriteByte(text[i])
+			i++
+			continue
+		}
+		tickLen := 0
+		for i+tickLen < len(text) && text[i+tickLen] == '`' {
+			tickLen++
+		}
+		search := i + tickLen
+		closed := -1
+		for search < len(text) {
+			if text[search] != '`' {
+				search++
+				continue
+			}
+			runLen := 0
+			for search+runLen < len(text) && text[search+runLen] == '`' {
+				runLen++
+			}
+			if runLen == tickLen {
+				closed = search + runLen
+				break
+			}
+			search += runLen
+		}
+		if closed >= 0 {
+			b.WriteByte(' ')
+			i = closed
+			continue
+		}
+		b.WriteString(text[i : i+tickLen])
+		i += tickLen
+	}
+	return b.String()
 }
 
 func groupFiles(files []gitx.ChangedFile) []FileGroup {
@@ -285,9 +387,9 @@ func classifyChange(in Input, tags map[string]int) string {
 		switch kind {
 		case "feat":
 			return "feature"
-		case "fix", "bug":
+		case "fix", "bug", "revert":
 			return "bugfix"
-		case "refactor":
+		case "refactor", "perf", "test":
 			return "refactor"
 		case "docs":
 			return "docs"
@@ -295,16 +397,16 @@ func classifyChange(in Input, tags map[string]int) string {
 			return "infra"
 		}
 	}
-	if strings.Contains(blob, "migrat") {
+	if migratWordRE.MatchString(blob) {
 		return "migration"
 	}
-	if strings.Contains(blob, "fix") || strings.Contains(blob, "bug") {
+	if bugfixWordRE.MatchString(blob) {
 		return "bugfix"
 	}
-	if strings.Contains(blob, "refactor") {
+	if refactorWordRE.MatchString(blob) {
 		return "refactor"
 	}
-	if strings.Contains(blob, "doc") && tags["code"] == 0 && tags["ui"] == 0 {
+	if docsWordRE.MatchString(blob) && tags["code"] == 0 && tags["ui"] == 0 {
 		return "docs"
 	}
 	if tags["migration"] > 0 || tags["schema"] > 0 {
@@ -403,8 +505,9 @@ func describeIntent(body string) string {
 	}
 	cleaned = trailingSpaceRE.ReplaceAllString(cleaned, "\n")
 	cleaned = multiBlankLineRE.ReplaceAllString(cleaned, "\n\n")
-	if len(cleaned) > 1200 {
-		return cleaned[:1197] + "..."
+	if utf8.RuneCountInString(cleaned) > 1200 {
+		runes := []rune(cleaned)
+		return string(runes[:1197]) + "..."
 	}
 	return cleaned
 }
