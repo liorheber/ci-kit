@@ -433,6 +433,69 @@ func TestRunRejectsUnsafeFallbackURLAndStoryPaths(t *testing.T) {
 	}
 }
 
+func TestSanitizeDisambiguatesCollidingIDs(t *testing.T) {
+	names := artifactNames([]StoryTarget{
+		{ID: "url:/a/b"},
+		{ID: "url:/a_b"},
+		{ID: ""},
+		{ID: "target"},
+	})
+	seen := map[string]bool{}
+	for _, n := range names {
+		low := strings.ToLower(n)
+		if seen[low] {
+			t.Fatalf("expected distinct artifact names, got collision in %v", names)
+		}
+		seen[low] = true
+	}
+	if names[2] != "target" || names[3] != "target-2" {
+		t.Fatalf("expected empty ID and 'target' to be disambiguated, got %v", names[2:])
+	}
+}
+
+func TestPNGDiffOptionsPreservesDefaultAATolerance(t *testing.T) {
+	got := pngDiffOptions(Options{Threshold: 0.05, IncludeAA: true})
+	want := pngdiff.DefaultOptions()
+	if got.AATolerance != want.AATolerance || got.AATolerance != 1 {
+		t.Fatalf("expected AATolerance=%d, got %d", want.AATolerance, got.AATolerance)
+	}
+	if got.Threshold != 0.05 || !got.IncludeAA {
+		t.Fatalf("unexpected diff options: %+v", got)
+	}
+}
+
+func TestPNGPairThresholdZeroVsDefault(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.png")
+	b := filepath.Join(dir, "b.png")
+	bg := color.NRGBA{R: 100, G: 100, B: 100, A: 255}
+	fg := color.NRGBA{R: 101, G: 100, B: 100, A: 255}
+	if err := pngdiff.WriteSolid(a, 8, 8, bg); err != nil {
+		t.Fatal(err)
+	}
+	if err := pngdiff.WritePixel(b, 8, 8, bg, fg, 4, 4); err != nil {
+		t.Fatal(err)
+	}
+
+	// Zero-value Options (Threshold: 0, ThresholdSet: false) defaults to 0.1 and ignores 1-unit delta.
+	repDefault, err := Run(Options{BasePNG: a, HeadPNG: b, OutputDir: filepath.Join(dir, "out-default"), IncludeAA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !repDefault.OK || repDefault.Results[0].DiffPixels != 0 {
+		t.Fatalf("expected default threshold 0.1 to pass, got %+v", repDefault.Results)
+	}
+
+	// Explicit Threshold: 0 with ThresholdSet: true detects the 1-unit delta.
+	repZero, err := Run(Options{BasePNG: a, HeadPNG: b, OutputDir: filepath.Join(dir, "out-zero"), Threshold: 0, ThresholdSet: true, IncludeAA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repZero.OK || repZero.Results[0].DiffPixels != 1 {
+		t.Fatalf("expected explicit threshold 0 to detect 1 diff pixel, got %+v", repZero.Results)
+	}
+}
+
 func TestServeStaticRejectsMissingAndFilePaths(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "does-not-exist")

@@ -190,7 +190,7 @@ func TestMarkdownShowsTransparentSizeChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := Run(Options{Cwd: dir, BasePNG: "small.png", HeadPNG: "large.png"})
-	if err != nil || !r.OK || r.Results[0].DiffPixels != 0 || !strings.Contains(Markdown(r), "Base 2×3, head 3×4") {
+	if err != nil || r.OK || r.Results[0].DiffPixels != 6 || !strings.Contains(Markdown(r), "Base 2×3, head 3×4") {
 		t.Fatalf("report=%+v err=%v", r, err)
 	}
 }

@@ -711,6 +711,14 @@ func joinURL(base, urlPath string) (string, error) {
 	return resolved.String(), nil
 }
 
+func pngDiffOptions(opt Options) pngdiff.Options {
+	diffOpt := pngdiff.DefaultOptions()
+	diffOpt.Threshold = opt.Threshold
+	diffOpt.ThresholdSet = true
+	diffOpt.IncludeAA = opt.IncludeAA
+	return diffOpt
+}
+
 func sanitize(id string) string {
 	var b strings.Builder
 	for _, r := range id {

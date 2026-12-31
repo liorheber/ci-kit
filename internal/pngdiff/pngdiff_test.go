@@ -53,20 +53,20 @@ func TestOnePixelChangeIsDetected(t *testing.T) {
 	}
 }
 
-// referencePad mirrors the original src.At().RGBA() padding logic for parity verification.
+// referencePad mirrors the unoptimized color.NRGBAModel.Convert padding logic for parity verification.
 func referencePad(src image.Image, width, height int) *image.NRGBA {
 	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
 	b := src.Bounds()
 	for y := 0; y < b.Dy() && y < height; y++ {
 		for x := 0; x < b.Dx() && x < width; x++ {
-			r, g, bl, a := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
-			dst.SetNRGBA(x, y, color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(bl >> 8), A: uint8(a >> 8)})
+			c := color.NRGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
+			dst.SetNRGBA(x, y, c)
 		}
 	}
 	return dst
 }
 
-// referenceDiffFiles mirrors the original DiffFiles logic for byte-for-byte parity verification.
+// referenceDiffFiles mirrors the unoptimized DiffFiles logic for byte-for-byte parity verification.
 func referenceDiffFiles(basePath, headPath, diffPath string, opt Options) (Result, error) {
 	base, err := readPNG(basePath)
 	if err != nil {
@@ -76,31 +76,37 @@ func referenceDiffFiles(basePath, headPath, diffPath string, opt Options) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	if opt.Threshold <= 0 {
+	if opt.Threshold < 0 || (opt.Threshold == 0 && !opt.ThresholdSet) {
 		opt.Threshold = 0.1
 	}
-	width := max(base.Bounds().Dx(), head.Bounds().Dx())
-	height := max(base.Bounds().Dy(), head.Bounds().Dy())
+	baseW, baseH := base.Bounds().Dx(), base.Bounds().Dy()
+	headW, headH := head.Bounds().Dx(), head.Bounds().Dy()
+	width := max(baseW, headW)
+	height := max(baseH, headH)
+	minW := min(baseW, headW)
+	minH := min(baseH, headH)
 	basePad := referencePad(base, width, height)
 	headPad := referencePad(head, width, height)
 	diff := image.NewNRGBA(image.Rect(0, 0, width, height))
 
 	maxDelta := opt.Threshold * 35215.0 * opt.Threshold
-	if maxDelta < 1 {
-		maxDelta = 35215.0 * 0.1 * 0.1
-	}
 
 	diffPixels := 0
 	for y := 0; y < height; y++ {
 		for x := 0; x < width; x++ {
+			if y >= minH || x >= minW {
+				diffPixels++
+				diff.SetNRGBA(x, y, color.NRGBA{R: 255, G: 0, B: 80, A: 255})
+				continue
+			}
 			bc := basePad.NRGBAAt(x, y)
 			hc := headPad.NRGBAAt(x, y)
 			delta := colorDelta(bc.R, bc.G, bc.B, bc.A, hc.R, hc.G, hc.B, hc.A)
 			if delta > maxDelta {
 				aa := false
 				if !opt.IncludeAA {
-					aa = antialiased(basePad, x, y, width, height, opt.AATolerance) ||
-						antialiased(headPad, x, y, width, height, opt.AATolerance)
+					aa = antialiased(basePad, headPad, x, y, width, height, opt.AATolerance) ||
+						antialiased(headPad, basePad, x, y, width, height, opt.AATolerance)
 				}
 				if !aa {
 					diffPixels++
@@ -403,6 +409,181 @@ func TestDiffFilesParity(t *testing.T) {
 		assertDiffParity(t, a, b, DefaultOptions())
 		assertDiffParity(t, a, b, Options{Threshold: 0.1, IncludeAA: true})
 	})
+}
+
+func TestPadSemiTransparentPreservesNRGBA(t *testing.T) {
+	// Semi-transparent NRGBA pixels must not be darkened by premultiplication.
+	src := image.NewNRGBA(image.Rect(0, 0, 3, 1))
+	src.SetNRGBA(0, 0, color.NRGBA{R: 200, G: 100, B: 50, A: 128})
+	src.SetNRGBA(1, 0, color.NRGBA{R: 255, G: 255, B: 255, A: 0})
+	src.SetNRGBA(2, 0, color.NRGBA{R: 10, G: 20, B: 30, A: 255})
+
+	padded := pad(src, 4, 2)
+	if got := padded.NRGBAAt(0, 0); got != (color.NRGBA{R: 200, G: 100, B: 50, A: 128}) {
+		t.Fatalf("semi-transparent NRGBA pixel corrupted: got %+v", got)
+	}
+	if got := padded.NRGBAAt(1, 0); got != (color.NRGBA{R: 255, G: 255, B: 255, A: 0}) {
+		t.Fatalf("alpha=0 NRGBA pixel mismatch: got %+v", got)
+	}
+	if got := padded.NRGBAAt(3, 1); got != (color.NRGBA{R: 0, G: 0, B: 0, A: 0}) {
+		t.Fatalf("padded margin pixel mismatch: got %+v", got)
+	}
+
+	// Premultiplied *image.RGBA must be un-premultiplied when converted to NRGBA,
+	// and alpha=0 must produce {0,0,0,0} cleanly without dividing by zero.
+	rgba := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	rgba.SetRGBA(0, 0, color.RGBA{R: 100, G: 50, B: 25, A: 128})
+	rgba.SetRGBA(1, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
+	rgbaPadded := pad(rgba, 2, 1)
+	want0 := color.NRGBAModel.Convert(color.RGBA{R: 100, G: 50, B: 25, A: 128}).(color.NRGBA)
+	if got := rgbaPadded.NRGBAAt(0, 0); got != want0 {
+		t.Fatalf("semi-transparent RGBA un-premultiply mismatch: got %+v, want %+v", got, want0)
+	}
+	if got := rgbaPadded.NRGBAAt(1, 0); got != (color.NRGBA{R: 0, G: 0, B: 0, A: 0}) {
+		t.Fatalf("alpha=0 RGBA pixel mismatch: got %+v", got)
+	}
+
+	// Semi-transparent diff: two semi-transparent images with distinct colors must diff accurately.
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.png")
+	b := filepath.Join(dir, "b.png")
+	if err := WriteSolid(a, 4, 4, color.NRGBA{R: 255, G: 0, B: 0, A: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSolid(b, 4, 4, color.NRGBA{R: 0, G: 0, B: 255, A: 20}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := DiffFiles(a, b, "", Options{Threshold: 0.1, IncludeAA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.DiffPixels != 16 {
+		t.Fatalf("expected all 16 semi-transparent pixels to differ, got %d", res.DiffPixels)
+	}
+}
+
+func TestThresholdZeroAndSmallValues(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.png")
+	b := filepath.Join(dir, "b.png")
+	bg := color.NRGBA{R: 100, G: 100, B: 100, A: 255}
+	slightlyDifferent := color.NRGBA{R: 101, G: 100, B: 100, A: 255}
+	if err := WriteSolid(a, 8, 8, bg); err != nil {
+		t.Fatal(err)
+	}
+	if err := WritePixel(b, 8, 8, bg, slightlyDifferent, 4, 4); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default 0.1 ignores a 1-unit channel delta.
+	resDefault, err := DiffFiles(a, b, "", DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resDefault.DiffPixels != 0 {
+		t.Fatalf("threshold 0.1 expected 0 diff pixels, got %d", resDefault.DiffPixels)
+	}
+
+	// Negative threshold falls back to 0.1.
+	resNeg, err := DiffFiles(a, b, "", Options{Threshold: -0.5, IncludeAA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resNeg.DiffPixels != 0 {
+		t.Fatalf("negative threshold expected fallback 0.1 (0 diffs), got %d", resNeg.DiffPixels)
+	}
+
+	// Threshold 0 must detect a 1-unit channel delta.
+	resZero, err := DiffFiles(a, b, "", Options{Threshold: 0, ThresholdSet: true, IncludeAA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resZero.DiffPixels != 1 {
+		t.Fatalf("threshold 0 expected 1 diff pixel, got %d", resZero.DiffPixels)
+	}
+
+	// Threshold 0.001 (below 0.00533 where maxDelta < 1) must also detect a 1-unit delta.
+	resSmall, err := DiffFiles(a, b, "", Options{Threshold: 0.001, IncludeAA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resSmall.DiffPixels != 1 {
+		t.Fatalf("threshold 0.001 expected 1 diff pixel, got %d", resSmall.DiffPixels)
+	}
+}
+
+func TestTransparentPaddedSizeMismatchCountsDiffs(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.png")
+	b := filepath.Join(dir, "b.png")
+	transparent := color.NRGBA{R: 0, G: 0, B: 0, A: 0}
+	if err := WriteSolid(a, 10, 10, transparent); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSolid(b, 12, 10, transparent); err != nil {
+		t.Fatal(err)
+	}
+	res, err := DiffFiles(a, b, "", DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Width != 12 || res.Height != 10 {
+		t.Fatalf("expected 12x10, got %dx%d", res.Width, res.Height)
+	}
+	if res.DiffPixels != 20 {
+		t.Fatalf("expected 20 out-of-bounds diff pixels for 10x10 vs 12x10 transparent PNGs, got %d", res.DiffPixels)
+	}
+
+	// Cross-mismatched dimensions (12x8 vs 8x14): overlap is 8x8=64, total is 12x14=168 -> 104 diffs.
+	c := filepath.Join(dir, "c.png")
+	d := filepath.Join(dir, "d.png")
+	if err := WriteSolid(c, 12, 8, transparent); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSolid(d, 8, 14, transparent); err != nil {
+		t.Fatal(err)
+	}
+	resCross, err := DiffFiles(c, d, "", DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resCross.DiffPixels != 12*14-8*8 {
+		t.Fatalf("expected %d diff pixels, got %d", 12*14-8*8, resCross.DiffPixels)
+	}
+}
+
+func TestAntialiasedSignedLuminanceAndTwoImages(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.png")
+	b := filepath.Join(dir, "b.png")
+
+	// A 1px black vertical line on white background shifted right by 1px is a real change,
+	// NOT anti-aliasing (every neighbor of the line is brighter, none are darker).
+	base := image.NewNRGBA(image.Rect(0, 0, 12, 12))
+	head := image.NewNRGBA(image.Rect(0, 0, 12, 12))
+	white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	black := color.NRGBA{R: 0, G: 0, B: 0, A: 255}
+	for y := 0; y < 12; y++ {
+		for x := 0; x < 12; x++ {
+			base.SetNRGBA(x, y, white)
+			head.SetNRGBA(x, y, white)
+		}
+		base.SetNRGBA(5, y, black)
+		head.SetNRGBA(6, y, black)
+	}
+	if err := writePNG(a, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePNG(b, head); err != nil {
+		t.Fatal(err)
+	}
+	res, err := DiffFiles(a, b, "", DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.DiffPixels != 24 {
+		t.Fatalf("expected 1px shifted line to report 24 non-AA diff pixels, got %d", res.DiffPixels)
+	}
 }
 
 func writeBenchmarkPNG(b *testing.B, path string, img image.Image) {

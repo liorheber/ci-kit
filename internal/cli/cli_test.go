@@ -379,6 +379,62 @@ func TestVisualDiffRuntimeErrorExitsTwoEvenWithFailOnDiffFalse(t *testing.T) {
 	}
 }
 
+func TestVisualDiffCLIBraceUIGlobsAndZeroThreshold(t *testing.T) {
+	dir := t.TempDir()
+	initGitRepo(t, dir)
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return null }\n")
+	write(t, dir, "src/ui/Card.jsx", "export function Card() { return null }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "base")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-b", "feat")
+	write(t, dir, "src/ui/Button.tsx", "export function Button() { return 1 }\n")
+	write(t, dir, "src/ui/Card.jsx", "export function Card() { return 1 }\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "change ui")
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"visual-diff", "--cwd", dir, "--base", "main", "--head", "HEAD", "--dry-run", "--ui-globs", "**/*.{tsx,jsx}", "--json"}, &stdout, &stderr)
+	if code != exitcode.OK {
+		t.Fatalf("expected exit 0, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	var payload struct {
+		ChangedUIFiles []string `json:"changed_ui_files"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("invalid JSON stdout=%q: %v", stdout.String(), err)
+	}
+	if len(payload.ChangedUIFiles) != 2 {
+		t.Fatalf("expected 2 changed UI files for **/*.{tsx,jsx}, got %#v", payload.ChangedUIFiles)
+	}
+
+	// Verify --threshold 0 detects a 1-unit pixel delta while default 0.1 ignores it.
+	basePNG := filepath.Join(dir, "base.png")
+	headPNG := filepath.Join(dir, "head.png")
+	bg := color.NRGBA{R: 100, G: 100, B: 100, A: 255}
+	fg := color.NRGBA{R: 101, G: 100, B: 100, A: 255}
+	if err := pngdiff.WriteSolid(basePNG, 8, 8, bg); err != nil {
+		t.Fatal(err)
+	}
+	if err := pngdiff.WritePixel(headPNG, 8, 8, bg, fg, 4, 4); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"visual-diff", "--base-png", basePNG, "--head-png", headPNG, "--output-dir", filepath.Join(dir, "out-def"), "--json", "--include-aa"}, &stdout, &stderr)
+	if code != exitcode.OK {
+		t.Fatalf("default threshold expected exit 0, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"visual-diff", "--base-png", basePNG, "--head-png", headPNG, "--output-dir", filepath.Join(dir, "out-zero"), "--threshold", "0", "--json", "--include-aa"}, &stdout, &stderr)
+	if code != exitcode.Findings {
+		t.Fatalf("--threshold 0 expected exit 1, got %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+}
+
 func initGitRepo(t *testing.T, dir string) {
 	t.Helper()
 	git(t, dir, "init")

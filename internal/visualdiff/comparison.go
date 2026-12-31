@@ -13,9 +13,11 @@ import (
 func (r *TargetResult) compare(opt Options) error {
 	focus := strings.TrimSuffix(r.DiffPNG, ".diff.png") + ".focus.png"
 	var panels [3]image.Image
-	diff, err := pngdiff.DiffFiles(r.BasePNG, r.HeadPNG, r.DiffPNG, pngdiff.Options{
-		Threshold: opt.Threshold, ThresholdSet: true, IncludeAA: opt.IncludeAA, Spatial: &r.Spatial, FocusPath: focus, Focus: &panels,
-	})
+	diffOpt := pngDiffOptions(opt)
+	diffOpt.Spatial = &r.Spatial
+	diffOpt.FocusPath = focus
+	diffOpt.Focus = &panels
+	diff, err := pngdiff.DiffFiles(r.BasePNG, r.HeadPNG, r.DiffPNG, diffOpt)
 	if err != nil {
 		return err
 	}

@@ -241,7 +241,8 @@ func trimSpaceBounds(s string, start, end int) (int, int) {
 	return start, end
 }
 
-// ParseList splits a comma- or newline-separated glob list.
+// ParseList splits a comma- or newline-separated glob list while keeping
+// commas inside {a,b} brace expressions intact.
 func ParseList(value string, fallback []string) []string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -249,16 +250,35 @@ func ParseList(value string, fallback []string) []string {
 		copy(out, fallback)
 		return out
 	}
-	fields := strings.FieldsFunc(value, func(r rune) bool {
-		return r == ',' || r == '\n'
-	})
-	out := make([]string, 0, len(fields))
-	for _, field := range fields {
-		field = strings.TrimSpace(field)
+	var out []string
+	depth := 0
+	start := 0
+	flush := func(end int) {
+		field := strings.TrimSpace(value[start:end])
 		if field != "" {
 			out = append(out, field)
 		}
 	}
+	for i := 0; i < len(value); i++ {
+		switch value[i] {
+		case '{':
+			depth++
+		case '}':
+			if depth > 0 {
+				depth--
+			}
+		case '\n':
+			flush(i)
+			start = i + 1
+			depth = 0
+		case ',':
+			if depth == 0 {
+				flush(i)
+				start = i + 1
+			}
+		}
+	}
+	flush(len(value))
 	if len(out) == 0 {
 		return ParseList("", fallback)
 	}
