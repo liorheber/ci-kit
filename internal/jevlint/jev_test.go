@@ -12,6 +12,10 @@ import (
 	"github.com/liorheber/ci-kit/internal/config"
 )
 
+func f64(v float64) *float64 {
+	return &v
+}
+
 func TestEvaluateThresholdsAndSkip(t *testing.T) {
 	noul := func(v float64) *float64 { return &v }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,9 +49,9 @@ func TestEvaluateThresholdsAndSkip(t *testing.T) {
 
 	cfg := config.JevConfig{
 		Rules: []config.JevRule{
-			{ID: "fail-rule", Type: "noul", Instructions: "fail?", Message: "fail", FailThreshold: 0.85, WarnThreshold: 0.65},
-			{ID: "warn-rule", Type: "noul", Instructions: "warn?", Message: "warn", FailThreshold: 0.85, WarnThreshold: 0.65},
-			{ID: "pass-rule", Type: "noul", Instructions: "pass?", Message: "pass", FailThreshold: 0.85, WarnThreshold: 0.65},
+			{ID: "fail-rule", Type: "noul", Instructions: "fail?", Message: "fail", FailThreshold: f64(0.85), WarnThreshold: f64(0.65)},
+			{ID: "warn-rule", Type: "noul", Instructions: "warn?", Message: "warn", FailThreshold: f64(0.85), WarnThreshold: f64(0.65)},
+			{ID: "pass-rule", Type: "noul", Instructions: "pass?", Message: "pass", FailThreshold: f64(0.85), WarnThreshold: f64(0.65)},
 		},
 	}
 	got, err := Evaluate(cfg, PullRequestState{Kind: "pull_request_diff"}, "test-key", srv.URL, "jev-latest", srv.Client())
@@ -85,7 +89,7 @@ func TestSystemOneURL(t *testing.T) {
 func TestEvaluateEndpointRejectsUnsafeURLs(t *testing.T) {
 	cfg := config.JevConfig{
 		Rules: []config.JevRule{
-			{ID: "r1", Type: "noul", Instructions: "q?", Message: "m", FailThreshold: 0.85, WarnThreshold: 0.65},
+			{ID: "r1", Type: "noul", Instructions: "q?", Message: "m", FailThreshold: f64(0.85), WarnThreshold: f64(0.65)},
 		},
 	}
 	cases := []string{
@@ -118,7 +122,7 @@ func TestDefaultHTTPClientRefusesRedirects(t *testing.T) {
 
 	cfg := config.JevConfig{
 		Rules: []config.JevRule{
-			{ID: "r1", Type: "noul", Instructions: "q?", Message: "m", FailThreshold: 0.85, WarnThreshold: 0.65},
+			{ID: "r1", Type: "noul", Instructions: "q?", Message: "m", FailThreshold: f64(0.85), WarnThreshold: f64(0.65)},
 		},
 	}
 	ep := Endpoint{Provider: ProviderTypeSafe, Wire: WireSystemOne, URL: redirector.URL + "/v1/systemone", Model: "jev-latest", APIKey: "secret-key"}
@@ -143,7 +147,7 @@ func TestEvaluateEndpointDoesNotEchoErrorBody(t *testing.T) {
 
 	cfg := config.JevConfig{
 		Rules: []config.JevRule{
-			{ID: "r1", Type: "noul", Instructions: "q?", Message: "m", FailThreshold: 0.85, WarnThreshold: 0.65},
+			{ID: "r1", Type: "noul", Instructions: "q?", Message: "m", FailThreshold: f64(0.85), WarnThreshold: f64(0.65)},
 		},
 	}
 	ep := Endpoint{Provider: ProviderTypeSafe, Wire: WireSystemOne, URL: srv.URL + "/v1/systemone", Model: "jev-latest", APIKey: "secret-key"}

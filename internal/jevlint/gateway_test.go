@@ -41,7 +41,7 @@ func TestTypeSafeSystemOneWireFormat(t *testing.T) {
 
 	cfg := config.JevConfig{Rules: []config.JevRule{{
 		ID: "swallowed-errors", Type: "noul", Instructions: "Does this change swallow errors silently?",
-		Message: "swallowed", FailThreshold: 0.85, WarnThreshold: 0.65,
+		Message: "swallowed", FailThreshold: f64(0.85), WarnThreshold: f64(0.65),
 	}}}
 	ep := Endpoint{Provider: ProviderTypeSafe, Wire: WireSystemOne, URL: srv.URL + "/v1/systemone", Model: "jev-latest", APIKey: "ts-key"}
 	got, err := EvaluateEndpoint(cfg, PullRequestState{Kind: "pull_request_diff"}, ep, srv.Client())
@@ -94,9 +94,9 @@ func TestVercelEvaluateWireFormatAndZDR(t *testing.T) {
 
 	failScore := 1.5
 	cfg := config.JevConfig{Rules: []config.JevRule{
-		{ID: "bool-rule", Type: "noul", Instructions: "risky?", Message: "bool", FailThreshold: 0.85, WarnThreshold: 0.65},
-		{ID: "choice-rule", Type: "choice", Instructions: "which?", Message: "choice", FailThreshold: 0.85, WarnThreshold: 0.65, FailChoices: []string{"unsafe"}, Criteria: map[string]string{"unsafe": "bad", "safe": "ok"}},
-		{ID: "score-rule", Type: "score", Instructions: "how bad?", Message: "score", FailThreshold: 0.85, WarnThreshold: 0.65, FailScore: &failScore, Criteria: []string{"low", "mid", "high"}},
+		{ID: "bool-rule", Type: "noul", Instructions: "risky?", Message: "bool", FailThreshold: f64(0.85), WarnThreshold: f64(0.65)},
+		{ID: "choice-rule", Type: "choice", Instructions: "which?", Message: "choice", FailThreshold: f64(0.85), WarnThreshold: f64(0.65), FailChoices: []string{"unsafe"}, Criteria: map[string]string{"unsafe": "bad", "safe": "ok"}},
+		{ID: "score-rule", Type: "score", Instructions: "how bad?", Message: "score", FailThreshold: f64(0.85), WarnThreshold: f64(0.65), FailScore: &failScore, Criteria: []string{"low", "mid", "high"}},
 	}}
 	ep := Endpoint{
 		Provider: ProviderVercel, Wire: WireEvaluate, URL: srv.URL + "/v1/evaluate",
@@ -125,8 +125,8 @@ func TestVercelEvaluateThresholdGating(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := config.JevConfig{Rules: []config.JevRule{
-		{ID: "warn-rule", Type: "noul", Instructions: "warn?", Message: "warn", FailThreshold: 0.85, WarnThreshold: 0.65},
-		{ID: "pass-rule", Type: "noul", Instructions: "pass?", Message: "pass", FailThreshold: 0.85, WarnThreshold: 0.65},
+		{ID: "warn-rule", Type: "noul", Instructions: "warn?", Message: "warn", FailThreshold: f64(0.85), WarnThreshold: f64(0.65)},
+		{ID: "pass-rule", Type: "noul", Instructions: "pass?", Message: "pass", FailThreshold: f64(0.85), WarnThreshold: f64(0.65)},
 	}}
 	ep := Endpoint{Provider: ProviderVercel, Wire: WireEvaluate, URL: srv.URL + "/v1/evaluate", Model: DefaultVercelModel, APIKey: "gw-key"}
 	got, err := EvaluateEndpoint(cfg, PullRequestState{}, ep, srv.Client())

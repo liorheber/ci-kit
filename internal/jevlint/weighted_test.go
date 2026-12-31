@@ -45,7 +45,7 @@ func TestWeightedScoringInvertAndSingleQuestionCompat(t *testing.T) {
 	cfg := config.JevConfig{Rules: []config.JevRule{
 		{
 			ID: "risky-migration", Type: "noul", Message: "unsafe migration",
-			FailThreshold: 0.75, WarnThreshold: 0.50,
+			FailThreshold: f64(0.75), WarnThreshold: f64(0.50),
 			Questions: []config.JevQuestion{
 				{Question: "Does this diff alter or drop an existing database column or table?", Weight: 0.50},
 				{Question: "Does this change lack a safe default or backfill for existing rows?", Weight: 0.35},
@@ -54,7 +54,7 @@ func TestWeightedScoringInvertAndSingleQuestionCompat(t *testing.T) {
 		},
 		{
 			ID: "swallowed-errors", Type: "noul", Instructions: "Does this change swallow errors silently?",
-			Message: "swallowed", FailThreshold: 0.85, WarnThreshold: 0.65,
+			Message: "swallowed", FailThreshold: f64(0.85), WarnThreshold: f64(0.65),
 		},
 	}}
 	ep := Endpoint{Provider: ProviderTypeSafe, Wire: WireSystemOne, URL: srv.URL + "/v1/systemone", Model: "jev-latest", APIKey: "k"}
@@ -95,7 +95,7 @@ func TestWeightedScoringInvertAndSingleQuestionCompat(t *testing.T) {
 
 func TestWeightedWarnThreshold(t *testing.T) {
 	rule := config.JevRule{
-		ID: "risky-migration", Message: "unsafe", FailThreshold: 0.75, WarnThreshold: 0.50,
+		ID: "risky-migration", Message: "unsafe", FailThreshold: f64(0.75), WarnThreshold: f64(0.50),
 		Questions: []config.JevQuestion{
 			{Question: "a", Weight: 0.5},
 			{Question: "b", Weight: 0.5},

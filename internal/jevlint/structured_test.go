@@ -31,8 +31,8 @@ func TestStructuredDecisions(t *testing.T) {
 				t.Fatalf("resolution failed for %s, %v", p, err)
 			}
 			cfg := config.JevConfig{Rules: []config.JevRule{
-				{ID: "risk", Message: "check", FailThreshold: .8, WarnThreshold: .6, Questions: []config.JevQuestion{{Question: "is risky?", Weight: 1}, {Question: "protected?", Weight: 1, Invert: true}}},
-				{ID: "alpha", Type: "boolean", Instructions: "does it log?", Message: "logs", FailThreshold: .8, WarnThreshold: .6},
+				{ID: "risk", Message: "check", FailThreshold: f64(.8), WarnThreshold: f64(.6), Questions: []config.JevQuestion{{Question: "is risky?", Weight: 1}, {Question: "protected?", Weight: 1, Invert: true}}},
+				{ID: "alpha", Type: "boolean", Instructions: "does it log?", Message: "logs", FailThreshold: f64(.8), WarnThreshold: f64(.6)},
 			}}
 			answer := `{"q0":0.1,"q1":0.9,"q2":0.2}`
 			calls := 0

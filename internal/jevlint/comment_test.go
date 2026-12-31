@@ -21,7 +21,7 @@ func TestCommentAdvisory(t *testing.T) {
 		Findings: []Finding{{RuleID: "coverage", Severity: "warning"}},
 	}
 	r.traceDecisions([]config.JevRule{{
-		ID: "coverage", Type: "noul", Message: "Check the tests for the changed behavior.", WarnThreshold: .55, FailThreshold: .80,
+		ID: "coverage", Type: "noul", Message: "Check the tests for the changed behavior.", WarnThreshold: f64(.55), FailThreshold: f64(.80),
 	}}, map[string]*decisionMatch{"coverage": {files: 8}}, r.Findings)
 	md := commentMarkdown(r, 0)
 	visible, details, _ := strings.Cut(md, "<details>")

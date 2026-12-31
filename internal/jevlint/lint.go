@@ -287,15 +287,7 @@ func patternEvidence(re *regexp.Regexp) string {
 }
 
 func compile(pattern, flags string) (*regexp.Regexp, error) {
-	expr := pattern
-	if strings.Contains(flags, "i") {
-		expr = "(?i)" + expr
-	}
-	re, err := regexp.Compile(expr)
-	if err != nil {
-		return nil, fmt.Errorf("invalid regular expression /%s/: %w", pattern, err)
-	}
-	return re, nil
+	return config.CompileRegex(pattern, flags)
 }
 
 func addedImports(filePath, contents string, added []diffparse.Line) []imports.Ref {

@@ -65,7 +65,7 @@ func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]*deci
 	}
 	for _, rule := range rules {
 		match, eligible := matches[rule.ID]
-		t := RuleTrace{RuleID: rule.ID, Kind: "decision", Status: "pass", WarnThreshold: rule.WarnThreshold, FailThreshold: rule.FailThreshold}
+		t := RuleTrace{RuleID: rule.ID, Kind: "decision", Status: "pass", WarnThreshold: rule.EffectiveWarnThreshold(), FailThreshold: rule.EffectiveFailThreshold()}
 		if eligible {
 			t.Files = match.files
 			t.SelectedFiles = match.selected
@@ -79,9 +79,9 @@ func (r *Report) traceDecisions(rules []config.JevRule, matches map[string]*deci
 		} else if _, evaluated := results[rule.ID]; !evaluated && r.Error != "" {
 			t.Status, t.Files, t.Reason = "error", 0, "provider_error"
 		} else if f := byRule[rule.ID]; f != nil {
-			threshold := rule.FailThreshold
+			threshold := rule.EffectiveFailThreshold()
 			if f.Severity == "warning" {
-				threshold = rule.WarnThreshold
+				threshold = rule.EffectiveWarnThreshold()
 			}
 			evidence := fmt.Sprintf("%s threshold %.3f", f.Severity, threshold)
 			fix := "Review this judgment against the diff before changing code."

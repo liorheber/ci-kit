@@ -1,14 +1,23 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+)
+
+const (
+	DefaultFailThreshold = 0.85
+	DefaultWarnThreshold = 0.65
 )
 
 type Severity string
@@ -97,8 +106,8 @@ type JevRule struct {
 	Instructions    string        `yaml:"instructions" json:"instructions,omitempty"`
 	Description     string        `yaml:"description" json:"description,omitempty"`
 	Message         string        `yaml:"message" json:"message"`
-	FailThreshold   float64       `yaml:"fail_threshold" json:"fail_threshold"`
-	WarnThreshold   float64       `yaml:"warn_threshold" json:"warn_threshold"`
+	FailThreshold   *float64      `yaml:"fail_threshold" json:"fail_threshold"`
+	WarnThreshold   *float64      `yaml:"warn_threshold" json:"warn_threshold"`
 	Criteria        interface{}   `yaml:"criteria" json:"criteria,omitempty"`
 	FailChoices     []string      `yaml:"fail_choices" json:"fail_choices,omitempty"`
 	FailScore       *float64      `yaml:"fail_score" json:"fail_score,omitempty"`
@@ -108,6 +117,24 @@ type JevRule struct {
 
 func (r JevRule) MultiQuestion() bool {
 	return len(r.Questions) > 0
+}
+
+func (r JevRule) EffectiveFailThreshold() float64 {
+	if r.FailThreshold == nil {
+		return DefaultFailThreshold
+	}
+	return *r.FailThreshold
+}
+
+func (r JevRule) EffectiveWarnThreshold() float64 {
+	if r.WarnThreshold == nil {
+		return DefaultWarnThreshold
+	}
+	return *r.WarnThreshold
+}
+
+func floatPtr(v float64) *float64 {
+	return &v
 }
 
 type JevConfig struct {
@@ -213,7 +240,9 @@ func Parse(raw []byte) (File, error) {
 		Decision      *JevConfig            `yaml:"decision"`
 		DecisionRules []JevRule             `yaml:"decision_rules"`
 	}
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
 		return File{}, fmt.Errorf("invalid YAML: %w", err)
 	}
 	cfg := doc.File
@@ -244,19 +273,21 @@ func Parse(raw []byte) (File, error) {
 	if err := normalizeDecisionRules(section, cfg.Jev.Rules); err != nil {
 		return File{}, err
 	}
-	cfg.Jev.Rules = dropDisabledJev(cfg.Jev.Rules, disableSet(cfg.Disable))
-	cfg.Forbidden = dropDisabledForbidden(cfg.Forbidden, disableSet(cfg.Disable))
-	cfg.Layers = dropDisabledLayers(cfg.Layers, disableSet(cfg.Disable))
-	cfg.Tokens = dropDisabledTokens(cfg.Tokens, disableSet(cfg.Disable))
-	cfg.Pairs = dropDisabledPairs(cfg.Pairs, disableSet(cfg.Disable))
-	cfg.Limits = dropDisabledLimits(cfg.Limits, disableSet(cfg.Disable))
+	if err := validateDeterministicIDsAndSeverities(cfg); err != nil {
+		return File{}, err
+	}
+	disabled := disableSet(cfg.Disable)
+	cfg.Jev.Rules = dropDisabledJev(cfg.Jev.Rules, disabled)
+	cfg.Forbidden = dropDisabledForbidden(cfg.Forbidden, disabled)
+	cfg.Layers = dropDisabledLayers(cfg.Layers, disabled)
+	cfg.Tokens = dropDisabledTokens(cfg.Tokens, disabled)
+	cfg.Pairs = dropDisabledPairs(cfg.Pairs, disabled)
+	cfg.Limits = dropDisabledLimits(cfg.Limits, disabled)
 	if err := configureTargets(&cfg, doc.Targets); err != nil {
 		return File{}, err
 	}
-	for i, rule := range cfg.Forbidden {
-		if rule.Pattern == "" || rule.Message == "" {
-			return File{}, fmt.Errorf("forbidden[%d] needs pattern and message", i)
-		}
+	if err := validateDeterministicRules(cfg); err != nil {
+		return File{}, err
 	}
 	for i, story := range cfg.Visual.Stories {
 		for j, p := range story.Paths {
@@ -280,6 +311,182 @@ func Parse(raw []byte) (File, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// CompileRegex validates RE2 flags (i, m, s, U) and compiles pattern.
+func CompileRegex(pattern, flags string) (*regexp.Regexp, error) {
+	if pattern == "" {
+		return nil, fmt.Errorf("regex pattern is required")
+	}
+	var b strings.Builder
+	seen := map[rune]bool{}
+	for _, r := range flags {
+		switch r {
+		case 'i', 'm', 's', 'U':
+			if !seen[r] {
+				seen[r] = true
+				b.WriteRune(r)
+			}
+		default:
+			return nil, fmt.Errorf("unsupported regex flag %q in %q (supported: i, m, s, U)", string(r), flags)
+		}
+	}
+	expr := pattern
+	if b.Len() > 0 {
+		expr = "(?" + b.String() + ")" + expr
+	}
+	re, err := regexp.Compile(expr)
+	if err != nil {
+		return nil, fmt.Errorf("invalid regular expression /%s/: %w", pattern, err)
+	}
+	return re, nil
+}
+
+func validateSeverity(sev Severity) error {
+	switch sev {
+	case "", SeverityError, SeverityWarning:
+		return nil
+	default:
+		return fmt.Errorf("invalid severity %q (must be %q or %q)", sev, SeverityError, SeverityWarning)
+	}
+}
+
+func validateNonEmptyList(items []string, field string) error {
+	if len(items) == 0 {
+		return fmt.Errorf("%s is required", field)
+	}
+	for i, item := range items {
+		if strings.TrimSpace(item) == "" {
+			return fmt.Errorf("%s[%d] must be non-empty", field, i)
+		}
+	}
+	return nil
+}
+
+func validateDeterministicIDsAndSeverities(cfg File) error {
+	seenForbidden := map[string]int{}
+	for i, rule := range cfg.Forbidden {
+		if err := validateSeverity(rule.Severity); err != nil {
+			return fmt.Errorf("forbidden[%d]: %w", i, err)
+		}
+		if rule.ID != "" {
+			if prev, ok := seenForbidden[rule.ID]; ok {
+				return fmt.Errorf("duplicate forbidden rule id %q (indexes %d and %d)", rule.ID, prev, i)
+			}
+			seenForbidden[rule.ID] = i
+		}
+	}
+	seenLayers := map[string]int{}
+	for i, rule := range cfg.Layers {
+		if err := validateSeverity(rule.Severity); err != nil {
+			return fmt.Errorf("layers[%d]: %w", i, err)
+		}
+		if strings.TrimSpace(rule.Name) == "" {
+			return fmt.Errorf("layers[%d].name is required", i)
+		}
+		if prev, ok := seenLayers[rule.Name]; ok {
+			return fmt.Errorf("duplicate layer rule name %q (indexes %d and %d)", rule.Name, prev, i)
+		}
+		seenLayers[rule.Name] = i
+	}
+	seenTokens := map[string]int{}
+	for i, rule := range cfg.Tokens {
+		if err := validateSeverity(rule.Severity); err != nil {
+			return fmt.Errorf("tokens[%d]: %w", i, err)
+		}
+		if rule.ID != "" {
+			if prev, ok := seenTokens[rule.ID]; ok {
+				return fmt.Errorf("duplicate token rule id %q (indexes %d and %d)", rule.ID, prev, i)
+			}
+			seenTokens[rule.ID] = i
+		}
+	}
+	seenPairs := map[string]int{}
+	for i, rule := range cfg.Pairs {
+		if err := validateSeverity(rule.Severity); err != nil {
+			return fmt.Errorf("pairs[%d]: %w", i, err)
+		}
+		if rule.ID != "" {
+			if prev, ok := seenPairs[rule.ID]; ok {
+				return fmt.Errorf("duplicate pair rule id %q (indexes %d and %d)", rule.ID, prev, i)
+			}
+			seenPairs[rule.ID] = i
+		}
+	}
+	seenLimits := map[string]int{}
+	for i, rule := range cfg.Limits {
+		if err := validateSeverity(rule.Severity); err != nil {
+			return fmt.Errorf("limits[%d]: %w", i, err)
+		}
+		if rule.ID != "" {
+			if prev, ok := seenLimits[rule.ID]; ok {
+				return fmt.Errorf("duplicate limit rule id %q (indexes %d and %d)", rule.ID, prev, i)
+			}
+			seenLimits[rule.ID] = i
+		}
+	}
+	return nil
+}
+
+func validateDeterministicRules(cfg File) error {
+	for i, rule := range cfg.Forbidden {
+		if rule.Pattern == "" || rule.Message == "" {
+			return fmt.Errorf("forbidden[%d] needs pattern and message", i)
+		}
+		if _, err := CompileRegex(rule.Pattern, rule.Flags); err != nil {
+			if rule.ID != "" {
+				return fmt.Errorf("forbidden[%d] (%s): %w", i, rule.ID, err)
+			}
+			return fmt.Errorf("forbidden[%d]: %w", i, err)
+		}
+	}
+	for i, rule := range cfg.Layers {
+		if strings.TrimSpace(rule.Name) == "" {
+			return fmt.Errorf("layers[%d].name is required", i)
+		}
+		if err := validateNonEmptyList(rule.CannotImport, fmt.Sprintf("layers[%d].cannot_import", i)); err != nil {
+			return err
+		}
+		if _, err := rule.ImportRegexp(); err != nil {
+			return err
+		}
+	}
+	for i, rule := range cfg.Tokens {
+		if rule.Pattern == "" {
+			return fmt.Errorf("tokens[%d].pattern is required", i)
+		}
+		if _, err := CompileRegex(rule.Pattern, rule.Flags); err != nil {
+			if rule.ID != "" {
+				return fmt.Errorf("tokens[%d] (%s): %w", i, rule.ID, err)
+			}
+			return fmt.Errorf("tokens[%d]: %w", i, err)
+		}
+	}
+	for i, rule := range cfg.Pairs {
+		if len(rule.WhenChanged) == 0 && len(rule.Paths) == 0 && len(rule.FileTypes) == 0 {
+			return fmt.Errorf("pairs[%d] needs when_changed, paths, or file_types", i)
+		}
+		if len(rule.WhenChanged) > 0 {
+			if err := validateNonEmptyList(rule.WhenChanged, fmt.Sprintf("pairs[%d].when_changed", i)); err != nil {
+				return err
+			}
+		}
+		if err := validateNonEmptyList(rule.RequireChanged, fmt.Sprintf("pairs[%d].require_changed", i)); err != nil {
+			return err
+		}
+	}
+	for i, rule := range cfg.Limits {
+		if rule.MaxLines < 0 {
+			return fmt.Errorf("limits[%d].max_lines must be >= 0", i)
+		}
+		if rule.MaxBytes < 0 {
+			return fmt.Errorf("limits[%d].max_bytes must be >= 0", i)
+		}
+		if rule.MaxLines == 0 && rule.MaxBytes == 0 {
+			return fmt.Errorf("limits[%d] needs max_lines or max_bytes > 0", i)
+		}
+	}
+	return nil
 }
 
 // ValidateRelativeURLPath ensures raw is a non-empty relative URL path without
@@ -379,16 +586,21 @@ func normalizeDecisionRules(section string, rules []JevRule) error {
 				return fmt.Errorf("%s.rules[%d] score rules need fail_score", section, i)
 			}
 		}
-		if rule.FailThreshold == 0 {
-			rule.FailThreshold = 0.85
+		if rule.FailThreshold == nil {
+			rule.FailThreshold = floatPtr(DefaultFailThreshold)
 		}
-		if rule.WarnThreshold == 0 {
-			rule.WarnThreshold = 0.65
+		if rule.WarnThreshold == nil {
+			rule.WarnThreshold = floatPtr(DefaultWarnThreshold)
 		}
-		if !(rule.WarnThreshold > 0 && rule.FailThreshold > 0 && rule.WarnThreshold <= 1 && rule.FailThreshold <= 1) {
-			return fmt.Errorf("%s.rules[%d] thresholds must be between 0 and 1", section, i)
+		failT := *rule.FailThreshold
+		warnT := *rule.WarnThreshold
+		if math.IsNaN(failT) || math.IsInf(failT, 0) || failT < 0 || failT > 1 {
+			return fmt.Errorf("%s.rules[%d].fail_threshold must be between 0 and 1", section, i)
 		}
-		if rule.WarnThreshold > rule.FailThreshold {
+		if math.IsNaN(warnT) || math.IsInf(warnT, 0) || warnT < 0 || warnT > 1 {
+			return fmt.Errorf("%s.rules[%d].warn_threshold must be between 0 and 1", section, i)
+		}
+		if warnT > failT {
 			return fmt.Errorf("%s.rules[%d].warn_threshold cannot exceed fail_threshold", section, i)
 		}
 	}

@@ -48,7 +48,7 @@ decision_rules:
 	if err != nil || !result.Skipped || result.Requests != 0 {
 		t.Fatal(result, err)
 	}
-	cfg.Jev.Rules = append(cfg.Jev.Rules, config.JevRule{ID: "other", Type: "noul", Instructions: "Other?", WarnThreshold: .65, FailThreshold: .8})
+	cfg.Jev.Rules = append(cfg.Jev.Rules, config.JevRule{ID: "other", Type: "noul", Instructions: "Other?", WarnThreshold: f64(.65), FailThreshold: f64(.8)})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q Request
 		if json.NewDecoder(r.Body).Decode(&q) != nil || len(q.Questions) != 1 || q.Questions["other"].Instructions != "Other?" {
