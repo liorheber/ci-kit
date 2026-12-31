@@ -73,30 +73,52 @@ type Decision struct {
 	Results    []RuleEval `json:"results,omitempty"`
 }
 
+// CommonReport holds the shared JSON fields of Report without its MarshalJSON method.
+type CommonReport Report
+
+// JevLintWireReport is the JSON wire shape emitted for `ci-kit jev-lint`.
+type JevLintWireReport struct {
+	CommonReport
+	JevSkipped  bool       `json:"jev_skipped"`
+	JevRequests int        `json:"jev_requests"`
+	JevProvider string     `json:"jev_provider,omitempty"`
+	JevWire     string     `json:"jev_wire,omitempty"`
+	JevModel    string     `json:"jev_model,omitempty"`
+	JevResults  []RuleEval `json:"jev_results,omitempty"`
+}
+
+// LintWireReport is the JSON wire shape emitted for `ci-kit lint`.
+type LintWireReport struct {
+	CommonReport
+	ChangedFiles       int      `json:"changed_files"`
+	IgnoredFiles       int      `json:"ignored_files"`
+	DeterministicRules int      `json:"deterministic_rules"`
+	Decision           Decision `json:"decision"`
+}
+
 // Preserve the original wire contract only when called via jev-lint.
 func (r Report) MarshalJSON() ([]byte, error) {
-	type common Report
 	if r.Command != "lint" {
-		return json.Marshal(struct {
-			common
-			JevSkipped  bool       `json:"jev_skipped"`
-			JevRequests int        `json:"jev_requests"`
-			JevProvider string     `json:"jev_provider,omitempty"`
-			JevWire     string     `json:"jev_wire,omitempty"`
-			JevModel    string     `json:"jev_model,omitempty"`
-			JevResults  []RuleEval `json:"jev_results,omitempty"`
-		}{common(r), r.JevSkipped, r.JevRequests, r.JevProvider, r.JevWire, r.JevModel, r.JevResults})
+		return json.Marshal(JevLintWireReport{
+			CommonReport: CommonReport(r),
+			JevSkipped:   r.JevSkipped,
+			JevRequests:  r.JevRequests,
+			JevProvider:  r.JevProvider,
+			JevWire:      r.JevWire,
+			JevModel:     r.JevModel,
+			JevResults:   r.JevResults,
+		})
 	}
-	return json.Marshal(struct {
-		common
-		ChangedFiles       int      `json:"changed_files"`
-		IgnoredFiles       int      `json:"ignored_files"`
-		DeterministicRules int      `json:"deterministic_rules"`
-		Decision           Decision `json:"decision"`
-	}{common(r), r.ChangedFiles, r.IgnoredFiles, r.DeterministicRules, Decision{
-		Rules: r.DecisionRules, Provider: r.JevProvider, Wire: r.JevWire, Model: r.JevModel,
-		Skipped: r.JevSkipped, SkipReason: r.SkipReason, Requests: r.JevRequests, Truncated: r.Truncated, Results: r.JevResults,
-	}})
+	return json.Marshal(LintWireReport{
+		CommonReport:       CommonReport(r),
+		ChangedFiles:       r.ChangedFiles,
+		IgnoredFiles:       r.IgnoredFiles,
+		DeterministicRules: r.DeterministicRules,
+		Decision: Decision{
+			Rules: r.DecisionRules, Provider: r.JevProvider, Wire: r.JevWire, Model: r.JevModel,
+			Skipped: r.JevSkipped, SkipReason: r.SkipReason, Requests: r.JevRequests, Truncated: r.Truncated, Results: r.JevResults,
+		},
+	})
 }
 
 var (
@@ -115,7 +137,7 @@ func Run(opt Options) (Report, error) {
 	if opt.Head == "" {
 		opt.Head = "HEAD"
 	}
-	report := Report{Command: firstNonEmpty(opt.Command, "jev-lint")}
+	report := Report{Command: firstNonEmpty(opt.Command, "jev-lint"), Findings: []Finding{}}
 
 	headSHA, err := gitx.ResolveSHA(opt.Cwd, opt.Head)
 	if err != nil {

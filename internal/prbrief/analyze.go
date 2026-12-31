@@ -323,7 +323,7 @@ func classifyChange(in Input, tags map[string]int) string {
 }
 
 func riskAreas(files []gitx.ChangedFile, radius BlastRadius) []string {
-	var risks []string
+	risks := []string{}
 	if radius.Tags["schema"] > 0 || radius.Tags["migration"] > 0 {
 		risks = append(risks, "Schema or migration files changed. Confirm rollout order and backward compatibility.")
 	}
