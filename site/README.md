@@ -56,7 +56,7 @@ With Chrome installed, `npm test` exercises consent and withdrawal across tabs u
 
 The build writes `/llms.txt` and `/docs/agents.md` from the guides and the read-only prompts in `src/agents.ts`. Each homepage tool copies its own prompt from the same source. The hero starts with CI Doctor and advances every eight seconds. Choosing a tool, focusing a control, or scrolling into an example stops the rotation. Deep links and reduced motion skip it. Link to `/#start/agents` for a review prompt customized to the selected checks.
 
-The Share button links to prerendered examples such as `/examples/ci-doctor/test`. These links preserve the selected tool and failure case. They omit local edits, credentials and setup choices. Edit the titles in `src/examples.ts`. Run `npm run cards` with Chrome installed to refresh the 1200 × 630 previews in `public/og.png` and `public/share/` after changing titles, fonts or artwork. Production builds use these checked-in files.
+The Share button links to prerendered examples such as `/examples/ci-doctor/test`. These links preserve the selected tool and failure case. They omit local edits, credentials and setup choices. Edit the titles in `src/examples.ts`. Run `npm run cards` with Chrome installed to refresh the 1200 × 630 previews in `public/og.png` and `public/share/` after changing titles, fonts or artwork. The report card uses `reportCard` in `src/research/metadata.ts`. Keep counts out of the image so new snapshots only need to update the report description. Production builds use these checked-in files.
 
 ## Learn and visibility
 

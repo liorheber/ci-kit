@@ -28,8 +28,10 @@ test("the research hub publishes the same counts in HTML, JSON, CSV and Dataset 
     const article = page.split(`<article id="${month}"`)[1].split("</article>")[0];
     assert.match(article, /<button [^>]*aria-label="Copy citation"/);
     assert.ok(article.includes(`${sum("initialFailures").toLocaleString("en-US")} of ${sum("runs").toLocaleString("en-US")} eligible`));
-    if (sum("retriedFailures"))
-      assert.ok(article.includes((100 * sum("recovered") / sum("retriedFailures")).toFixed(1) + "%"));
+    if (sum("retriedFailures")) {
+      const rate = (100 * sum("recovered") / sum("retriedFailures")).toFixed(1);
+      assert.ok(article.includes(`Of the ${sum("retriedFailures").toLocaleString("en-US")} retried failures, ${sum("recovered").toLocaleString("en-US")} passed on their latest attempt (${rate}%)`));
+    }
     if (file === files[0]) {
       for (const row of repositories) assert.ok(page.includes(">" + row.repo + "</a>"));
       assert.equal(dataset.dateModified, snapshot.collectedAt.slice(0, 10));
@@ -62,4 +64,24 @@ test("the report renders its picker, outcome controls and proportional meters be
     assert.equal(meter[1].includes("data-unavailable"), runs === 0);
     assert.equal(Number(meter[2]), runs ? (initialFailures / runs) * 100 : 0);
   }
+});
+
+test("a shared report leads from the sample to CI Doctor and its read-only setup", () => {
+  const page = readFileSync("dist/data/index.html", "utf8");
+  const card = "https://www.ci-kit.com/share/actions-data.jpg";
+  assert.ok(page.includes(`property="og:image" content="${card}"`));
+  assert.ok(page.includes(`name="twitter:image" content="${card}"`));
+  assert.ok(readFileSync("dist/share/actions-data.jpg").length > 0);
+
+  const outcomes = page.split('<section id="outcomes">')[1].split("</section>")[0];
+  const history = page.split('<section id="history">')[1].split("</section>")[0];
+  assert.ok(outcomes.includes('aria-label="Copy citation"'));
+  for (const section of [outcomes, history])
+    assert.ok(section.includes('href="/examples/ci-doctor"'));
+
+  const demo = readFileSync("dist/examples/ci-doctor/index.html", "utf8");
+  assert.match(demo, /503 Service Unavailable/);
+  assert.ok(demo.includes('href="/#start/ci-doctor"'));
+  assert.ok(history.includes('href="/docs/ci-doctor#diagnose-one-job"'));
+  assert.ok(readFileSync("dist/docs/ci-doctor/index.html", "utf8").includes('id="diagnose-one-job"'));
 });

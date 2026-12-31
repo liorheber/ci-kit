@@ -10,6 +10,14 @@ Catch visual regressions, check whether new tests fail on the old code, and diag
 curl -fsSL https://raw.githubusercontent.com/liorheber/ci-kit/main/scripts/install.sh | sh
 ```
 
+**Should you retry a failed job?** In our [November 2026 GitHub Actions sample](https://www.ci-kit.com/data#2026-11), 659 runs failed on the first attempt. Only 58 were retried and 46 of those later passed. Before you rerun anything, check the failed step. [Try the npm 503 example](https://www.ci-kit.com/examples/ci-doctor) in your browser or pipe the same sample log into CI Doctor offline.
+
+```sh
+printf '%s\n' 'npm error code E503' 'npm error 503 Service Unavailable - GET https://registry.npmjs.org/ms' | ci-kit ci-doctor --log - --json
+```
+
+Expect `decision: rerun` and `action: none`. The command exits with status 1 because the sample job failed. Wait for npm to recover and check that the job is safe to repeat. [Add a read-only diagnosis to your workflow](https://www.ci-kit.com/docs/ci-doctor#diagnose-one-job).
+
 **Visual review on [PR #67](https://github.com/liorheber/ci-kit/pull/67#issuecomment-8147917857)** · Adding Test Check made the mobile toolbar wrap from one row to two.
 
 [![Excerpt from ci-kit’s PR comment showing 53,753 changed pixels on the mobile homepage. The seven tools in one row become two rows of four.](docs/images/visual-review.png)](https://github.com/liorheber/ci-kit/pull/67#issuecomment-8147917857)

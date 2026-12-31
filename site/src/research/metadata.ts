@@ -1,10 +1,18 @@
 import { SITE, REPO } from "../data";
 import { download, finding, latest, months } from "./metrics";
 
+// Keep the preview evergreen. Monthly counts come from the current page description.
+export const reportCard = {
+  title: "How often do failed runs pass on retry?",
+  takeaway: "Monthly GitHub Actions data from public pull requests.",
+};
+
 export const report = {
   path: "/data",
   title: "GitHub Actions failure rates and rerun statistics | ci-kit",
   description: finding(latest),
+  image: "/share/actions-data.jpg",
+  imageAlt: reportCard.title + " " + reportCard.takeaway,
   structuredData: {
     "@context": "https://schema.org",
     "@type": "Dataset",

@@ -51,7 +51,11 @@ try {
   });
   await page.screenshot({ path: "public/og.png" });
   await mkdir("public/share", { recursive: true });
-  for (const { path, title, tool, takeaway } of examplePages) {
+  const { reportCard, report } = await server.ssrLoadModule("/src/research/metadata.ts");
+  const { exampleMetadata } = await server.ssrLoadModule("/src/metadata.ts");
+  const cards = examplePages.map(example => ({ ...example, image: exampleMetadata(example).image }));
+  cards.push({ ...reportCard, tool: { name: "ci-doctor", label: "Research" }, image: report.image });
+  for (const { image, title, tool, takeaway } of cards) {
     await page.evaluate(
       ({ title, tool, takeaway }) => {
         const hero = document.querySelector(".hero-copy");
@@ -72,8 +76,7 @@ try {
       },
       { title, tool, takeaway },
     );
-    const name = path.slice("/examples/".length).replaceAll("/", "-");
-    await page.screenshot({ path: "public/share/" + name + ".jpg", quality: 94 });
+    await page.screenshot({ path: "public" + image, quality: 94 });
   }
 } finally {
   await browser?.close();

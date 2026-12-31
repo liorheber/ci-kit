@@ -36,6 +36,6 @@ export const download = (month: string, ext: "csv" | "json") => "/reports/action
 export function finding(snapshot: Snapshot) {
   const { runs, initialFailures, retriedFailures, recovered } = sum(snapshot.repositories);
   return `In ${period(snapshot.month)}, ${number(initialFailures)} of ${number(runs)} eligible GitHub Actions runs failed initially (${percent(initialFailures, runs)}). ` +
-    (retriedFailures ? `Of those, ${number(retriedFailures)} were rerun and ${number(recovered)} later passed (${percent(recovered, retriedFailures)} of reruns).` :
+    (retriedFailures ? `Of the ${number(retriedFailures)} retried failures, ${number(recovered)} passed on their latest attempt (${percent(recovered, retriedFailures)}).` :
       "None of the initial failures were rerun.");
 }
