@@ -2,8 +2,11 @@ package githubx
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -186,6 +189,117 @@ func TestUpsertStickyCommentAuthorVerification(t *testing.T) {
 				t.Fatalf("writeBody=%q, want %q", writeBody, body)
 			}
 		})
+	}
+}
+
+func TestAPIBaseURL(t *testing.T) {
+	t.Setenv("GITHUB_API_URL", "")
+	if got := apiBaseURL(); got != defaultAPIBaseURL {
+		t.Fatalf("default apiBaseURL = %q, want %q", got, defaultAPIBaseURL)
+	}
+
+	t.Setenv("GITHUB_API_URL", "  https://github.example.com/api/v3///  ")
+	if got := apiBaseURL(); got != "https://github.example.com/api/v3" {
+		t.Fatalf("trimmed apiBaseURL = %q, want %q", got, "https://github.example.com/api/v3")
+	}
+
+	t.Setenv("GITHUB_API_URL", "///")
+	if got := apiBaseURL(); got != defaultAPIBaseURL {
+		t.Fatalf("slashes-only apiBaseURL = %q, want %q", got, defaultAPIBaseURL)
+	}
+}
+
+func TestDoJSONErrors(t *testing.T) {
+	longBody := strings.Repeat("x", 400)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("Content-Type = %q, want application/json", r.Header.Get("Content-Type"))
+		}
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("Authorization = %q, want Bearer tok", r.Header.Get("Authorization"))
+		}
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte("line1\n" + longBody))
+	}))
+	defer srv.Close()
+
+	err := doJSON(srv.Client(), http.MethodPost, srv.URL+"/repos/a/b/issues/1/comments", "tok", []byte(`{"body":"hi"}`))
+	if err == nil {
+		t.Fatal("expected HTTP 422 error from doJSON")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "HTTP 422:") {
+		t.Fatalf("error missing HTTP 422 status: %q", msg)
+	}
+	if strings.ContainsAny(msg, "\r\n") {
+		t.Fatalf("error should be single-line, got %q", msg)
+	}
+	// Body should be truncated to 300 chars.
+	if len(msg) > 450 {
+		t.Fatalf("error body was not truncated (len=%d): %q", len(msg), msg)
+	}
+
+	// Invalid URL fails http.NewRequest.
+	if err := doJSON(srv.Client(), http.MethodPost, "://bad-url", "tok", nil); err == nil {
+		t.Fatal("expected error for invalid URL")
+	}
+
+	// Closed server fails client.Do.
+	srv.Close()
+	if err := doJSON(srv.Client(), http.MethodPost, srv.URL+"/closed", "tok", []byte(`{}`)); err == nil {
+		t.Fatal("expected transport error against closed server")
+	}
+}
+
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	orig := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	defer func() {
+		os.Stderr = orig
+	}()
+
+	fn()
+
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+	return string(out)
+}
+
+func TestAnnotate(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+	got := captureStderr(t, func() {
+		Annotate("warning", "src/app.go", 42, "check % and\nnewline")
+	})
+	want := "::warning file=src/app.go,line=42::check %25 and%0Anewline\n"
+	if got != want {
+		t.Fatalf("Annotate(true) stderr = %q, want %q", got, want)
+	}
+
+	t.Setenv("GITHUB_ACTIONS", "")
+	got = captureStderr(t, func() {
+		Annotate("error", "src/app.go", 10, "should not print")
+	})
+	if got != "" {
+		t.Fatalf("Annotate(unset) stderr = %q, want empty", got)
+	}
+
+	t.Setenv("GITHUB_ACTIONS", "false")
+	got = captureStderr(t, func() {
+		Annotate("error", "src/app.go", 10, "should not print")
+	})
+	if got != "" {
+		t.Fatalf("Annotate(false) stderr = %q, want empty", got)
 	}
 }
 

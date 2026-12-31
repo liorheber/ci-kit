@@ -194,9 +194,16 @@ func resolveCommentOwner(client *http.Client, apiBase, token string) (commentOwn
 	return commentOwner{login: login, requireBot: u.Type == "Bot"}, nil
 }
 
+func apiBaseURL() string {
+	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("GITHUB_API_URL")), "/"); v != "" {
+		return v
+	}
+	return defaultAPIBaseURL
+}
+
 func UpsertStickyComment(token, owner, repo string, issue int, markerID, body string) (string, error) {
 	client := &http.Client{Timeout: 20 * time.Second}
-	return upsertStickyComment(client, defaultAPIBaseURL, token, owner, repo, issue, markerID, body)
+	return upsertStickyComment(client, apiBaseURL(), token, owner, repo, issue, markerID, body)
 }
 
 func upsertStickyComment(client *http.Client, apiBase, token, owner, repo string, issue int, markerID, body string) (string, error) {

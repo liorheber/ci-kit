@@ -180,6 +180,188 @@ func TestCaptureConcurrentRealChrome(t *testing.T) {
 	}
 }
 
+func writeExecutable(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFindEnvAndFallbackErrors(t *testing.T) {
+	dir := t.TempDir()
+	fakeBin := filepath.Join(dir, "fake-browser")
+	writeExecutable(t, fakeBin, "ELF-placeholder")
+
+	// Explicit path found.
+	got, err := Find(fakeBin)
+	if err != nil || got != fakeBin {
+		t.Fatalf("Find(explicit) = (%q, %v), want (%q, nil)", got, err, fakeBin)
+	}
+
+	// Env var fallback: invalid CI_KIT_CHROME falls through to CHROME_PATH.
+	t.Setenv("CI_KIT_CHROME", filepath.Join(dir, "does-not-exist"))
+	t.Setenv("CHROME_PATH", fakeBin)
+	t.Setenv("GOOGLE_CHROME_BIN", "")
+	got, err = Find("")
+	if err != nil || got != fakeBin {
+		t.Fatalf("Find(env) = (%q, %v), want (%q, nil)", got, err, fakeBin)
+	}
+
+	// All env vars invalid and no candidates available returns helpful error.
+	origCandidates := candidates
+	t.Cleanup(func() { candidates = origCandidates })
+	candidates = []string{filepath.Join(dir, "missing-candidate")}
+	t.Setenv("CI_KIT_CHROME", "")
+	t.Setenv("CHROME_PATH", "")
+	t.Setenv("GOOGLE_CHROME_BIN", "")
+	if _, err := Find(""); err == nil || !strings.Contains(err.Error(), "Chrome or Chromium was not found") {
+		t.Fatalf("expected not-found error, got %v", err)
+	}
+}
+
+func TestResolveBinaryAndUnwrap(t *testing.T) {
+	dir := t.TempDir()
+
+	// Directory should be rejected.
+	if _, err := resolveBinary(dir); err == nil {
+		t.Fatal("expected error for directory path")
+	}
+
+	// Regular binary resolved directly and via PATH lookup.
+	binName := "fake-chrome-bin"
+	binPath := filepath.Join(dir, binName)
+	writeExecutable(t, binPath, "not-a-shebang-binary")
+
+	if got, err := resolveBinary(binPath); err != nil || got != binPath {
+		t.Fatalf("resolveBinary(path) = (%q, %v), want (%q, nil)", got, err, binPath)
+	}
+	t.Setenv("PATH", dir)
+	if got, err := resolveBinary(binName); err != nil || got != binPath {
+		t.Fatalf("resolveBinary(PATH) = (%q, %v), want (%q, nil)", got, err, binPath)
+	}
+	if _, err := resolveBinary("definitely-not-on-path"); err == nil {
+		t.Fatal("expected error for missing bare binary name")
+	}
+
+	// unwrap returns empty for missing or non-shebang files.
+	if got := unwrap(filepath.Join(dir, "missing")); got != "" {
+		t.Fatalf("unwrap(missing) = %q, want empty", got)
+	}
+	if got := unwrap(binPath); got != "" {
+		t.Fatalf("unwrap(non-shebang) = %q, want empty", got)
+	}
+
+	// Shebang wrapper unwraps to sibling binary, skipping directories with the same name.
+	wrapDir := t.TempDir()
+	wrapper := filepath.Join(wrapDir, "google-chrome")
+	writeExecutable(t, wrapper, "#!/bin/sh\nexec \"$0\"\n")
+	if err := os.Mkdir(filepath.Join(wrapDir, "chrome"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sibling := filepath.Join(wrapDir, "chromium")
+	writeExecutable(t, sibling, "ELF-binary")
+
+	if got, err := resolveBinary(wrapper); err != nil || got != sibling {
+		t.Fatalf("resolveBinary(wrapper) = (%q, %v), want (%q, nil)", got, err, sibling)
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	if got := truncate("  short  ", 10); got != "short" {
+		t.Fatalf("truncate(short) = %q, want %q", got, "short")
+	}
+	if got := truncate("exact", 5); got != "exact" {
+		t.Fatalf("truncate(exact) = %q, want %q", got, "exact")
+	}
+	if got := truncate("  abcdef  ", 4); got != "abcd" {
+		t.Fatalf("truncate(long) = %q, want %q", got, "abcd")
+	}
+}
+
+func TestCaptureDirectAndErrorPaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script stub tests are unix-only")
+	}
+	dir := t.TempDir()
+
+	// 1. Direct --screenshot=<abs> write with default dimensions/timeout and negative WaitMS.
+	directStub := filepath.Join(dir, "direct-chrome.sh")
+	writeExecutable(t, directStub, `#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    --screenshot=*)
+      out="${arg#--screenshot=}"
+      printf 'PNGDATA' > "$out"
+      ;;
+  esac
+done
+`)
+	outPath := filepath.Join(dir, "nested", "direct.png")
+	if err := Capture(CaptureOptions{
+		ResolvedPath: directStub,
+		URL:          "https://example.test/ok",
+		OutPath:      outPath,
+		WaitMS:       -5,
+	}); err != nil {
+		t.Fatalf("Capture(direct) failed: %v", err)
+	}
+	if raw, err := os.ReadFile(outPath); err != nil || string(raw) != "PNGDATA" {
+		t.Fatalf("direct screenshot = (%q, %v), want PNGDATA", string(raw), err)
+	}
+
+	// 2. Missing ChromePath when ResolvedPath is empty returns Find error.
+	if err := Capture(CaptureOptions{
+		ChromePath: filepath.Join(dir, "no-such-chrome"),
+		URL:        "https://example.test/missing-bin",
+		OutPath:    filepath.Join(dir, "never.png"),
+	}); err == nil || !strings.Contains(err.Error(), "was not found") {
+		t.Fatalf("expected not-found error, got %v", err)
+	}
+
+	// 3. Timeout error path.
+	slowStub := filepath.Join(dir, "slow-chrome.sh")
+	writeExecutable(t, slowStub, "#!/bin/sh\nsleep 2\n")
+	err := Capture(CaptureOptions{
+		ResolvedPath: slowStub,
+		URL:          "https://example.test/slow",
+		OutPath:      filepath.Join(dir, "timeout.png"),
+		Timeout:      100 * time.Millisecond,
+	})
+	if err == nil || !strings.Contains(err.Error(), "chrome screenshot timed out") {
+		t.Fatalf("expected timeout error, got %v", err)
+	}
+
+	// 4. Non-zero exit error path (also exercises truncate on >400 byte output).
+	failStub := filepath.Join(dir, "fail-chrome.sh")
+	longMsg := strings.Repeat("E", 500)
+	writeExecutable(t, failStub, fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' '%s' >&2\nexit 1\n", longMsg))
+	err = Capture(CaptureOptions{
+		ResolvedPath: failStub,
+		URL:          "https://example.test/fail",
+		OutPath:      filepath.Join(dir, "fail.png"),
+		Timeout:      5 * time.Second,
+	})
+	if err == nil || !strings.Contains(err.Error(), "chrome screenshot failed:") {
+		t.Fatalf("expected non-zero exit error, got %v", err)
+	}
+	if len(err.Error()) > 500 {
+		t.Fatalf("expected truncated error output, got len=%d: %q", len(err.Error()), err.Error())
+	}
+
+	// 5. Missing screenshot error path (exit 0 without writing any file).
+	noopStub := filepath.Join(dir, "noop-chrome.sh")
+	writeExecutable(t, noopStub, "#!/bin/sh\necho 'did nothing'\nexit 0\n")
+	err = Capture(CaptureOptions{
+		ResolvedPath: noopStub,
+		URL:          "https://example.test/noop",
+		OutPath:      filepath.Join(dir, "noop.png"),
+		Timeout:      5 * time.Second,
+	})
+	if err == nil || !strings.Contains(err.Error(), "chrome did not write") || !strings.Contains(err.Error(), "did nothing") {
+		t.Fatalf("expected missing-screenshot error, got %v", err)
+	}
+}
+
 func TestBuildCaptureArgsIncludesScaleFactor(t *testing.T) {
 	args := buildCaptureArgs(CaptureOptions{
 		URL:    "http://127.0.0.1:8080/iframe.html?id=button--primary",
