@@ -8,6 +8,7 @@ import { articles, findArticles, groups, learnPath, matchExcerpt } from "./catal
 import { articleIcon, linkIcon } from "./EssayIcons";
 import { essayMarkdown } from "./essay";
 import type { Article } from "./types";
+import { ErrorLookup } from "./ErrorLookup";
 import "./learn.css";
 
 export function Learn({ path }: { path: string }) {
@@ -91,6 +92,7 @@ function Reader({ article }: { article: Article }) {
             <img className="essay-cover" src={article.essay.cover} alt={article.essay.coverAlt} width="1344" height="756" />
           </>
         )}
+        {article.slug === "diagnose-github-actions" && <ErrorLookup />}
         <details className="reader-jump">
           <summary>On this page</summary>
           <nav aria-label="Jump to a section">

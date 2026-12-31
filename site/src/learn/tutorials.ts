@@ -17,7 +17,7 @@ export const tutorials: Article[] = [
     slug: "diagnose-github-actions",
     title: "How to diagnose a failed GitHub Actions workflow",
     tool: "ci-doctor",
-    summary: "Find the first failed step and save its log before a retry changes the evidence. CI Doctor can read that log offline and suggest a fix or a retry.",
+    summary: "Look up common GitHub Actions errors in your browser. Save the first failed step’s log before retrying, then use CI Doctor offline to investigate the full log.",
     sections: [
       {
         title: "Which line explains the failure?",
