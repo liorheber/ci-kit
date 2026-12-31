@@ -116,9 +116,19 @@ func newLint(command string, global globalFlags) commandSpec {
 func printJev(w io.Writer, report jevlint.Report) {
 	fmt.Fprintf(w, "%s\n", term.Bold("jev-lint"))
 	if report.JevSkipped {
-		fmt.Fprintln(w, term.Dim("Decision rules skipped ("+report.SkipReason+")."))
+		reason := report.JevSkipReason
+		if reason == "" {
+			reason = report.SkipReason
+		}
+		if reason == "" {
+			reason = "no API key configured"
+		}
+		fmt.Fprintln(w, term.Dim("Decision rules skipped ("+reason+")."))
 	} else if report.JevProvider != "" {
 		fmt.Fprintf(w, "%s\n", term.Dim("Decision provider "+report.JevProvider+" via "+report.JevWire))
+	}
+	if report.JevTruncated || report.Truncated {
+		fmt.Fprintln(w, term.Yellow("Warning: diff was truncated before Jev evaluation."))
 	}
 	if report.Error != "" {
 		fmt.Fprintf(w, "  %s  %s\n", term.Red("error"), cleanLine(report.Error))

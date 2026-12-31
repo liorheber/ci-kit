@@ -22,7 +22,7 @@ var ErrStaleReview = errors.New("pull request revision changed")
 
 // PostReview submits a comment-only review. No approvals or change requests.
 func PostReview(pr *PullRequest, token string, lines []ReviewLine) error {
-	return postReview(&http.Client{Timeout: 20 * time.Second}, defaultAPIBaseURL, pr, token, lines)
+	return postReview(&http.Client{Timeout: 20 * time.Second}, apiBaseURL(), pr, token, lines)
 }
 
 func postReview(client *http.Client, base string, pr *PullRequest, token string, lines []ReviewLine) error {
@@ -68,7 +68,7 @@ func postReview(client *http.Client, base string, pr *PullRequest, token string,
 			}
 			if owner.login == "" {
 				var err error
-				owner, err = resolveCommentOwner(client, base, token)
+				owner, err = resolveCommentOwner(client, defaultRetryConfig(), base, token)
 				if err != nil {
 					return err
 				}
@@ -114,5 +114,7 @@ func postReview(client *http.Client, base string, pr *PullRequest, token string,
 	if err != nil {
 		return err
 	}
-	return doJSON(client, http.MethodPost, endpoint+"/reviews", token, payload)
+	// Do not blindly retry POST /reviews on transport errors: GitHub may have
+	// already stored the review, so callers must re-read existing threads first.
+	return doJSON(client, retryConfig{maxAttempts: 1}, http.MethodPost, endpoint+"/reviews", token, payload)
 }

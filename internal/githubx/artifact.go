@@ -21,7 +21,7 @@ type ReportArtifact struct {
 // CommentWithReport keeps the sticky comment usable for viewers without
 // preview access. Only the opted-in workflow attempts the optional PUT.
 func CommentWithReport(marker, body, token string, artifact ReportArtifact) string {
-	return commentWithReport(&http.Client{Timeout: 20 * time.Second}, defaultAPIBaseURL, marker, body, token, artifact)
+	return commentWithReport(&http.Client{Timeout: 20 * time.Second}, apiBaseURL(), marker, body, token, artifact)
 }
 
 func commentWithReport(client *http.Client, base, marker, body, token string, artifact ReportArtifact) string {

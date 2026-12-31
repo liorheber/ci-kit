@@ -100,6 +100,30 @@ func TestRenderEscapesUntrustedFields(t *testing.T) {
 	}
 }
 
+func TestRenderBoundsLargeFileGroups(t *testing.T) {
+	files := make([]gitx.ChangedFile, 0, 500)
+	for i := 0; i < 500; i++ {
+		files = append(files, gitx.ChangedFile{
+			Path:   "src/pkg/file_" + itoa(i) + ".go",
+			Status: gitx.StatusModified,
+		})
+	}
+	brief := Analyze(Input{
+		Title: "refactor: huge change",
+		Files: files,
+	})
+	md := Render(brief)
+	if !strings.Contains(md, "- ... and 470 more file(s)") {
+		t.Fatalf("expected overflow summary for 500 files, got:\n%s", md)
+	}
+	if strings.Contains(md, "src/pkg/file_499.go") {
+		t.Fatalf("expected file beyond per-group cap to be omitted:\n%s", md)
+	}
+	if len(md) >= 65536 {
+		t.Fatalf("expected bounded markdown well under 65536 chars, got %d", len(md))
+	}
+}
+
 func TestClassifyChangePrecedenceAndTagFallbacks(t *testing.T) {
 	tests := []struct {
 		name string

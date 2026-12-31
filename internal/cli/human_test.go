@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/liorheber/ci-kit/internal/exitcode"
+	"github.com/liorheber/ci-kit/internal/jevlint"
 	"github.com/liorheber/ci-kit/internal/pngdiff"
 )
 
@@ -60,5 +61,26 @@ func TestHumanOutputsAndHelp(t *testing.T) {
 	}
 	if !HasANSI("\033[31mx") {
 		t.Fatal("ansi")
+	}
+}
+
+func TestPrintJevSkipReasonAndTruncated(t *testing.T) {
+	var buf bytes.Buffer
+	printJev(&buf, jevlint.Report{
+		JevSkipped:    true,
+		JevSkipReason: "no Jev rules configured",
+	})
+	if !strings.Contains(buf.String(), "no Jev rules configured") || strings.Contains(buf.String(), "API key") {
+		t.Fatalf("unexpected empty-rules output: %q", buf.String())
+	}
+
+	buf.Reset()
+	printJev(&buf, jevlint.Report{
+		JevProvider:  "typesafe",
+		JevWire:      "systemone",
+		JevTruncated: true,
+	})
+	if !strings.Contains(buf.String(), "truncated") {
+		t.Fatalf("expected truncation warning in output: %q", buf.String())
 	}
 }

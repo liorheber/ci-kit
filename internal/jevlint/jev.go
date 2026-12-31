@@ -2,12 +2,15 @@ package jevlint
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,7 +25,12 @@ const (
 	DefaultModel           = DefaultTypeSafeModel
 	maxStateChars          = 80000
 	maxResponseBytes       = 1 << 20
+	maxRetryAttempts       = 3
+	retryBaseDelay         = 200 * time.Millisecond
+	retryMaxDelay          = 5 * time.Second
 )
+
+var errRedirectNotAllowed = errors.New("Jev API redirects are not allowed")
 
 type Question struct {
 	Type         string      `json:"type"`
@@ -94,13 +102,15 @@ type RuleEval struct {
 }
 
 type EvalResult struct {
-	Findings []Finding  `json:"findings"`
-	Results  []RuleEval `json:"results,omitempty"`
-	Skipped  bool       `json:"skipped"`
-	Requests int        `json:"requests"`
-	Model    string     `json:"model,omitempty"`
-	Provider string     `json:"provider,omitempty"`
-	Wire     string     `json:"wire,omitempty"`
+	Findings   []Finding  `json:"findings"`
+	Results    []RuleEval `json:"results,omitempty"`
+	Skipped    bool       `json:"skipped"`
+	SkipReason string     `json:"skip_reason,omitempty"`
+	Truncated  bool       `json:"truncated,omitempty"`
+	Requests   int        `json:"requests"`
+	Model      string     `json:"model,omitempty"`
+	Provider   string     `json:"provider,omitempty"`
+	Wire       string     `json:"wire,omitempty"`
 }
 
 type HTTPDoer interface {
@@ -277,9 +287,16 @@ func Evaluate(cfg config.JevConfig, state PullRequestState, apiKey, baseURL, mod
 }
 
 func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint, client HTTPDoer) (EvalResult, error) {
+	return evaluateEndpointWithRetry(cfg, state, ep, client, defaultRetryConfig())
+}
+
+func evaluateEndpointWithRetry(cfg config.JevConfig, state PullRequestState, ep Endpoint, client HTTPDoer, retryCfg retryConfig) (EvalResult, error) {
+	if len(cfg.Rules) == 0 {
+		return EvalResult{Skipped: true, SkipReason: "no Jev rules configured", Provider: ep.Provider, Wire: ep.Wire}, nil
+	}
 	apiKey := strings.TrimSpace(ep.APIKey)
-	if apiKey == "" || len(cfg.Rules) == 0 {
-		return EvalResult{Skipped: true, Provider: ep.Provider, Wire: ep.Wire}, nil
+	if apiKey == "" {
+		return EvalResult{Skipped: true, SkipReason: "no API key configured", Provider: ep.Provider, Wire: ep.Wire}, nil
 	}
 	if state.Truncated {
 		var partial []config.JevRule
@@ -289,7 +306,7 @@ func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint,
 			}
 		}
 		if len(partial) == 0 {
-			return EvalResult{Skipped: true, Provider: ep.Provider, Wire: ep.Wire}, nil
+			return EvalResult{Skipped: true, SkipReason: "diff truncated; rules require full diff", Truncated: true, Provider: ep.Provider, Wire: ep.Wire}, nil
 		}
 		cfg.Rules = partial
 	}
@@ -310,11 +327,11 @@ func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint,
 		for _, item := range chunk {
 			questions[item.Key] = toWireQuestion(item, ep.Wire)
 		}
-		decoded, err := Ask(ep, state, questions, client)
+		decoded, attempts, err := askWithRetry(ep, state, questions, client, retryCfg)
+		requests += attempts
 		if err != nil {
 			return EvalResult{}, err
 		}
-		requests++
 		answeredModel = decoded.Model
 		for key, answer := range decoded.Answers {
 			answers[key] = answer
@@ -322,26 +339,33 @@ func EvaluateEndpoint(cfg config.JevConfig, state PullRequestState, ep Endpoint,
 	}
 	findings, results := scoreRules(cfg.Rules, pending, answers)
 	return EvalResult{
-		Findings: findings,
-		Results:  results,
-		Requests: requests,
-		Model:    answeredModel,
-		Provider: ep.Provider,
-		Wire:     ep.Wire,
+		Findings:  findings,
+		Results:   results,
+		Truncated: state.Truncated,
+		Requests:  requests,
+		Model:     answeredModel,
+		Provider:  ep.Provider,
+		Wire:      ep.Wire,
 	}, nil
 }
 
 // Ask sends a single batch of wire-format questions for a typed state.
 // Normalize boolean responses so callers can use the same scores on both APIs.
 func Ask[T any](ep Endpoint, state T, questions map[string]Question, client HTTPDoer) (Response, error) {
+	resp, _, err := askWithRetry(ep, state, questions, client, defaultRetryConfig())
+	return resp, err
+}
+
+func askWithRetry[T any](ep Endpoint, state T, questions map[string]Question, client HTTPDoer, retryCfg retryConfig) (Response, int, error) {
 	if err := validateEndpointURL(ep.URL, client != nil); err != nil {
-		return Response{}, err
+		return Response{}, 0, err
 	}
 	if client == nil {
 		client = defaultHTTPClient()
 	}
 	if ep.Wire == WireStructured {
-		return askStructured(ep, state, questions, client)
+		resp, err := askStructured(ep, state, questions, client)
+		return resp, 1, err
 	}
 	payload := evaluationRequest[T]{Model: ep.Model, State: state, Questions: questions}
 	if ep.ZeroDataRetention {
@@ -349,44 +373,144 @@ func Ask[T any](ep Endpoint, state T, questions map[string]Question, client HTTP
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return Response{}, err
+		return Response{}, 0, err
 	}
-	req, err := http.NewRequest(http.MethodPost, ep.URL, bytes.NewReader(body))
+	apiKey := strings.TrimSpace(ep.APIKey)
+	resp, raw, attempts, err := doWithRetry(client, retryCfg, func() (*http.Request, error) {
+		req, err := http.NewRequest(http.MethodPost, ep.URL, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+		req.Header.Set("Content-Type", "application/json")
+		return req, nil
+	})
 	if err != nil {
-		return Response{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(ep.APIKey))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return Response{}, err
-	}
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
-	resp.Body.Close()
-	if readErr != nil {
-		return Response{}, fmt.Errorf("read Jev response: %w", readErr)
+		if apiKey != "" && strings.Contains(err.Error(), apiKey) {
+			return Response{}, attempts, errors.New(strings.ReplaceAll(err.Error(), apiKey, "[REDACTED]"))
+		}
+		return Response{}, attempts, err
 	}
 	if resp.StatusCode >= 300 {
 		if statusText := http.StatusText(resp.StatusCode); statusText != "" {
-			return Response{}, fmt.Errorf("Jev request failed (HTTP %d %s)", resp.StatusCode, statusText)
+			return Response{}, attempts, fmt.Errorf("Jev request failed (HTTP %d %s)", resp.StatusCode, statusText)
 		}
-		return Response{}, fmt.Errorf("Jev request failed (HTTP %d)", resp.StatusCode)
+		return Response{}, attempts, fmt.Errorf("Jev request failed (HTTP %d)", resp.StatusCode)
 	}
 	if len(raw) > maxResponseBytes {
-		return Response{}, fmt.Errorf("oversized Jev response")
+		return Response{}, attempts, fmt.Errorf("oversized Jev response")
 	}
 	var decoded Response
 	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return Response{}, fmt.Errorf("Jev response: %w", err)
+		return Response{}, attempts, fmt.Errorf("Jev response: %w", err)
 	}
 	if decoded.Answers == nil {
-		return Response{}, fmt.Errorf("Jev response did not include an answers object")
+		return Response{}, attempts, fmt.Errorf("Jev response did not include an answers object")
 	}
 
 	for key, answer := range decoded.Answers {
 		decoded.Answers[key] = normalizeAnswer(answer)
 	}
-	return decoded, nil
+	return decoded, attempts, nil
+}
+
+type retryConfig struct {
+	maxAttempts int
+	baseDelay   time.Duration
+	maxDelay    time.Duration
+	sleep       func(time.Duration)
+}
+
+func defaultRetryConfig() retryConfig {
+	return retryConfig{
+		maxAttempts: maxRetryAttempts,
+		baseDelay:   retryBaseDelay,
+		maxDelay:    retryMaxDelay,
+		sleep:       time.Sleep,
+	}
+}
+
+func isRetryableStatus(code int) bool {
+	return code == http.StatusTooManyRequests || (code >= 500 && code <= 599)
+}
+
+func parseRetryAfter(val string, now time.Time) (time.Duration, bool) {
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return 0, false
+	}
+	if secs, err := strconv.Atoi(val); err == nil {
+		if secs < 0 {
+			return 0, false
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	if t, err := http.ParseTime(val); err == nil {
+		d := t.Sub(now)
+		if d < 0 {
+			return 0, true
+		}
+		return d, true
+	}
+	return 0, false
+}
+
+func retryDelay(attempt int, retryAfter string, cfg retryConfig) time.Duration {
+	if d, ok := parseRetryAfter(retryAfter, time.Now()); ok {
+		if d > cfg.maxDelay {
+			return cfg.maxDelay
+		}
+		return d
+	}
+	delay := cfg.baseDelay
+	for i := 1; i < attempt; i++ {
+		delay *= 2
+		if delay >= cfg.maxDelay {
+			return cfg.maxDelay
+		}
+	}
+	if delay > cfg.maxDelay {
+		return cfg.maxDelay
+	}
+	return delay
+}
+
+func doWithRetry(client HTTPDoer, cfg retryConfig, buildReq func() (*http.Request, error)) (*http.Response, []byte, int, error) {
+	if cfg.maxAttempts < 1 {
+		cfg.maxAttempts = 1
+	}
+	if cfg.sleep == nil {
+		cfg.sleep = time.Sleep
+	}
+	var lastErr error
+	attempts := 0
+	for attempt := 1; attempt <= cfg.maxAttempts; attempt++ {
+		req, err := buildReq()
+		if err != nil {
+			return nil, nil, attempts, err
+		}
+		attempts++
+		resp, err := client.Do(req)
+		if err != nil {
+			if errors.Is(err, errRedirectNotAllowed) || errors.Is(err, context.Canceled) || attempt == cfg.maxAttempts {
+				return nil, nil, attempts, err
+			}
+			lastErr = err
+			cfg.sleep(retryDelay(attempt, "", cfg))
+			continue
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+		resp.Body.Close()
+		if readErr != nil {
+			return nil, nil, attempts, fmt.Errorf("read Jev response: %w", readErr)
+		}
+		if isRetryableStatus(resp.StatusCode) && attempt < cfg.maxAttempts {
+			cfg.sleep(retryDelay(attempt, resp.Header.Get("Retry-After"), cfg))
+			continue
+		}
+		return resp, raw, attempts, nil
+	}
+	return nil, nil, attempts, lastErr
 }
 
 func flattenQuestions(rules []config.JevRule, wire string) []pendingQuestion {
@@ -688,7 +812,7 @@ func defaultHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return fmt.Errorf("Jev API redirects are not allowed")
+			return errRedirectNotAllowed
 		},
 	}
 }

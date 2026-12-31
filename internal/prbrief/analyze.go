@@ -477,18 +477,27 @@ func details(b Brief) string {
 	}
 	out.WriteString("\n")
 
+	const maxFilesPerGroup = 30
 	out.WriteString("\n## How it's happening\n\n")
 	if len(b.Groups) == 0 {
 		out.WriteString("No changed files were detected against the base branch.\n")
 	} else {
 		for _, g := range b.Groups {
 			out.WriteString("### " + githubx.EscapeMarkdownInline(g.Name) + "\n\n")
-			for _, f := range g.Files {
+			limit := len(g.Files)
+			if limit > maxFilesPerGroup {
+				limit = maxFilesPerGroup
+			}
+			for i := 0; i < limit; i++ {
+				f := g.Files[i]
 				out.WriteString("- " + githubx.EscapeInlineCode(string(f.Status)) + " " + githubx.EscapeInlineCode(f.Path))
 				if f.OldPath != "" {
 					out.WriteString(" (from " + githubx.EscapeInlineCode(f.OldPath) + ")")
 				}
 				out.WriteString("\n")
+			}
+			if len(g.Files) > maxFilesPerGroup {
+				out.WriteString("- ... and " + itoa(len(g.Files)-maxFilesPerGroup) + " more file(s)\n")
 			}
 			out.WriteString("\n")
 		}

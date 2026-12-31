@@ -45,6 +45,8 @@ type Report struct {
 	Errors             int         `json:"errors"`
 	Warnings           int         `json:"warnings"`
 	JevSkipped         bool        `json:"-"`
+	JevSkipReason      string      `json:"-"`
+	JevTruncated       bool        `json:"-"`
 	JevRequests        int         `json:"-"`
 	JevProvider        string      `json:"-"`
 	JevWire            string      `json:"-"`
@@ -79,13 +81,15 @@ func (r Report) MarshalJSON() ([]byte, error) {
 	if r.Command != "lint" {
 		return json.Marshal(struct {
 			common
-			JevSkipped  bool       `json:"jev_skipped"`
-			JevRequests int        `json:"jev_requests"`
-			JevProvider string     `json:"jev_provider,omitempty"`
-			JevWire     string     `json:"jev_wire,omitempty"`
-			JevModel    string     `json:"jev_model,omitempty"`
-			JevResults  []RuleEval `json:"jev_results,omitempty"`
-		}{common(r), r.JevSkipped, r.JevRequests, r.JevProvider, r.JevWire, r.JevModel, r.JevResults})
+			JevSkipped    bool       `json:"jev_skipped"`
+			JevSkipReason string     `json:"jev_skip_reason,omitempty"`
+			JevTruncated  bool       `json:"jev_truncated,omitempty"`
+			JevRequests   int        `json:"jev_requests"`
+			JevProvider   string     `json:"jev_provider,omitempty"`
+			JevWire       string     `json:"jev_wire,omitempty"`
+			JevModel      string     `json:"jev_model,omitempty"`
+			JevResults    []RuleEval `json:"jev_results,omitempty"`
+		}{common(r), r.JevSkipped, r.JevSkipReason, r.JevTruncated || r.Truncated, r.JevRequests, r.JevProvider, r.JevWire, r.JevModel, r.JevResults})
 	}
 	return json.Marshal(struct {
 		common
@@ -95,7 +99,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		Decision           Decision `json:"decision"`
 	}{common(r), r.ChangedFiles, r.IgnoredFiles, r.DeterministicRules, Decision{
 		Rules: r.DecisionRules, Provider: r.JevProvider, Wire: r.JevWire, Model: r.JevModel,
-		Skipped: r.JevSkipped, SkipReason: r.SkipReason, Requests: r.JevRequests, Truncated: r.Truncated, Results: r.JevResults,
+		Skipped: r.JevSkipped, SkipReason: r.SkipReason, Requests: r.JevRequests, Truncated: r.Truncated || r.JevTruncated, Results: r.JevResults,
 	}})
 }
 
@@ -220,17 +224,22 @@ func Run(opt Options) (Report, error) {
 	case report.Error != "":
 	case len(allRules) == 0:
 		report.SkipReason = "no_rules"
+		report.JevSkipReason = "no Jev rules configured"
 	case report.DecisionRules == 0:
 		report.SkipReason = "out_of_scope"
+		report.JevSkipReason = "no Jev rules match changed files"
 	case opt.Offline:
 		report.SkipReason = "offline"
+		report.JevSkipReason = "offline mode"
 	case strings.TrimSpace(ep.APIKey) == "":
 		report.SkipReason = "missing_api_key"
+		report.JevSkipReason = "no API key configured"
 	default:
 		for _, batch := range batches {
 			state := buildState(batch.files, selectedDiffs(batch.files, diffs))
 			if state.Truncated {
 				report.Truncated = true
+				report.JevTruncated = true
 				for _, rule := range batch.rules {
 					if rule.RequireFullDiff {
 						matches[rule.ID].partial = true
@@ -247,6 +256,10 @@ func Run(opt Options) (Report, error) {
 			}
 			report.JevRequests += result.Requests
 			report.JevResults = append(report.JevResults, result.Results...)
+			if result.Truncated {
+				report.Truncated = true
+				report.JevTruncated = true
+			}
 			if result.Model != "" {
 				report.JevModel = result.Model
 			}
@@ -254,6 +267,7 @@ func Run(opt Options) (Report, error) {
 		}
 		if report.Error == "" && report.DecisionRules == 0 {
 			report.SkipReason = "partial_diff"
+			report.JevSkipReason = "diff truncated; rules require full diff"
 		}
 	}
 	report.JevSkipped = report.SkipReason != ""
@@ -323,12 +337,26 @@ func Markdown(report Report) string {
 	if report.Error != "" {
 		fmt.Fprintf(&b, "\n**Error:** %s\n", githubx.EscapeMarkdownInline(clean(report.Error)))
 	}
-	if report.JevSkipped && report.SkipReason != "no_rules" {
-		if report.SkipReason == "offline" {
-			b.WriteString("\nDecision rules skipped in offline mode.\n")
-		} else {
-			b.WriteString("\nJev decision-model rules were skipped because no API key was configured. Deterministic rules still ran.\n")
+	if report.JevSkipped {
+		reason := report.JevSkipReason
+		if reason == "" {
+			switch report.SkipReason {
+			case "no_rules":
+				reason = "no Jev rules configured"
+			case "out_of_scope":
+				reason = "no Jev rules match changed files"
+			case "partial_diff":
+				reason = "diff truncated; rules require full diff"
+			case "offline":
+				reason = "offline mode"
+			default:
+				reason = "no API key configured"
+			}
 		}
+		fmt.Fprintf(&b, "\nJev decision-model rules were skipped (%s). Deterministic rules still ran.\n", githubx.EscapeMarkdownInline(reason))
+	}
+	if report.JevTruncated || report.Truncated {
+		b.WriteString("\nNote: the pull request diff exceeded the Jev payload size limit and was truncated before evaluation.\n")
 	}
 	if len(report.JevResults) > 0 {
 		b.WriteString("\n### Decision-model scores\n\n")
