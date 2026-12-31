@@ -1,3 +1,4 @@
+import { checkout } from "./checkout";
 import type { Article } from "./types";
 
 const install = "[Install ci-kit](/docs/cli#install-locally)";
@@ -22,6 +23,7 @@ export const tutorials: Article[] = [
         title: "Which line explains the failure?",
         blocks: [
           "A final exit code tells you that a command failed. Look just above it for a compiler diagnostic, a test assertion or a network response. Record the commit, attempt number and job name so a teammate can find the same evidence.",
+          "If the SHA differs from the commit you pushed or Git says `fatal: bad object`, [check the pull request checkout and its history](/learn/github-actions-checkout-sha) first.",
           "In the [GitHub Actions run log](https://docs.github.com/en/actions/how-tos/monitor-workflows/use-workflow-run-logs), expand the failed job and copy a link to the relevant line. Save just that step as plain text if you want to work offline. Remove private values before sharing excerpts.",
           `${install} and try this one-line compiler error in a shell. CI Doctor treats the input as a single failed step.`,
           {
@@ -61,6 +63,7 @@ export const tutorials: Article[] = [
       },
     ],
   },
+  checkout,
   {
     slug: "flaky-tests-and-retries",
     title: "Detect flaky tests and decide when to retry CI",

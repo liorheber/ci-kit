@@ -347,7 +347,7 @@ export const docs: Doc[] = [
       {
         title: "Preview a pull request",
         blocks: [
-          "Fetch both histories and replace `origin/main` with your PR target.",
+          "Fetch both histories and replace `origin/main` with your PR target. In GitHub Actions, [check whether the runner has the merge commit or PR head](/learn/github-actions-checkout-sha).",
           { title: "Terminal", code: firstRun["pr-brief"] },
           "By default the comparison starts at the merge base of `origin/main` and `HEAD`, or the supplied base if needed. Only committed changes count. Select commits with `--base` and `--head`. Deletion-only hunks link to the base. Other links point to the selected head SHA.",
           {

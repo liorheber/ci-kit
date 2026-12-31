@@ -81,7 +81,7 @@ function Reader({ article }: { article: Article }) {
         <div className="doc-top"><a href="/learn">Learn</a><span>/</span><a href={"/learn#" + group.id}>{group.label}</a></div>
         <h1>{article.title}</h1>
         <p className="doc-summary">{article.summary}</p>
-        <div className="learn-byline"><ToolIcon name={article.tool} /> {article.essay?.author ?? "ci-kit v0.5.0"} <span>·</span> December 2026</div>
+        <div className="learn-byline"><ToolIcon name={article.tool} /> {article.essay?.author ?? article.byline ?? "ci-kit v0.5.0"} <span>·</span> December 2026</div>
         {article.essay && (
           <>
             <div className="essay-tools">
