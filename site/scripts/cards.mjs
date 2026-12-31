@@ -55,6 +55,10 @@ try {
   const { exampleMetadata } = await server.ssrLoadModule("/src/metadata.ts");
   const cards = examplePages.map(example => ({ ...example, image: exampleMetadata(example).image }));
   cards.push({ ...reportCard, tool: { name: "ci-doctor", label: "Research" }, image: report.image });
+  const { articles } = await server.ssrLoadModule("/src/learn/catalog.ts");
+  for (const { card, tool } of articles) {
+    if (card) cards.push({ ...card, tool: { name: tool, label: "Learn" } });
+  }
   for (const { image, title, tool, takeaway } of cards) {
     await page.evaluate(
       ({ title, tool, takeaway }) => {

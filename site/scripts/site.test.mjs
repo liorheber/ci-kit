@@ -784,7 +784,7 @@ test("Learn articles are linked from the library and agent index, with real sect
   const index = pages.get("/learn");
   const llms = readFileSync("dist/llms.txt", "utf8");
   assert.ok(pages.get("/").includes('href="/learn"'));
-  assert.deepEqual(groups.map(group => group.articles.length), [6, 3, 2, 1, 1]);
+  assert.deepEqual(groups.map(group => group.articles.length), [7, 3, 2, 1, 1]);
   assert.equal(new Set(articles.map(learnPath)).size, articles.length);
   for (const item of articles) {
     const path = learnPath(item);
@@ -841,4 +841,31 @@ test("Learn searches include terms found only in article bodies and tables", asy
   for (const [query, slug] of [["Windows", "compatibility"], ["JavaScript", "compatibility"],
     ["Storybook", "local-visual-regression-testing"], ["release", "compatibility"]])
     assert.ok(findArticles(matchWords(query)).some(article => article.slug === slug), query);
+});
+
+test("the checkout SHA guide compares the PR tips without changing the merge checkout", async () => {
+  const { module: { findArticles } } = await runnerImport("./src/learn/catalog.ts");
+  const { module: { matchWords } } = await runnerImport("./src/docs.ts");
+  const path = "/learn/github-actions-checkout-sha";
+  const guide = findArticles(matchWords("actions/checkout bad object"))[0];
+  assert.equal("/learn/" + guide.slug, path);
+  const page = pages.get(path);
+  assert.ok(page.includes('href="/examples/pr-brief"'));
+  assert.ok(page.includes(`property="og:image" content="https://www.ci-kit.com${guide.card.image}"`));
+  assert.ok(readFileSync("dist" + guide.card.image).length);
+  const blocks = guide.sections.flatMap(section => section.blocks);
+  const source = blocks.find(item => item.title?.endsWith(".yml")).code;
+  const workflow = parse(source);
+  assert.equal(workflow.on, "pull_request");
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  const [checkout, check] = workflow.jobs.compare.steps;
+  assert.match(checkout.uses, /^actions\/checkout@[0-9a-f]{40}$/);
+  assert.deepEqual(checkout.with, { "fetch-depth": 0, "persist-credentials": false });
+  const { context, evaluate } = eventContext({});
+  context.github.event.pull_request.base = { sha: "target" };
+  context.github.event.pull_request.head.sha = "topic";
+  assert.equal(evaluate(check.env.BASE_SHA), "target");
+  assert.equal(evaluate(check.env.HEAD_SHA), "topic");
+  assert.ok(check.run.includes('git merge-base "$BASE_SHA" "$HEAD_SHA"'));
+  assert.ok(check.run.includes('git diff --shortstat "$common" "$HEAD_SHA" --'));
 });

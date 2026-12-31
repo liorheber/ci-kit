@@ -21,6 +21,7 @@ export const pages = [
     path: learnPath(article),
     title: (article.searchTitle ?? article.title) + " | ci-kit",
     description: article.summary,
+    ...(article.card && { image: article.card.image, imageAlt: article.card.title + " " + article.card.takeaway }),
     ...(article.essay && { image: article.essay.share, imageAlt: article.essay.coverAlt }),
     structuredData: learnBreadcrumbs(learnPath(article), article.title),
   })),
